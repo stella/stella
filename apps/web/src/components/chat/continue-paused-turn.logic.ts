@@ -1,9 +1,11 @@
 import { Result } from "better-result";
 
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
+
 type ContinuePausedTurnOptions = {
   /** A generated draft is being saved: the chat takes no new turn then. */
   draftSaving?: boolean | undefined;
-  ensureAIAvailable: () => Promise<boolean>;
+  sendGate: Pick<ChatSendGate, "ensureAvailable">;
   /** The composer's model and Run on choices still landing. */
   awaitPendingSelection: () => Promise<Result<void, unknown>>;
   continueTurn: () => void | PromiseLike<void>;
@@ -17,11 +19,11 @@ type ContinuePausedTurnOptions = {
  */
 export const continuePausedTurnWhenReady = async ({
   draftSaving = false,
-  ensureAIAvailable,
+  sendGate,
   awaitPendingSelection,
   continueTurn,
 }: ContinuePausedTurnOptions): Promise<boolean> => {
-  if (draftSaving || !(await ensureAIAvailable())) {
+  if (draftSaving || !(await sendGate.ensureAvailable())) {
     return false;
   }
   if (Result.isError(await awaitPendingSelection())) {

@@ -137,6 +137,7 @@ import {
 } from "@/components/chat/chat-edit-mode-menu";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import {
   isApprovalPart,
@@ -1593,7 +1594,9 @@ const FileChatOverlayInner = ({
     threadRef,
     workspaceId,
   });
-  const { ensureAIAvailable, openIfAIUnavailable } = useAIKeyGate();
+  const { openIfAIUnavailable } = useAIKeyGate();
+  const sendGate = useChatSendGate(composer);
+  const sendAvailability = sendGate.availability;
   const [panelOpen, setPanelOpen] = useState(false);
   const isDraftChatFrozen = (): boolean =>
     activeDraft !== undefined &&
@@ -1602,7 +1605,7 @@ const FileChatOverlayInner = ({
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       draftSaving: isDraftChatFrozen(),
-      ensureAIAvailable,
+      sendGate,
       awaitPendingSelection: composer.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });
@@ -1620,7 +1623,7 @@ const FileChatOverlayInner = ({
       if (isDraftChatFrozen() || readerTargetPending) {
         return CHAT_SEND_KEPT;
       }
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       // Don't let a model just chosen from the (+) Models submenu race the
@@ -1674,14 +1677,17 @@ const FileChatOverlayInner = ({
     },
   );
   useQueuedChatSend({
-    ensureAIAvailable,
+    sendGate,
     submit: handlePromptSubmit,
     threadRef,
   });
 
   useExternalSyncEffect(() => {
-    openIfAIUnavailable();
-  }, [openIfAIUnavailable]);
+    // Only a turn that needs a cloud model is told to connect one.
+    if (sendAvailability === "unavailable") {
+      openIfAIUnavailable();
+    }
+  }, [openIfAIUnavailable, sendAvailability]);
 
   const {
     placeholder: filePlaceholder,
@@ -2342,7 +2348,7 @@ const FileChatOverlayInner = ({
     if (isDraftChatFrozen() || readerTargetPending) {
       return CHAT_SEND_KEPT;
     }
-    if (!(await ensureAIAvailable())) {
+    if (!(await sendGate.ensureAvailable())) {
       return CHAT_SEND_KEPT;
     }
     if (Result.isError(await composer.awaitPendingSelection())) {
@@ -2823,7 +2829,7 @@ const FileChatOverlayInner = ({
                   editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
                     editorController.submit(async (draft) => {
-                      if (!(await ensureAIAvailable())) {
+                      if (!(await sendGate.ensureAvailable())) {
                         return CHAT_SEND_KEPT;
                       }
                       // Same model-race guard as the composer send path.

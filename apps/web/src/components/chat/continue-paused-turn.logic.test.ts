@@ -15,7 +15,9 @@ const run = async ({
   const continued: string[] = [];
   const result = await continuePausedTurnWhenReady({
     draftSaving,
-    ensureAIAvailable: async () => await Promise.resolve(available),
+    sendGate: {
+      ensureAvailable: async () => await Promise.resolve(available),
+    },
     awaitPendingSelection: async () => await Promise.resolve(selection),
     continueTurn: () => {
       continued.push("turn");
@@ -41,7 +43,10 @@ test("a paused turn does not continue when AI is unavailable", async () => {
 test("a paused turn does not continue when the pending model choice fails to land", async () => {
   expect(
     await run({ selection: Result.err(new Error("choice not stored")) }),
-  ).toEqual({ continued: [], result: false });
+  ).toEqual({
+    continued: [],
+    result: false,
+  });
 });
 
 test("a ready chat continues the paused turn", async () => {

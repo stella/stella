@@ -10,6 +10,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { panic } from "better-result";
 import { IntlProvider } from "use-intl";
 
+import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import { ChatEditorProvider } from "@/components/chat-editor-provider";
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatLocalRunQuestionContext } from "@/components/chat/chat-local-run-question-context";
@@ -61,8 +62,6 @@ export const isThreadPageSuspended = (container: HTMLElement) =>
   within(container).queryByText(SUSPENDED) !== null;
 
 const CHAT_THREAD_CONTEXT = { allowMissingThread: true } as const;
-
-const aiAvailable = async () => await Promise.resolve(true);
 
 const threadRefOf = (threadId: string) =>
   ({ scope: "global", threadId: toChatThreadId(threadId) }) as const;
@@ -142,10 +141,10 @@ const ChatThreadDomPage = ({
     threadRef,
   });
   onSession(session);
-  // Wired as the thread page wires it, with its AI check always passing.
+  // Wired as the thread page wires it, with a send gate that is always open.
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage: session.editUserMessage,
-    ensureAIAvailable: aiAvailable,
+    sendGate: OPEN_CHAT_SEND_GATE,
     holdQueueForMessageEdit: session.holdQueueForMessageEdit,
     messages: session.messages,
     startUserMessageEdit: session.startUserMessageEdit,

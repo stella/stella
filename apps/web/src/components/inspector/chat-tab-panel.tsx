@@ -67,6 +67,10 @@ import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import { ChatMatterPickerPending } from "@/components/chat/chat-matter-picker.pending";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import {
+  ChatSendGateNotice,
+  useChatSendGate,
+} from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-turn.logic";
 import {
@@ -97,10 +101,6 @@ import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { dockNewChatArgs } from "@/components/inspector/new-chat-scope";
 import { useDockedComposerFocus } from "@/components/inspector/use-docked-composer-focus";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
-import {
-  AIUnavailableDialogTrigger,
-  useAIKeyGate,
-} from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
@@ -237,7 +237,6 @@ const LoadedChatTabPanel = ({
     });
     notifyUserError(error, t("common.somethingWentWrong"));
   };
-  const { availability, ensureAIAvailable } = useAIKeyGate();
 
   // Read live tab state on every send. The Chat instance is created
   // once and cached per `threadRef`, so a plain closure over `tab`
@@ -323,6 +322,7 @@ const LoadedChatTabPanel = ({
     opensNewChats: true,
   });
   const { getRunTarget } = composerModels;
+  const sendGate = useChatSendGate(composerModels);
   const chat = useChatThreadRuntime({
     activeOrganizationId,
     context: { ...chatThreadContext, getRunTarget },
@@ -396,7 +396,7 @@ const LoadedChatTabPanel = ({
   });
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
-    ensureAIAvailable,
+    sendGate,
     holdQueueForMessageEdit,
     messages,
     startUserMessageEdit,
@@ -413,7 +413,7 @@ const LoadedChatTabPanel = ({
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
       try {
-        if (!(await ensureAIAvailable())) {
+        if (!(await sendGate.ensureAvailable())) {
           return CHAT_SEND_KEPT;
         }
         // A model or Run on choice may still be landing; the send waits so
@@ -468,7 +468,7 @@ const LoadedChatTabPanel = ({
   });
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
-      ensureAIAvailable,
+      sendGate,
       awaitPendingSelection: composerModels.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });
@@ -631,7 +631,7 @@ const LoadedChatTabPanel = ({
   });
 
   useQueuedChatSend({
-    ensureAIAvailable,
+    sendGate,
     submit: handlePromptSubmit,
     threadRef,
   });
@@ -701,7 +701,7 @@ const LoadedChatTabPanel = ({
       }
       // `/new` with a message starts a new thread's turn.
       composerModels.openDesktopForSend(CHAT_SEND_INTENT.start);
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       if (Result.isError(await composerModels.awaitPendingSelection())) {
@@ -764,7 +764,7 @@ const LoadedChatTabPanel = ({
   };
   return (
     <ChatMattersContext value={chatMatters}>
-      <AIUnavailableDialogTrigger />
+      <ChatSendGateNotice sendGate={sendGate} />
       <ChatApprovalContext value={chatApproval}>
         <ChatTabPanelChrome
           onClose={onClose}
@@ -833,7 +833,7 @@ const LoadedChatTabPanel = ({
                             CHAT_MEMBER_SEND_ACTION.send,
                           );
                           composerModels.openDesktopForSend(destination.intent);
-                          if (!(await ensureAIAvailable())) {
+                          if (!(await sendGate.ensureAvailable())) {
                             return CHAT_SEND_KEPT;
                           }
                           const message = await buildChatRequestMessage(draft);
@@ -902,7 +902,7 @@ const LoadedChatTabPanel = ({
               chat. Suggested follow-ups sit under the answer they follow,
               in the transcript, not over it. */}
           <PromptBar
-            sendDisabled={availability !== "available"}
+            sendGate={sendGate}
             anonymized={anonymized}
             attachmentsEnabled
             context={{ activeOrganizationId, threadRef }}

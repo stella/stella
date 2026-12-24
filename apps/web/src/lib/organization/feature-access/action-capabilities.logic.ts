@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
 import { acceptsDocumentOcrRequests } from "@stll/api-contract/document-ocr-availability";
 import type { DocumentOcrAvailability } from "@stll/api-contract/document-ocr-availability";
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 
 import type { TranslationKey } from "@/i18n/types";
 import { anyAvailable } from "@/lib/organization/feature-access/availability";
@@ -16,6 +17,7 @@ import { CALLER_FEATURE } from "./surfaces";
 
 export type Capability =
   | "ai"
+  | "chat"
   | "deepl"
   | "translation"
   | "ocr"
@@ -75,6 +77,8 @@ export const CAPABILITY_REASON_KEYS = {
 type ResolveActionCapabilitiesOptions = {
   role: string | undefined;
   ai: boolean | undefined | { status: "error" };
+  /** Whether a chat can take a turn anywhere; what AI answers when unnamed. */
+  chat?: boolean | undefined | { status: "error" };
   deepl: boolean | undefined | { status: "error" };
   ocr: DocumentOcrAvailability | undefined | { status: "error" };
   desktop: DesktopPresence["type"] | undefined | { status: "error" };
@@ -158,10 +162,43 @@ const translationObservation = (
   }
 };
 
+/**
+ * Whether a chat can take a turn: a cloud model answers, or the member has a
+ * computer for it. A computer that is not connected or not signed in counts:
+ * the chat's Run on states say so, and a send there opens stella desktop. So
+ * does one the organization keeps AI actions off, which leaves chats alone.
+ */
+export const canStartChat = ({
+  available,
+  computer,
+}: Pick<OrganizationAIAvailability, "available" | "computer">): boolean => {
+  if (available) {
+    return true;
+  }
+  switch (computer.status) {
+    case "ready":
+    case "needs_login":
+    case "limited":
+    case "harness_unavailable":
+    case "offline":
+    case "organization_off":
+      return true;
+    case "none":
+    case "feature_off":
+    case "not_permitted":
+    case "unreadable":
+      return false;
+    default:
+      computer satisfies never;
+      return panic("Unknown computer availability");
+  }
+};
+
 /** Unknown observations never advertise a flow whose prerequisite was not established. */
 export const resolveActionCapabilities = ({
   role,
   ai,
+  chat = ai,
   deepl,
   ocr,
   desktop,
@@ -180,6 +217,10 @@ export const resolveActionCapabilities = ({
     role: hasOrganizationManagementAccess(role) ? "admin" : "member",
     capabilities: {
       ai: availability(ai, {
+        reason: "aiMissing",
+        settingsLink: CAPABILITY_SETTINGS_ROUTES.ai,
+      }),
+      chat: availability(chat, {
         reason: "aiMissing",
         settingsLink: CAPABILITY_SETTINGS_ROUTES.ai,
       }),

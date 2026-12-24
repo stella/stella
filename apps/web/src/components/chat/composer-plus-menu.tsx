@@ -313,7 +313,7 @@ export const ComposerPlusMenu = ({
         <MenuPopup align="start" side="top">
           {onNewThread && (
             <>
-              <CapabilityAction action={{ capability: "ai" }} surface="menu">
+              <CapabilityAction action={{ capability: "chat" }} surface="menu">
                 {(capabilityProps) => (
                   <MenuItem onClick={onNewThread} {...capabilityProps}>
                     <NewChatIcon />
@@ -1345,7 +1345,7 @@ const ComposerMentionItem = ({
   editor: Editor | null;
   option: ChatMentionOption;
 }) => (
-  <CapabilityAction action={{ capability: "ai" }} surface="menu">
+  <CapabilityAction action={{ capability: "chat" }} surface="menu">
     {(capabilityProps) => (
       <MenuItem
         onClick={() => {
@@ -1494,7 +1494,7 @@ const ComposerContextMatterSub = ({
         viewportClassName={COMPOSER_LIST_VIEWPORT_CLASS_NAME}
       >
         {matterMentionOption && (
-          <CapabilityAction action={{ capability: "ai" }} surface="menu">
+          <CapabilityAction action={{ capability: "chat" }} surface="menu">
             {(capabilityProps) => (
               <MenuItem
                 onClick={() => {

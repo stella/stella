@@ -6,6 +6,7 @@ import type {
   ChatDraftAttachment,
   ChatSendOutcome,
 } from "@/components/chat-editor-provider";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import { THREAD_MESSAGE } from "@/features/chat/chat-question-reply";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import {
@@ -18,7 +19,7 @@ import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 
 type QueuedChatSendOptions = {
-  ensureAIAvailable: () => Promise<boolean>;
+  sendGate: Pick<ChatSendGate, "ensureAvailable">;
   /** The composer's own submit, so a queued question takes its session. */
   submit: (message: {
     destination: ChatSendDestination;
@@ -36,7 +37,7 @@ type QueuedChatSendOptions = {
  * queued, and asking again retries here instead of losing it.
  */
 export const useQueuedChatSend = ({
-  ensureAIAvailable,
+  sendGate,
   submit,
   threadRef,
 }: QueuedChatSendOptions): void => {
@@ -47,7 +48,7 @@ export const useQueuedChatSend = ({
     }
     inFlight.current = true;
     await sendQueuedQuestion({
-      ensureAIAvailable,
+      sendGate,
       submit,
       threadRef,
     }).finally(() => {
@@ -72,11 +73,11 @@ export const useQueuedChatSend = ({
 };
 
 const sendQueuedQuestion = async ({
-  ensureAIAvailable,
+  sendGate,
   submit,
   threadRef,
 }: QueuedChatSendOptions): Promise<void> => {
-  if (!(await ensureAIAvailable())) {
+  if (!(await sendGate.ensureAvailable())) {
     return;
   }
   const prompt = claimQueuedChatSend(threadRef);

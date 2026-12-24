@@ -62,6 +62,7 @@ import { ChatComposerActionButton } from "@/components/chat/chat-composer-action
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
 import type { ComposerEditModeMenuProps } from "@/components/chat/chat-edit-mode-menu";
 import type { ComposerModelsMenuProps } from "@/components/chat/chat-model-options-menu";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import { ComposerPlusMenu } from "@/components/chat/composer-plus-menu";
 import type { ComposerContextMenuProps } from "@/components/chat/composer-plus-menu";
 import {
@@ -162,6 +163,8 @@ type PromptBarProps = {
   status: FileAIChatStatus;
   canSubmitNow?: (() => boolean) | undefined;
   sendDisabled?: boolean;
+  /** For a chat whose Send waits until a turn can start where it runs next. */
+  sendGate?: ChatSendGate | undefined;
   /**
    * Emitted on send. `files` carries any attachments the user added via
    * the shared (+) menu, always an array (empty for preset chips, which
@@ -529,7 +532,8 @@ export const PromptBar = (props: PromptBarProps) => {
     status,
     pendingCount,
     canSubmitNow,
-    sendDisabled,
+    sendDisabled: sendDisabledByOwner = false,
+    sendGate,
     onSubmit,
     onSubmitError,
     presetScopeChooser,
@@ -556,6 +560,9 @@ export const PromptBar = (props: PromptBarProps) => {
     minimizedThreadAction,
   } = props;
 
+  const sendDisabled =
+    sendDisabledByOwner ||
+    (sendGate !== undefined && sendGate.availability !== "available");
   const t = useTranslations();
   const format = useFormatter();
   const {
@@ -587,6 +594,7 @@ export const PromptBar = (props: PromptBarProps) => {
   const sendDisabledText = resolveSendDisabledText({
     canSubmit,
     composerSubmitDisabled,
+    gateBlockReason: sendGate?.blockReason,
     sendDisabledReason,
     status,
     t,
@@ -970,12 +978,14 @@ export const PromptBar = (props: PromptBarProps) => {
 const resolveSendDisabledText = ({
   canSubmit,
   composerSubmitDisabled,
+  gateBlockReason,
   sendDisabledReason,
   status,
   t,
 }: {
   canSubmit: boolean;
   composerSubmitDisabled: boolean;
+  gateBlockReason: string | undefined;
   status: PromptBarProps["status"];
   sendDisabledReason: PromptBarProps["sendDisabledReason"];
   t: (
@@ -994,6 +1004,9 @@ const resolveSendDisabledText = ({
     case undefined:
       if (status === "applying") {
         return t("folio.savingDocument");
+      }
+      if (gateBlockReason !== undefined) {
+        return gateBlockReason;
       }
       if (composerSubmitDisabled) {
         return t("chat.composer.waitForChat");

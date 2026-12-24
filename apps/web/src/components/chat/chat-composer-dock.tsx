@@ -191,7 +191,7 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
                   button's own click handler stays a plain handler. */}
                 <span className="inline-flex" ref={newThreadAnchorRef}>
                   <CapabilityAction
-                    action={{ capability: "ai" }}
+                    action={{ capability: "chat" }}
                     surface="control"
                   >
                     {(capabilityProps) => (

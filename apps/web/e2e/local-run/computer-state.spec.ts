@@ -1,4 +1,4 @@
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
@@ -15,9 +15,11 @@ import {
   expectTurnsFinished,
   filesWritten,
   messagesReceived,
+  openMessageEdit,
   openNewChat,
   relinkComputer,
   send,
+  sendEdit,
   setComputerOnline,
   THREAD_URL,
   transcript,
@@ -105,10 +107,6 @@ const expectNotesTitled = async (request: APIRequestContext, page: Page) => {
 
 /** Open the edit form of the member's message that asked for the notes. */
 const editNotesMessage = async (page: Page) => {
-  const message = transcript(page)
-    .locator("[data-chat-message-id]")
-    .filter({ hasText: WRITE_NOTES });
-  await message.hover();
   const undoRead = page.waitForResponse(
     (response) =>
       response.request().method() === "GET" &&
@@ -116,20 +114,9 @@ const editNotesMessage = async (page: Page) => {
       response.ok(),
     { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
   );
-  await message.getByRole("button", { name: "Edit message" }).click();
-  const form = page.locator("[data-chat-message-edit]");
-  await expect(form).toBeVisible();
+  const form = await openMessageEdit(page, WRITE_NOTES);
   await undoRead;
   return form;
-};
-
-/** Replace the edited text and send it from the form. */
-const sendEdit = async (form: Locator, text: string) => {
-  const input = form.getByRole("textbox", { name: "Edited message" });
-  await input.focus();
-  await input.press("ControlOrMeta+a");
-  await input.pressSequentially(text);
-  await form.getByRole("button", { name: "Send message" }).click();
 };
 
 test(

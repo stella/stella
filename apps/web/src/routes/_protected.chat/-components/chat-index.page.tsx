@@ -46,6 +46,10 @@ import { ChatInputSurface } from "@/components/chat-input-surface";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import {
+  ChatSendGateNotice,
+  useChatSendGate,
+} from "@/components/chat/chat-send-gate";
+import {
   ChatThreadDecisionLabel,
   drawableChatThreadDecision,
   useOpenChatThreadDecision,
@@ -53,7 +57,6 @@ import {
 import { ChatThreadOriginPrefix } from "@/components/chat/chat-thread-origin-prefix";
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
-import { useAIKeyGate } from "@/components/require-ai-key";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
@@ -193,7 +196,6 @@ const MatterColleagues = ({
 export function ChatIndexPage() {
   const t = useTranslations();
   const { focusThread } = useChatEditorManager();
-  const { availability, ensureAIAvailable } = useAIKeyGate();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const userContext = useChatUserContext();
@@ -267,6 +269,7 @@ export function ChatIndexPage() {
     opensNewChats: true,
   });
   const { getRunTarget } = composerModels;
+  const sendGate = useChatSendGate(composerModels);
   // The capability set `ChatThreadPage` passes, so the runtime the first
   // send registers is the one the thread page reattaches to.
   const chatThreadContext = {
@@ -479,7 +482,7 @@ export function ChatIndexPage() {
       if (newThreadMessage === undefined) {
         return CHAT_SEND_SENT;
       }
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       if (Result.isError(await composerModels.awaitPendingSelection())) {
@@ -507,7 +510,7 @@ export function ChatIndexPage() {
       );
       return CHAT_SEND_SENT;
     }
-    if (!(await ensureAIAvailable())) {
+    if (!(await sendGate.ensureAvailable())) {
       return CHAT_SEND_KEPT;
     }
     // A model just picked in the (+) menu may still be
@@ -600,280 +603,283 @@ export function ChatIndexPage() {
   );
 
   return (
-    <ChatIndexShell
-      composer={
-        <>
-          <ChatAnonymizationLayer
-            editor={controller.editor}
-            enabled={anonymized}
-            focused={composerFocused}
-            ownerKey={getChatThreadKey(threadRef)}
-            workspaceId={draftThreadId}
-          />
-          <McpReconnectNotice editor={controller.editor} />
-          <ChatInputSurface
-            sendDisabled={availability !== "available"}
-            anonymized={anonymized}
-            autoFocus
-            context={{ activeOrganizationId, threadRef }}
-            controller={controller}
-            guideAnchorsEnabled
-            variant="large"
-            mcpOrganizationId={activeOrganizationId}
-            models={composerModels.models}
-            reservedCommands={{ hasPersistedThread: false }}
-            skillChat={{
-              contextMatterIds,
-              document: null,
-              runTarget: composerModels.runTarget,
-              threadRef,
-              webSearch:
-                chatDraftMeta === undefined
-                  ? null
-                  : {
-                      available: chatDraftMeta.webSearchAvailable,
-                      enabled: chatDraftMeta.webSearchEnabled,
-                    },
-            }}
-            skillsOrganizationId={activeOrganizationId}
-            dock={
-              chatDraftMeta === undefined ? (
-                <ChatComposerDock
-                  guideAnchorsEnabled
-                  leadingContext={matterPicker}
-                  models={composerModels.models}
-                  status="pending"
-                  threadRef={threadRef}
-                />
-              ) : (
-                <ChatComposerDock
-                  data={{
-                    webSearchAvailable: chatDraftMeta.webSearchAvailable,
-                    webSearchEnabled: chatDraftMeta.webSearchEnabled,
-                    // The draft carries the same cache-stable floor its first
-                    // send will pay, so the meter shows the honest baseline
-                    // (~system prompt + tools) rather than 0% until send.
-                    context: chatDraftMeta.context,
-                  }}
-                  guideAnchorsEnabled
-                  leadingContext={matterPicker}
-                  models={composerModels.models}
-                  // The hero already IS a fresh thread; a new-chat
-                  // affordance here would be a no-op, so opt out.
-                  onNewThread={null}
-                  status="ready"
-                  threadRef={threadRef}
-                />
-              )
-            }
-            onSubmit={handleSubmit}
-            onFocusChange={setComposerFocused}
-          />
-        </>
-      }
-      matters={{
-        heading:
-          workspacesDataView.type === "pending" ? (
-            <ChatLandingMattersHeadingPending />
-          ) : (
-            <Tooltip
-              content={t("chat.landing.openAllMatters")}
-              render={
-                <Link
-                  className={LANDING_SECTION_HEADING_CLASS}
-                  to="/workspaces"
-                />
-              }
-            >
-              {pinnedMatters.length > 0 ? (
-                <PinIcon className="size-4" />
-              ) : (
-                <MatterIcon className="size-4" variant="all" />
-              )}
-              {mattersHeading}
-            </Tooltip>
-          ),
-        rows: (
+    <>
+      <ChatSendGateNotice sendGate={sendGate} />
+      <ChatIndexShell
+        composer={
           <>
-            <LandingQueryFeedback view={workspacesDataView} />
-            {(workspacesDataView.type === "items" ||
-              workspacesDataView.type === "empty") &&
-              (visibleMatters.length > 0 ? (
-                visibleMatters.map((matter) => (
-                  <MatterContextMenu
-                    className="contents"
-                    key={matter.id}
-                    target={{
-                      id: matter.id,
-                      name: matter.name,
-                      color: matter.color,
-                      client: matter.client,
-                      isArchived: matter.status === WORKSPACE_STATUS.archived,
+            <ChatAnonymizationLayer
+              editor={controller.editor}
+              enabled={anonymized}
+              focused={composerFocused}
+              ownerKey={getChatThreadKey(threadRef)}
+              workspaceId={draftThreadId}
+            />
+            <McpReconnectNotice editor={controller.editor} />
+            <ChatInputSurface
+              sendGate={sendGate}
+              anonymized={anonymized}
+              autoFocus
+              context={{ activeOrganizationId, threadRef }}
+              controller={controller}
+              guideAnchorsEnabled
+              variant="large"
+              mcpOrganizationId={activeOrganizationId}
+              models={composerModels.models}
+              reservedCommands={{ hasPersistedThread: false }}
+              skillChat={{
+                contextMatterIds,
+                document: null,
+                runTarget: composerModels.runTarget,
+                threadRef,
+                webSearch:
+                  chatDraftMeta === undefined
+                    ? null
+                    : {
+                        available: chatDraftMeta.webSearchAvailable,
+                        enabled: chatDraftMeta.webSearchEnabled,
+                      },
+              }}
+              skillsOrganizationId={activeOrganizationId}
+              dock={
+                chatDraftMeta === undefined ? (
+                  <ChatComposerDock
+                    guideAnchorsEnabled
+                    leadingContext={matterPicker}
+                    models={composerModels.models}
+                    status="pending"
+                    threadRef={threadRef}
+                  />
+                ) : (
+                  <ChatComposerDock
+                    data={{
+                      webSearchAvailable: chatDraftMeta.webSearchAvailable,
+                      webSearchEnabled: chatDraftMeta.webSearchEnabled,
+                      // The draft carries the same cache-stable floor its first
+                      // send will pay, so the meter shows the honest baseline
+                      // (~system prompt + tools) rather than 0% until send.
+                      context: chatDraftMeta.context,
                     }}
-                  >
-                    <Link
-                      className={cn(
-                        LANDING_ROW_CLASS,
-                        "flex items-center gap-3",
-                      )}
-                      params={{ workspaceId: matter.id }}
-                      to="/workspaces/$workspaceId"
+                    guideAnchorsEnabled
+                    leadingContext={matterPicker}
+                    models={composerModels.models}
+                    // The hero already IS a fresh thread; a new-chat
+                    // affordance here would be a no-op, so opt out.
+                    onNewThread={null}
+                    status="ready"
+                    threadRef={threadRef}
+                  />
+                )
+              }
+              onSubmit={handleSubmit}
+              onFocusChange={setComposerFocused}
+            />
+          </>
+        }
+        matters={{
+          heading:
+            workspacesDataView.type === "pending" ? (
+              <ChatLandingMattersHeadingPending />
+            ) : (
+              <Tooltip
+                content={t("chat.landing.openAllMatters")}
+                render={
+                  <Link
+                    className={LANDING_SECTION_HEADING_CLASS}
+                    to="/workspaces"
+                  />
+                }
+              >
+                {pinnedMatters.length > 0 ? (
+                  <PinIcon className="size-4" />
+                ) : (
+                  <MatterIcon className="size-4" variant="all" />
+                )}
+                {mattersHeading}
+              </Tooltip>
+            ),
+          rows: (
+            <>
+              <LandingQueryFeedback view={workspacesDataView} />
+              {(workspacesDataView.type === "items" ||
+                workspacesDataView.type === "empty") &&
+                (visibleMatters.length > 0 ? (
+                  visibleMatters.map((matter) => (
+                    <MatterContextMenu
+                      className="contents"
+                      key={matter.id}
+                      target={{
+                        id: matter.id,
+                        name: matter.name,
+                        color: matter.color,
+                        client: matter.client,
+                        isArchived: matter.status === WORKSPACE_STATUS.archived,
+                      }}
                     >
-                      <span className="min-w-0 flex-1">
-                        <LandingItemText
-                          icon={
-                            <MatterIcon className="size-4" matter={matter} />
-                          }
-                          iconTone="matter"
-                          meta={formatRelativeTime(matter.lastActivityAt)}
-                          title={matter.name}
-                        />
-                      </span>
-                      <MatterColleagues
-                        currentUserId={userId}
-                        preview={memberPreviews?.previews.find(
-                          (preview) => preview.workspaceId === matter.id,
+                      <Link
+                        className={cn(
+                          LANDING_ROW_CLASS,
+                          "flex items-center gap-3",
                         )}
-                      />
-                    </Link>
-                  </MatterContextMenu>
-                ))
-              ) : (
-                <LandingEmpty>
-                  <div className="flex flex-col items-start gap-2.5">
-                    {t("chat.landing.noMatters")}
-                    {canCreateMatter && (
+                        params={{ workspaceId: matter.id }}
+                        to="/workspaces/$workspaceId"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <LandingItemText
+                            icon={
+                              <MatterIcon className="size-4" matter={matter} />
+                            }
+                            iconTone="matter"
+                            meta={formatRelativeTime(matter.lastActivityAt)}
+                            title={matter.name}
+                          />
+                        </span>
+                        <MatterColleagues
+                          currentUserId={userId}
+                          preview={memberPreviews?.previews.find(
+                            (preview) => preview.workspaceId === matter.id,
+                          )}
+                        />
+                      </Link>
+                    </MatterContextMenu>
+                  ))
+                ) : (
+                  <LandingEmpty>
+                    <div className="flex flex-col items-start gap-2.5">
+                      {t("chat.landing.noMatters")}
+                      {canCreateMatter && (
+                        <Button
+                          onClick={(event) =>
+                            openCreateMatter({ opener: event.currentTarget })
+                          }
+                          size="sm"
+                          variant="outline"
+                        >
+                          <PlusIcon className="size-4" />
+                          {t("workspaces.createNewWorkspace")}
+                        </Button>
+                      )}
+                    </div>
+                  </LandingEmpty>
+                ))}
+            </>
+          ),
+        }}
+        skills={{
+          heading: <ChatLandingSkillsHeading />,
+          rows: (
+            <ChatLandingSkillRows
+              onSelect={selectPrompt}
+              suggestions={suggestedSkills}
+            />
+          ),
+        }}
+        recentChats={{
+          heading: <ChatLandingRecentChatsHeading />,
+          rows: (
+            <>
+              <LandingQueryFeedback view={groupedThreadPagesView} />
+              {(groupedThreadPagesView.type === "items" ||
+                groupedThreadPagesView.type === "empty") &&
+                (recentChats.length > 0 ? (
+                  recentChats.map((chat) =>
+                    chat.scope === "workspace" ? (
+                      <Link
+                        className={cn(
+                          LANDING_ROW_CLASS,
+                          "flex items-center gap-3",
+                        )}
+                        key={chat.id}
+                        onClick={openDecisionChatOnClick(chat)}
+                        params={{
+                          workspaceId: chat.workspaceId,
+                          threadId: chat.id,
+                        }}
+                        to="/chat/workspaces/$workspaceId/$threadId"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <LandingItemText
+                            meta={
+                              <>
+                                <ChatThreadOriginPrefix origin={chat.origin} />
+                                <span
+                                  aria-hidden="true"
+                                  // Centred on the cap height, not the x-height:
+                                  // `align-middle` reads low beside capitals.
+                                  className="me-1.5 inline-block size-1.5 rounded-full align-[0.1em]"
+                                  style={{
+                                    backgroundColor: resolveMatterColor(
+                                      chat.workspaceId,
+                                      storedMatterColor(chat.workspaceId),
+                                    ),
+                                  }}
+                                />
+                                <BidiText>{chat.workspaceName}</BidiText>
+                                {" · "}
+                                <ChatDecisionMetaPrefix chat={chat} />
+                                {formatRelativeTime(chat.updatedAt)}
+                              </>
+                            }
+                            title={
+                              isPlaceholderThreadTitle(chat.title)
+                                ? t("chat.newChat")
+                                : chat.title
+                            }
+                          />
+                        </span>
+                        <ChatFileStack attachedFiles={chat.context} />
+                      </Link>
+                    ) : (
+                      <Link
+                        className={cn(
+                          LANDING_ROW_CLASS,
+                          "flex items-center gap-3",
+                        )}
+                        key={chat.id}
+                        onClick={openDecisionChatOnClick(chat)}
+                        params={{ threadId: chat.id }}
+                        to="/chat/$threadId"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <LandingItemText
+                            meta={
+                              <>
+                                <ChatThreadOriginPrefix origin={chat.origin} />
+                                <ChatDecisionMetaPrefix chat={chat} />
+                                {formatRelativeTime(chat.updatedAt)}
+                              </>
+                            }
+                            title={
+                              isPlaceholderThreadTitle(chat.title)
+                                ? t("chat.newChat")
+                                : chat.title
+                            }
+                          />
+                        </span>
+                        <ChatFileStack attachedFiles={chat.context} />
+                      </Link>
+                    ),
+                  )
+                ) : (
+                  <LandingEmpty>
+                    <div className="flex flex-col items-start gap-2.5">
+                      {t("chat.landing.noRecentChats")}
                       <Button
-                        onClick={(event) =>
-                          openCreateMatter({ opener: event.currentTarget })
-                        }
+                        onClick={() => focusThread(threadRef)}
                         size="sm"
                         variant="outline"
                       >
-                        <PlusIcon className="size-4" />
-                        {t("workspaces.createNewWorkspace")}
+                        <NewChatIcon className="size-4" />
+                        {t("chat.newChat")}
                       </Button>
-                    )}
-                  </div>
-                </LandingEmpty>
-              ))}
-          </>
-        ),
-      }}
-      skills={{
-        heading: <ChatLandingSkillsHeading />,
-        rows: (
-          <ChatLandingSkillRows
-            onSelect={selectPrompt}
-            suggestions={suggestedSkills}
-          />
-        ),
-      }}
-      recentChats={{
-        heading: <ChatLandingRecentChatsHeading />,
-        rows: (
-          <>
-            <LandingQueryFeedback view={groupedThreadPagesView} />
-            {(groupedThreadPagesView.type === "items" ||
-              groupedThreadPagesView.type === "empty") &&
-              (recentChats.length > 0 ? (
-                recentChats.map((chat) =>
-                  chat.scope === "workspace" ? (
-                    <Link
-                      className={cn(
-                        LANDING_ROW_CLASS,
-                        "flex items-center gap-3",
-                      )}
-                      key={chat.id}
-                      onClick={openDecisionChatOnClick(chat)}
-                      params={{
-                        workspaceId: chat.workspaceId,
-                        threadId: chat.id,
-                      }}
-                      to="/chat/workspaces/$workspaceId/$threadId"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <LandingItemText
-                          meta={
-                            <>
-                              <ChatThreadOriginPrefix origin={chat.origin} />
-                              <span
-                                aria-hidden="true"
-                                // Centred on the cap height, not the x-height:
-                                // `align-middle` reads low beside capitals.
-                                className="me-1.5 inline-block size-1.5 rounded-full align-[0.1em]"
-                                style={{
-                                  backgroundColor: resolveMatterColor(
-                                    chat.workspaceId,
-                                    storedMatterColor(chat.workspaceId),
-                                  ),
-                                }}
-                              />
-                              <BidiText>{chat.workspaceName}</BidiText>
-                              {" · "}
-                              <ChatDecisionMetaPrefix chat={chat} />
-                              {formatRelativeTime(chat.updatedAt)}
-                            </>
-                          }
-                          title={
-                            isPlaceholderThreadTitle(chat.title)
-                              ? t("chat.newChat")
-                              : chat.title
-                          }
-                        />
-                      </span>
-                      <ChatFileStack attachedFiles={chat.context} />
-                    </Link>
-                  ) : (
-                    <Link
-                      className={cn(
-                        LANDING_ROW_CLASS,
-                        "flex items-center gap-3",
-                      )}
-                      key={chat.id}
-                      onClick={openDecisionChatOnClick(chat)}
-                      params={{ threadId: chat.id }}
-                      to="/chat/$threadId"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <LandingItemText
-                          meta={
-                            <>
-                              <ChatThreadOriginPrefix origin={chat.origin} />
-                              <ChatDecisionMetaPrefix chat={chat} />
-                              {formatRelativeTime(chat.updatedAt)}
-                            </>
-                          }
-                          title={
-                            isPlaceholderThreadTitle(chat.title)
-                              ? t("chat.newChat")
-                              : chat.title
-                          }
-                        />
-                      </span>
-                      <ChatFileStack attachedFiles={chat.context} />
-                    </Link>
-                  ),
-                )
-              ) : (
-                <LandingEmpty>
-                  <div className="flex flex-col items-start gap-2.5">
-                    {t("chat.landing.noRecentChats")}
-                    <Button
-                      onClick={() => focusThread(threadRef)}
-                      size="sm"
-                      variant="outline"
-                    >
-                      <NewChatIcon className="size-4" />
-                      {t("chat.newChat")}
-                    </Button>
-                  </div>
-                </LandingEmpty>
-              ))}
-          </>
-        ),
-      }}
-    />
+                    </div>
+                  </LandingEmpty>
+                ))}
+            </>
+          ),
+        }}
+      />
+    </>
   );
 }
 

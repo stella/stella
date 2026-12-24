@@ -3,6 +3,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import {
   AI_PROVIDER_CONFIGURATION,
   AI_UNAVAILABLE_REASON,
@@ -25,6 +26,7 @@ let configStatus = 200;
 let availabilityStatus = 200;
 let availabilityHold: Promise<void> | null = null;
 let instanceProvisioned = false;
+let computer: OrganizationAIAvailability["computer"] = { status: "none" };
 let unavailableReason: NonNullable<
   OrganizationAIAvailability["unavailableReason"]
 > = "provider_not_configured";
@@ -82,7 +84,11 @@ globalThis.fetch = Object.assign(
         });
       }
       return Response.json(
-        aiUnavailableResponse({ providerConfiguration, unavailableReason }),
+        aiUnavailableResponse({
+          computer,
+          providerConfiguration,
+          unavailableReason,
+        }),
       );
     }
     if (
@@ -168,12 +174,15 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const {
-  AIAvailabilityProvider,
-  AIUnavailableDialogTrigger,
-  RequireAIKey,
-  useAIKeyGate,
-} = await import("./require-ai-key");
+const { AIAvailabilityProvider, useAIKeyGate } =
+  await import("./require-ai-key");
+const { CHAT_PINNED_TO_CLOUD, ChatSendGateNotice, useChatSendGate } =
+  await import("./chat/chat-send-gate");
+
+/** The notice above a chat whose turns need a cloud model. */
+const CloudChatNotice = () => (
+  <ChatSendGateNotice sendGate={useChatSendGate(CHAT_PINNED_TO_CLOUD)} />
+);
 
 afterEach(() => {
   cleanup();
@@ -182,6 +191,7 @@ afterEach(() => {
   availabilityHold = null;
   instanceProvisioned = false;
   unavailableReason = "provider_not_configured";
+  computer = { status: "none" };
   aiConfigRequests = 0;
   orgConfigured = false;
   submissions.length = 0;
@@ -231,7 +241,7 @@ test.each([
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <FormattingProvider locale="en" timeZone="UTC">
               <AIAvailabilityProvider>
-                <AIUnavailableDialogTrigger />
+                <CloudChatNotice />
               </AIAvailabilityProvider>
             </FormattingProvider>
           </IntlProvider>
@@ -322,7 +332,7 @@ test.each([
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <FormattingProvider locale="en" timeZone="UTC">
               <AIAvailabilityProvider>
-                <AIUnavailableDialogTrigger />
+                <CloudChatNotice />
               </AIAvailabilityProvider>
             </FormattingProvider>
           </IntlProvider>
@@ -461,13 +471,12 @@ const AIProviderSettingsBoundary = ({ children }: PropsWithChildren) => (
 );
 
 const surfaceBoundaries = {
-  panel: ({ children }: PropsWithChildren) => (
+  chat: ({ children }: PropsWithChildren) => (
     <>
-      <AIUnavailableDialogTrigger />
+      <CloudChatNotice />
       {children}
     </>
   ),
-  page: RequireAIKey,
   settings: AIProviderSettingsBoundary,
 };
 
@@ -519,7 +528,7 @@ test("automatic template suggestions follow availability through setup and revoc
     <output>{useTemplateFieldSuggestions() ? "enabled" : "manual"}</output>
   );
   const { queryClient, gates } = renderSurface(
-    surfaceBoundaries.panel,
+    surfaceBoundaries.chat,
     <Probe />,
   );
   await waitFor(() =>
@@ -562,7 +571,7 @@ test.each([
       suggestions.set("template", useTemplateFieldSuggestions());
       return null;
     };
-    const { queryClient } = renderSurface(surfaceBoundaries.panel, <Probe />);
+    const { queryClient } = renderSurface(surfaceBoundaries.chat, <Probe />);
     fireEvent.click(
       await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
     );
@@ -607,7 +616,7 @@ test.each([
   },
 );
 
-// These are the production admission boundaries mounted by the three surfaces;
+// These are the production admission boundaries mounted by the two surfaces;
 // send remains independently authorized by the API.
 const roleSurfaceCases = Object.keys(roles).flatMap((role) =>
   Object.entries(surfaceBoundaries).map(([surface, Boundary]) => ({
@@ -667,7 +676,7 @@ test.each(missingCredentialsCases)(
   "missing credentials tell a member with $capability configuration what they can do",
   async ({ capability, message, actions }) => {
     providerConfiguration = capability;
-    const { queryClient } = renderSurface(surfaceBoundaries.panel);
+    const { queryClient } = renderSurface(surfaceBoundaries.chat);
 
     const status = await screen.findByRole("status");
     expect(within(status).getByText(message)).toBeDefined();
@@ -738,7 +747,7 @@ test.each(unavailableSurfaceCases)(
 
 test("a failed availability refresh cannot reuse a cached successful provider read", async () => {
   instanceProvisioned = true;
-  const { queryClient, gates } = renderSurface(RequireAIKey);
+  const { queryClient, gates } = renderSurface(surfaceBoundaries.chat);
   expect(
     await screen.findByRole("button", { name: messages.common.cancel }),
   ).toBeDefined();
@@ -864,6 +873,14 @@ test("settings admission keeps unsaved edits through a failed refresh", async ()
   queryClient.clear();
 });
 
+const CODEX_TARGET: ChatLocalRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
+
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { ChatEditorProvider, useChatEditor, CHAT_SEND_SENT, CHAT_SEND_KEPT } =
@@ -877,47 +894,71 @@ const canaryThread = {
   threadId: toChatThreadId("availability-composer"),
 } as const;
 
+/** Where the composer's next turn runs. */
+const TURN_TARGETS = {
+  cloud: CHAT_PINNED_TO_CLOUD,
+  computer: {
+    models: { state: "ready" },
+    runTarget: CODEX_TARGET,
+    getRunTarget: () => CODEX_TARGET,
+  },
+  /** The chat's stored choice is not read yet. */
+  notRead: { ...CHAT_PINNED_TO_CLOUD, models: { state: "loading" } },
+} as const;
+
 type CanaryComposerProps = {
+  target: keyof typeof TURN_TARGETS;
   controllers: Map<"editor", ReturnType<typeof useChatEditor>>;
   sends: string[];
 };
 
-const CanaryComposer = ({ controllers, sends }: CanaryComposerProps) => {
+const CanaryComposer = ({
+  target,
+  controllers,
+  sends,
+}: CanaryComposerProps) => {
   const controller = useChatEditor({ threadRef: canaryThread });
   controllers.set("editor", controller);
-  const { availability, ensureAIAvailable } = useAIKeyGate();
+  const sendGate = useChatSendGate(TURN_TARGETS[target]);
   return (
-    <LandingLayout
-      hero={
-        <ChatInputSurface
-          controller={controller}
-          models={null}
-          sendDisabled={availability !== "available"}
-          variant="large"
-          reservedCommands={{ hasPersistedThread: false }}
-          onSubmit={async (draft) => {
-            if (!(await ensureAIAvailable())) {
-              return CHAT_SEND_KEPT;
-            }
-            sends.push(draft.html);
-            return CHAT_SEND_SENT;
-          }}
-        />
-      }
-    >
-      {null}
-    </LandingLayout>
+    <>
+      <ChatSendGateNotice sendGate={sendGate} />
+      <LandingLayout
+        hero={
+          <ChatInputSurface
+            controller={controller}
+            models={null}
+            sendGate={sendGate}
+            variant="large"
+            reservedCommands={{ hasPersistedThread: false }}
+            onSubmit={async (draft) => {
+              if (!(await sendGate.ensureAvailable())) {
+                return CHAT_SEND_KEPT;
+              }
+              sends.push(draft.html);
+              return CHAT_SEND_SENT;
+            }}
+          />
+        }
+      >
+        {null}
+      </LandingLayout>
+    </>
   );
 };
 
-const renderCanaryComposer = () => {
+const renderCanaryComposer = (target: keyof typeof TURN_TARGETS = "cloud") => {
   const controllers = new Map<"editor", ReturnType<typeof useChatEditor>>();
   const sends: string[] = [];
   const surface = renderSurface(
-    RequireAIKey,
+    ({ children }) => <div>{children}</div>,
     <ChatThreadTestRouter>
       <ChatEditorProvider>
-        <CanaryComposer controllers={controllers} sends={sends} />
+        <CanaryComposer
+          controllers={controllers}
+          sends={sends}
+          target={target}
+        />
       </ChatEditorProvider>
     </ChatThreadTestRouter>,
   );
@@ -1031,4 +1072,81 @@ test("the real chat textbox mounts during a pending availability read", async ()
     textbox,
   );
   queryClient.clear();
+});
+
+/** Type a prompt; the Send button it leaves. */
+const writePrompt = async ({
+  controllers,
+}: Pick<ReturnType<typeof renderCanaryComposer>, "controllers">) => {
+  await screen.findByRole("textbox", { name: messages.chat.placeholder });
+  await act(async () => {
+    controllers
+      .get("editor")
+      ?.setContent(composerText("Which clauses need revision?"));
+  });
+  return screen.getByRole("button", { name: messages.chat.sendPrompt });
+};
+
+test.each(composerAvailabilityCases)(
+  "a chat on the member's computer sends whatever the cloud answers: %j",
+  async (state) => {
+    if (state.type === "readFailed") {
+      availabilityStatus = state.status;
+    } else if (state.type === "unavailable") {
+      unavailableReason = state.reason;
+    }
+    const composer = renderCanaryComposer("computer");
+    const send = await writePrompt(composer);
+    await settle();
+    expect(isDisabledControl(send)).toBe(false);
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(send);
+    await waitFor(() => {
+      expect(composer.sends.length).toBe(1);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    composer.queryClient.clear();
+  },
+);
+
+test("a chat on the member's computer does not wait for the cloud's answer", async () => {
+  const admission = Promise.withResolvers<undefined>();
+  availabilityHold = admission.promise;
+  const composer = renderCanaryComposer("computer");
+  const send = await writePrompt(composer);
+  expect(isDisabledControl(send)).toBe(false);
+  fireEvent.click(send);
+  await waitFor(() => {
+    expect(composer.sends.length).toBe(1);
+  });
+  admission.resolve(undefined);
+  composer.queryClient.clear();
+});
+
+test("a chat whose place is not read yet asks for no cloud model", async () => {
+  const composer = renderCanaryComposer("notRead");
+  await writePrompt(composer);
+  await settle();
+  const send = screen.getByRole("button", {
+    name: messages.chat.sendPrompt,
+    description: messages.common.loading,
+  });
+  expect(isDisabledControl(send)).toBe(true);
+  expect(screen.queryByText(messages.ai.keyRequired.description)).toBeNull();
+  composer.queryClient.clear();
+});
+
+test("a member who may start no AI work is told so on their computer too", async () => {
+  unavailableReason = "member_assignment_required";
+  computer = { status: "not_permitted" };
+  const composer = renderCanaryComposer("computer");
+  const send = await writePrompt(composer);
+  await waitFor(() => {
+    expect(isDisabledControl(send)).toBe(true);
+  });
+  expect(await screen.findByRole("status")).toBeDefined();
+  fireEvent.click(send);
+  await settle();
+  expect(composer.sends).toEqual([]);
+  composer.queryClient.clear();
 });

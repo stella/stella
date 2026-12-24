@@ -63,6 +63,10 @@ import {
   CHAT_READING_COLUMN_CLASS_NAME,
   CHAT_THREAD_CONVERSATION_CLASS,
 } from "@/components/chat/chat-reading-column";
+import {
+  ChatSendGateNotice,
+  useChatSendGate,
+} from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { getUserMessageHistory } from "@/components/chat/chat-ui-tools";
 import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-turn.logic";
@@ -75,7 +79,6 @@ import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-t
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
 import { RenderStormRegion } from "@/components/render-storm-canary";
-import { useAIKeyGate } from "@/components/require-ai-key";
 import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
@@ -233,7 +236,6 @@ export const ChatThreadPage = ({
   const t = useTranslations();
   const saveDraftedSkill = useSaveDraftedSkill();
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
-  const { availability, ensureAIAvailable } = useAIKeyGate();
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
   const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
@@ -319,6 +321,7 @@ export const ChatThreadPage = ({
     }),
   );
   const { getRunTarget } = composerModels;
+  const sendGate = useChatSendGate(composerModels);
   const chatThreadContext = {
     allowMissingThread: true,
     getUserContext,
@@ -433,7 +436,7 @@ export const ChatThreadPage = ({
   ]);
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
-    ensureAIAvailable,
+    sendGate,
     holdQueueForMessageEdit,
     messages,
     startUserMessageEdit,
@@ -567,7 +570,7 @@ export const ChatThreadPage = ({
   };
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
-      ensureAIAvailable,
+      sendGate,
       awaitPendingSelection: composerModels.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });
@@ -706,7 +709,7 @@ export const ChatThreadPage = ({
         if (newThreadMessage === undefined) {
           return CHAT_SEND_SENT;
         }
-        if (!(await ensureAIAvailable())) {
+        if (!(await sendGate.ensureAvailable())) {
           return CHAT_SEND_KEPT;
         }
         if (Result.isError(await composerModels.awaitPendingSelection())) {
@@ -755,7 +758,7 @@ export const ChatThreadPage = ({
         }
         return CHAT_SEND_SENT;
       }
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       // A model just picked in the (+) menu may still be
@@ -805,6 +808,7 @@ export const ChatThreadPage = ({
 
   return (
     <RenderStormRegion name="chat-thread-page">
+      <ChatSendGateNotice sendGate={sendGate} />
       <ChatMattersContext value={{ createDocumentMattersView }}>
         {shouldSeedWebSearch && (
           <WebSearchSeedLifecycle
@@ -945,7 +949,7 @@ export const ChatThreadPage = ({
                                     composerModels.openDesktopForSend(
                                       destination.intent,
                                     );
-                                    if (!(await ensureAIAvailable())) {
+                                    if (!(await sendGate.ensureAvailable())) {
                                       return CHAT_SEND_KEPT;
                                     }
                                     const message =
@@ -1089,7 +1093,7 @@ export const ChatThreadPage = ({
                   ))}
                   {writerOnly(
                     <ChatInputSurface
-                      sendDisabled={availability !== "available"}
+                      sendGate={sendGate}
                       anonymized={anonymized}
                       autoFocus
                       context={{ activeOrganizationId, threadRef }}

@@ -37,6 +37,7 @@ import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { containsCredentialCandidate } from "@/components/chat-secret-candidate.logic";
 import { AttachmentChip } from "@/components/chat/attachment-chip";
 import { ChatThumbnailCard } from "@/components/chat/chat-image-attachment";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import {
   createUserMessageEditDraft,
@@ -125,7 +126,7 @@ export type UserMessageEditActions = {
  */
 export const useUserMessageEditActions = ({
   editUserMessage,
-  ensureAIAvailable,
+  sendGate,
   holdQueueForMessageEdit,
   messages,
   startUserMessageEdit,
@@ -136,7 +137,7 @@ export const useUserMessageEditActions = ({
     edit: UserMessageEdit,
     sessionId: string,
   ) => Promise<UserMessageEditOutcome>;
-  ensureAIAvailable: () => Promise<boolean>;
+  sendGate: ChatSendGate;
   holdQueueForMessageEdit: UserMessageEditActions["holdQueue"];
   messages: readonly Pick<PersistedChatMessage, "id">[];
   startUserMessageEdit: UserMessageEditActions["onStart"];
@@ -195,7 +196,7 @@ export const useUserMessageEditActions = ({
       edit: UserMessageEdit,
       session: UserMessageEditSession,
     ): Promise<UserMessageEditOutcome> => {
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return { type: "ai-unavailable" };
       }
       // While the request is out the page shows a rewound thread; once the
