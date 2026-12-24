@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import {
   AI_FAILURE_CODES,
   type AIErrorKind,
@@ -217,7 +219,20 @@ export const refusedByComputer = (
         }),
         "access_denied",
       );
-    default: {
+    case "policy_unreadable":
+    case "computers_unreadable":
+    case "not_connected":
+    case "busy":
+    case "needs_login":
+    case "limited":
+    case "harness_unavailable":
+    case "went_away":
+    case "not_reached":
+    case "lost":
+    case "failed":
+    case "too_large":
+    case "timed_out":
+    case "invalid_answer": {
       const { kind, message, status } = COMPUTER_ANSWERS[gap.type];
       return classifyFailure(
         new ActionUnavailableError(gap, {
@@ -229,5 +244,8 @@ export const refusedByComputer = (
         PROVIDER_CALL_FAILURE_REASON[kind],
       );
     }
+    default:
+      gap satisfies never;
+      return panic("Unknown gap of a member's computer");
   }
 };
