@@ -957,6 +957,12 @@
   "session": {
     "expired": "Session expired",
     "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
+    "otherOrganization": {
+      "switchBack": "Switch back",
+      "title": "Another organization is now open in this browser",
+      "unsaved": "Your change was not saved. What you typed stays on this page.",
+      "unsavedUntilSwitchBack": "Your change was not saved. What you typed stays on this page. To save it, switch back to {organization} and save again."
+    },
     "rateLimitExceeded": "Too many attempts. Please try again later.",
     "reauthenticationRequired": "Sign in again to continue with this action.",
     "signIn": "Sign in",

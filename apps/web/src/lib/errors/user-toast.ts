@@ -29,6 +29,7 @@ import {
 } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { GENERIC_FAILURE_TEXT_KEYS } from "@/lib/errors/generic-failure-texts";
+import { notifyPageHeld } from "@/lib/errors/page-held";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
@@ -228,6 +229,14 @@ const connectionFailureText = ({
     : { description: ownDescription ?? connectionFailure, title: fallback };
 };
 
+/** Whether a notice about the session says what to do, in place of the error. */
+const notifyAboutSession = (error: unknown): boolean =>
+  notifyStepUp(error) ||
+  notifySsoSignInRequired(error) ||
+  notifyTwoFactorSetupRequired(error) ||
+  notifySessionExpired(error) ||
+  notifyPageHeld(error);
+
 export const notifyUserError = <Cause>(
   error: Cause & NamedCause<Cause>,
   fallback: string,
@@ -255,14 +264,9 @@ export const notifyUserError = <Cause>(
     }
     return false;
   }
-  // A sign-in notice replaces the caller's progress toast, so none is left
-  // waiting on work that stopped.
-  if (
-    notifyStepUp(error) ||
-    notifySsoSignInRequired(error) ||
-    notifyTwoFactorSetupRequired(error) ||
-    notifySessionExpired(error)
-  ) {
+  // A notice about the session replaces the caller's progress toast, so none is
+  // left waiting on work that stopped.
+  if (notifyAboutSession(error)) {
     if (toastId !== undefined) {
       stellaToast.close(toastId);
     }

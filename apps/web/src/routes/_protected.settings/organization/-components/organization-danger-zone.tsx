@@ -25,6 +25,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
+import { notifyPageHeld } from "@/lib/errors/page-held";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
@@ -210,7 +211,11 @@ export const OrganizationDangerZone = ({
               handlerId: "OrganizationDangerZone.refused:failure",
             },
           });
-          setOutcome({ status: "refused", code: result.error.code });
+          setOutcome(
+            notifyPageHeld(result.error.cause)
+              ? { status: "active" }
+              : { status: "refused", code: result.error.code },
+          );
           if (action === "leave") {
             setLeaveOpen(false);
           }

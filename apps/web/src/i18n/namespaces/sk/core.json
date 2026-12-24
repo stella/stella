@@ -957,6 +957,12 @@
   "session": {
     "expired": "Vaše prihlásenie vypršalo",
     "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
+    "otherOrganization": {
+      "switchBack": "Prepnúť späť",
+      "title": "V tomto prehliadači je teraz otvorená iná organizácia",
+      "unsaved": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke.",
+      "unsavedUntilSwitchBack": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke. Ak to chcete uložiť, prepnite späť na organizáciu {organization} a uložte to znova."
+    },
     "rateLimitExceeded": "Príliš veľa pokusov. Skúste to znova neskôr.",
     "reauthenticationRequired": "Ak chcete pokračovať v tejto akcii, prihláste sa znova.",
     "signIn": "Prihlásiť sa",

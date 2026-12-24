@@ -957,6 +957,12 @@
   "session": {
     "expired": "Sessione scaduta",
     "expiredDescription": "Accedi da una nuova scheda. Ciò che hai digitato resta in questa pagina.",
+    "otherOrganization": {
+      "switchBack": "Torna all’organizzazione",
+      "title": "Ora in questo browser è aperta un’altra organizzazione",
+      "unsaved": "La modifica non è stata salvata. Ciò che hai digitato resta in questa pagina.",
+      "unsavedUntilSwitchBack": "La modifica non è stata salvata. Ciò che hai digitato resta in questa pagina. Per salvarlo, torna all’organizzazione {organization} e salva di nuovo."
+    },
     "rateLimitExceeded": "Troppi tentativi. Riprova più tardi.",
     "reauthenticationRequired": "Accedi di nuovo per continuare con questa azione.",
     "signIn": "Accedi",

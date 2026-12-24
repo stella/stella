@@ -957,6 +957,12 @@
   "session": {
     "expired": "Jūsų sesija baigėsi",
     "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
+    "otherOrganization": {
+      "switchBack": "Persijungti atgal",
+      "title": "Šioje naršyklėje dabar atidaryta kita organizacija",
+      "unsaved": "Jūsų pakeitimas neišsaugotas. Tai, ką įvedėte, lieka šiame puslapyje.",
+      "unsavedUntilSwitchBack": "Jūsų pakeitimas neišsaugotas. Tai, ką įvedėte, lieka šiame puslapyje. Norėdami tai išsaugoti, persijunkite atgal į organizaciją {organization} ir išsaugokite dar kartą."
+    },
     "rateLimitExceeded": "Per daug bandymų. Bandykite dar kartą vėliau.",
     "reauthenticationRequired": "Norėdami tęsti šį veiksmą, prisijunkite iš naujo.",
     "signIn": "Prisijungti",

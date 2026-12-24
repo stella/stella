@@ -30,6 +30,7 @@ import {
 } from "@/lib/analytics/route-error-lifecycle";
 import { createRouteNavigationTiming } from "@/lib/analytics/route-navigation-timing";
 import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
+import { installPageHeldNotice } from "@/lib/errors/page-held-install";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
 import { createAppQueryClient } from "@/lib/react-query";
@@ -67,6 +68,7 @@ export function getRouter() {
   if (typeof window !== "undefined") {
     installSessionExpiredNotice(queryClient);
     installPageHold(queryClient, { isAuthFlowPage });
+    installPageHeldNotice(queryClient);
     installUserScopedStorage(queryClient);
     installSessionChangeListener(queryClient, {
       listen: listenForSessionChange,

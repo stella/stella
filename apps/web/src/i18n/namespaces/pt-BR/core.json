@@ -957,6 +957,12 @@
   "session": {
     "expired": "Sua sessão expirou",
     "expiredDescription": "Entre em uma nova aba. O que você digitou continua nesta página.",
+    "otherOrganization": {
+      "switchBack": "Voltar para a organização",
+      "title": "Outra organização está aberta agora neste navegador",
+      "unsaved": "Sua alteração não foi salva. O que você digitou continua nesta página.",
+      "unsavedUntilSwitchBack": "Sua alteração não foi salva. O que você digitou continua nesta página. Para salvar, volte para a organização {organization} e salve novamente."
+    },
     "rateLimitExceeded": "Muitas tentativas. Por favor, tente novamente mais tarde.",
     "reauthenticationRequired": "Entre novamente para continuar com esta ação.",
     "signIn": "Faça login",

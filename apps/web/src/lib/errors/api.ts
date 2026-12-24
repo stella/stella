@@ -914,6 +914,10 @@ const isAuthRefusal = ({ code, status }: AuthRefusalCandidate): boolean =>
 export const isSessionRefusal = (candidate: AuthRefusalCandidate): boolean =>
   candidate.status === 401 && isAuthRefusal(candidate);
 
+/** The page shows another member than the browser's session has open. */
+export const isPageRefusal = ({ code }: Pick<APIError, "code">): boolean =>
+  code === PAGE_MEMBER_CHANGED_CODE;
+
 /**
  * Codes the auth server sets when it turns down a code the person typed. Each
  * form that asks for one says so in place and lets them try again.

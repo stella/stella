@@ -957,6 +957,12 @@
   "session": {
     "expired": "Votre session a expiré",
     "expiredDescription": "Reconnectez-vous dans un nouvel onglet. Votre saisie reste sur cette page.",
+    "otherOrganization": {
+      "switchBack": "Revenir à l’organisation",
+      "title": "Une autre organisation est maintenant ouverte dans ce navigateur",
+      "unsaved": "Votre modification n’a pas été enregistrée. Votre saisie reste sur cette page.",
+      "unsavedUntilSwitchBack": "Votre modification n’a pas été enregistrée. Votre saisie reste sur cette page. Pour l’enregistrer, revenez à l’organisation {organization}, puis enregistrez de nouveau."
+    },
     "rateLimitExceeded": "Trop de tentatives. Veuillez réessayer plus tard.",
     "reauthenticationRequired": "Reconnectez-vous pour poursuivre cette action.",
     "signIn": "Se connecter",

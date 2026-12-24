@@ -957,6 +957,12 @@
   "session": {
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
+    "otherOrganization": {
+      "switchBack": "Pārslēgties atpakaļ",
+      "title": "Šajā pārlūkā tagad ir atvērta cita organizācija",
+      "unsaved": "Jūsu izmaiņas netika saglabātas. Ievadītais paliek šajā lapā.",
+      "unsavedUntilSwitchBack": "Jūsu izmaiņas netika saglabātas. Ievadītais paliek šajā lapā. Lai to saglabātu, pārslēdzieties atpakaļ uz organizāciju {organization} un saglabājiet vēlreiz."
+    },
     "rateLimitExceeded": "Pārāk daudz mēģinājumu. Lūdzu, mēģiniet vēlāk.",
     "reauthenticationRequired": "Lai turpinātu šo darbību, pierakstieties vēlreiz.",
     "signIn": "Pieslēgties",

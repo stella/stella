@@ -957,6 +957,12 @@
   "session": {
     "expired": "Ihre Sitzung ist abgelaufen",
     "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+    "otherOrganization": {
+      "switchBack": "Zurückwechseln",
+      "title": "In diesem Browser ist jetzt eine andere Organisation geöffnet",
+      "unsaved": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+      "unsavedUntilSwitchBack": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten. Um sie zu speichern, wechseln Sie zurück zur Organisation {organization} und speichern Sie erneut."
+    },
     "rateLimitExceeded": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",
     "reauthenticationRequired": "Melden Sie sich erneut an, um diese Aktion fortzusetzen.",
     "signIn": "Anmelden",

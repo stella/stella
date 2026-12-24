@@ -18,6 +18,8 @@ const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { endPageHeldNotice, showPageHeldNotice } =
+  await import("@/lib/errors/page-held");
 const { OrganizationDangerZone } = await import("./organization-danger-zone");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -298,6 +300,26 @@ test.each([
     expect(completed()).toBe(0);
   },
 );
+
+test("a held page leaves the refusal to its notice", async () => {
+  const requests = refuse(PAGE_MEMBER_CHANGED_CODE, "Refused");
+  const completed = mount();
+  await screen.findByRole("button", {
+    name: messages.admin.leaveOrganization,
+  });
+  showPageHeldNotice({ organizationName: "Novak Legal", switchBack: null });
+  await confirmLeaving();
+  await waitFor(() => {
+    expect(requests).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog") === null).toBe(true);
+  });
+  expect(toastTitles()).toEqual([messages.session.otherOrganization.title]);
+  expect(
+    screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
+  ).toBeNull();
+  expect(completed()).toBe(0);
+  endPageHeldNotice();
+});
 
 test("renewing-subscription deletion stays open and offers plan and usage recovery", async () => {
   const explanation =
