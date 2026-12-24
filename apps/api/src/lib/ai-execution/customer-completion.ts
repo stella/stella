@@ -37,6 +37,7 @@ import {
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
+import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -77,6 +78,8 @@ const COMPUTER_ONLY_ANSWER_MS = 55_000;
 
 const MIN_DESKTOP_REMAINING_MS = 2000;
 const CANCEL_BUDGET_MS = 250;
+/** The most a caller waits for its cancelled run to end on the computer. */
+const STOP_BUDGET_MS = 1000;
 const DESKTOP_DEADLINE_LABEL = "Desktop completion";
 
 /** Between reads of a run when no ring arrives (a missed ring, another task). */
@@ -227,6 +230,8 @@ type RunAnswerOptions = {
   outputSchema: Readonly<Record<string, unknown>> | null;
   signal: AbortSignal;
   desktopDeadline: number;
+  /** How long a run stopped early has to end. */
+  stopMs: number;
 };
 
 type RunView = NonNullable<
@@ -236,6 +241,9 @@ type RunView = NonNullable<
     ? TRun
     : never
 >;
+
+const isOpenRun = ({ state }: RunView) =>
+  DESKTOP_RUNNER_OPEN_RUN_STATES.some((open) => open === state);
 
 /** Why a finished or refused run gave no answer; null while it may still. */
 const endedGap = (run: RunView): ComputerGap | null => {
@@ -396,7 +404,10 @@ const withResetTime = async (
  * Start one completion on the chosen computer and wait for its answer: the
  * run's bell wakes the wait on whichever API task stored its messages. A run
  * that is not answered by the desktop deadline is cancelled, and so is one whose
- * admission is cancelled, which rejects with `CompletionCancelledError`.
+ * admission is cancelled, which rejects with `CompletionCancelledError`. Either
+ * way it returns once the run ended or had its short time to: until then the
+ * run holds one of the member's places, and would work beside whatever the
+ * caller asks next.
  */
 const runOnDesktop = async ({
   deps,
@@ -408,6 +419,7 @@ const runOnDesktop = async ({
   outputSchema,
   signal,
   desktopDeadline,
+  stopMs,
 }: RunAnswerOptions): Promise<DesktopAnswer> => {
   if (signal.aborted) {
     throw new CompletionCancelledError();
@@ -446,7 +458,10 @@ const runOnDesktop = async ({
       return panic("Unknown completion run start outcome");
   }
   const { runId } = outcome;
+  const listener = deps.runBell.listen(runId);
   const cancel = async () => {
+    const settleBy = deps.now() + stopMs;
+    const settling = AbortSignal.timeout(stopMs);
     const cancelled = await Result.tryPromise({
       try: async () =>
         await withTimeout(
@@ -460,7 +475,10 @@ const runOnDesktop = async ({
               ? await deps.control.cancelRun({ owner, runId })
               : first;
           },
-          { label: "Cancel desktop completion", timeoutMs: CANCEL_BUDGET_MS },
+          {
+            label: "Cancel desktop completion",
+            timeoutMs: Math.min(CANCEL_BUDGET_MS, stopMs),
+          },
         ),
       catch: (error: unknown) => error,
     });
@@ -470,12 +488,28 @@ const runOnDesktop = async ({
         sink: CANCEL_FAILED_SINK,
         ctx: { runId },
       });
+      return;
+    }
+    // The computer reports the end. One that is away gets the cancel when it
+    // is back, past any bound.
+    for (;;) {
+      const read = await deps.control.readRun({ owner, runId });
+      if (read.isErr() || read.value === null || !isOpenRun(read.value)) {
+        return;
+      }
+      const remaining = settleBy - deps.now();
+      if (remaining <= 0) {
+        return;
+      }
+      await listener.wait({
+        timeoutMs: Math.min(deps.pollMs, remaining),
+        signal: settling,
+      });
     }
   };
   // Read each time: the admission can be cancelled while the run is awaited,
   // which the check before the start cannot narrow away.
   const aborted = () => signal.aborted;
-  const listener = deps.runBell.listen(runId);
   try {
     for (;;) {
       if (aborted()) {
@@ -597,6 +631,10 @@ const completionBudget = (
       : (deadlineMs ?? COMPUTER_ONLY_ANSWER_MS));
   return {
     desktopDeadline,
+    // What the stop takes, a cloud that answers next has less.
+    stopMs: cloudAnswers
+      ? Math.min(STOP_BUDGET_MS, Math.floor((deadlineMs ?? Infinity) / 8))
+      : STOP_BUDGET_MS,
     canStartDesktop: () =>
       !cloudAnswers || wholeDeadline - deps.now() >= MIN_DESKTOP_REMAINING_MS,
     cloudDeadline: () => {
@@ -999,6 +1037,8 @@ const runOnDesktopWithRecord = async ({
   if (timeoutMs <= 0 || !budget.canStartDesktop()) {
     return gapAnswer({ type: "timed_out" });
   }
+  // The run stops itself at the desktop deadline. The bound past it is for a
+  // store that does not answer.
   const answered = await withTimeout(
     async (signal) =>
       await runOnDesktop({
@@ -1015,8 +1055,9 @@ const runOnDesktopWithRecord = async ({
           ...(options.abortSignal === undefined ? [] : [options.abortSignal]),
         ]),
         desktopDeadline: budget.desktopDeadline,
+        stopMs: budget.stopMs,
       }),
-    { label: DESKTOP_DEADLINE_LABEL, timeoutMs },
+    { label: DESKTOP_DEADLINE_LABEL, timeoutMs: timeoutMs + budget.stopMs },
   ).catch((error: unknown): DesktopAnswer => {
     if (callerAborted()) {
       throw new CompletionCancelledError();

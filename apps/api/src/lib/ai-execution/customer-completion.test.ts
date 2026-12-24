@@ -1,11 +1,12 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { CHAT_LOCAL_RUN_LIMIT_METADATA_KEY } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { deferred, useFakeTimers } from "@stll/test-kit";
 
 import type { ComputerAccess } from "@/api/lib/ai-execution/action-place";
 import {
@@ -207,8 +208,13 @@ const fakeDeps = ({
             nextAfterSeq: null,
           }),
         ),
+      // A connected computer reports a cancelled run's end at once.
       cancelRun: async ({ runId }) => {
         cancelled.push(runId);
+        const run = runs.get(runId);
+        if (run !== undefined) {
+          run.view = view(runId, "finished", "cancelled");
+        }
         return await Promise.resolve(Result.ok({ type: "queued" }));
       },
     },
@@ -314,6 +320,90 @@ describe("a customer completion on the member's computer", () => {
     });
     expect(cancelled).toEqual(["run-1"]);
   });
+
+  /** A computer that reports a cancelled run's end only after some reads. */
+  const endingLate = (reads: number) => {
+    const fake = fakeDeps({ answers: [{ type: "silent" }] });
+    const { cancelRun, readRun } = fake.deps.control;
+    let left = 0;
+    fake.deps.control.cancelRun = async (input) => {
+      left = reads;
+      return await cancelRun(input);
+    };
+    fake.deps.control.readRun = async (input) => {
+      const read = await readRun(input);
+      if (left > 0 && read.isOk() && read.value !== null) {
+        left -= 1;
+        return Result.ok({ ...read.value, state: "running", outcome: null });
+      }
+      return read;
+    };
+    return { ...fake, readsLeft: () => left };
+  };
+
+  test("the cloud is asked only once the cancelled run ended", async () => {
+    const fake = endingLate(2);
+    const leftWhenAsked: number[] = [];
+    fake.deps.pollMs = 100;
+    fake.deps.generateText = async () => {
+      leftWhenAsked.push(fake.readsLeft());
+      return await Promise.resolve("cloud text");
+    };
+    const result = await generateCustomerText(textOptions(), fake.deps);
+    expect(result.text).toBe("cloud text");
+    expect(leftWhenAsked).toEqual([0]);
+  });
+
+  test("a cancel still on its way at the deadline is waited for before the cloud", async () => {
+    using _timers = useFakeTimers();
+    const fake = fakeDeps({ answers: [{ type: "silent" }] });
+    const steps: string[] = [];
+    const asked = deferred<undefined>();
+    const stored = deferred<undefined>();
+    const { cancelRun } = fake.deps.control;
+    fake.deps.answerMs = 100;
+    fake.deps.control.cancelRun = async (input) => {
+      asked.resolve(undefined);
+      await stored.promise;
+      steps.push("cancelled");
+      return await cancelRun(input);
+    };
+    fake.deps.generateText = async () => {
+      steps.push("cloud");
+      return await Promise.resolve("cloud text");
+    };
+    const pending = generateCustomerText(textOptions(), fake.deps);
+    await asked.promise;
+    // Past the run's own deadline, within what the cancel may take.
+    jest.advanceTimersByTime(200);
+    for (let turn = 0; turn < 20; turn += 1) {
+      // db-await-in-loop: lets whatever the timers released run on
+      await Promise.resolve();
+    }
+    stored.resolve(undefined);
+    await pending;
+    expect(steps).toEqual(["cancelled", "cloud"]);
+  });
+
+  test.each([
+    // A caller's short deadline keeps most of the cloud's half for the cloud.
+    [4000, 500],
+    [60_000, 1000],
+  ])(
+    "a computer that never reports the end holds a %d ms action up by %d ms at most",
+    async (deadlineMs, stopMs) => {
+      const fake = endingLate(Infinity);
+      const answerMs = Math.min(fake.deps.answerMs, deadlineMs / 2);
+      let given: number | undefined;
+      fake.deps.generateText = async (cloud) => {
+        given = cloud.deadlineMs;
+        return await Promise.resolve("cloud text");
+      };
+      await generateCustomerText({ ...textOptions(), deadlineMs }, fake.deps);
+      expect(fake.clock()).toBe(answerMs + stopMs);
+      expect(given).toBe(deadlineMs - answerMs - stopMs);
+    },
+  );
 
   test("does not start a run after the action is cancelled", async () => {
     const { deps, started, cancelled, cloudCalls } = fakeDeps({ answers: [] });
