@@ -1,3 +1,4 @@
+import type { APIRequestContext } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import * as v from "valibot";
 
@@ -8,6 +9,7 @@ import { createAuthenticator } from "../helpers/authenticator";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test as base } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { observeRead } from "./evidence";
@@ -120,8 +122,14 @@ test(
       exact: true,
     });
     await expect(challenge).toBeVisible(ready);
-    const matters = { method: "GET", path: "/workspaces" } as const;
-    expect((await apiAnswer(page.request, matters)).status).toBe(401);
+    const expectSignedOut = async (api: APIRequestContext) => {
+      expectRefused({
+        call: "the list of matters",
+        answer: await apiAnswer(api, { method: "GET", path: "/workspaces" }),
+        status: 401,
+      });
+    };
+    await expectSignedOut(page.request);
 
     browserErrors.expectCaptured(/status of 401 \(Unauthorized\)/u);
     await codeInput(page).fill(authenticator.wrongCode());
@@ -129,7 +137,7 @@ test(
       page.getByText("Invalid verification code. Try again.").first(),
     ).toBeVisible(ready);
     await expect(codeInput(page)).toHaveValue("");
-    expect((await apiAnswer(page.request, matters)).status).toBe(401);
+    await expectSignedOut(page.request);
     await codeInput(page).fill(authenticator.code());
     await expect(
       page.getByRole("button", {
@@ -198,9 +206,7 @@ test(
         deviceIds(before.filter((device) => !isOther(device))),
       );
 
-      expect((await apiAnswer(other.context.request, matters)).status).toBe(
-        401,
-      );
+      await expectSignedOut(other.context.request);
       await theirs.reload({ waitUntil: "commit" });
       await expect(
         theirs.getByRole("textbox", { name: "Email", exact: true }),
@@ -209,9 +215,7 @@ test(
       await expect(
         theirs.getByText("Invalid backup code. Try again.").first(),
       ).toBeVisible(ready);
-      expect((await apiAnswer(other.context.request, matters)).status).toBe(
-        401,
-      );
+      await expectSignedOut(other.context.request);
     } finally {
       await other.close();
     }

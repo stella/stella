@@ -2,11 +2,12 @@ import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiGet, apiStatus, apiWrite } from "../helpers/api";
+import { apiGet, apiWrite } from "../helpers/api";
 import { editContactRow } from "../helpers/contact-page";
 import { openGlobalSearch, searchTitles } from "../helpers/global-search";
 import { test } from "../helpers/own-organization-test";
-import { openBrowserOf } from "../helpers/people";
+import { apiAnswer, openBrowserOf } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -271,7 +272,14 @@ test(
         .click(ready);
       await expect(page).toHaveURL(/\/contacts\/?$/u, ready);
       expect((await contacts()).map(({ id }) => id)).not.toContain(contactId);
-      expect(await apiStatus(request, `/contacts/${contactId}`)).toBe(404);
+      expectRefused({
+        call: "the deleted contact",
+        answer: await apiAnswer(request, {
+          method: "GET",
+          path: `/contacts/${contactId}`,
+        }),
+        status: 404,
+      });
       await page.reload({ waitUntil: "commit" });
       await expect(
         page.getByText("Create your first contact", { exact: true }),

@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 
 import { CORE_WORKFLOW } from "../core/workflows";
@@ -9,6 +11,7 @@ import {
 } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf, postAuth } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { nameSignedInUser } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
@@ -204,22 +207,35 @@ test(
       ] as const;
       for (const { status, ...call } of refusals) {
         const answer = await apiAnswer(deputyApi, call);
-        expect(answer.status, `${call.method} ${call.path}`).toBe(status);
-        expect(answer.body).not.toContain(forAdmins.name);
+        expectRefused({
+          call: `${call.method} ${call.path}`,
+          answer,
+          status,
+          hides: [forAdmins.name],
+        });
       }
-      const lowered = await deputyMember();
-      expect(lowered?.role).toBe("member");
+      const lowered =
+        (await deputyMember()) ?? panic("The deputy left the organization");
+      expect(lowered.role).toBe("member");
       const raised = await postAuth(
         deputyApi,
         "organization/update-member-role",
-        { memberId: lowered?.id, role: "admin" },
+        { memberId: lowered.id, role: "admin" },
       );
-      expect(raised.ok()).toBe(false);
+      expectRefused({
+        call: "raising their own role",
+        answer: raised,
+        status: 403,
+      });
       const invited = await postAuth(deputyApi, "organization/invite-member", {
         email: `guest-${deputy.email}`,
         role: "admin",
       });
-      expect(invited.ok()).toBe(false);
+      expectRefused({
+        call: "inviting an admin",
+        answer: invited,
+        status: 403,
+      });
       expect((await deputyMember())?.role).toBe("member");
       expect(await typeLabels()).not.toContain(SENT_BY_API);
 

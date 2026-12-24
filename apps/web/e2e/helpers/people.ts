@@ -9,6 +9,7 @@ import {
   withStaleSocketRetry,
 } from "./api";
 import { e2eEnv } from "./env";
+import { expectRefused } from "./refusal";
 import { newWatchedContext } from "./storm-watch-fixture";
 import type { BrowserErrorCollector } from "./test";
 
@@ -17,12 +18,16 @@ export const postAuth = async (
   api: APIRequestContext,
   path: string,
   data: Record<string, unknown>,
-) =>
-  await api.post(`${E2E_API_ORIGIN}/api/auth/${path}`, {
+) => {
+  const response = await api.post(`${E2E_API_ORIGIN}/api/auth/${path}`, {
     data,
     headers: { origin: new URL(e2eEnv.webOrigin).origin },
     timeout: API_REQUEST_TIMEOUT_MS,
   });
+  const answer = { status: response.status(), body: await response.text() };
+  await response.dispose();
+  return answer;
+};
 
 type OpenBrowserOfOptions = {
   /** `null` for somebody who has not signed in yet. */
@@ -96,6 +101,8 @@ type ExpectUnknownOptions<Ids extends Record<string, string>> = {
   hidden: Ids;
   /** Ids of the same shape that name nothing. */
   missing: Ids;
+  /** 401 for somebody without an organization, else 404. */
+  status: 401 | 404;
   calls: (ids: Ids) => readonly ApiCall[];
 };
 
@@ -107,6 +114,7 @@ export const expectUnknown = async <Ids extends Record<string, string>>({
   api,
   hidden,
   missing,
+  status,
   calls,
 }: ExpectUnknownOptions<Ids>) => {
   const withoutIds = (text: string, ids: Ids) => {
@@ -125,10 +133,8 @@ export const expectUnknown = async <Ids extends Record<string, string>>({
     const label = `${call.method} ${withoutIds(call.path, hidden)}`;
     const answer = await apiAnswer(api, call);
     const control = await apiAnswer(api, missingCall);
-    expect(answer.status, label).toBeGreaterThanOrEqual(400);
-    // A failing server refuses nothing.
-    expect(answer.status, label).toBeLessThan(500);
-    expect(answer.status, label).toBe(control.status);
+    expectRefused({ call: label, answer, status });
+    expectRefused({ call: `${label} of nothing`, answer: control, status });
     expect(withoutIds(answer.body, hidden), label).toBe(
       withoutIds(control.body, missing),
     );

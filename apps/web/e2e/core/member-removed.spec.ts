@@ -17,6 +17,7 @@ import {
   openBrowserOf,
   postAuth,
 } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { nameSignedInUser, signInWithEmailOtp } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
@@ -167,8 +168,12 @@ test(
         method: "GET",
         path: `/workspaces/${matter.id}`,
       });
-      expect(refused.status).toBe(401);
-      expect(refused.body).not.toContain(matter.name);
+      expectRefused({
+        call: "the matter after the removal",
+        answer: refused,
+        status: 401,
+        hides: [matter.name],
+      });
 
       // Signing in again opens their account, without the organization.
       await theirs.reload({ waitUntil: "commit" });
@@ -198,6 +203,7 @@ test(
           file: randomUUID(),
           field: randomUUID(),
         },
+        status: 401,
         calls: ({ matter: id, item, file, field }) => [
           { method: "GET", path: `/workspaces/${id}` },
           { method: "GET", path: `/tasks/${id}/${item}` },
@@ -208,7 +214,11 @@ test(
       const rejoined = await postAuth(member.api, "organization/set-active", {
         organizationId: ownOrganization.organizationId,
       });
-      expect(rejoined.ok()).toBe(false);
+      expectRefused({
+        call: "opening the organization again",
+        answer: rejoined,
+        status: 403,
+      });
 
       // The document they added stays as it was.
       expect(

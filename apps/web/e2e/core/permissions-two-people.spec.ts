@@ -144,6 +144,7 @@ test(
             file: randomUUID(),
             field: randomUUID(),
           },
+          status: 404,
           calls: ({ matter, file, field }) => [
             { method: "GET", path: `/workspaces/${matter}` },
             { method: "GET", path: `/workspaces/${matter}/members` },

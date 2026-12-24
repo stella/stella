@@ -10,6 +10,7 @@ import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
 import { e2eEnv } from "../helpers/env";
 import { callMcpTool, refusedMcpTool } from "../helpers/mcp";
 import { test } from "../helpers/own-organization-test";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -24,6 +25,10 @@ const TASK_NAME = "Prepare closing checklist";
 
 const registrationSchema = v.object({
   client_id: v.pipe(v.string(), v.nonEmpty()),
+});
+
+const toolRefusalSchema = v.object({
+  error: v.object({ code: v.string() }),
 });
 
 const tokenResponseSchema = v.object({
@@ -212,7 +217,7 @@ test(
         name: "list_tasks",
         args: { matter_id: matter.id },
       });
-      await refusedMcpTool(cliRequest, {
+      const refusedWrite = await refusedMcpTool(cliRequest, {
         accessToken: readOnly.accessToken,
         name: "save_task",
         args: {
@@ -220,6 +225,9 @@ test(
           name: "Should be refused without write scope",
         },
       });
+      expect(
+        v.parse(toolRefusalSchema, JSON.parse(refusedWrite.text)).error.code,
+      ).toBe("missing_scope");
 
       // Full rights: authorize a client with read + matters_write and create a task via MCP.
       const fullClientName = `Matter CLI ${randomUUID().slice(0, 8)}`;
@@ -285,18 +293,20 @@ test(
         request,
         "/me/oauth-connections",
       );
-      expect(
-        remaining.connections.some(
-          ({ clientId }) => clientId === fullClient.clientId,
-        ),
-      ).toBe(false);
+      expect(remaining.connections.map(({ clientId }) => clientId)).toEqual([
+        readOnly.clientId,
+      ]);
 
       const revoked = await refusedMcpTool(cliRequest, {
         accessToken: fullClient.accessToken,
         name: "list_tasks",
         args: { matter_id: matter.id },
       });
-      expect(revoked.status).toBe(401);
+      expectRefused({
+        call: "the disconnected agent's next call",
+        answer: { status: revoked.status, body: revoked.text },
+        status: 401,
+      });
     } finally {
       await cliRequest.dispose();
       await callback.close();

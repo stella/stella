@@ -1,8 +1,9 @@
 import { MOCK_CHAT_REPLY } from "@stll/api-contract/chat-mock-prompts";
 
-import { apiGet, apiStatus } from "../helpers/api";
+import { apiGet } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
-import { openBrowserOf } from "../helpers/people";
+import { apiAnswer, openBrowserOf } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { nameSignedInUser } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
@@ -40,9 +41,18 @@ test(
     );
 
     // Before sharing, the colleague has no access to the thread.
-    expect(
-      await apiStatus(member.api, `/chat/threads/${threadId}/messages`),
-    ).toBeGreaterThanOrEqual(400);
+    const expectNoThread = async (call: string) => {
+      expectRefused({
+        call,
+        answer: await apiAnswer(member.api, {
+          method: "GET",
+          path: `/chat/threads/${threadId}/messages`,
+        }),
+        status: 404,
+        hides: [QUESTION],
+      });
+    };
+    await expectNoThread("the chat before it is shared");
 
     await page.getByRole("button", { name: "Share", exact: true }).click(ready);
     const dialog = page.getByRole("dialog", { name: "Share this chat" });
@@ -131,9 +141,7 @@ test(
         "colleague open view must announce that sharing ended",
       ).toBeVisible(ready);
       await expect(colleague.getByText(QUESTION)).toHaveCount(0);
-      expect(
-        await apiStatus(member.api, `/chat/threads/${threadId}/messages`),
-      ).toBeGreaterThanOrEqual(400);
+      await expectNoThread("the chat after sharing ended");
 
       await page.reload({ waitUntil: "commit" });
       await expect(

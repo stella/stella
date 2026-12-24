@@ -18,6 +18,7 @@ import { storedObjectStatus } from "../helpers/object-storage";
 import { readOrganizations } from "../helpers/organization";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import { expect } from "../helpers/test";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -183,11 +184,12 @@ test(
         `/files/${matter.id}/url/${fieldId}?purpose=download`,
       ]) {
         const answer = await apiAnswer(api, { method: "GET", path: kept });
-        expect([401, 403, 404], `${kept}: ${answer.body}`).toContain(
-          answer.status,
-        );
-        expect(answer.body).not.toContain(matter.name);
-        expect(answer.body).not.toContain(AGREEMENT);
+        expectRefused({
+          call: kept,
+          answer,
+          status: 401,
+          hides: [matter.name, AGREEMENT],
+        });
       }
     }
     expect(await readOrganizations(colleague.api)).toEqual([]);
