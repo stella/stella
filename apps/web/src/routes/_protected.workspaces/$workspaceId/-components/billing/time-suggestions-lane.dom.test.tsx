@@ -58,5 +58,5 @@ test("shows rounded billed time with raw engaged time", () => {
   );
 
   expect(view.getByText("15 min")).toBeTruthy();
-  expect(view.getByText("7 min engaged")).toBeTruthy();
+  expect(view.getByText("· 7 min engaged")).toBeTruthy();
 });

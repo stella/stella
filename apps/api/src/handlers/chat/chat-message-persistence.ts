@@ -75,7 +75,10 @@ import type { ChatHistorySnapshot } from "@/api/handlers/chat/history-window";
 import { planAssistantFinishPersistence } from "@/api/handlers/chat/persist-message";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import type { CheckpointRestore } from "@/api/handlers/chat/resumed-answers";
+import { applySendThreadSettingsOnTx } from "@/api/handlers/chat/send-thread-settings";
+import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
 import {
   chatRewriteKeepingOnTx,
@@ -1465,6 +1468,8 @@ type PersistClaimedReplayMessageProps = Omit<
   persistencePlan: Extract<MessagePersistencePlan, { type: "update" }>;
   /** The interrupts the stored message answers (`validateMessage`). */
   answeredInterrupts: AnsweredInterrupts;
+  /** The thread settings the answer carries, stored once it is claimed. */
+  threadSettings: SendThreadSettings;
 };
 
 /**
@@ -1541,6 +1546,8 @@ type PersistAcceptedMessageWithClaimProps = Omit<
   turnAcceptance: ChatTurnAcceptance;
   /** The member's command under their client's id, receipted on acceptance. */
   command?: ChatCommand | undefined;
+  /** The thread settings the message carries, stored once it is accepted. */
+  threadSettings: SendThreadSettings;
 };
 
 /** The claimed execution of an accepted message, with what accepting it
@@ -1552,7 +1559,7 @@ type AcceptedMessageClaim = ChatTurnWrites & {
 /** How accepting a message ended under the thread lock. */
 type AcceptedMessageClaimOutcome = Result<
   AcceptedMessageClaim,
-  HandlerError<409> | ChatCommandReplayedError | SafeDbError
+  HandlerError<404 | 409> | ChatCommandReplayedError | SafeDbError
 >;
 
 const CHAT_TURN_REFUSAL_MESSAGE = {
@@ -1662,6 +1669,7 @@ export const persistAcceptedMessageWithClaim = async ({
   plannedOnHistory,
   refuseTurn = refuseChatTurn,
   safeDb,
+  threadSettings,
   turnAcceptance,
   ...persistenceProps
 }: PersistAcceptedMessageWithClaimProps): Promise<
@@ -1733,6 +1741,9 @@ export const persistAcceptedMessageWithClaim = async ({
           threadId: turnAcceptance.threadId,
           tx,
         });
+        if (reservation === "thread-gone") {
+          return Result.err(chatThreadNotFound());
+        }
         if (reservation !== "reserved") {
           return Result.err((await receipted()) ?? refuseTurn(reservation));
         }
@@ -1860,6 +1871,14 @@ export const persistAcceptedMessageWithClaim = async ({
         if (execution === null) {
           panic("Newly accepted chat turn lost execution ownership");
         }
+        await applySendThreadSettingsOnTx({
+          recordAuditEvent,
+          settings: threadSettings,
+          threadId,
+          tx,
+          userId,
+          workspaceId,
+        });
         if (command !== undefined) {
           await insertChatCommandReceiptOnTx({
             command,
@@ -1899,6 +1918,41 @@ export const persistAcceptedMessageWithClaim = async ({
   return Result.ok(result.value.value);
 };
 
+type ClaimStoredMessageTurnProps = {
+  claim: ChatTurnExecutionClaim;
+  recordAuditEvent: AuditRecorder;
+  safeDb: SafeDb;
+  /** The thread settings the request carries, stored once it is claimed. */
+  threadSettings: SendThreadSettings;
+};
+
+/** Claim the turn of a message the thread already stores; null when the turn
+ *  is not the request's to run. */
+export const claimStoredMessageTurn = async ({
+  claim,
+  recordAuditEvent,
+  safeDb,
+  threadSettings,
+}: ClaimStoredMessageTurnProps) => {
+  const { threadId, userId, workspaceId } = claim;
+  const claimed = await withClaimedChatTurnExecution({
+    claim,
+    mutate: async ({ tx }) => {
+      await applySendThreadSettingsOnTx({
+        recordAuditEvent,
+        settings: threadSettings,
+        threadId,
+        tx,
+        userId,
+        workspaceId,
+      });
+      return Result.ok();
+    },
+    safeDb,
+  });
+  return claimed.map((owned) => owned?.execution ?? null);
+};
+
 /**
  * Claim an interactive replay and mutate its existing assistant message on one
  * transaction. `withClaimedChatTurnExecution` never invokes the mutation for a
@@ -1909,6 +1963,7 @@ export const persistClaimedReplayMessage = async ({
   command,
   answeredInterrupts,
   safeDb,
+  threadSettings,
   ...persistenceProps
 }: PersistClaimedReplayMessageProps): Promise<
   Result<ClaimedReplay, HandlerError | ChatCommandReplayedError | SafeDbError>
@@ -1925,6 +1980,14 @@ export const persistClaimedReplayMessage = async ({
       if (Result.isError(persistenceResult)) {
         return Result.err(withoutSettlementRefusal(persistenceResult.error));
       }
+      await applySendThreadSettingsOnTx({
+        recordAuditEvent: persistenceProps.recordAuditEvent,
+        settings: threadSettings,
+        threadId: persistenceProps.threadId,
+        tx,
+        userId: persistenceProps.userId,
+        workspaceId: persistenceProps.workspaceId,
+      });
       if (command !== undefined) {
         await insertChatCommandReceiptOnTx({
           command,

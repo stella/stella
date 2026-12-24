@@ -1877,6 +1877,10 @@ describe("durable chat turn persistence", () => {
       recordAuditEvent: async () => {},
       safeDb,
       threadId,
+      threadSettings: {
+        matters: { type: "created" },
+        runTarget: { requested: undefined, resumed: false },
+      },
       turnAcceptance: createChatTurnAcceptance({
         source: { type: "member" },
         organizationId: ids.orgA,

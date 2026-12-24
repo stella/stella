@@ -588,7 +588,6 @@
       "actionCount": "{count, plural, one {# azione} many {# azioni} other {# azioni}}",
       "activeVsLogged": "{active} attivo · {logged} registrato",
       "alreadyCovered": "Già coperto dal tempo registrato",
-      "chatEvidence": "{count, plural, one {# messaggio} many {# messaggi} other {# messaggi}} in «{title}»",
       "engagedTime": "{duration} di attività",
       "keyboardHint": "Enter accetta, E modifica prima di accettare, Delete ignora",
       "privacyNote": "Solo tu puoi vederli. Nulla viene registrato finché non lo accetti.",

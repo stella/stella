@@ -54,6 +54,7 @@ import { AI_CONFIG_UNREADABLE_ERROR_CODE } from "@/api/lib/ai-config-response";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { CHAT_THREAD_NAME_KIND } from "@/api/lib/chat/thread-name-kinds";
+import type { lockChatThreadSettings } from "@/api/lib/db/aggregate-lock";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isMemberRole } from "@/api/lib/member-roles";
 import {
@@ -210,6 +211,16 @@ const OWN_PRIVATE_THREAD = {
   coworkShared: false,
 };
 const threadId = toSafeId<"chatThread">("00000000-0000-0000-0000-000000000003");
+/** The thread row accepting a turn locks, with no settings chosen. */
+const LOCKED_THREAD = {
+  id: threadId,
+  userId,
+  contextMatterIds: [],
+  chatLocalRunTarget: null,
+  chatCloudApprovals: null,
+} satisfies Partial<
+  NonNullable<Awaited<ReturnType<typeof lockChatThreadSettings>>>
+>;
 const messageId = toSafeId<"chatMessage">(
   "00000000-0000-0000-0000-000000000004",
 );
@@ -1103,7 +1114,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -1227,7 +1238,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -1334,7 +1345,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -1445,7 +1456,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -1574,7 +1585,7 @@ describe("send message disconnect handling", () => {
           from: () => ({
             innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
             where: () => ({
-              for: async () => [{ id: threadId }],
+              for: async () => [LOCKED_THREAD],
               limit: async () => [],
               orderBy: emptyOrderedRows,
             }),
@@ -1798,7 +1809,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -2024,7 +2035,7 @@ describe("send message turn persistence", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -2178,7 +2189,7 @@ describe("assistant turn settlement", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
