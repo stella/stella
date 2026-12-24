@@ -65,6 +65,18 @@ export const RESOURCE_TYPE = {
 export type ResourceType = (typeof RESOURCE_TYPE)[keyof typeof RESOURCE_TYPE];
 
 /**
+ * What a person's level on a skill decides whether they see. Every write that
+ * can change a level, on a skill or through a group, refreshes all of it.
+ */
+export const SKILL_ACCESS_RESOURCE_TYPES = [
+  RESOURCE_TYPE.AGENT_SKILL,
+  RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+  RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+  RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+  RESOURCE_TYPE.AGENT_SKILL_REVISION,
+] as const satisfies readonly ResourceType[];
+
+/**
  * The identifier brand owned by each resource type. This is the only mapping
  * between the stable resource vocabulary and storage-facing ID vocabulary.
  */

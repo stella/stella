@@ -1,0 +1,7 @@
+# Ending a blind test its author can no longer open
+
+Generated from `scripts/ownership/skill-blind-test-end.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                                 | Owner                     | Enforcement                                                                   | Summary                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skill-blind-test-end` — Ending a blind test its author can no longer open | `apps/api/src/db/root.ts` | import `endSkillBlindTestAsSystem` from `@/api/db/root` (plus 1 allowed file) | A blind test follows its author's access to the skill in the row policy, so a run whose author lost that access can no longer end its own test. The door runs the caller's ending of that one test on the owner connection and returns its answer, never a database handle. |

@@ -98,6 +98,7 @@ import {
   useSkillText,
 } from "@/components/inspector/skill-history/use-skill-text";
 import { useSkillView } from "@/components/inspector/skill-history/use-skill-view";
+import { SkillAccess } from "@/components/skill-access";
 import {
   toEditorMarkdown,
   toStoredMarkdown,
@@ -131,11 +132,13 @@ import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
+import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillBlindTests } from "./skill-blind-tests/skill-blind-tests";
 import { SkillDetailPending } from "./skill-detail.pending";
 import { exportSkillPackage, SkillExportMenu } from "./skill-export-menu";
+import { SkillFact } from "./skill-fact";
 import { SkillFileWorkspace } from "./skill-file-workspace";
 import {
   followSkillMetadata,
@@ -676,7 +679,7 @@ export function SkillEditor({
 
   const text = useSkillText(skillId);
   const { owner } = text;
-  const { changes, detail, state } = useSkillView({
+  const { changes, detail, missing, state } = useSkillView({
     lookAtDraft: isActive(draftView),
     skillId,
   });
@@ -1539,6 +1542,10 @@ export function SkillEditor({
     />
   );
 
+  if (missing !== null) {
+    return <ToolEntryNotFound />;
+  }
+
   if (detail.isPending) {
     return <SkillDetailPending />;
   }
@@ -1581,7 +1588,8 @@ export function SkillEditor({
           commandError={commandError}
           enabled={enabled}
           invocation={invocation}
-          name={
+          name={name}
+          nameField={
             <Input
               aria-label={t("common.name")}
               autoFocus={naming}
@@ -1590,7 +1598,6 @@ export function SkillEditor({
               onChange={(event) =>
                 typeDetail("name", event.currentTarget.value)
               }
-              readOnly={!canEditContent}
               value={name}
             />
           }
@@ -1930,8 +1937,9 @@ type SkillSettingsPanelProps = {
   commandError: string | null;
   enabled: boolean;
   invocation: SkillInvocation;
-  /** The field for the skill's name. */
-  name: ReactNode;
+  name: string;
+  /** The field for the skill's name, for whoever may change it. */
+  nameField: ReactNode;
   onChangeCommand: (value: string) => void;
   onChangeInvocation: (next: SkillInvocation) => void;
   onCommitCommand: () => void;
@@ -1952,6 +1960,7 @@ function SkillSettingsPanel({
   enabled,
   invocation,
   name,
+  nameField,
   onChangeCommand,
   onChangeInvocation,
   onCommitCommand,
@@ -1967,14 +1976,14 @@ function SkillSettingsPanel({
     <ScrollArea className="min-h-0 flex-1">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-5">
         <div className="rounded-xl border p-5">
-          <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <p className="text-foreground text-sm font-medium">
               {tSkills("howItRuns")}
             </p>
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground rounded-md border px-2 py-0.5 text-xs">
                 {scope === "team"
-                  ? tSkills("scopeTeam")
+                  ? t("workspaces.team")
                   : tSkills("scopePrivate")}
               </span>
               <SkillExportMenu skillId={skillId} state={state} />
@@ -1992,60 +2001,81 @@ function SkillSettingsPanel({
               )}
             </div>
           </div>
-          <div className="grid max-w-2xl grid-cols-[10rem_minmax(0,1fr)] items-start gap-x-4 gap-y-4">
-            <span className="text-muted-foreground mt-1.5 text-sm">
-              {t("common.name")}
-            </span>
-            {name}
-            <Label
-              className="mt-1.5"
-              htmlFor="edit-skill-command"
-              variant="muted"
-            >
-              <span className="font-normal">
-                {t("knowledge.skills.commandLabel")}
-              </span>
-            </Label>
-            <div className="flex flex-col gap-1">
-              <div className="flex items-stretch">
-                <span className="bg-muted border-border flex items-center rounded-s-md border border-e-0 px-2 text-xs">
-                  /
+          <div className="grid max-w-2xl grid-cols-1 items-start gap-x-4 gap-y-1.5 md:grid-cols-[10rem_minmax(0,1fr)] md:gap-y-4 max-md:[&>:nth-child(odd):not(:first-child)]:mt-3">
+            {canEditContent ? (
+              <>
+                <span className="text-muted-foreground mt-1.5 text-sm">
+                  {t("common.name")}
                 </span>
-                <Input
-                  className={cn(
-                    "rounded-s-none",
-                    commandError && "border-destructive",
+                {nameField}
+                <Label
+                  className="mt-1.5"
+                  htmlFor="edit-skill-command"
+                  variant="muted"
+                >
+                  <span className="font-normal">
+                    {t("knowledge.skills.commandLabel")}
+                  </span>
+                </Label>
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-stretch">
+                    <span className="bg-muted border-border flex items-center rounded-s-md border border-e-0 px-2 text-xs">
+                      /
+                    </span>
+                    <Input
+                      className={cn(
+                        "rounded-s-none",
+                        commandError && "border-destructive",
+                      )}
+                      dir="ltr"
+                      id="edit-skill-command"
+                      onBlur={onCommitCommand}
+                      onChange={(event) =>
+                        onChangeCommand(event.currentTarget.value)
+                      }
+                      placeholder={t("knowledge.skills.commandPlaceholder")}
+                      value={command}
+                    />
+                  </div>
+                  {commandError ? (
+                    <p className="text-destructive text-xs">{commandError}</p>
+                  ) : (
+                    <p className="text-muted-foreground text-xs">
+                      {t("knowledge.skills.commandHelp")}
+                    </p>
                   )}
-                  dir="ltr"
-                  id="edit-skill-command"
-                  onBlur={onCommitCommand}
-                  onChange={(event) =>
-                    onChangeCommand(event.currentTarget.value)
-                  }
-                  placeholder={t("knowledge.skills.commandPlaceholder")}
-                  readOnly={!canEditContent}
-                  value={command}
+                </div>
+                <SkillInvocationField
+                  onChange={onChangeInvocation}
+                  saving={saving}
+                  value={invocation}
                 />
-              </div>
-              {commandError ? (
-                <p className="text-destructive text-xs">{commandError}</p>
-              ) : (
-                <p className="text-muted-foreground text-xs">
-                  {t("knowledge.skills.commandHelp")}
-                </p>
-              )}
-            </div>
-            <SkillInvocationField
-              locked={!canEditContent}
-              onChange={onChangeInvocation}
-              saving={saving}
-              value={invocation}
-            />
+              </>
+            ) : (
+              <>
+                <SkillFact label={t("common.name")}>{name}</SkillFact>
+                {command !== "" && (
+                  <SkillFact
+                    help={t("knowledge.skills.commandHelp")}
+                    label={t("knowledge.skills.commandName")}
+                  >
+                    {`/${command}`}
+                  </SkillFact>
+                )}
+                <SkillFact
+                  help={tSkills(INVOCATION_TEXT[invocation].help)}
+                  label={t("common.whenToUse")}
+                >
+                  {tSkills(INVOCATION_TEXT[invocation].label)}
+                </SkillFact>
+              </>
+            )}
             <SkillAvailabilitySummary
               boundClientId={boundClientId}
               boundWorkspaceId={boundWorkspaceId}
-              scope={scope}
+              editable={canEditContent}
             />
+            {scope === "team" && <SkillAccess skillId={skillId} />}
           </div>
         </div>
       </div>
@@ -2109,18 +2139,20 @@ type SkillFileTreeProps = {
   setRenameValue: (value: string) => void;
 };
 
+const INVOCATION_TEXT = {
+  auto: { help: "invocationAutoHelp", label: "invocationAuto" },
+  manual: { help: "invocationManualHelp", label: "invocationManual" },
+} as const satisfies Record<SkillInvocation, { help: string; label: string }>;
+
 /**
  * Whether the assistant may use the skill on its own or only when the user
  * invokes it. A label/field pair for the metadata grid it sits in.
  */
 function SkillInvocationField({
-  locked,
   onChange,
   saving,
   value,
 }: {
-  /** The caller may not change this skill's settings. */
-  locked: boolean;
   onChange: (next: SkillInvocation) => void;
   saving: boolean;
   value: SkillInvocation;
@@ -2134,7 +2166,7 @@ function SkillInvocationField({
       </Label>
       <div className="flex flex-col gap-1">
         <Select
-          disabled={locked || saving}
+          disabled={saving}
           onValueChange={(next) => {
             if (next === "auto" || next === "manual") {
               onChange(next);
@@ -2146,16 +2178,16 @@ function SkillInvocationField({
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
-            <SelectItem value="auto">{tSkills("invocationAuto")}</SelectItem>
+            <SelectItem value="auto">
+              {tSkills(INVOCATION_TEXT.auto.label)}
+            </SelectItem>
             <SelectItem value="manual">
-              {tSkills("invocationManual")}
+              {tSkills(INVOCATION_TEXT.manual.label)}
             </SelectItem>
           </SelectPopup>
         </Select>
         <p className="text-muted-foreground text-xs">
-          {value === "auto"
-            ? tSkills("invocationAutoHelp")
-            : tSkills("invocationManualHelp")}
+          {tSkills(INVOCATION_TEXT[value].help)}
         </p>
       </div>
     </>

@@ -1,11 +1,9 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillDrafts, agentSkills } from "@/api/db/schema";
-import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
-import { canManageSkill, skillEditAccess } from "@/api/lib/agent-skills/access";
-import type { SkillBinding } from "@/api/lib/agent-skills/binding";
+import type { AgentSkillScope } from "@/api/db/schema";
 import {
   skillConflict,
   workingCopyVersion,
@@ -15,36 +13,25 @@ import {
   requireReadableSkill,
   skillNotFound,
 } from "@/api/lib/agent-skills/skill-folder";
+import {
+  type CallerSkillTier,
+  callerSkillTier,
+  mayWriteSkill,
+  type SkillWrite,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
-type SkillManagementAction = "edit" | "delete";
-
 type RequireSkillManagerOptions = {
-  skill: SkillBinding & {
-    origin: AgentSkillOrigin;
+  skill: {
     scope: AgentSkillScope;
+    tier: CallerSkillTier;
     userId: string;
   };
   memberRole: AuthorizedMemberRole;
   userId: SafeId<"user">;
-  action: SkillManagementAction;
-};
-
-const mayManage = ({
-  action,
-  ...access
-}: RequireSkillManagerOptions): boolean => {
-  switch (action) {
-    case "edit":
-      return skillEditAccess(access) !== "none";
-    case "delete":
-      return canManageSkill({ ...access, spends: "delete" });
-    default:
-      action satisfies never;
-      return panic("Unhandled skill management action");
-  }
+  action: SkillWrite;
 };
 
 export const requireSkillManager = ({
@@ -57,7 +44,7 @@ export const requireSkillManager = ({
   if (Result.isError(readable)) {
     return readable;
   }
-  if (mayManage({ action, memberRole, skill, userId })) {
+  if (mayWriteSkill({ memberRole, skill, write: action })) {
     return Result.ok(undefined);
   }
   return Result.err(
@@ -65,7 +52,7 @@ export const requireSkillManager = ({
       status: 403,
       message:
         skill.scope === "team"
-          ? `Only admins and owners can ${action} team skills`
+          ? `You can view this skill but not ${action} it. Ask someone who administers it, or an owner or admin of the organization, for access.`
           : "Forbidden",
     }),
   );
@@ -94,8 +81,6 @@ export const loadManagedSkill = async ({
       safeDb((tx) =>
         tx
           .select({
-            boundClientId: agentSkills.boundClientId,
-            boundWorkspaceId: agentSkills.boundWorkspaceId,
             id: agentSkills.id,
             draftWrites: agentSkillDrafts.copyWrites,
             origin: agentSkills.origin,
@@ -103,6 +88,7 @@ export const loadManagedSkill = async ({
             userId: agentSkills.userId,
             skillWrites: agentSkills.copyWrites,
             slug: agentSkills.slug,
+            tier: callerSkillTier,
           })
           .from(agentSkills)
           .leftJoin(

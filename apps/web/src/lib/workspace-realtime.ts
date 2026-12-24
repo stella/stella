@@ -24,6 +24,7 @@ import {
   RESOURCE_TYPE,
   type ResourceChange,
   type ResourceType,
+  type SKILL_ACCESS_RESOURCE_TYPES,
   type WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
@@ -154,6 +155,9 @@ export function useResourceQuery<
 ): UseQueryResult<TData, TError> {
   return useQuery(resourceQueryOptions(options, resourceReads), queryClient);
 }
+
+/** The guard reads each list below as written, so the shared one is its type. */
+type SkillAccessResources = typeof SKILL_ACCESS_RESOURCE_TYPES;
 
 /**
  * What each resource mutation changes: the resources whose readers refresh
@@ -409,8 +413,28 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemberBillingAccess: {
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
+  manageSkillAccess: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies SkillAccessResources,
+  },
+  // Whoever joins or leaves a group gets or loses the skills shared with it.
   manageOrganizationGroups: {
-    resources: [RESOURCE_TYPE.ORGANIZATION],
+    resources: [
+      RESOURCE_TYPE.ORGANIZATION,
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies readonly [
+      typeof RESOURCE_TYPE.ORGANIZATION,
+      ...SkillAccessResources,
+    ],
   },
   // An owner or admin chooses who may connect AI assistants, or allows one
   // member; the organization's AI assistant settings refresh.

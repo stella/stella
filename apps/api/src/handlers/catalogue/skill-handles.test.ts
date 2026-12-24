@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { callerTierOf } from "@/api/tests/helpers/caller-skill-tier";
 
 import { resolveCatalogueSkillHandleMaps } from "./skill-handles";
 
@@ -22,6 +23,7 @@ describe("resolveCatalogueSkillHandleMaps", () => {
           origin: "bundled",
           publication: "published",
           scope: "team",
+          tier: callerTierOf("view"),
           slug: "review",
           userId: "user-owner",
         },
@@ -46,6 +48,7 @@ describe("resolveCatalogueSkillHandleMaps", () => {
           origin: "bundled",
           publication: "published",
           scope: "team",
+          tier: callerTierOf("admin"),
           slug: "review",
           userId: "user-owner",
         },
@@ -70,6 +73,7 @@ describe("resolveCatalogueSkillHandleMaps", () => {
           origin: "authored",
           publication: "published",
           scope: "team",
+          tier: callerTierOf("admin"),
           slug: "review",
           userId: "user-owner",
         },

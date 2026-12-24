@@ -153,7 +153,7 @@ const offeredAvailabilities = async () => {
   await openSelect(availabilityControl());
   await screen.findByRole("option", { name: tSkills.availabilityMatter });
   return [
-    messages.knowledge.skills.form.scopePrivate,
+    messages.inspector.matterPicker.allMatters,
     tSkills.availabilityMatter,
     tSkills.availabilityClient,
   ].filter((name) => screen.queryByRole("option", { name }) !== null);
@@ -162,7 +162,7 @@ const offeredAvailabilities = async () => {
 test("a member is not offered binding a skill to a client", async () => {
   mount({ canManageTeam: false });
   expect(await offeredAvailabilities()).toEqual([
-    messages.knowledge.skills.form.scopePrivate,
+    messages.inspector.matterPicker.allMatters,
     tSkills.availabilityMatter,
   ]);
 });
@@ -170,7 +170,7 @@ test("a member is not offered binding a skill to a client", async () => {
 test("an admin may bind a skill to a client", async () => {
   mount({ canManageTeam: true });
   expect(await offeredAvailabilities()).toEqual([
-    messages.knowledge.skills.form.scopePrivate,
+    messages.inspector.matterPicker.allMatters,
     tSkills.availabilityMatter,
     tSkills.availabilityClient,
   ]);

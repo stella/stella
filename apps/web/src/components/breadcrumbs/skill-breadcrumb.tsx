@@ -33,11 +33,11 @@ export const SkillBreadcrumb = () => {
     shouldThrow: false,
   });
   // The copy on the page is the one whose files are listed.
-  const { changes, detail, state } = useSkillView({
+  const { changes, detail, missing, state } = useSkillView({
     lookAtDraft: page?.looksAtDraft === true,
     skillId,
   });
-  const skillView = queryView(detail);
+  const skillView = missing ?? queryView(detail);
 
   if (skillView.type !== "items") {
     return <BreadcrumbQueryContent view={skillView} />;

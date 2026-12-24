@@ -972,8 +972,7 @@
       "sharedWithPerson": "Megosztva vele: {name}",
       "sharing": "Megosztás…",
       "stopSharingWithMatter": "Megosztás megszüntetése mindenkivel ebben az ügyben",
-      "title": "Csevegés megosztása",
-      "whoHasAccess": "Kinek van hozzáférése"
+      "title": "Csevegés megosztása"
     },
     "signInToChat": "Jelentkezzen be, hogy erről a dokumentumról csevegjen",
     "signInToChatAbout": "Jelentkezzen be a csevegéshez:",

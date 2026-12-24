@@ -155,6 +155,10 @@ import type { SellerLogoRefusalCode } from "./seller-logo";
 import type { SharepointRefusalCode } from "./sharepoint";
 import type { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "./sharepoint-access";
 import type {
+  BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,
+  SKILL_ACCESS_ERROR,
+} from "./skill-access";
+import type {
   SSO_SIGN_IN_REQUIRED_CODE,
   SsoCallbackErrorCode,
 } from "./sso-entry";
@@ -230,6 +234,8 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
   | ValueOf<typeof MEMBER_BILLING_ACCESS_REFUSAL_CODE>
   | ValueOf<typeof ORGANIZATION_GROUP_ERROR>
+  | ValueOf<typeof SKILL_ACCESS_ERROR>
+  | typeof BILLING_GUIDELINE_RESTRICTED_SKILL_CODE
   | ValueOf<typeof ORGANIZATION_DATA_BOX_REFUSAL_CODE>
   | ValueOf<typeof MATTER_DEADLINE_REFUSAL_CODE>
   | ValueOf<typeof OUTBOUND_ACTION_REFUSAL_CODE>

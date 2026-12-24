@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
 
-import {
-  canManageSkill,
-  canReadActiveSkillBody,
-} from "@/api/lib/agent-skills/access";
+import { SKILL_TIERS } from "@/api/db/schema";
+import { canReadActiveSkillBody } from "@/api/lib/agent-skills/access";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   authorizedMemberRole,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
+import { callerTierOf } from "@/api/tests/helpers/caller-skill-tier";
 
 import { appendCustomSkillEntries } from "./list";
 import { resolveCatalogueSkillHandleMaps } from "./skill-handles";
@@ -31,22 +31,25 @@ const scopes = ["private", "team"] as const;
 const rows = bindings.flatMap((binding) =>
   scopes.flatMap((scope) =>
     [false, true].flatMap((enabled) =>
-      [userId, toSafeId<"user">("other-author")].map(
-        (authorId) =>
-          ({
-            ...binding,
-            description: "Review contracts.",
-            enabled,
-            id: toSafeId<"agentSkill">("skill-review"),
-            invocation: "auto",
-            license: null,
-            name: "Review",
-            origin: "authored",
-            publication: "published",
-            scope,
-            slug: "review",
-            userId: authorId,
-          }) as const,
+      SKILL_TIERS.flatMap((tier) =>
+        [userId, toSafeId<"user">("other-author")].map(
+          (authorId) =>
+            ({
+              tier: callerTierOf(tier),
+              ...binding,
+              description: "Review contracts.",
+              enabled,
+              id: toSafeId<"agentSkill">("skill-review"),
+              invocation: "auto",
+              license: null,
+              name: "Review",
+              origin: "authored",
+              publication: "published",
+              scope,
+              slug: "review",
+              userId: authorId,
+            }) as const,
+        ),
       ),
     ),
   ),
@@ -72,21 +75,12 @@ const authorities = [
   }),
 ];
 
-test("both catalogue paths project canonical skill access across the role and binding class", () => {
+test("both catalogue paths project canonical skill access for every credential, tier and binding", () => {
   for (const memberRole of authorities) {
     for (const skill of rows) {
-      const canDelete = canManageSkill({
-        memberRole,
-        skill,
-        spends: "delete",
-        userId,
-      });
-      const canRead = canReadActiveSkillBody({
-        ...skill,
-        memberRole,
-        skillUserId: skill.userId,
-        userId,
-      });
+      const canDelete = mayWriteSkill({ memberRole, skill, write: "delete" });
+      const canEdit = mayWriteSkill({ memberRole, skill, write: "edit" });
+      const canRead = canReadActiveSkillBody({ memberRole, skill, userId });
       const response: Parameters<
         typeof appendCustomSkillEntries
       >[0]["response"] = [];
@@ -102,6 +96,9 @@ test("both catalogue paths project canonical skill access across the role and bi
       expect(response.at(0)?.installedSkillId ?? null).toBe(
         canDelete ? skill.id : null,
       );
+      expect(response.at(0)?.editableSkillId ?? null).toBe(
+        canEdit && (canRead || canDelete) ? skill.id : null,
+      );
       expect(response.at(0)?.chatSkillId ?? null).toBe(
         canRead ? skill.id : null,
       );
@@ -113,6 +110,9 @@ test("both catalogue paths project canonical skill access across the role and bi
       });
       expect(handles.installedSkillIdBySlug.get(skill.slug)).toBe(
         canDelete ? skill.id : undefined,
+      );
+      expect(handles.editableSkillIdBySlug.get(skill.slug)).toBe(
+        canEdit ? skill.id : undefined,
       );
       expect(handles.chatSkillIdBySlug.get(skill.slug)).toBe(
         canRead ? skill.id : undefined,

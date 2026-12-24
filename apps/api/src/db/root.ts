@@ -398,6 +398,16 @@ export const endChatThreadCoworkAsSystem = async <T>(
 ) => await withAggregateTransaction(rootDb, run);
 
 /**
+ * Ends a blind test whose author can no longer open its skill: they no longer
+ * pass the test's row policy, and neither does the run that acts for them. The
+ * work is the caller's routine (`stopUnreachableBlindTest`), handed the one
+ * test it runs.
+ */
+export const endSkillBlindTestAsSystem = async <T>(
+  run: (tx: Transaction) => Promise<T>,
+) => await withAggregateTransaction(rootDb, run);
+
+/**
  * The handed-over chat turns another task may adopt, across organizations,
  * before their members are proved again; the adoption runs on the member's
  * own connection.

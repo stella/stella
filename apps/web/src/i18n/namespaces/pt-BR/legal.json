@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Adicionar pessoas ou grupos",
+      "accessAdmin": "Admin",
+      "accessAll": "Todas as habilidades",
+      "accessChoose": "Escolher habilidades",
+      "accessEdit": "Pode editar",
+      "accessHelp": "Vale o nível mais alto que a pessoa tem. Quem pode visualizar pode usar a habilidade e propor alterações. Quem pode editar pode alterá-la e publicá-la. Administradores gerenciam o acesso. Proprietários e administradores da organização sempre têm acesso de administrador.",
+      "accessInherited": "Herdado de todas as habilidades",
+      "accessNotChanged": "Não foi possível alterar o acesso",
+      "accessView": "Pode visualizar",
       "availabilityClient": "Um cliente",
       "availabilityClientBadgeHelp": "Disponível apenas nos casos de um cliente.",
       "availabilityClientHelp": "Só pode ser usada nos casos deste cliente. Isso não poderá ser alterado depois.",
       "availabilityFixedHelp": "Definido quando a habilidade foi criada. Não pode ser alterado.",
-      "availabilityLabel": "Disponível em",
+      "availabilityLabel": "Usada em",
       "availabilityMatter": "Um caso",
       "availabilityMatterBadgeHelp": "Disponível apenas em um caso.",
       "availabilityMatterHelp": "Só pode ser usada neste caso. Isso não poderá ser alterado depois.",
-      "availabilityOrganization": "Toda a organização",
       "availabilityTeamNeedsMatter": "Para compartilhar uma habilidade com a equipe, escolha o caso a que ela se destina. Isso não poderá ser alterado depois.",
       "blindTests": {
         "addPoint": "Adicionar um ponto",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Revisar alterações nos arquivos",
       "scopePrivate": "Só eu",
-      "scopeTeam": "Todos na equipe",
       "selectFiles": "Selecionar arquivos",
       "selectSkillToImport": "Selecione pelo menos uma habilidade.",
       "selectionLimit": "Selecione até {count, plural, one {# habilidade} many {# habilidades} other {# habilidades}} por vez.",
@@ -1660,6 +1667,7 @@
       "commandConflict": "Já existe uma habilidade com este comando /",
       "commandHelp": "Digite no chat para executar esta habilidade.",
       "commandLabel": "Comando do chat (opcional)",
+      "commandName": "Comando do chat",
       "commandPlaceholder": "p. ex. resumir",
       "errors": {
         "commandInvalid": "Use apenas letras minúsculas, dígitos, hifens e sublinhados"
@@ -1667,7 +1675,7 @@
       "form": {
         "scope": "Visibilidade",
         "scopePrivate": "Só eu",
-        "scopeTeam": "Todos na equipe"
+        "scopeTeam": "Todos na organização"
       }
     }
   },

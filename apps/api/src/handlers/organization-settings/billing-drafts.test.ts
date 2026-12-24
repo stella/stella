@@ -29,6 +29,7 @@ import {
 } from "@/api/lib/permission-authorization";
 import { announceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { callerTierOf } from "@/api/tests/helpers/caller-skill-tier";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { responseSchemaByteBound } from "@/api/tests/helpers/response-schema-byte-bound";
@@ -204,11 +205,9 @@ describe("billing draft configuration authorization", () => {
       expect(
         requireSkillManager({
           skill: {
-            origin: "authored",
             scope: "team",
+            tier: callerTierOf(allowed ? "admin" : "view"),
             userId,
-            boundClientId: null,
-            boundWorkspaceId: null,
           },
           userId,
           memberRole,

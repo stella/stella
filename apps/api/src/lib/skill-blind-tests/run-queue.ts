@@ -13,6 +13,7 @@ import { SKILL_BLIND_TEST_ACTIVE_STATUSES } from "@stll/api-contract/skill-blind
 import type { SkillBlindTestErrorCode } from "@stll/api-contract/skill-blind-test";
 import { Temporal } from "@stll/time";
 
+import { endSkillBlindTestAsSystem } from "@/api/db/root";
 import { skillBlindTests } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
@@ -72,6 +73,7 @@ import {
   reserveBlindTestTokens,
   savePaidStep,
   settleBlindTestTokens,
+  stopUnreachableBlindTest,
 } from "@/api/lib/skill-blind-tests/store";
 import type {
   BlindTestState,
@@ -83,14 +85,18 @@ import type {
 import { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
 
 type RunActor = RootRunActor<"skillBlindTest">;
+type ReconcileDb = Pick<SchedulerDb, "transaction">;
 
 /** Trusted process-local boundaries; never sourced from queued data. */
 type BlindTestQueueContext = {
+  /** Ends a test its author can no longer open; nothing else uses it. */
+  endAsSystem: typeof endSkillBlindTestAsSystem;
   resolveTextModel: typeof resolveTanStackTextModel;
   random: () => number;
 };
 
 const WORKER_CONTEXT: BlindTestQueueContext = {
+  endAsSystem: endSkillBlindTestAsSystem,
   resolveTextModel: resolveTanStackTextModel,
   random: Math.random,
 };
@@ -120,13 +126,41 @@ const keyOf = ({ organizationId, runId, userId, workspaceId }: RunActor) => ({
   workspaceId,
 });
 
+/**
+ * An author who lost the skill reads and writes the test no more, and neither
+ * does the run that acts for them. The owner then ends it, so that it does not
+ * hold the organization's one running test.
+ */
+const stopIfUnreachable = async (
+  actor: RunActor,
+  { endAsSystem }: BlindTestQueueContext,
+  runToken: string | null,
+): Promise<void> => {
+  const state = await actor.writeDb(
+    async (tx) => await readBlindTestState(tx, keyOf(actor)),
+  );
+  if (state !== null) {
+    return;
+  }
+  await endAsSystem(async (tx) => {
+    await stopUnreachableBlindTest(tx, keyOf(actor));
+    if (runToken !== null) {
+      await releaseBlindTest(tx, { ...keyOf(actor), runToken });
+    }
+  });
+};
+
 const failRun = async (
   actor: RunActor,
   errorCode: SkillBlindTestErrorCode,
+  context: BlindTestQueueContext,
 ): Promise<void> => {
-  await actor.writeDb(
+  const failed = await actor.writeDb(
     async (tx) => await failBlindTest(tx, keyOf(actor), errorCode),
   );
+  if (!failed) {
+    await stopIfUnreachable(actor, context, null);
+  }
 };
 
 /**
@@ -409,7 +443,7 @@ const runSteps: BlindTestExecute = async ({
 
 /** The run holds the test until its last call is over, however it ended. */
 const executeRun: BlindTestExecute = async (args) => {
-  const { actor, run } = args;
+  const { actor, context, run } = args;
   try {
     return await runSteps(args);
   } finally {
@@ -417,11 +451,15 @@ const executeRun: BlindTestExecute = async (args) => {
       async (tx) =>
         await releaseBlindTest(tx, { ...keyOf(actor), runToken: run.runToken }),
     );
+    await stopIfUnreachable(actor, context, run.runToken);
   }
 };
 
-const claimRun = async (actor: RunActor): Promise<ClaimedRun | null> =>
-  await actor.writeDb(async (tx) => {
+const claimRun = async (
+  actor: RunActor,
+  context: BlindTestQueueContext,
+): Promise<ClaimedRun | null> => {
+  const claimed = await actor.writeDb(async (tx) => {
     const refusal = await matterRefusal(tx, keyOf(actor));
     if (refusal !== null) {
       await failBlindTest(tx, keyOf(actor), refusal);
@@ -438,13 +476,17 @@ const claimRun = async (actor: RunActor): Promise<ClaimedRun | null> =>
         panic("A claimed blind test is missing"),
     };
   });
+  if (claimed === null) {
+    await stopIfUnreachable(actor, context, null);
+  }
+  return claimed;
+};
 
 const runCursorCodec = createTimestampIdCursorCodec({
   column: skillBlindTests.createdAt,
   brandId: brandPersistedSkillBlindTestId,
 });
 
-type ReconcileDb = Pick<SchedulerDb, "transaction">;
 type ActiveRow = Awaited<ReturnType<typeof readActivePage>>[number];
 
 const readActivePage = async (
@@ -575,9 +617,10 @@ export const skillBlindTestQueue = createDocumentRunQueue({
   workerContext: WORKER_CONTEXT,
   actor: (data): RunActor =>
     createRootRunActor(data, brandPersistedSkillBlindTestId),
-  claim: async ({ actor }) => await claimRun(actor),
+  claim: async ({ actor, context }) => await claimRun(actor, context),
   execute: executeRun,
-  fail: async ({ actor, errorCode }) => await failRun(actor, errorCode),
+  fail: async ({ actor, context, errorCode }) =>
+    await failRun(actor, errorCode, context),
   readQueuedPage: async (db: ReconcileDb, cursor: ActiveRow | null) =>
     await readActivePage(db, cursor, ["queued"]),
   failStuck: failStuckRuns,

@@ -91,6 +91,10 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import {
+  BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,
+  SKILL_ACCESS_ERROR,
+} from "@stll/api-contract/skill-access";
+import {
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   type SsoSettingsRefusalCode,
@@ -793,6 +797,15 @@ const CODE_ERROR_KEYS = {
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",
+  [BILLING_GUIDELINE_RESTRICTED_SKILL_CODE]:
+    "errors.apiCodes.billingGuidelineRestrictedSkill",
+  [SKILL_ACCESS_ERROR.billingGuideline]:
+    "errors.apiCodes.skillAccessBillingGuideline",
+  [SKILL_ACCESS_ERROR.forbidden]: "errors.apiCodes.skillAccessForbidden",
+  [SKILL_ACCESS_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
+  [SKILL_ACCESS_ERROR.lastAdmin]: "errors.apiCodes.skillAccessLastAdmin",
+  [SKILL_ACCESS_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
+  [SKILL_ACCESS_ERROR.privateSkill]: "errors.apiCodes.skillAccessPrivateSkill",
   [ORGANIZATION_GROUP_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.memberNotFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.nameTaken]:

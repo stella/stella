@@ -40,6 +40,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 import {
   type CatalogueDisplayEntry,
+  getEditableSkillId,
   isEffectivelyInstalled,
 } from "@/lib/knowledge/catalogue-types";
 import { useChatUnavailableSkills } from "@/lib/prompts/use-chat-unavailable-skills";
@@ -170,14 +171,11 @@ const CatalogueBrowser = ({
     );
   };
 
-  const openEditInstalledSkill = (entry: CatalogueDisplayEntry) => {
-    if (entry.kind !== "skill" || entry.installedSkillId === null) {
-      return;
-    }
+  const openEditInstalledSkill = (skillId: string) => {
     detached(
       navigate({
         to: "/knowledge/tools/skills/$skillId",
-        params: { skillId: entry.installedSkillId },
+        params: { skillId },
       }),
       "catalogue-browser.navigate",
     );
@@ -272,7 +270,7 @@ const CatalogueBrowser = ({
           entry={entry}
           focused={focusedTabId === toolDetailTabId(entry.kind, entry.slug)}
           key={`${entry.kind}-${entry.slug}`}
-          onEditSkill={() => openEditInstalledSkill(entry)}
+          onEditSkill={openEditInstalledSkill}
           onFocus={() => onRowFocus(entry)}
           organizationId={organizationId}
         />
@@ -326,7 +324,7 @@ export const CatalogueBrowserWithRouteData = ({
 type CatalogueEntryRowProps = {
   entry: CatalogueDisplayEntry;
   focused: boolean;
-  onEditSkill: () => void;
+  onEditSkill: (skillId: string) => void;
   onFocus: () => void;
   organizationId: string;
 };
@@ -374,14 +372,11 @@ const CatalogueEntryRow = ({
   };
 
   const contextActions: ContextMenuAction[] = [];
-  if (
-    effectivelyInstalled &&
-    entry.kind === "skill" &&
-    entry.installedSkillId !== null
-  ) {
+  const editableSkillId = getEditableSkillId(entry);
+  if (editableSkillId !== null) {
     contextActions.push({
       label: t("knowledge.agentSkills.editSkill"),
-      onClick: onEditSkill,
+      onClick: () => onEditSkill(editableSkillId),
     });
   }
 

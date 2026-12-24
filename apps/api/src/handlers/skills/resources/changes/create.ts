@@ -2,7 +2,6 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { reviewedChangesSchema } from "@/api/lib/agent-skills/file-changes";
@@ -13,6 +12,7 @@ import {
   readSkillSnapshot,
   type Snapshot,
 } from "@/api/lib/agent-skills/skill-snapshot";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import {
   ACCOUNT_ACCESS,
   createSafeRootHandler,
@@ -80,14 +80,7 @@ export default createSafeRootHandler(
         state: "draft",
       }),
     );
-    if (
-      !canManageSkill({
-        memberRole,
-        skill: snapshot.skill,
-        spends: "update",
-        userId: user.id,
-      })
-    ) {
+    if (!mayWriteSkill({ memberRole, skill: snapshot, write: "edit" })) {
       return Result.err(
         new HandlerError({
           status: 403,

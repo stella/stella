@@ -579,6 +579,25 @@ export const failBlindTest = async (
   return changed.type === "transitioned";
 };
 
+/** Ends, as the owner, an active test whose author can no longer open it. */
+export const stopUnreachableBlindTest = async (
+  tx: Transaction,
+  key: WorkerKey,
+): Promise<boolean> => {
+  const changed = await transition({
+    tx,
+    spec: SKILL_BLIND_TEST_TRANSITIONS,
+    id: key.id,
+    options: {
+      from: SKILL_BLIND_TEST_ACTIVE_STATUSES,
+      to: "stopped",
+      set: { finishedAt: new Date(), updatedAt: new Date() },
+    },
+    recordTransitionAuditEvent: workerAudit(key, { status: "stopped" }),
+  });
+  return changed.type === "transitioned";
+};
+
 const requestAudit =
   (
     key: BlindTestKey,

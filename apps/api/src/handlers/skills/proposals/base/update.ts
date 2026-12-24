@@ -9,9 +9,9 @@ import {
 
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { authorizeProposalWrite } from "@/api/lib/agent-skills/proposal-access";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -118,12 +118,7 @@ const updateSkillProposalBase = createSafeRootHandler(
 
         if (
           proposal.authorId !== user.id &&
-          !canManageSkill({
-            skill,
-            memberRole,
-            userId: user.id,
-            spends: "update",
-          })
+          !mayWriteSkill({ memberRole, skill, write: "edit" })
         ) {
           return Result.err(
             new HandlerError({ status: 403, message: "Forbidden" }),

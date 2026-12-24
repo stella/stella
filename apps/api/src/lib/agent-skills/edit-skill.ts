@@ -39,7 +39,11 @@ export const lockSkillFolder = async (
   if (skill === undefined) {
     return Result.err(skillNotFound());
   }
-  const folder = await loadWorkingSkillFolder(tx, skill);
+  const loaded = await loadWorkingSkillFolder(tx, skill);
+  if (Result.isError(loaded)) {
+    return loaded;
+  }
+  const folder = loaded.value;
   const conflict =
     expectedCopyVersion === undefined
       ? null

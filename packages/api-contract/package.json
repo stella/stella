@@ -232,6 +232,7 @@
     "./skill-build": "./src/skill-build.ts",
     "./organization-letterhead": "./src/organization-letterhead.ts",
     "./organization-groups": "./src/organization-groups.ts",
+    "./skill-access": "./src/skill-access.ts",
     "./dictation-vocabulary": "./src/dictation-vocabulary.ts",
     "./desktop-feature-access": "./src/desktop-feature-access.ts",
     "./feature-enrolments": "./src/feature-enrolments.ts",

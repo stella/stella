@@ -32,6 +32,10 @@ import {
   publishedCopyVersion,
   workingCopyVersion,
 } from "@/api/lib/agent-skills/copy-version";
+import {
+  type CallerSkillTier,
+  callerSkillTier,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -94,6 +98,8 @@ export type SkillFolder = {
   published: SkillRow;
   /** The skill in the state asked for, dated by its last change. */
   skill: SkillRow;
+  /** What the reader may do to the skill, whichever state was asked for. */
+  tier: CallerSkillTier;
 };
 
 type ReadSkillFolderOptions = {
@@ -143,6 +149,7 @@ export const readSkillFolder = async (
       changedFiles: sql<boolean>`EXISTS (SELECT 1 FROM ${agentSkillDraftFiles} WHERE ${agentSkillDraftFiles.skillId} = ${agentSkills.id})`,
       draft: agentSkillDrafts,
       skill: agentSkills,
+      tier: callerSkillTier,
     })
     .from(agentSkills)
     .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
@@ -157,7 +164,7 @@ export const readSkillFolder = async (
   if (row === undefined) {
     return Result.err(skillNotFound());
   }
-  const { changedFiles, draft, skill } = row;
+  const { changedFiles, draft, skill, tier } = row;
   if (state === "published" && skill.publication === "unpublished") {
     return Result.err(skillNotPublished());
   }
@@ -179,12 +186,14 @@ export const readSkillFolder = async (
                 ? draft.updatedAt
                 : skill.updatedAt,
           },
+          tier,
         }
       : {
           copyVersion: publishedCopyVersion({ ...counts, pending }),
           draft: pending ? draft : null,
           published: skill,
           skill,
+          tier,
         },
   );
 };

@@ -1,0 +1,19 @@
+{
+  "id": "skill-access-owner",
+  "rules": ["skill-access-owner/skill-access-owner"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "skill-access-owner/skill-access-owner",
+    "apps/api/src"
+  ]
+}

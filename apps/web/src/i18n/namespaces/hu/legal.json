@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Személyek vagy csoportok hozzáadása",
+      "accessAdmin": "Admin",
+      "accessAll": "Minden készség",
+      "accessChoose": "Készségek kiválasztása",
+      "accessEdit": "Szerkesztés",
+      "accessHelp": "Mindenkinél a legmagasabb szintje érvényes. Az Olvasás a készség használatát és módosítások javaslását teszi lehetővé, a Szerkesztés a módosítását és közzétételét, az Admin pedig a hozzáférés kezelését. A szervezet tulajdonosainak és adminjainak mindig Admin szintjük van.",
+      "accessInherited": "Az összes készségtől örökölve",
+      "accessNotChanged": "A hozzáférést nem sikerült módosítani",
+      "accessView": "Olvasás",
       "availabilityClient": "Egy ügyfél",
       "availabilityClientBadgeHelp": "Csak egy ügyfél ügyeiben érhető el.",
       "availabilityClientHelp": "Csak ennek az ügyfélnek az ügyeiben használható. Ez később nem módosítható.",
       "availabilityFixedHelp": "A készség létrehozásakor lett beállítva. Nem módosítható.",
-      "availabilityLabel": "Elérhető itt",
+      "availabilityLabel": "Hol használható",
       "availabilityMatter": "Egy ügy",
       "availabilityMatterBadgeHelp": "Csak egy ügyben érhető el.",
       "availabilityMatterHelp": "Csak ebben az ügyben használható. Ez később nem módosítható.",
-      "availabilityOrganization": "Teljes szervezet",
       "availabilityTeamNeedsMatter": "Ha meg szeretné osztani a készséget a csapattal, válassza ki az ügyet, amelyhez készült. Ez később nem módosítható.",
       "blindTests": {
         "addPoint": "Pont hozzáadása",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Fájlmódosítások áttekintése",
       "scopePrivate": "Csak én",
-      "scopeTeam": "Mindenki a csapatban",
       "selectFiles": "Fájlok kijelölése",
       "selectSkillToImport": "Válasszon legalább egy készséget.",
       "selectionLimit": "Egyszerre legfeljebb {count, plural, one {# készséget} other {# készséget}} válasszon ki.",
@@ -1660,6 +1667,7 @@
       "commandConflict": "Már létezik készség ezzel a / paranccsal",
       "commandHelp": "A készség futtatásához írja be a parancsot a csevegésbe.",
       "commandLabel": "Csevegési parancs (nem kötelező)",
+      "commandName": "Csevegési parancs",
       "commandPlaceholder": "pl. összefoglalás",
       "errors": {
         "commandInvalid": "Csak kisbetűket, számjegyeket, kötőjeleket és aláhúzásjeleket használjon"
@@ -1667,7 +1675,7 @@
       "form": {
         "scope": "Láthatóság",
         "scopePrivate": "Csak én",
-        "scopeTeam": "A csapat minden tagja"
+        "scopeTeam": "A szervezet minden tagja"
       }
     }
   },

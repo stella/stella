@@ -186,6 +186,7 @@
     "internalLibrary.titleLabel",
     "internalLibrary.workTitleLabel",
     "internalLibrary.yearLabel",
+    "knowledge.agentSkills.accessAdmin",
     "knowledge.agentSkills.create.chooseFiles",
     "knowledge.agentSkills.create.sourcesBooks",
     "knowledge.agentSkills.newFolder",
@@ -236,6 +237,7 @@
     "organization.invitations.statuses.pending",
     "organization.invitations.statuses.rejected",
     "organization.members.noMembersFound",
+    "organization.roles.admin",
     "publicTools.contribute.form.costLabel",
     "publicTools.contribute.form.jurisdictionsLabel",
     "publicTools.contribute.form.licenseLabel",
@@ -769,6 +771,16 @@
     ],
     "internalLibrary.optionalPlaceholder": [
       "de"
+    ],
+    "knowledge.agentSkills.accessAdmin": [
+      "cs",
+      "de",
+      "fr",
+      "hu",
+      "it",
+      "pl",
+      "pt-BR",
+      "sk"
     ],
     "knowledge.agentSkills.blindTests.kindConclusion": [
       "fr"

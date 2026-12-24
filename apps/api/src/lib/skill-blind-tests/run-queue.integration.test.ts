@@ -10,6 +10,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   setDefaultTimeout,
@@ -33,6 +34,7 @@ import { member } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillDrafts,
+  agentSkillGrants,
   agentSkillResources,
   agentSkills,
   aiMemories,
@@ -66,6 +68,7 @@ import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { logger } from "@/api/lib/observability/logger";
 import { openAICompatibleDeploymentModel } from "@/api/lib/openai-compatible/config";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
@@ -570,6 +573,8 @@ const work = async (id: string, model = capturingModel()) => {
     actor: actorOf(id),
     admission: testModelAdmission(ids.orgA, "skill-blind-tests.background"),
     context: {
+      endAsSystem: async (run) =>
+        await withAggregateTransaction(asTestRaw<SchedulerDb>(testDb), run),
       resolveTextModel: asTestRaw<typeof resolveTanStackTextModel>(
         model.resolveTextModel,
       ),
@@ -1407,6 +1412,90 @@ describe("who may use a matter and see a test", () => {
     ).toEqual([]);
     succeeded(await deleteTest.handler(contextFor({ params })));
     expect(handlerFailure(await open(id))?.code).toBe(404);
+  });
+});
+
+describe("a skill its author may no longer open", () => {
+  /** The skill is a colleague's, shared with the author alone. */
+  const share = async () =>
+    await testDb
+      .insert(agentSkillGrants)
+      .values({
+        organizationId: ids.orgA,
+        skillId,
+        granteeType: "user",
+        granteeUserId: ids.userA1,
+        tier: "view",
+      })
+      .onConflictDoNothing();
+  const unshare = async () => {
+    await testDb
+      .delete(agentSkillGrants)
+      .where(eq(agentSkillGrants.skillId, skillId));
+  };
+
+  beforeEach(async () => {
+    await testDb
+      .update(agentSkills)
+      .set({ scope: "team", userId: ids.userA2 })
+      .where(eq(agentSkills.id, skillId));
+    await unshare();
+    await share();
+  });
+  afterEach(async () => {
+    await unshare();
+    await testDb
+      .update(agentSkills)
+      .set({ scope: "private", userId: ids.userA1 })
+      .where(eq(agentSkills.id, skillId));
+  });
+
+  test("its tests answer as ones that do not exist, until it is shared again", async () => {
+    const id = await confirmedId();
+    await work(id);
+    expect(succeeded(await open(id)).access.type).toBe("open");
+    await unshare();
+    const params = { testId: id };
+    const missing = handlerFailure(await open(Bun.randomUUIDv7()));
+    expect(handlerFailure(await open(id))).toEqual(missing);
+    for (const response of [
+      await deleteTest.handler(contextFor({ params })),
+      await stopTest.handler(contextFor({ params })),
+      await runAgain.handler(contextFor({ params })),
+    ]) {
+      expect(handlerFailure(response)).toEqual(missing);
+    }
+    expect((await rowOf(id)).status).toBe("completed");
+    await share();
+    expect(succeeded(await open(id)).access.type).toBe("open");
+  });
+
+  test("a run ends as stopped, keeps nothing it was answered and frees the slot", async () => {
+    const id = await confirmedId();
+    const requests = await work(id, capturingModel({ onAnswer: unshare }));
+    expect(requests).toHaveLength(1);
+    expect(await rowOf(id)).toMatchObject({
+      status: "stopped",
+      errorCode: null,
+      finishedAt: expect.any(Date),
+      runToken: null,
+      skillAnswerCiphertext: null,
+      plainAnswerCiphertext: null,
+      comparisonCiphertext: null,
+    });
+    await share();
+    expect((await startTest()).type).toBe("started");
+  });
+
+  test("a queued run ends as stopped before any request", async () => {
+    const id = await startedId();
+    await unshare();
+    expect(await work(id)).toHaveLength(0);
+    expect(await rowOf(id)).toMatchObject({
+      status: "stopped",
+      pointsCiphertext: null,
+      runToken: null,
+    });
   });
 });
 

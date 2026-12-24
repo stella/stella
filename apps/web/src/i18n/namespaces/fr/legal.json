@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Ajouter des personnes ou des groupes",
+      "accessAdmin": "Admin",
+      "accessAll": "Toutes les compétences",
+      "accessChoose": "Choisir des compétences",
+      "accessEdit": "Peut modifier",
+      "accessHelp": "Le niveau le plus élevé de chaque personne s’applique. Le droit de consultation permet d’utiliser la compétence et de proposer des changements. Le droit de modification permet de la modifier et de la publier. Les admins gèrent les accès. Les propriétaires et les admins de l’organisation ont toujours les droits d’administration.",
+      "accessInherited": "Hérité de toutes les compétences",
+      "accessNotChanged": "L’accès n’a pas pu être modifié",
+      "accessView": "Peut consulter",
       "availabilityClient": "Un client",
       "availabilityClientBadgeHelp": "Disponible uniquement dans les dossiers d’un client.",
       "availabilityClientHelp": "Utilisable uniquement dans les dossiers de ce client. Ce choix ne pourra plus être modifié.",
       "availabilityFixedHelp": "Défini à la création de la compétence. Ce choix ne peut pas être modifié.",
-      "availabilityLabel": "Disponible dans",
+      "availabilityLabel": "Utilisée dans",
       "availabilityMatter": "Un dossier",
       "availabilityMatterBadgeHelp": "Disponible uniquement dans un dossier.",
       "availabilityMatterHelp": "Utilisable uniquement dans ce dossier. Ce choix ne pourra plus être modifié.",
-      "availabilityOrganization": "Toute l’organisation",
       "availabilityTeamNeedsMatter": "Pour partager une compétence avec l’équipe, choisissez le dossier auquel elle est destinée. Ce choix ne pourra plus être modifié.",
       "blindTests": {
         "addPoint": "Ajouter un point",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Vérifier les modifications des fichiers",
       "scopePrivate": "Moi uniquement",
-      "scopeTeam": "Toute l’équipe",
       "selectFiles": "Sélectionner des fichiers",
       "selectSkillToImport": "Sélectionnez au moins une compétence.",
       "selectionLimit": "Sélectionnez jusqu’à {count, plural, one {# compétence} many {# compétences} other {# compétences}} à la fois.",
@@ -1660,6 +1667,7 @@
       "commandConflict": "Une compétence avec cette commande / existe déjà",
       "commandHelp": "Saisissez-la dans une conversation pour exécuter cette compétence.",
       "commandLabel": "Commande de conversation (facultatif)",
+      "commandName": "Commande de conversation",
       "commandPlaceholder": "p. ex. résumer",
       "errors": {
         "commandInvalid": "Utilisez uniquement des lettres minuscules, des chiffres, des traits d'union et des tirets bas"
@@ -1667,7 +1675,7 @@
       "form": {
         "scope": "Visibilité",
         "scopePrivate": "Moi uniquement",
-        "scopeTeam": "Tout le monde dans l’équipe"
+        "scopeTeam": "Tout le monde dans l’organisation"
       }
     }
   },
