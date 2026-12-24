@@ -17,6 +17,8 @@ import { memberSessionFor } from "@/lib/account/auth-session.test-fixtures";
 let signedIn: string | null = "member-a";
 let activeOrganizationId = "org-x";
 const threadListRequests: (string | null)[] = [];
+/** The member the server found for each member read, answered on `release`. */
+const memberReads: { asked: string | null; release: () => void }[] = [];
 
 const ROLE_OF: Record<string, string> = {
   "member-a": "owner",
@@ -44,6 +46,21 @@ globalThis.fetch = Object.assign(
     if (url.pathname.endsWith("/organization/get-active-member-role")) {
       return Response.json({ role: ROLE_OF[signedIn ?? ""] ?? null });
     }
+    if (url.pathname.endsWith("/organization/get-active-member")) {
+      const asked = signedIn;
+      const answer = Promise.withResolvers<Response>();
+      const response =
+        asked === null
+          ? Response.json(null, { status: 401 })
+          : Response.json({ role: ROLE_OF[asked], billingAccess: true });
+      memberReads.push({
+        asked,
+        release: () => {
+          answer.resolve(response);
+        },
+      });
+      return await answer.promise;
+    }
     if (url.pathname === "/v1/chat/threads") {
       threadListRequests.push(signedIn);
       return Response.json({
@@ -57,7 +74,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { refreshAuthQueries, roleOptions, sessionOptions } =
+const { activeMemberOptions, refreshAuthQueries, roleOptions, sessionOptions } =
   await import("@/lib/auth-queries");
 const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
 const { clientKeyedState } = await import("@/lib/account/query-client-state");
@@ -383,6 +400,57 @@ describe("a member's page on screen when the session ends", () => {
     await readSession(queryClient);
     expect(role(queryClient)).toBe("admin");
     ROLE_OF["member-a"] = "owner";
+    leave();
+  });
+
+  test("a first read still under way is asked again once the same member is back", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    memberReads.length = 0;
+    const lists: { asked: string | null; answer: (names: string[]) => void }[] =
+      [];
+    const reads = [
+      new QueryObserver(queryClient, activeMemberOptions),
+      new QueryObserver(queryClient, {
+        queryKey: ["lists"],
+        queryFn: async () => {
+          const names = Promise.withResolvers<string[]>();
+          lists.push({ asked: signedIn, answer: names.resolve });
+          return await names.promise;
+        },
+        retry: false,
+      }),
+    ] as const;
+    const stops = reads.map((read) => read.subscribe(() => undefined));
+    await settle();
+    expect(memberReads).toHaveLength(1);
+
+    signedIn = null;
+    await readSession(queryClient);
+    signedIn = "member-a";
+    ROLE_OF["member-a"] = "admin";
+    await readSession(queryClient);
+    await settle();
+    // The answers to the earlier session arrive last.
+    for (const { release } of memberReads.toReversed()) {
+      release();
+      await settle();
+    }
+    for (const [index, { answer }] of [...lists.entries()].toReversed()) {
+      answer([`read ${index + 1}`]);
+      await settle();
+    }
+
+    const [member, list] = reads.map((read) => read.getCurrentResult());
+    expect(member).toMatchObject({
+      status: "success",
+      fetchStatus: "idle",
+      data: { role: "admin", billingAccess: true },
+    });
+    expect(list).toMatchObject({ status: "success", data: ["read 2"] });
+    ROLE_OF["member-a"] = "owner";
+    for (const stop of stops) {
+      stop();
+    }
     leave();
   });
 

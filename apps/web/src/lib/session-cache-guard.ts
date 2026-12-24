@@ -172,11 +172,17 @@ const refreshKeptPage = async (queryClient: QueryClient) => {
       owner,
     });
   }
+  // A read still under way was asked under the earlier session. One with no
+  // answer yet would be waited for instead of asked again, so it ends here.
+  const outdated = queryClient.cancelQueries(
+    { predicate: replaced },
+    { silent: true },
+  );
   detached(
     queryClient.invalidateQueries({ predicate: replaced }),
     "session-cache.refresh-kept-page",
   );
-  await pending;
+  await Promise.all([pending, outdated]);
 };
 
 const observeAuthTransition = async (
