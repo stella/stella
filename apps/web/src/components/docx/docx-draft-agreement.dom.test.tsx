@@ -248,9 +248,10 @@ const createServer = (gates: Gates) => {
     const written = decode(
       file instanceof File ? await file.text() : panic("No file was sent"),
     );
+    const sent = form.get("suggestions");
     const list = v.parse(
       listSchema,
-      JSON.parse(String(form.get("suggestions"))),
+      JSON.parse(typeof sent === "string" ? sent : panic("No list was sent")),
     );
     const named = TEXTS.filter((text) =>
       list.some(({ id }) => id === SERVER_IDS[text]),
@@ -345,18 +346,16 @@ const createServer = (gates: Gates) => {
       /\/desktop-edit-sessions\/([^/]+)\/(checkpoint|finalize)$/u.exec(
         pathname,
       ) ?? [];
-    switch (action) {
-      case "checkpoint":
-        return await checkpoint(sessionId, await request.formData());
-      case "finalize":
-        return finalize(sessionId, await request.json());
-      default: {
-        const [, id] = /\/suggestion\/([^/]+)\/resolve$/u.exec(pathname) ?? [];
-        return id === undefined
-          ? panic(`Unexpected request ${pathname}`)
-          : decide(textOf(id), await request.json());
-      }
+    if (action === "checkpoint") {
+      return await checkpoint(sessionId, await request.formData());
     }
+    if (action === "finalize") {
+      return finalize(sessionId, await request.json());
+    }
+    const [, id] = /\/suggestion\/([^/]+)\/resolve$/u.exec(pathname) ?? [];
+    return id === undefined
+      ? panic(`Unexpected request ${pathname}`)
+      : decide(textOf(id), await request.json());
   };
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -717,17 +716,10 @@ type Step =
     }
   | { do: "reject"; text: Text }
   | { do: "arrive"; which: number }
+  | { do: "leave" }
+  | { do: "replace" }
   | {
-      do:
-        | "undo"
-        | "redo"
-        | "type"
-        | "save"
-        | "finish"
-        | "leave"
-        | "replace"
-        | "create row"
-        | "wait";
+      do: "undo" | "redo" | "type" | "save" | "finish" | "create row" | "wait";
     };
 
 /** What the review list does with an acceptance, on the page's own rows. */
@@ -881,10 +873,7 @@ const expectAgreement = (
   page: PageHandle | null,
   hasReplacedEditor: boolean,
 ) => {
-  const words =
-    page !== null && page.draft !== null && isDraftOpen(page.draft)
-      ? page.words
-      : null;
+  const words = page?.draft && isDraftOpen(page.draft) ? page.words : null;
   const content = (words?.content() ?? []).filter(
     (text) => !(isSuggested(text) && words?.isOwn(text)),
   );
@@ -1023,7 +1012,7 @@ const start = async () => {
           jest.advanceTimersByTime(LONG_WAIT_MS);
           break;
         default:
-          next.do satisfies never;
+          next satisfies never;
           panic("Unhandled step");
       }
     });
@@ -1104,14 +1093,12 @@ const anyStep: fc.Arbitrary<Step> = fc.oneof(
   },
   {
     weight: 3,
-    arbitrary: fc.record({
-      do: fc.constantFrom(
-        "finish" as const,
-        "finish" as const,
-        "leave" as const,
-        "replace" as const,
-      ),
-    }),
+    arbitrary: fc.constantFrom<Step>(
+      { do: "finish" },
+      { do: "finish" },
+      { do: "leave" },
+      { do: "replace" },
+    ),
   },
 );
 
