@@ -213,6 +213,7 @@ import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import { promptSection } from "@/api/handlers/chat/prompt-sections";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
   chatSkillUseOperationKey,
@@ -1543,6 +1544,36 @@ const planUserMessageRewrite = ({
   }
 };
 
+type UnclaimedTurnRefusalOptions = {
+  safeDb: SafeDb;
+  threadId: SafeId<"chatThread">;
+};
+
+/** Why a request could not take its turn: its thread is gone, or the turn is
+ *  not the request's to run. */
+const unclaimedTurnRefusal = async ({
+  safeDb,
+  threadId,
+}: UnclaimedTurnRefusalOptions) => {
+  const stored = await safeDb(
+    async (tx) =>
+      await tx.query.chatThreads.findFirst({
+        where: { id: { eq: threadId } },
+        columns: { id: true },
+      }),
+  );
+  if (Result.isError(stored)) {
+    return stored.error;
+  }
+  return stored.value === undefined
+    ? chatThreadNotFound()
+    : new HandlerError({
+        code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
+        status: 409,
+        message: "Chat turn has no durable execution owner",
+      });
+};
+
 type AcceptIncomingTurnOptions = {
   /** Who asked for the turn: the member, or their queue sending for them. */
   source: ChatTurnSource;
@@ -2003,11 +2034,7 @@ const acceptIncomingTurn = async ({
     }
     if (turnExecution === null) {
       return Result.err(
-        new HandlerError({
-          code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
-          status: 409,
-          message: "Chat turn has no durable execution owner",
-        }),
+        await unclaimedTurnRefusal({ safeDb, threadId: body.threadId }),
       );
     }
     const owningAssistantMessage =
