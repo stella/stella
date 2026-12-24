@@ -6,7 +6,8 @@ import { lintSingleRule } from "./lint-single-rule.ts";
 
 const RULE_NAME = "stored-cursor-owner";
 const ROOT = path.resolve(import.meta.dir, "../..");
-const OWN_READER = 'const cursor = job.payload?.["cursor"];';
+/** A read of its own; the source is one scope, so each read has its name. */
+const ownReader = (name: string) => `const ${name} = job.payload?.["cursor"];`;
 
 /** The lines reported when a change touched exactly `changedLines`. */
 const lintChange = async (
@@ -53,13 +54,13 @@ describe.serial(RULE_NAME, () => {
   test("reports a cursor read from the payload by any other reader", async () => {
     expect(
       await lint([
-        OWN_READER,
+        ownReader("first"),
         "read(context.payload.walkCursor);",
         'read(payload?.["startAfter"] ?? null);',
         "const { cursor: after, paused } = job.payload ?? {};",
         "v.parse(progressSchema, job.payload ?? {});",
         "// stored-cursor: later",
-        OWN_READER,
+        ownReader("last"),
       ]),
     ).toEqual([1, 2, 3, 4, 5, 7]);
   });
@@ -69,7 +70,7 @@ describe.serial(RULE_NAME, () => {
       await lint([
         'readStoredCursor(owner, { stored: job.payload?.["cursor"], decode });',
         "// stored-cursor: a new lap would send every message twice",
-        OWN_READER,
+        ownReader("reasoned"),
         'const paused = payload?.["paused"] ?? false;',
         "tx.update(jobs).set({ payload: { cursor: last.id } });",
         "const { cursor } = page;",
@@ -79,7 +80,11 @@ describe.serial(RULE_NAME, () => {
   });
 
   test("a rollout leaves the reads a change did not touch alone", async () => {
-    const lines = [OWN_READER, "const id = 1;", "read(payload.cursor);"];
+    const lines = [
+      ownReader("first"),
+      "const id = 1;",
+      "read(payload.cursor);",
+    ];
 
     expect(await lintChange(lines, [])).toEqual([]);
     expect(await lintChange(lines, [2])).toEqual([]);
