@@ -102,6 +102,7 @@
   "screen:/settings/account/desktop": "access",
   "screen:/settings/account/memory": "access",
   "screen:/settings/account/notifications": "access",
+  "screen:/settings/account/profile": "access",
   "screen:/settings/account/security": "access",
   "screen:/settings/organization": "access",
   "screen:/settings/organization/ai": "access",

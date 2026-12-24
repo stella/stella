@@ -2,8 +2,9 @@ import { MOCK_CHAT_REPLY } from "@stll/api-contract/chat-mock-prompts";
 
 import { apiGet, apiStatus } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
-import { nameAccount, openBrowserOf } from "../helpers/people";
+import { openBrowserOf } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
+import { nameSignedInUser } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { watchColleague } from "./evidence";
@@ -20,7 +21,7 @@ test(
   { tag: CORE_WORKFLOW.chatShare },
   async ({ browser, browserErrors, colleague: member, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-    await nameAccount(member.api, COLLEAGUE);
+    await nameSignedInUser(member.api, COLLEAGUE);
 
     await page.goto("/chat", { waitUntil: "commit" });
     const composer = page.getByRole("textbox", {

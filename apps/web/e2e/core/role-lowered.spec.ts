@@ -8,13 +8,9 @@ import {
   readOrganizationSession,
 } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
-import {
-  apiAnswer,
-  nameAccount,
-  openBrowserOf,
-  postAuth,
-} from "../helpers/people";
+import { apiAnswer, openBrowserOf, postAuth } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
+import { nameSignedInUser } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
@@ -42,7 +38,7 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const deputyApi = await ownOrganization.addMember("deputy", "admin");
     const { user: deputy } = await readOrganizationSession(deputyApi);
-    await nameAccount(deputyApi, DEPUTY);
+    await nameSignedInUser(deputyApi, DEPUTY);
 
     // One matter admins may open unasked, one the deputy is assigned to.
     const forAdmins = await createTestWorkspace(request, "Osprey partners");

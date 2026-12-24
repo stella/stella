@@ -76,7 +76,17 @@ test(
       (await contacts()).find(({ displayName }) => displayName === CLIENT) ??
       panic("The contact was not saved");
 
-    await page.goto(`/contacts/${contactId}`, { waitUntil: "commit" });
+    // The list keeps the contact after a reload and leads to its page.
+    await page.reload({ waitUntil: "commit" });
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: CLIENT })
+      .first()
+      .click(ready);
+    await expect(page).toHaveURL(
+      new RegExp(`/contacts/${contactId}/?$`, "u"),
+      ready,
+    );
     await page
       .getByRole("button", { name: "New matter", exact: true })
       .click(ready);

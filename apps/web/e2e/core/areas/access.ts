@@ -21,10 +21,7 @@ export const accessArea = {
       screens: ["/auth/accept-invitation/$invitationId", "/auth/joined"],
     },
     [tags.roleLowered]: {
-      screens: [
-        "/settings/account/profile",
-        "/settings/organization/document-types",
-      ],
+      screens: ["/settings/organization/document-types"],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
