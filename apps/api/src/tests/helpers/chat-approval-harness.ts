@@ -1224,13 +1224,18 @@ export const createApprovalHarness = ({
   const abandonedReads = new Set<Promise<string>>();
 
   const reapOwnerlessTurns = async () => {
-    await createReapOwnerlessChatTurnsTask(reapOwnerlessChatTurnOnTx)(
+    const reaped = await createReapOwnerlessChatTurnsTask(
+      reapOwnerlessChatTurnOnTx,
+    )(
       asTestRaw<SchedulerTaskContext>({
         db: testDb,
         logger: { info: () => undefined },
         signal: new AbortController().signal,
       }),
     );
+    if (reaped !== undefined && Result.isError(reaped)) {
+      throw reaped.error;
+    }
     for (const listener of turnSettlementListeners) {
       listener.notify();
     }

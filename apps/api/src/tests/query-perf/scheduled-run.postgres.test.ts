@@ -295,7 +295,11 @@ describe.skipIf(!enabled)("scheduled export measurement (postgres)", () => {
             ).toBeLessThanOrEqual(2 * queuedExportRead.lookaheadLimit);
           }
           expect(queuedReads).toBeGreaterThan(0);
-          expect(await db.$count(systemAuditRuns)).toBe(1);
+          // One row per cursor stored: expiry, heartbeat and abandoned
+          // exports, or the queue's.
+          expect(await db.$count(systemAuditRuns)).toBe(
+            { quiet: 0, transitions: 3, queued: 1 }[cohort],
+          );
           const changed = await exportRows();
           const audits = await db.$count(auditLogs);
           if (cohort === "transitions") {

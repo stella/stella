@@ -17,6 +17,7 @@ const purgeExpiredChatSecrets = async (db: SchedulerDb, dueAt: Date) => {
     .where(
       inArray(
         chatSecrets.id,
+        // due-rows: the same statement clears every row it reads
         db
           .select({ id: chatSecrets.id })
           .from(chatSecrets)
