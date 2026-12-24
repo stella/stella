@@ -27,6 +27,7 @@ const tags = {
   upload: "@core-file-drop",
   rename: "@core-file-rename",
   organizeFiles: "@core-file-organize",
+  scanToText: "@core-scan-to-text",
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
   playbookLibrary: "@core-playbook-library",
@@ -58,6 +59,7 @@ export const documentsArea = {
     },
     [tags.playbookLibrary]: { screens: ["/knowledge/playbooks"] },
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
+    [tags.scanToText]: { queues: ["document-processing"] },
   },
   required: {
     // The reply to the first start is lost on purpose; the repeated one counts.
@@ -182,6 +184,15 @@ export const documentsArea = {
       "tree",
       "download",
     ],
+    [tags.scanToText]: [
+      "read-scan",
+      "navigation",
+      "read-scan",
+      "search",
+      "navigation",
+      "versions",
+      "download",
+    ],
     // The signature itself comes from the computer, not from the page.
     [tags.signPdf]: [
       "mark-document",
@@ -296,6 +307,11 @@ export const documentsArea = {
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/pdf-signing-handoffs$/u,
       domain: "entities",
       body: v.object({ entityId: identifier }),
+    },
+    "read-scan": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/ocr$/u,
+      domain: "entities",
     },
     "move-file": {
       pattern: /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/move$/u,
