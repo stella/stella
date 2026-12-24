@@ -51,7 +51,8 @@ type ChatIndexDatabase = Pick<typeof rootDb, "execute" | "select">;
  * revision of the thread's mark: each step runs in its own transaction, behind
  * every other repair of the thread, and only while the mark still holds that
  * revision. So the last edit's repair writes last, whatever the clocks of the
- * servers said. An edit takes no part in this and never waits for a rebuild.
+ * servers said. An edit takes no part in this order; one that deletes messages
+ * waits only for a step that is writing those messages' documents.
  */
 type ChatIndexRun = {
   type: "refresh" | "repair";
