@@ -16,6 +16,7 @@ import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-s
 import { withReadableSources } from "@/api/lib/workflow/playbook-position-sources";
 import type {
   DeterministicCheck,
+  IdealLanguage,
   Position,
 } from "@/api/lib/workflow/playbook-positions";
 import { documentFieldContent } from "@/api/mcp/document-tools";
@@ -286,14 +287,7 @@ type GradedPart<TKey extends keyof GradedPosition> = NonNullable<
 
 const positionsOfEveryKind = (text: () => string): Position[] => {
   const rule = () => ({ id: RECORD_ID, text: text() });
-  const tiers = (
-    ideal: NonNullable<
-      Extract<
-        GradedPart<"standard">,
-        { source: "tiers" }
-      >["tiers"]["acceptable"]["ideal"]
-    >,
-  ) =>
+  const tiers = (ideal: Filled<IdealLanguage>) =>
     ({
       source: "tiers",
       tiers: {
