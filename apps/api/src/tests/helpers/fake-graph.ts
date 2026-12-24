@@ -653,6 +653,16 @@ export const createFakeGraph = () => {
     /** The live file named `name` in the folder, if there is one. */
     child: (driveId: string, parentId: string, name: string) =>
       childOf(driveId, parentId, name),
+    /** Every live item in the folder, with its id. */
+    children: (driveId: string, parentId: string) =>
+      [...items].flatMap(([key, item]) => {
+        const [itemDriveId, itemId = ""] = key.split("\n");
+        return itemDriveId === driveId &&
+          item.parentId === parentId &&
+          item.state !== "deleted"
+          ? [{ itemId, item }]
+          : [];
+      }),
     /** Uploads committed so far. */
     writes: () => writes,
     /** The item as SharePoint holds it now. */
