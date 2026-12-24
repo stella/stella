@@ -140,6 +140,20 @@ export const testRefusalWatch = ({
       ).toMatchObject(left(1, 0));
     });
 
+    probed(
+      "is not called clean while its detached work goes on",
+      async ({ commit }) => {
+        const held = latch();
+        expect(
+          await refusedAfter(async () => {
+            detached(async () => await held.promise, "refusal-watch.held");
+            await commit("SELECT 1");
+          }),
+        ).toMatchObject({ status: "unread" });
+        held.resolve(undefined);
+      },
+    );
+
     probed("is not blamed for a rival's writes", async (database) => {
       const rival = async () =>
         await besideWatchedRequest(async () => {

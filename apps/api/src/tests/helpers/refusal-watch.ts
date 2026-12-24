@@ -1,7 +1,7 @@
 import { contextStore } from "@/api/lib/async-context/context-stores";
 import { currentQueryOrigin } from "@/api/lib/db-query-counter";
 
-import { committedSnapshot, watchCommittedWrites } from "./committed-writes";
+import { watchCommittedWrites } from "./committed-writes";
 import type { TableWrites } from "./committed-writes";
 import { observedDatabases } from "./observed-database";
 import type { ObservedDatabase } from "./observed-database";
@@ -148,18 +148,30 @@ export const besideWatchedRequest = async <T>(
 ): Promise<T> =>
   await current.run({ parent: current.getStore(), type: "rival" }, work);
 
-/** Reads that detached work may take to end before the tables are compared. */
-const SETTLING_READS = 50;
+/** Pauses that detached work may take to end before the tables are compared. */
+const SETTLING_PAUSES = 50;
 
-/** A database read is the clock here: tests replace the timers. */
+/**
+ * One pause. The database is the clock here: tests replace the timers. PGlite
+ * runs in this process, so a sleep would hold up the very work it waits for.
+ */
+const PAUSE = {
+  pglite: "SELECT 1 AS pause",
+  postgres: "SELECT pg_sleep(0.02)::text AS pause",
+} as const satisfies Record<ObservedDatabase["engine"], string>;
+
 const settleDetached = async (
   { detached }: WatchedRequest,
   watched: readonly Watched[],
 ) => {
-  for (let reads = 0; reads < SETTLING_READS && detached.size > 0; reads += 1) {
+  for (
+    let pauses = 0;
+    pauses < SETTLING_PAUSES && detached.size > 0;
+    pauses += 1
+  ) {
     for (const { database } of watched) {
-      // db-await-in-loop: each read gives the work a turn; bounded above.
-      await committedSnapshot(database.read);
+      // db-await-in-loop: each pause gives the work a turn; bounded above.
+      await database.read(PAUSE[database.engine]);
     }
   }
 };
@@ -199,6 +211,11 @@ const authorOf = async (
     : "uncertain";
 };
 
+const unread = (error: unknown): RefusalVerdict => ({
+  reason: error instanceof Error ? error.message : String(error),
+  status: "unread",
+});
+
 const judge = async (
   request: WatchedRequest,
   watched: readonly Watched[],
@@ -223,13 +240,10 @@ const judge = async (
       return { engine, status: "shared", writes: uncertain };
     }
   }
-  return { status: "clean" };
+  return request.detached.size > 0
+    ? unread("its detached work is still under way")
+    : { status: "clean" };
 };
-
-const unread = (error: unknown): RefusalVerdict => ({
-  reason: error instanceof Error ? error.message : String(error),
-  status: "unread",
-});
 
 const watchAll = async (
   databases: readonly ObservedDatabase[],
