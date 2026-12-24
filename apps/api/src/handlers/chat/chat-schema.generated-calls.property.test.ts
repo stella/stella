@@ -105,8 +105,34 @@ const ranBy = (entry: ChatPart, ownership: "cloud" | "harness"): ChatPart =>
       }
     : entry;
 
-/** `part` as a provider's copy holds it: the same state, other contents. */
-const asPreparedForProvider = (entry: ChatPart): ChatPart => {
+/** The states a run may add to without leaving them. */
+const UNFINISHED_STATES: ReadonlySet<string> = new Set([
+  "awaiting-input",
+  "input-streaming",
+  "streaming",
+]);
+
+/** The call `entry` is, or answers. */
+const callIdOf = (entry: ChatPart): string | undefined => {
+  if (entry.type === "tool-call") {
+    return entry.id;
+  }
+  return entry.type === "tool-result" ? entry.toolCallId : undefined;
+};
+
+/** Each call's arguments, the first call under an id for all of them. */
+const argumentsById = (parts: readonly ChatPart[]) => {
+  const byId = new Map<string, string>();
+  for (const entry of parts) {
+    if (entry.type === "tool-call" && !byId.has(entry.id)) {
+      byId.set(entry.id, entry.arguments);
+    }
+  }
+  return byId;
+};
+
+/** `part` as the run holds it: the same state, other contents. */
+const asTheRunHolds = (entry: ChatPart): ChatPart => {
   if (entry.type === "tool-call") {
     return { ...entry, arguments: '{"name":"[PERSON_1]"}' };
   }
@@ -165,9 +191,9 @@ describe("the parts a run produced, as stored", () => {
     );
   });
 
-  test("a call its run left alone is stored as it was", () => {
+  test("a stored call its run left at rest is stored as it was, any other as the run holds it", () => {
     assertProperty(
-      "a call its run left alone is stored as it was",
+      "a stored call its run left at rest is stored as it was, any other as the run holds it",
       fc.property(
         fc.uniqueArray(part, {
           maxLength: 6,
@@ -175,21 +201,9 @@ describe("the parts a run produced, as stored", () => {
             entry.type === "tool-call" ? entry.id : Bun.randomUUIDv7(),
         }),
         fc.array(part, { maxLength: 4 }),
-        (stored, added) => {
+        fc.boolean(),
+        (stored, added, allowPartialInput) => {
           const callIds = new Set<string>();
-          // A new result moves the call it answers.
-          const answeredIds = new Set<string>(
-            added.flatMap((entry) =>
-              entry.type === "tool-result" ? [entry.toolCallId] : [],
-            ),
-          );
-          const isLeftAlone = (entry: ChatPart) =>
-            (entry.type === "tool-call" &&
-              callIds.has(entry.id) &&
-              !answeredIds.has(entry.id)) ||
-            (entry.type === "tool-result" &&
-              callIds.has(entry.toolCallId) &&
-              !answeredIds.has(entry.toolCallId));
           // A result ahead of its call answers none and is left out.
           const sound = stored.filter((entry) => {
             if (entry.type === "tool-call") {
@@ -199,16 +213,41 @@ describe("the parts a run produced, as stored", () => {
               entry.type !== "tool-result" || callIds.has(entry.toolCallId)
             );
           });
+          // A run adds to a call or result it is not through with, and leaves
+          // the state as it was; a new result moves the call it answers.
+          const movedIds = new Set<string | undefined>([
+            ...sound.flatMap((entry) =>
+              "state" in entry && UNFINISHED_STATES.has(entry.state)
+                ? [callIdOf(entry)]
+                : [],
+            ),
+            ...added.flatMap((entry) =>
+              entry.type === "tool-result" ? [entry.toolCallId] : [],
+            ),
+          ]);
+          const isLeftAtRest = (entry: ChatPart) => {
+            const id = callIdOf(entry);
+            return id !== undefined && callIds.has(id) && !movedIds.has(id);
+          };
+          const produced = [...sound.map(asTheRunHolds), ...added];
           const settled = settleGeneratedToolCallParts({
-            message: messageOf([...sound.map(asPreparedForProvider), ...added]),
+            allowPartialInput,
+            message: messageOf(produced),
             ownership: "cloud",
             stored: messageOf(sound),
             // The run offers none of the tools the stored calls ran.
             tools: {},
           }).unwrap();
 
-          expect(settled.parts.filter(isLeftAlone)).toEqual(
-            sound.filter(isLeftAlone),
+          expect(settled.parts.filter(isLeftAtRest)).toEqual(
+            sound.filter(isLeftAtRest),
+          );
+          expect(
+            argumentsById(
+              settled.parts.filter((entry) => !isLeftAtRest(entry)),
+            ),
+          ).toEqual(
+            argumentsById(produced.filter((entry) => !isLeftAtRest(entry))),
           );
         },
       ),

@@ -774,15 +774,19 @@ const CONTINUATION_TOOL_CALL_PROPERTY_DISPOSITION = {
   ContinuationToolCallProperty,
   "state-independent" | "state-specific"
 >;
-const TOOL_CALL_OUTPUT_VALIDATION = {
-  "awaiting-input": "schema",
+/** What a call's state says of it: `incomplete` while its input streams. */
+const TOOL_CALL_VALIDATION = {
+  "awaiting-input": "incomplete",
   "approval-requested": "schema",
   "approval-responded": "schema",
   complete: "schema",
   error: "error",
   "input-complete": "schema",
-  "input-streaming": "schema",
-} as const satisfies Record<ChatToolCallPart["state"], "error" | "schema">;
+  "input-streaming": "incomplete",
+} as const satisfies Record<
+  ChatToolCallPart["state"],
+  "error" | "incomplete" | "schema"
+>;
 const TOOL_RESULT_VALIDATION = {
   complete: "output",
   error: "error",
@@ -2227,13 +2231,29 @@ type GeneratedToolCallParts = {
   refused: ToolPartRefusal[];
 };
 
+/** No registry tool describes a call a harness ran. */
+const NO_REGISTRY_TOOLS: ChatToolMap = {};
+
 type SettleGeneratedToolCallPartsOptions = Omit<
   CheckToolCallPartsOptions,
-  "judgedCallIds"
-> & {
-  /** The stored answer the run went on with; absent when it started one. */
-  stored?: Pick<ChatMessage, "parts"> | undefined;
-};
+  "judgedCallIds" | "ownership" | "tools"
+> &
+  (
+    | {
+        ownership: Extract<ChatToolCallOwnership, "cloud">;
+        /**
+         * The stored answer the run went on with; absent when it started one.
+         * The run worked on a copy prepared for its provider.
+         */
+        stored?: Pick<ChatMessage, "parts"> | undefined;
+        tools: ChatToolMap;
+      }
+    /**
+     * A harness reports what became of its own calls, so the run's copy is
+     * the only one, and no registry tool describes them.
+     */
+    | { ownership: Extract<ChatToolCallOwnership, "harness"> }
+  );
 
 /** A call among a message's parts, and the results it has there. */
 type CallWithResults = {
@@ -2260,7 +2280,14 @@ const callsWithResults = (
   return calls;
 };
 
+/** Whether a call and its results are whole: a run may still add to one that
+ *  is not, without a change of state. */
+const isAtRest = ({ call, results }: CallWithResults): boolean =>
+  TOOL_CALL_VALIDATION[call.state] !== "incomplete" &&
+  results.every(({ state }) => TOOL_RESULT_VALIDATION[state] !== "incomplete");
+
 const isUnmoved = (stored: CallWithResults, now: CallWithResults): boolean =>
+  isAtRest(stored) &&
   stored.call.state === now.call.state &&
   stored.results.length === now.results.length &&
   stored.results.every(
@@ -2302,25 +2329,22 @@ const withStoredCalls = (
  * reached the member, so a call that fails its checks never loses it: the
  * call is closed as an error (`closeRefusedCall`), and a second call under an
  * id or a result of no call is left out. Only a call of the other owner
- * refuses the message. A call of the stored answer the run did not move is
- * kept as stored.
+ * refuses the message. A call of the stored answer that a cloud run did not
+ * move is kept as stored.
  */
-export const settleGeneratedToolCallParts = ({
-  stored,
-  ...options
-}: SettleGeneratedToolCallPartsOptions): Result<
-  GeneratedToolCallParts,
-  HandlerError<400>
-> => {
+export const settleGeneratedToolCallParts = (
+  options: SettleGeneratedToolCallPartsOptions,
+): Result<GeneratedToolCallParts, HandlerError<400>> => {
   const refused: ToolPartRefusal[] = [];
   const closed = new Set<string>();
   const generated =
-    stored === undefined
-      ? { movedCallIds: undefined, parts: options.message.parts }
-      : withStoredCalls(options.message.parts, stored.parts);
+    options.ownership === "cloud" && options.stored !== undefined
+      ? withStoredCalls(options.message.parts, options.stored.parts)
+      : { movedCallIds: undefined, parts: options.message.parts };
   let { parts } = generated;
   for (;;) {
     const checked = checkToolCallParts({
+      tools: NO_REGISTRY_TOOLS,
       ...options,
       judgedCallIds: generated.movedCallIds,
       message: { ...options.message, parts },
@@ -2405,7 +2429,8 @@ const validateToolCallPart = ({
   tools: ChatToolMap;
 }): Result<ValidatedToolCallPart, HandlerError<400>> => {
   const tool = registeredChatTool(tools, part.name);
-  if (TOOL_CALL_OUTPUT_VALIDATION[part.state] === "error") {
+  const validation = TOOL_CALL_VALIDATION[part.state];
+  if (validation === "error") {
     return validateErrorToolCallPart({ part, tool });
   }
   if (tool === undefined) {
@@ -2419,8 +2444,7 @@ const validateToolCallPart = ({
 
   // Calls queued behind approval reach SDK input validation only on resume.
   if (
-    (allowPartialInput &&
-      (part.state === "awaiting-input" || part.state === "input-streaming")) ||
+    (allowPartialInput && validation === "incomplete") ||
     (allowDeferredServerInput &&
       part.state === "input-complete" &&
       isServerChatToolCall(part) &&

@@ -55,7 +55,6 @@ import type {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_ENCODING,
@@ -125,9 +124,6 @@ export type StreamedTurnSettlementContext = {
   member: { recordAuditEvent: AuditRecorder; safeDb: SafeDb };
   indexThread: typeof upsertChatThreadSearchDocument;
 };
-
-/** No registry tool describes a call a harness ran. */
-const NO_REGISTRY_TOOLS: ChatToolMap = {};
 
 /** Storing a streamed turn's answer failed; the turn is settled as failed. */
 const STREAMED_TURN_NOT_STORED = failureSink({
@@ -420,12 +416,13 @@ export const persistStreamedTurn = async ({
     allowPartialInput: isStoppedOutcome(outcome),
     allowDeferredServerInput: outcome.type === "awaiting-user",
     message: responseMessage,
-    ownership: toolCalls.ownership,
-    stored: turn.owningAssistantMessage,
-    tools:
-      toolCalls.ownership === "cloud"
-        ? toolCalls.offer.callable()
-        : NO_REGISTRY_TOOLS,
+    ...(toolCalls.ownership === "cloud"
+      ? {
+          ownership: toolCalls.ownership,
+          stored: turn.owningAssistantMessage,
+          tools: toolCalls.offer.callable(),
+        }
+      : { ownership: toolCalls.ownership }),
   });
   if (Result.isError(settledToolParts)) {
     // The run carries another owner's call: nothing of it can be stored.

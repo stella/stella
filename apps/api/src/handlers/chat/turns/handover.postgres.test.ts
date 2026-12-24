@@ -1109,6 +1109,104 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
 
+    test("in the middle of a call's arguments, then a stop, stores the arguments the member saw", async () => {
+      const chunks = await harnessChunks([
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("session-handover"),
+          continuation: { type: "fresh" },
+        },
+        { type: "tool.started", toolCall },
+      ]);
+      const argsAt = chunks.findIndex(
+        ({ type }) => type === EventType.TOOL_CALL_ARGS,
+      );
+      const started = chunks.slice(0, argsAt);
+      // The call's input arrives in three parts: one the owner reads, one its
+      // adopter reads, and one the stop leaves unread.
+      const input = JSON.stringify(toolCall.input);
+      const [ownersPart, adoptersPart] = [
+        input.slice(0, 6),
+        input.slice(6, 14),
+      ];
+      const argumentsChunk = (delta: string): StreamChunk => ({
+        type: EventType.TOOL_CALL_ARGS,
+        toolCallId: toolCall.id,
+        delta,
+      });
+      const seeded = await seedClaimedTurn(staying);
+      const computer = createComputer();
+      const { control } = computer.context;
+      let caughtUp = Promise.withResolvers<undefined>();
+      computer.context.control = {
+        ...control,
+        // A read asks for the run's state only once no stored event is left.
+        readRun: async (options) => {
+          caughtUp.resolve(undefined);
+          return await control.readRun(options);
+        },
+      };
+      computer.events([...started, argumentsChunk(ownersPart)]);
+      const owner = await startOwner({ computer, seeded });
+      await settledWithin(caughtUp.promise, {
+        description: "the owner's read to catch up with the computer",
+        timeoutMs: STEP_TIMEOUT_MS,
+      });
+      expect(
+        await owner.ownership.relinquish(chatTurnRelinquishmentOf(true)),
+      ).toBe("stored");
+      const answerId =
+        (await readTurn(seeded.execution.id)).assistantMessageId ??
+        panic("Expected the answer so far");
+      const argumentsIn = (parts: readonly ChatPart[]) =>
+        parts.flatMap((part) =>
+          part.type === "tool-call" ? [part.arguments] : [],
+        );
+      expect(argumentsIn((await readAnswer(answerId)).parts)).toEqual([
+        ownersPart,
+      ]);
+
+      caughtUp = Promise.withResolvers<undefined>();
+      computer.events([argumentsChunk(adoptersPart)]);
+      const ownership = new ChatTurnOwnership();
+      await createChatTurnAdopter({
+        signal: new AbortController().signal,
+        indexThread: async () => {},
+        ownership,
+        runtime: {
+          control: asTestRaw<DesktopRunnerControl>(computer.context.control),
+          runBell: computer.context.runBell,
+        },
+        answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
+      }).adopt({
+        organizationId,
+        threadId: seeded.threadId,
+        turnId: seeded.execution.id,
+        userId: staying.userId,
+      });
+      await settledWithin(caughtUp.promise, {
+        description: "the adopter's read to catch up with the computer",
+        timeoutMs: STEP_TIMEOUT_MS,
+      });
+      // The member stops the turn, as the stop route records it and tells
+      // the task that runs it.
+      const adopted = await readTurn(seeded.execution.id);
+      await db
+        .update(chatTurns)
+        .set({ cancelRequestedAt: sql`now()` })
+        .where(eq(chatTurns.id, seeded.execution.id));
+      await ownership
+        .run(adopted.executionId ?? panic("Expected the turn adopted"))
+        ?.stop();
+
+      expect((await readTurn(seeded.execution.id)).status).toBe("cancelled");
+      const seen = pageAnswer(await readLog(seeded.runId));
+      expect(argumentsIn(seen.parts)).toEqual([ownersPart + adoptersPart]);
+      expect(argumentsIn((await readAnswer(answerId)).parts)).toEqual(
+        argumentsIn(seen.parts),
+      );
+    });
+
     test("that continues an answer which waited on the member stores it with no outcome", async () => {
       const seeded = await seedClaimedTurn(staying);
       // The turn continues an answer that stopped to ask the member.
