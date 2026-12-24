@@ -17,8 +17,24 @@ import nodePath from "node:path";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
 
-/** The job name of a part in core-journeys.yml. */
-const PART_JOB = /^Journeys \(part (\d+)\)$/u;
+/**
+ * The suites that run in parts: how the night lists the job of a part, and how
+ * the names of its reports begin. GitHub puts the calling job's name before
+ * that of a job in a called workflow.
+ */
+export const PART_SUITES = {
+  journeys: {
+    job: /^Journeys \(part (\d+)\)$/u,
+    artifact: "core-journeys",
+    folder: "first-run",
+  },
+  localRuns: {
+    job: /^Local runs \/ Chats on the member's computer \(part (\d+)\)$/u,
+    artifact: "local-run",
+    folder: "local-runs",
+  },
+} as const;
+type PartSuite = (typeof PART_SUITES)[keyof typeof PART_SUITES];
 
 const jobsSchema = v.object({
   jobs: v.array(
@@ -26,14 +42,18 @@ const jobsSchema = v.object({
   ),
 });
 
-export const partsSchema = v.array(
-  v.object({
-    part: v.number(),
-    attempt: v.number(),
-    report: v.picklist(["present", "missing"]),
-  }),
-);
-export type JourneyPart = v.InferOutput<typeof partsSchema>[number];
+const reportPartSchema = v.object({
+  part: v.number(),
+  attempt: v.number(),
+  report: v.picklist(["present", "missing"]),
+});
+export type ReportPart = v.InferOutput<typeof reportPartSchema>;
+
+export const partsSchema = v.object({
+  journeys: v.array(reportPartSchema),
+  localRuns: v.array(reportPartSchema),
+});
+type SelectedParts = v.InferOutput<typeof partsSchema>;
 
 type AttemptJobs = { attempt: number; response: unknown };
 
@@ -41,7 +61,10 @@ type AttemptJobs = { attempt: number; response: unknown };
  * The newest attempt each part ran in. GitHub may list a job that an attempt
  * did not run again; such a copy keeps the start time of the original.
  */
-export const attemptsOfParts = (attempts: readonly AttemptJobs[]) => {
+export const attemptsOfParts = (
+  attempts: readonly AttemptJobs[],
+  { job: partJob }: Pick<PartSuite, "job">,
+) => {
   const parts = new Map<
     number,
     { attempt: number; startedAt: string | null }
@@ -50,7 +73,7 @@ export const attemptsOfParts = (attempts: readonly AttemptJobs[]) => {
     (left, right) => left.attempt - right.attempt,
   )) {
     for (const job of v.parse(jobsSchema, response).jobs) {
-      const number = PART_JOB.exec(job.name)?.at(1);
+      const number = partJob.exec(job.name)?.at(1);
       if (number === undefined) {
         continue;
       }
@@ -86,7 +109,7 @@ export const selectReports = ({
   attempts,
   artifacts,
   out,
-}: SelectReportsOptions): JourneyPart[] => {
+}: SelectReportsOptions): SelectedParts => {
   const copy = (artifact: string, folder: string) => {
     const target = nodePath.join(out, folder);
     mkdirSync(target, { recursive: true });
@@ -97,15 +120,22 @@ export const selectReports = ({
     }
     return files.length;
   };
-  return attemptsOfParts(attempts).map(({ part, attempt }) => {
-    // The artifact names in core-journeys.yml.
-    const name = `part-${String(part)}-attempt-${String(attempt)}`;
-    if (copy(`core-journeys-${name}`, "first-run") === 0) {
-      return { part, attempt, report: "missing" };
+  const select = (suite: PartSuite) =>
+    attemptsOfParts(attempts, suite).map(({ part, attempt }): ReportPart => {
+      const name = `part-${String(part)}-attempt-${String(attempt)}`;
+      const files = copy(`${suite.artifact}-${name}`, suite.folder);
+      return { part, attempt, report: files === 0 ? "missing" : "present" };
+    });
+  const journeys = select(PART_SUITES.journeys);
+  for (const { part, attempt, report } of journeys) {
+    if (report === "present") {
+      copy(
+        `core-journeys-second-run-part-${String(part)}-attempt-${String(attempt)}`,
+        "second-run",
+      );
     }
-    copy(`core-journeys-second-run-${name}`, "second-run");
-    return { part, attempt, report: "present" };
-  });
+  }
+  return { journeys, localRuns: select(PART_SUITES.localRuns) };
 };
 
 const readJson = (file: string): unknown =>

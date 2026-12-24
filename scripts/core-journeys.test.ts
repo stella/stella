@@ -22,6 +22,13 @@ import {
   type WorkflowTag,
   workflowVerdicts,
 } from "../apps/web/e2e/core/workflows";
+import {
+  evidenceNote,
+  expectedTests,
+  harnessTag,
+  LOCAL_RUN_EVIDENCE_ANNOTATION,
+} from "../apps/web/e2e/local-run/scenarios";
+import { localRunReport } from "../apps/web/e2e/local-run/verdict";
 import { writeCapabilities } from "./capability-document";
 import {
   journeyReport,
@@ -32,11 +39,12 @@ import {
 import {
   LOCAL_RUN_SUITE,
   localRunGapResult,
-  ownSuiteResult,
-} from "./core-journeys-own-suites";
+  localRunSuiteResult,
+} from "./core-journeys-local-runs";
 import {
   attemptsOfParts,
-  type JourneyPart,
+  PART_SUITES,
+  type ReportPart,
   selectReports,
 } from "./core-journeys-parts";
 import { parseRegistry } from "./flaky-test-quarantine";
@@ -46,17 +54,18 @@ const tags = Object.values(CORE_WORKFLOW);
 const writes = writeCapabilities(
   readFileSync(path.join(root, "docs/capability-coverage.md"), "utf-8"),
 );
-const workflow = readFileSync(
-  path.join(root, ".github/workflows/core-journeys.yml"),
-  "utf-8",
-);
+const readWorkflow = (file: string): unknown =>
+  Bun.YAML.parse(
+    readFileSync(path.join(root, ".github/workflows", file), "utf-8"),
+  );
 
 const passedSuite = {
   name: LOCAL_RUN_SUITE,
   passed: true,
   detail: "passed",
+  lines: [],
 };
-const onePart: JourneyPart[] = [{ part: 1, attempt: 1, report: "present" }];
+const onePart: ReportPart[] = [{ part: 1, attempt: 1, report: "present" }];
 
 type FixtureRun = Parameters<typeof workflowVerdicts>[0][number];
 
@@ -128,37 +137,35 @@ const runsSchema = v.array(
   v.custom<FixtureRun>((run) => typeof run === "object"),
 );
 
+/** The jobs that ran in one attempt, and the artifacts they uploaded. */
+type AttemptFixture = {
+  jobs: readonly string[];
+  uploads: readonly { artifact: string; report: unknown }[];
+};
+
 /**
- * Judges the attempts as the workflow does, with data in place of Playwright's
- * reports and their merge; core-journeys-playwright.test.ts covers the real
- * ones. Every call has a directory of its own.
+ * Selects the reports of a night as the workflow does, with data in place of
+ * Playwright's reports; core-journeys-playwright.test.ts covers the real ones.
+ * Every call has a directory of its own.
  */
-const judge = (attempts: readonly Attempt[]) => {
+const selectedReports = (attempts: readonly AttemptFixture[]) => {
   const directory = mkdtempSync(path.join(tmpdir(), "core-journeys-"));
   try {
     const artifacts = path.join(directory, "artifacts");
     const out = path.join(directory, "reports");
-    const upload = (artifact: string, report: unknown) => {
-      if (report !== undefined) {
+    // GitHub lists a job that did not run again with its original start time.
+    const listed = new Map<string, string>();
+    const responses = attempts.map((fixture, index) => {
+      const attempt = index + 1;
+      for (const job of fixture.jobs) {
+        listed.set(job, `start ${String(attempt)}`);
+      }
+      for (const { artifact, report } of fixture.uploads) {
         const target = path.join(artifacts, artifact);
         mkdirSync(target, { recursive: true });
         writeFileSync(
           path.join(target, `${artifact}.zip`),
           JSON.stringify(report),
-        );
-      }
-    };
-    // GitHub lists a job that did not run again with its original start time.
-    const listed = new Map<string, string>();
-    const responses = attempts.map((parts, index) => {
-      const attempt = index + 1;
-      for (const [part, { first, second }] of Object.entries(parts)) {
-        listed.set(`Journeys (part ${part})`, `start ${String(attempt)}`);
-        const name = `part-${part}-attempt-${String(attempt)}`;
-        upload(`core-journeys-${name}`, first);
-        upload(
-          `core-journeys-second-run-${name}`,
-          second && secondRunSuite(second),
         );
       }
       return {
@@ -174,43 +181,68 @@ const judge = (attempts: readonly Attempt[]) => {
         },
       };
     });
+    mkdirSync(out);
     const parts = selectReports({ attempts: responses, artifacts, out });
-    const selected = (folder: string): unknown[] => {
-      const source = path.join(out, folder);
-      return existsSync(source)
-        ? readdirSync(source).flatMap((file): unknown =>
-            JSON.parse(readFileSync(path.join(source, file), "utf-8")),
-          )
-        : [];
-    };
-    const runs = v.parse(runsSchema, selected("first-run"));
-    const secondSuites = selected("second-run");
-    return journeyReport({
-      // The merge of no reports leaves no verdict file.
-      firstRun:
-        runs.length === 0
-          ? undefined
-          : parseFirstRun({
-              status: runs.every(
-                ({ results }) => results[0]?.status === "passed",
-              )
-                ? "passed"
-                : "failed",
-              verdicts: workflowVerdicts(runs),
-              unregistered: unregisteredWorkflows(runs),
-            }),
-      parts,
-      secondRun: parseSecondRun(
-        secondSuites.length === 0
-          ? { status: "missing" }
-          : { status: "read", value: { suites: secondSuites } },
-      ),
-      ownSuites: [passedSuite],
-      writes,
-    });
+    const selected = new Map(
+      readdirSync(out).map((folder) => [
+        folder,
+        readdirSync(path.join(out, folder)).map((file): unknown =>
+          JSON.parse(readFileSync(path.join(out, folder, file), "utf-8")),
+        ),
+      ]),
+    );
+    return { parts, reports: (folder: string) => selected.get(folder) ?? [] };
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
+};
+
+/** Judges the journeys of the attempts; the local run suite passed. */
+const judge = (attempts: readonly Attempt[]) => {
+  const { parts, reports } = selectedReports(
+    attempts.map((ran, index) => ({
+      jobs: Object.keys(ran).map((part) => `Journeys (part ${part})`),
+      uploads: Object.entries(ran).flatMap(([part, { first, second }]) => {
+        const name = `part-${part}-attempt-${String(index + 1)}`;
+        return [
+          ...(first
+            ? [{ artifact: `core-journeys-${name}`, report: first }]
+            : []),
+          ...(second
+            ? [
+                {
+                  artifact: `core-journeys-second-run-${name}`,
+                  report: secondRunSuite(second),
+                },
+              ]
+            : []),
+        ];
+      }),
+    })),
+  );
+  const runs = v.parse(runsSchema, reports("first-run").flat());
+  const secondSuites = reports("second-run");
+  return journeyReport({
+    // The merge of no reports leaves no verdict file.
+    firstRun:
+      runs.length === 0
+        ? undefined
+        : parseFirstRun({
+            status: runs.every(({ results }) => results[0]?.status === "passed")
+              ? "passed"
+              : "failed",
+            verdicts: workflowVerdicts(runs),
+            unregistered: unregisteredWorkflows(runs),
+          }),
+    parts: parts.journeys,
+    secondRun: parseSecondRun(
+      secondSuites.length === 0
+        ? { status: "missing" }
+        : { status: "read", value: { suites: secondSuites } },
+    ),
+    localRuns: [passedSuite],
+    writes,
+  });
 };
 
 const nameOf = (tag: string) => tag.replace("@core-", "");
@@ -249,6 +281,12 @@ test("a journey that passed without its evidence fails the night", () => {
   expect(unproven.headline).toBe(`Failed: ${nameOf(broken)}`);
 });
 
+const passing = {
+  status: "passed",
+  unregistered: [],
+  verdicts: tags.map((tag) => ({ tag, outcome: "passed", failures: [] })),
+};
+
 test("a gap of the local run suite fails the night only once its last day is over", () => {
   const gap = {
     group: "chat",
@@ -265,97 +303,220 @@ test("a gap of the local run suite fails the night only once its last day is ove
   });
   expect(on("2026-03-11")).toMatchObject({
     passed: false,
-    detail: "gaps past their last day: chat steps @agent-codex (2026-03-10)",
+    detail: "1 gaps past their last day",
+    lines: ["chat steps @agent-codex (2026-03-10)"],
   });
 });
 
-describe("a suite with its own workflow", () => {
-  const commit = "night-commit";
-  const run = (number: number, change = {}) => ({
-    run_number: number,
-    event: "push",
-    head_branch: "main",
-    head_sha: commit,
-    status: "completed",
-    conclusion: "success",
-    html_url: `run-${String(number)}`,
-    ...change,
+describe("the local run suite", () => {
+  const scenarios = expectedTests().map(
+    ({ tag, harness, evidence }): FixtureRun => ({
+      title: `${tag} on ${harness}`,
+      tags: [tag, harnessTag(harness)],
+      expectedStatus: "passed",
+      results: [
+        {
+          status: "passed",
+          annotations: evidence.map((kind) => ({
+            type: LOCAL_RUN_EVIDENCE_ANNOTATION,
+            description: evidenceNote(harness, kind),
+          })),
+        },
+      ],
+    }),
+  );
+  const [subject, ...others] = scenarios;
+  const [expected] = expectedTests();
+  const result = subject?.results[0];
+  if (!subject || !expected || !result) {
+    panic("The local run suite lists no scenario");
+  }
+  const total = String(scenarios.length);
+  const line = (outcome: string) =>
+    `${outcome} · ${expected.tag} · ${expected.harness}`;
+  const middle = Math.ceil(others.length / 2);
+  const partOne = [subject, ...others.slice(0, middle)];
+  const partTwo = others.slice(middle);
+
+  type LocalPart = readonly FixtureRun[] | "no report" | "unreadable report";
+  /** The parts that ran in one attempt. */
+  type LocalAttempt = Record<number, LocalPart>;
+
+  /** Judges the attempts as the workflow does; every journey passed. */
+  const night = (attempts: readonly LocalAttempt[], ended = "passed") => {
+    const { parts, reports } = selectedReports(
+      attempts.map((local, index) => ({
+        jobs: Object.keys(local).map(
+          (part) =>
+            `Local runs / Chats on the member's computer (part ${part})`,
+        ),
+        uploads: Object.entries(local).flatMap(([part, report]) =>
+          report === "no report"
+            ? []
+            : [
+                {
+                  artifact: `local-run-part-${part}-attempt-${String(index + 1)}`,
+                  report,
+                },
+              ],
+        ),
+      })),
+    );
+    const uploaded = reports("local-runs");
+    const merged = uploaded.flatMap((report) =>
+      report === "unreadable report" ? [] : v.parse(runsSchema, report),
+    );
+    const { verdicts, unlisted } = localRunReport(merged);
+    // The merge leaves nothing without a report, or with one it cannot read.
+    const readable =
+      uploaded.length > 0 && !uploaded.includes("unreadable report");
+    return journeyReport({
+      firstRun: parseFirstRun(passing),
+      parts: onePart,
+      secondRun: { status: "none" },
+      localRuns: [
+        localRunSuiteResult({
+          report: readable ? { status: ended, verdicts, unlisted } : undefined,
+          parts: parts.localRuns,
+        }),
+      ],
+      writes,
+    });
+  };
+
+  test("passes when every listed scenario passed at once, in any part", () => {
+    const whole = night([{ 1: partOne, 2: partTwo }]);
+    expect(whole.passed, whole.headline).toBe(true);
+    expect(whole.summary).toContain(
+      `- Local run suite: ${total} of ${total} scenarios passed`,
+    );
   });
-  const resultOf = (runs: unknown) =>
-    ownSuiteResult({ name: LOCAL_RUN_SUITE, runs, commit });
-  const failed = { conclusion: "failure" };
-  const older = { head_sha: "older-commit" };
 
   test.each([
-    ["the commit's own run", [run(1)], true, "passed (run-1)"],
-    ["the newest in any order", [run(1), run(2, failed)], false, "run-2"],
-    ["the newest after a failure", [run(2), run(1, failed)], true, "run-2"],
+    ["missing", []],
     [
-      "a timed out run",
-      [run(1, { conclusion: "timed_out" })],
-      false,
-      "timed_out (run-1)",
+      "skipped",
+      [
+        {
+          ...subject,
+          expectedStatus: "skipped",
+          results: [{ ...result, status: "skipped" }],
+        },
+      ],
     ],
     [
-      "no earlier commit after a cancelled run",
-      [run(2, { conclusion: "cancelled" }), run(1, older)],
-      false,
-      "unknown, cancelled (run-2)",
+      "retried",
+      [{ ...subject, results: [{ ...result, status: "failed" }, result] }],
     ],
-    [
-      "no earlier commit after a skipped run",
-      [run(2, { conclusion: "skipped" }), run(1, older)],
-      false,
-      "unknown, skipped (run-2)",
-    ],
-    [
-      "no earlier commit while the run goes on",
-      [run(2, { status: "in_progress", conclusion: null }), run(1, older)],
-      false,
-      "unknown, in_progress (run-2)",
-    ],
-    [
-      "no earlier commit when none started",
-      [run(1, older)],
-      false,
-      "unknown, no run",
-    ],
-    [
-      "main's own pushes only",
-      [run(2, { event: "pull_request" }), run(1, { head_branch: "topic" })],
-      false,
-      "unknown, no run",
-    ],
-    ["no run at all", [], false, "unknown, no run"],
-  ] as const)("counts %s", (_label, runs, passed, detail) => {
-    const result = resultOf({ workflow_runs: runs });
-    expect(result.passed).toBe(passed);
-    expect(result.detail).toContain(detail);
+    ["duplicate", [subject, subject]],
+    ["failed", [{ ...subject, results: [{ ...result, status: "failed" }] }]],
+  ] as const)(
+    "a %s scenario fails the night, by name and agent",
+    (outcome, runs) => {
+      const red = night([{ 1: [...runs, ...others], 2: [] }]);
+      expect(red.passed).toBe(false);
+      expect(red.headline).toBe(
+        `Local run suite: ${String(others.length)} of ${total} scenarios passed; ${line(outcome)}`,
+      );
+      expect(red.summary).toContain(`\n  - ${line(outcome)}\n`);
+    },
+  );
+
+  test("a scenario that ran in the cloud unnoticed fails the night", () => {
+    const proven =
+      scenarios.find(({ results }) => results[0]?.annotations.length) ??
+      panic("No scenario shows evidence");
+    const cloud = scenarios.map((run) =>
+      run === proven
+        ? { ...run, results: [{ ...result, annotations: [] }] }
+        : run,
+    );
+    const red = night([{ 1: cloud, 2: [] }]);
+    expect(red.passed).toBe(false);
+    expect(red.summary).toContain("· no ran-on-computer");
   });
 
-  test("an unreadable list fails", () => {
-    for (const runs of [undefined, {}, { workflow_runs: [{}] }]) {
-      expect(resultOf(runs)).toMatchObject({
+  test("a part without a report fails the night with each of its scenarios", () => {
+    const red = night([{ 1: "no report", 2: partTwo }]);
+    expect(red.passed).toBe(false);
+    expect(red.headline).toContain(
+      `${String(partTwo.length)} of ${total} scenarios passed; part 1 left no report in attempt 1; ${line("missing")}`,
+    );
+    for (const { tags: names } of partOne) {
+      expect(red.summary).toContain(`missing · ${String(names[0])} · `);
+    }
+  });
+
+  test("a part's earlier report never stands in for its newest attempt", () => {
+    const red = night([{ 1: partOne, 2: partTwo }, { 1: "no report" }]);
+    expect(red.passed).toBe(false);
+    expect(red.headline).toContain("part 1 left no report in attempt 2");
+
+    const fixed = night([{ 1: "no report", 2: partTwo }, { 1: partOne }]);
+    expect(fixed.passed, fixed.headline).toBe(true);
+  });
+
+  test.each([
+    ["never started", {}],
+    ["left no report", { 1: "no report", 2: "no report" }],
+    ["left one that cannot be read", { 1: partOne, 2: "unreadable report" }],
+  ] as const)("a suite that %s is unknown, never green", (_label, attempt) => {
+    const unknown = night([attempt]);
+    expect(unknown.passed).toBe(false);
+    expect(unknown.headline).toStartWith(
+      "Local run suite: unknown, it left no complete report",
+    );
+  });
+
+  test("a report that judges another list of scenarios is unknown", () => {
+    const { verdicts, unlisted } = localRunReport(scenarios);
+    const [first] = verdicts;
+    const parts: ReportPart[] = [{ part: 1, attempt: 1, report: "present" }];
+    const resultOf = (report: unknown) =>
+      localRunSuiteResult({ report, parts });
+    expect(resultOf({ status: "passed", verdicts, unlisted }).passed).toBe(
+      true,
+    );
+    for (const report of [
+      {},
+      { status: "passed", verdicts: [], unlisted },
+      { status: "passed", verdicts: verdicts.slice(1), unlisted },
+      { status: "passed", verdicts: [...verdicts, first], unlisted },
+      {
+        status: "passed",
+        verdicts: [...verdicts.slice(1), verdicts.at(-1)],
+        unlisted,
+      },
+    ]) {
+      expect(resultOf(report)).toMatchObject({
         passed: false,
-        detail: "unknown, its runs could not be read",
+        detail: "unknown, it left no complete report",
       });
     }
   });
 
-  test("a failed suite fails a night whose journeys all passed", () => {
+  test("a test no scenario lists, or an error outside them, fails the night", () => {
+    const stray = { ...subject, title: "stray", tags: [] };
+    const unlisted = night([{ 1: [...scenarios, stray], 2: [] }]);
+    expect(unlisted.passed).toBe(false);
+    expect(unlisted.headline).toContain('No scenario lists "stray"');
+
+    const ended = night([{ 1: partOne, 2: partTwo }], "failed");
+    expect(ended.passed).toBe(false);
+    expect(ended.headline).toContain("the run ended as failed");
+  });
+
+  test("its result shows even when the journeys left none", () => {
     const report = journeyReport({
-      firstRun: parseFirstRun({
-        status: "passed",
-        verdicts: workflowVerdicts([...partRuns(1), ...partRuns(2)]),
-        unregistered: [],
-      }),
-      parts: onePart,
-      secondRun: parseSecondRun({ status: "missing" }),
-      ownSuites: [resultOf({ workflow_runs: [run(1, failed)] })],
+      firstRun: undefined,
+      parts: undefined,
+      secondRun: { status: "none" },
+      localRuns: [localRunSuiteResult({ report: undefined, parts: undefined })],
       writes,
     });
     expect(report.passed).toBe(false);
-    expect(report.headline).toBe("Local run suite: failure (run-1)");
+    expect(report.headline).toContain("Local run suite: unknown");
+    expect(report.summary).toContain("- Local run suite: unknown");
   });
 });
 
@@ -395,7 +556,7 @@ test("a second run that cannot be read costs only the flaky label", () => {
       firstRun,
       parts: onePart,
       secondRun,
-      ownSuites: [passedSuite],
+      localRuns: [passedSuite],
       writes,
     });
     expect(report.passed).toBe(false);
@@ -437,28 +598,26 @@ test("a part that an attempt does not list stays at its earlier attempt", () => 
     started_at: startedAt,
   });
   expect(
-    attemptsOfParts([
-      { attempt: 3, response: { jobs: [job(1, "c"), job(2, "a")] } },
-      { attempt: 1, response: { jobs: [job(1, "a"), job(2, "a")] } },
-      { attempt: 2, response: { jobs: [job(1, "b")] } },
-    ]),
+    attemptsOfParts(
+      [
+        { attempt: 3, response: { jobs: [job(1, "c"), job(2, "a")] } },
+        { attempt: 1, response: { jobs: [job(1, "a"), job(2, "a")] } },
+        { attempt: 2, response: { jobs: [job(1, "b")] } },
+      ],
+      PART_SUITES.journeys,
+    ),
   ).toEqual([
     { part: 1, attempt: 3 },
     { part: 2, attempt: 1 },
   ]);
 });
 
-const passing = {
-  status: "passed",
-  unregistered: [],
-  verdicts: tags.map((tag) => ({ tag, outcome: "passed", failures: [] })),
-};
 const reportOf = (value: unknown) =>
   journeyReport({
     firstRun: parseFirstRun(value),
     parts: onePart,
     secondRun: { status: "none" },
-    ownSuites: [passedSuite],
+    localRuns: [passedSuite],
     writes,
   });
 
@@ -519,19 +678,44 @@ const stepsSchema = v.array(
     "continue-on-error": v.optional(v.unknown()),
   }),
 );
+const partJobSchema = v.object({ name: v.string(), steps: stepsSchema });
 const { jobs } = v.parse(
   v.object({
     jobs: v.object({
-      journeys: v.object({ name: v.string(), steps: stepsSchema }),
+      journeys: partJobSchema,
+      "local-runs": v.object({
+        name: v.string(),
+        uses: v.string(),
+        with: v.record(v.string(), v.string()),
+      }),
       verdict: v.object({
-        needs: v.string(),
+        needs: v.array(v.string()),
         if: v.string(),
         steps: stepsSchema,
       }),
     }),
   }),
-  Bun.YAML.parse(workflow),
+  readWorkflow("core-journeys.yml"),
 );
+
+const PART = `\${{ matrix.part }}`;
+const ATTEMPT = `\${{ github.run_attempt }}`;
+const PART_TWO = [{ part: 2, attempt: 1 }];
+
+/** Part 2 of a suite as the verdict finds it, by the name of its job. */
+const partsNamed = (
+  name: string,
+  suite: (typeof PART_SUITES)[keyof typeof PART_SUITES],
+) =>
+  attemptsOfParts(
+    [
+      {
+        attempt: 1,
+        response: { jobs: [{ name: name.replace(PART, "2"), started_at: "" }] },
+      },
+    ],
+    suite,
+  );
 
 test("the workflow keeps every journey failure visible", () => {
   const { steps } = jobs.journeys;
@@ -541,32 +725,39 @@ test("the workflow keeps every journey failure visible", () => {
     /--shard=\$\{\{ matrix\.part \}\}\/\$\{\{ strategy\.job-total \}\}/u,
   );
   // The verdict finds a part by its job name, and its reports by attempt.
-  const part = `\${{ matrix.part }}`;
-  expect(
-    attemptsOfParts([
-      {
-        attempt: 1,
-        response: {
-          jobs: [
-            { name: jobs.journeys.name.replace(part, "2"), started_at: "" },
-          ],
-        },
-      },
-    ]),
-  ).toEqual([{ part: 2, attempt: 1 }]);
-  const attempt = `\${{ github.run_attempt }}`;
+  expect(partsNamed(jobs.journeys.name, PART_SUITES.journeys)).toEqual(
+    PART_TWO,
+  );
   const uploads = steps.flatMap((step) => step.with?.name ?? []);
   expect(uploads).toEqual([
-    `core-journeys-part-${part}-attempt-${attempt}`,
-    `core-journeys-second-run-part-${part}-attempt-${attempt}`,
-    `core-journeys-server-logs-${part}-attempt-${attempt}`,
+    `core-journeys-part-${PART}-attempt-${ATTEMPT}`,
+    `core-journeys-second-run-part-${PART}-attempt-${ATTEMPT}`,
+    `core-journeys-server-logs-${PART}-attempt-${ATTEMPT}`,
   ]);
   expect(steps.find(({ name }) => name === "Upload server logs")?.if).toContain(
     "failure()",
   );
   // The verdict also runs after a failed part.
-  expect(jobs.verdict.needs).toBe("journeys");
+  expect(jobs.verdict.needs).toEqual(["journeys", "local-runs"]);
   expect(jobs.verdict.if).toContain("!cancelled()");
+});
+
+test("the night runs the local run suite itself and finds its reports", () => {
+  const call = jobs["local-runs"];
+  expect(call.uses).toBe("./.github/workflows/local-run-e2e.yml");
+  expect(call.with).toEqual({ set: "full" });
+  const { jobs: called } = v.parse(
+    v.object({ jobs: v.object({ "local-runs": partJobSchema }) }),
+    readWorkflow("local-run-e2e.yml"),
+  );
+  const suite = called["local-runs"];
+  // GitHub names a called job after the job that calls it.
+  expect(
+    partsNamed(`${call.name} / ${suite.name}`, PART_SUITES.localRuns),
+  ).toEqual(PART_TWO);
+  expect(suite.steps.flatMap((step) => step.with?.name ?? [])).toContain(
+    `${PART_SUITES.localRuns.artifact}-part-${PART}-attempt-${ATTEMPT}`,
+  );
 });
 
 const SECOND_RUN_REPORTS = ".cache/core-journeys/reports/second-run";
@@ -575,22 +766,34 @@ test("only the first runs' reports are required for the verdict", () => {
   const { steps } = jobs.verdict;
   const reports = ["core-journeys-part-1-attempt-1"];
   const secondReports = ["core-journeys-second-run-part-1-attempt-1"];
+  const localReports = ["local-run-part-1-attempt-1"];
   const downloads = steps.flatMap(({ id, run, ...step }) => {
-    const pattern = /--pattern '([^']+)'/u.exec(run)?.at(1);
-    return pattern === undefined
+    const patterns = [...run.matchAll(/--pattern '([^']+)'/gu)].flatMap(
+      ([, pattern]) => pattern ?? [],
+    );
+    return patterns.length === 0
       ? []
       : [
           {
             id,
             optional: step["continue-on-error"] === true,
-            matched: [...reports, ...secondReports].filter((name) =>
-              new Bun.Glob(pattern).match(name),
+            matched: [
+              ...reports,
+              ...localReports,
+              ...secondReports,
+              "local-run-stand-in",
+            ].filter((name) =>
+              patterns.some((pattern) => new Bun.Glob(pattern).match(name)),
             ),
           },
         ];
   });
   expect(downloads).toEqual([
-    { id: "first-reports", optional: false, matched: reports },
+    {
+      id: "first-reports",
+      optional: false,
+      matched: [...reports, ...localReports],
+    },
     { id: "second-reports", optional: true, matched: secondReports },
   ]);
 
@@ -623,10 +826,8 @@ test("only the first runs' reports are required for the verdict", () => {
             ...process.env,
             ...env,
             CORE_VERDICT_FILE: path.join(directory, "verdict.json"),
-            GITHUB_REF: "refs/heads/main",
-            GITHUB_SHA: "commit",
             GITHUB_WORKSPACE: directory,
-            LOCAL_RUNS_FILE: path.join(directory, "local-runs.json"),
+            LOCAL_RUN_VERDICT_FILE: path.join(directory, "local-runs.json"),
             SECOND_RUN_FILE: file,
           },
         },

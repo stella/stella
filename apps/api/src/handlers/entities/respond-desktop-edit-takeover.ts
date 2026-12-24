@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -114,7 +115,7 @@ export const respondDesktopEditTakeoverHandler = async ({
       });
       const newTokenHash = hashDesktopEditSessionToken(newToken);
 
-      await tx
+      const transferred = await tx
         .update(desktopEditSessions)
         .set({
           createdBy: session.takeoverRequestedBy,
@@ -125,7 +126,11 @@ export const respondDesktopEditTakeoverHandler = async ({
           takeoverRequestedBy: null,
           takeoverRequestedAt: null,
         })
-        .where(eq(desktopEditSessions.id, session.id));
+        .where(eq(desktopEditSessions.id, session.id))
+        .returning({ id: desktopEditSessions.id });
+      if (transferred.length === 0) {
+        return panic("A locked edit session was not transferred");
+      }
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
@@ -151,13 +156,17 @@ export const respondDesktopEditTakeoverHandler = async ({
       };
     }
 
-    await tx
+    const denied = await tx
       .update(desktopEditSessions)
       .set({
         takeoverRequestedBy: null,
         takeoverRequestedAt: null,
       })
-      .where(eq(desktopEditSessions.id, session.id));
+      .where(eq(desktopEditSessions.id, session.id))
+      .returning({ id: desktopEditSessions.id });
+    if (denied.length === 0) {
+      return panic("A locked edit session kept its takeover request");
+    }
 
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
