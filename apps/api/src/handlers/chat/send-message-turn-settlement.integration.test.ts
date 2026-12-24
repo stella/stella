@@ -74,7 +74,7 @@ const flushes: Promise<SearchProjectionRepairOutcome>[] = [];
 beforeEach(() => {
   streamChatMock.mockReset();
   streamChatMock.mockImplementation(streamChatDefault);
-  flushes.splice(0);
+  flushes.length = 0;
 });
 
 type StreamResponse = NonNullable<

@@ -398,7 +398,11 @@ const withSearchMarks = (tx: unknown) => {
       const answersMark =
         typeof answer === "object" && answer !== null && "select" in answer;
       return table === searchProjectionRepairQueue && !answersMark
-        ? { select: () => ({ onConflictDoUpdate: async () => undefined }) }
+        ? {
+            select: () => ({
+              onConflictDoUpdate: async () => await Promise.resolve(),
+            }),
+          }
         : answer;
     },
   };
