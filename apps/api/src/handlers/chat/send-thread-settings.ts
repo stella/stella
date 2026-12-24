@@ -3,8 +3,16 @@ import { eq } from "drizzle-orm";
 
 import { threadRunTargetToStore } from "@stll/api-contract/chat-run-target";
 
-import { chatThreads } from "@/api/db/schema";
+import { chatMessages, chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  resolveSendThreadFields,
+  type SendThreadFields,
+  sendThreadFieldsAuditChanges,
+  sendThreadFieldsChanged,
+  type SendThreadFieldsRequest,
+} from "@/api/handlers/chat/send-thread-fields";
+import { shouldRefreshEmptyThreadTitle } from "@/api/lib/ai-generation/thread-title";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -29,7 +37,18 @@ type SendRunTarget = Omit<
   "thread"
 >;
 
+/**
+ * What a send decides of a thread stored before its first message: the fields
+ * that message decides and, while the title is the placeholder, the title.
+ */
+export type EmptyThreadAdoption = {
+  request: SendThreadFieldsRequest;
+  title: string;
+};
+
 export type SendThreadSettings = {
+  /** Null for a thread this send created or does not start. */
+  adoption: EmptyThreadAdoption | null;
   matters: SendMatters;
   runTarget: SendRunTarget;
 };
@@ -81,6 +100,30 @@ const matterChangeOf = (
   }
 };
 
+type OpenAdoptionOnTxOptions = {
+  adoption: EmptyThreadAdoption | null;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+};
+
+/** The adoption while the locked thread holds no message; once it holds one,
+ *  the send that wrote it decided. */
+const openAdoptionOnTx = async ({
+  adoption,
+  threadId,
+  tx,
+}: OpenAdoptionOnTxOptions): Promise<EmptyThreadAdoption | null> => {
+  if (adoption === null) {
+    return null;
+  }
+  const messages = await tx
+    .select({ id: chatMessages.id })
+    .from(chatMessages)
+    .where(eq(chatMessages.threadId, threadId))
+    .limit(1);
+  return messages.length === 0 ? adoption : null;
+};
+
 type ApplySendThreadSettingsOptions = {
   recordAuditEvent: AuditRecorder;
   settings: SendThreadSettings;
@@ -91,11 +134,12 @@ type ApplySendThreadSettingsOptions = {
 };
 
 /**
- * Stores what a send changes of its thread's settings, on the transaction that
- * accepts it: a refused send must leave them as they were. A co-worker's send
- * may change the matters; where the thread runs is its owner's. In a shared
- * thread the database refuses a matter that someone it is shared with cannot
- * open (`sharedScopeRefusalOf`).
+ * Stores what a send changes of its thread, on the transaction that accepts it:
+ * a refused send must leave the thread as it was. Every value is decided on the
+ * locked row, and a send that starts the thread calls this before its message
+ * is stored. A co-worker's send may change the matters; where the thread runs
+ * is its owner's. In a shared thread the database refuses a matter that someone
+ * it is shared with cannot open (`sharedScopeRefusalOf`).
  */
 export const applySendThreadSettingsOnTx = async ({
   recordAuditEvent,
@@ -108,7 +152,32 @@ export const applySendThreadSettingsOnTx = async ({
   const locked =
     (await lockChatThreadSettings(tx, eq(chatThreads.id, threadId))) ??
     panic("An accepted send's chat thread is gone");
+  const adoption = await openAdoptionOnTx({
+    adoption: settings.adoption,
+    threadId,
+    tx,
+  });
+  const stored: SendThreadFields = {
+    activeSkill: locked.activeSkill,
+    contextMatterIds: locked.contextMatterIds,
+    dataWorkspaceIds: locked.dataWorkspaceIds,
+    subjectDecisionId: locked.subjectDecisionId,
+  };
   const matterIds = matterChangeOf(locked, settings.matters);
+  const next: SendThreadFields = {
+    ...(adoption === null
+      ? stored
+      : resolveSendThreadFields({
+          request: adoption.request,
+          stored: { fields: stored, hasMessages: false },
+        })),
+    contextMatterIds: matterIds ?? stored.contextMatterIds,
+  };
+  const title =
+    adoption !== null &&
+    shouldRefreshEmptyThreadTitle({ messageCount: 0, title: locked.title })
+      ? adoption.title
+      : null;
   const runTarget =
     locked.userId === userId
       ? threadRunTargetToStore({
@@ -116,14 +185,20 @@ export const applySendThreadSettingsOnTx = async ({
           thread: chatRunTargetOf(locked),
         })
       : null;
-  if (matterIds === null && runTarget === null) {
+  if (
+    !sendThreadFieldsChanged(stored, next) &&
+    title === null &&
+    runTarget === null
+  ) {
     return;
   }
   const runsOn = runTarget === null ? null : storedChatRunTarget(runTarget);
   const [saved] = await tx
     .update(chatThreads)
     .set({
+      ...(adoption === null ? {} : next),
       ...(matterIds === null ? {} : { contextMatterIds: matterIds }),
+      ...(title === null ? {} : { title }),
       ...runsOn,
     })
     .where(eq(chatThreads.id, threadId))
@@ -137,11 +212,8 @@ export const applySendThreadSettingsOnTx = async ({
     resourceId: saved.id,
     workspaceId,
     changes: {
-      ...(matterIds === null
-        ? {}
-        : {
-            contextMatterIds: { old: locked.contextMatterIds, new: matterIds },
-          }),
+      ...(title === null ? {} : { titleChanged: { old: false, new: true } }),
+      ...sendThreadFieldsAuditChanges(stored, next),
       ...(runsOn === null
         ? {}
         : {
@@ -162,6 +234,10 @@ const sameMatters = (
   left: readonly SafeId<"workspace">[],
   right: readonly SafeId<"workspace">[],
 ): boolean => {
-  const ids = new Set<string>(left);
-  return left.length === right.length && right.every((id) => ids.has(id));
+  const leftIds = new Set(left);
+  const rightIds = new Set(right);
+  return (
+    leftIds.size === rightIds.size &&
+    [...rightIds].every((id) => leftIds.has(id))
+  );
 };

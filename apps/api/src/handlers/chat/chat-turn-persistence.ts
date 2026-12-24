@@ -1375,12 +1375,14 @@ export const claimChatTurnForExecutionOnTx = async ({
   tx,
   userId,
   workspaceId,
-}: ClaimChatTurnForExecutionOnTxProps): Promise<ChatTurnExecution | null> => {
+}: ClaimChatTurnForExecutionOnTxProps): Promise<
+  ChatTurnExecution | "thread-gone" | null
+> => {
   // Acceptance and replay claims serialize on the exact same thread row.
   // This prevents a new user turn from cancelling an awaiting interaction
   // between its validation and ownership claim.
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-    return null;
+    return "thread-gone";
   }
   const executionId = Bun.randomUUIDv7();
   const leaseExpiresAt = nextChatTurnLeaseExpiry();
@@ -1717,10 +1719,14 @@ export const claimChatTurnForExecution = async ({
 > =>
   await withChatRunPings(
     async (pings) =>
-      await safeDb(
-        async (tx) =>
-          await claimChatTurnForExecutionOnTx({ ...claim, pings, tx }),
-      ),
+      await safeDb(async (tx) => {
+        const claimed = await claimChatTurnForExecutionOnTx({
+          ...claim,
+          pings,
+          tx,
+        });
+        return claimed === "thread-gone" ? null : claimed;
+      }),
   );
 
 type WithClaimedChatTurnExecutionProps<T, E> = {
@@ -1735,9 +1741,9 @@ type WithClaimedChatTurnExecutionProps<T, E> = {
 
 /**
  * Run a turn-owned mutation only after winning its claim, on the exact same
- * transaction. A rejected/duplicate claim never invokes `mutate`; a mutation
- * err rolls the claim back with the rest of the transaction and comes back
- * as the failure.
+ * transaction. A rejected/duplicate claim (null) and one on a deleted thread
+ * never invoke `mutate`; a mutation err rolls the claim back with the rest of
+ * the transaction and comes back as the failure.
  */
 export const withClaimedChatTurnExecution = async <T, E>({
   claim,
@@ -1752,8 +1758,8 @@ export const withClaimedChatTurnExecution = async <T, E>({
           pings,
           tx,
         });
-        if (execution === null) {
-          return Result.ok(null);
+        if (execution === null || execution === "thread-gone") {
+          return Result.ok(execution);
         }
         const mutated = await mutate({ execution, pings, tx });
         if (mutated.isErr()) {
