@@ -1,8 +1,14 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { ORGANIZATION_LEAVE_REFUSAL_CODE } from "@stll/api-contract/error";
-import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
+import {
+  API_VALIDATION_ERROR_CODE,
+  ORGANIZATION_LEAVE_REFUSAL_CODE,
+} from "@stll/api-contract/error";
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+} from "@stll/api-contract/page-member";
 
 import {
   authProviderIdSchema,
@@ -57,21 +63,38 @@ export const checkFormerHistoryScope = ({
         }),
       );
 
-const formerLeaveBody = v.object({
-  expectedOrganizationId: authProviderIdSchema,
-});
+/** The body of the leave route. */
+export const formerLeaveBody = v.optional(
+  v.object({ expectedOrganizationId: authProviderIdSchema }),
+);
 
-type FormerLeaveBody = { body: unknown; organizationId: string };
+type FormerLeaveBody = {
+  body: v.InferOutput<typeof formerLeaveBody>;
+  headers: Headers;
+  organizationId: string;
+};
 
-/** The organization the person confirmed to leave. A page that names its
- *  member by header sends no body. */
+/**
+ * Leaving ends a membership, so the request says which organization the person
+ * confirmed: in the header, compared before the route runs, or in this body.
+ */
 export const checkFormerLeaveBody = ({
   body,
+  headers,
   organizationId,
 }: FormerLeaveBody): Result<void, HandlerError> => {
-  const confirmed = v.safeParse(formerLeaveBody, body);
-  return !confirmed.success ||
-    confirmed.output.expectedOrganizationId === organizationId
+  if (body === undefined) {
+    return headers.has(PAGE_ORGANIZATION_HEADER)
+      ? Result.ok()
+      : Result.err(
+          new HandlerError({
+            status: 422,
+            code: API_VALIDATION_ERROR_CODE,
+            message: "Invalid request",
+          }),
+        );
+  }
+  return body.expectedOrganizationId === organizationId
     ? Result.ok()
     : Result.err(
         new HandlerError({

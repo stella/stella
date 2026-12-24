@@ -5,7 +5,10 @@ import { appendSetCookieHeaders } from "@/api/http/context";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { getAuth } from "@/api/lib/auth";
-import { checkFormerLeaveBody } from "@/api/lib/auth/former-page-inputs";
+import {
+  checkFormerLeaveBody,
+  formerLeaveBody,
+} from "@/api/lib/auth/former-page-inputs";
 import { leaveOrganization } from "@/api/lib/auth/organization-member-removal";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -30,6 +33,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.accountControl,
   // Leaving is the signed-in person's own decision in the web app.
   mcp: { type: "internal", reason: "account_lifecycle" },
+  body: formerLeaveBody,
   aggregateMutation: {
     type: "independent",
     reason:
@@ -51,6 +55,7 @@ const leaveActiveOrganization = createSafeRootHandler(
     }
     yield* checkFormerLeaveBody({
       body,
+      headers: request.headers,
       organizationId: session.activeOrganizationId,
     });
     yield* Result.await(
