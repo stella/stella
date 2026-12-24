@@ -135,9 +135,13 @@ test("fixture scope does not include similarly named directories", () => {
 // The source of a guard names its rollout beside the owner it asks, or hands
 // the id to `confine-owner`, which asks for it. An import that nothing uses is
 // a lint error, so naming the owner means asking it.
-const asksForChangedLines = (id: string, source: string) =>
-  source.includes(`"${id}"`) &&
-  /\bguardEnforces(?:Line|File)\b|\brollout:/u.test(source);
+const asksForChangedLines = (id: string, source: string) => {
+  const code = source.replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*$/gmu, "");
+  return (
+    code.includes(`"${id}"`) &&
+    /\bguardEnforces(?:Line|File)\b|\brollout:/u.test(code)
+  );
+};
 
 test("the guard of every changed-lines rollout asks which lines changed", () => {
   const root = path.resolve(import.meta.dirname, "..");
@@ -179,6 +183,11 @@ test("a guard asks when its source names the rollout and its scope's owner", () 
   ).toBe(true);
   expect(asks('const id = "some-guard"; own({ rollout: id });')).toBe(true);
   expect(asks('export default { meta: { name: "some-guard" } };')).toBe(false);
+  expect(
+    asks(
+      '// First-week rollout: see guardEnforcesLine.\nconst id = "some-guard";',
+    ),
+  ).toBe(false);
   expect(asks('guardEnforcesLine({ guard: "other-guard", file, line })')).toBe(
     false,
   );
