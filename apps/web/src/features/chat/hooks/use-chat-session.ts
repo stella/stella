@@ -511,6 +511,12 @@ const EMPTY_CHAT_QUEUE: ChatQueue = { hold: null, items: [] };
 
 const actsOnEveryTurn = () => true;
 
+/** Whether a turn may start from the thread its member saw, or why not. */
+type SendPermission = "open" | "refused" | "moved_on";
+
+const latestMessageId = (chat: ChatRuntime): string | undefined =>
+  projectCanonicalChatUIMessages(chat.getSnapshot().messages).at(-1)?.id;
+
 export const useChatSession = ({
   exceptionScope: { handlerId: exceptionHandlerId },
   chat,
@@ -1741,14 +1747,21 @@ export const useChatSession = ({
     ],
   );
 
-  const ensureCanSend = useLatestCallback(
-    async () => await sendGate.ensureAvailable(),
-  );
+  // The gate may have to read the server, so it is asked about the thread the
+  // member saw: a turn that rewinds the thread or answers it again must not do
+  // so over a message that came while the gate was asked.
+  const askToSend = useLatestCallback(async (): Promise<SendPermission> => {
+    const seen = latestMessageId(liveChat());
+    if (!(await sendGate.ensureAvailable())) {
+      return "refused";
+    }
+    return latestMessageId(liveChat()) === seen ? "open" : "moved_on";
+  });
 
   // A turn paused on its budget runs its next step only on the user's word:
   // Continue sends that word as their next message, which opens a new budget.
   const continuePausedTurn = useCallback(async () => {
-    if (!(await ensureCanSend())) {
+    if ((await askToSend()) !== "open") {
       return;
     }
     await sendMessage(
@@ -1758,11 +1771,11 @@ export const useChatSession = ({
       },
       THREAD_MESSAGE,
     );
-  }, [ensureCanSend, sendMessage, t]);
+  }, [askToSend, sendMessage, t]);
 
   const resendLatestMessage = useCallback(
     async ({ messageId, sendMode }: ResendLatestMessageOptions = {}) => {
-      if (!(await ensureCanSend())) {
+      if ((await askToSend()) !== "open") {
         return;
       }
       // Reload regenerates the latest answer of the runtime it runs on, so a
@@ -1785,7 +1798,7 @@ export const useChatSession = ({
         sendMode === undefined ? undefined : { body: { sendMode } },
       );
     },
-    [ensureCanSend, liveChat],
+    [askToSend, liveChat],
   );
 
   const handleApprove = useCallback(
@@ -1986,8 +1999,18 @@ export const useChatSession = ({
       toolCallId: string,
       output: AskUserOutput,
     ): Promise<ChatAnswerDelivery> => {
-      if (!(await ensureCanSend())) {
-        return "not_sent";
+      const permission = await askToSend();
+      switch (permission) {
+        case "open":
+          break;
+        case "refused":
+          return "not_sent";
+        case "moved_on":
+          notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS.closed));
+          return "closed";
+        default:
+          permission satisfies never;
+          return panic("Unknown send permission");
       }
       const { delivery, error: refused } = await answerAskUserAgain({
         chat: liveChat(),
@@ -2007,7 +2030,7 @@ export const useChatSession = ({
       }
       return delivery;
     },
-    [ensureCanSend, getSendMode, liveChat, notifySendRefused, t],
+    [askToSend, getSendMode, liveChat, notifySendRefused, t],
   );
 
   /**

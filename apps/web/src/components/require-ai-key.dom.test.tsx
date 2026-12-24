@@ -27,6 +27,7 @@ let availabilityStatus = 200;
 let availabilityHold: Promise<void> | null = null;
 let instanceProvisioned = false;
 let computer: OrganizationAIAvailability["computer"] = { status: "none" };
+let answersAsBeforeComputers = false;
 let unavailableReason: NonNullable<
   OrganizationAIAvailability["unavailableReason"]
 > = "provider_not_configured";
@@ -51,6 +52,24 @@ const googlePreview = {
 let orgConfigured = false;
 const submissions: unknown[] = [];
 let saveFailure: { code: string; status: number } | null = null;
+const availabilityAnswer = (): OrganizationAIAvailability => {
+  if (unavailableReason === "unreadable") {
+    return aiUnavailableResponse({ providerConfiguration, unavailableReason });
+  }
+  if (instanceProvisioned || orgConfigured) {
+    return {
+      ...aiAvailableResponse(),
+      instanceProvisioned,
+      orgConfigured,
+      providerConfiguration,
+    };
+  }
+  return aiUnavailableResponse({
+    computer,
+    providerConfiguration,
+    unavailableReason,
+  });
+};
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -67,28 +86,11 @@ globalThis.fetch = Object.assign(
           { status: availabilityStatus },
         );
       }
-      if (unavailableReason === "unreadable") {
-        return Response.json(
-          aiUnavailableResponse({
-            providerConfiguration,
-            unavailableReason: "unreadable",
-          }),
-        );
-      }
-      if (instanceProvisioned || orgConfigured) {
-        return Response.json({
-          ...aiAvailableResponse(),
-          instanceProvisioned,
-          orgConfigured,
-          providerConfiguration,
-        });
-      }
+      const answer = availabilityAnswer();
       return Response.json(
-        aiUnavailableResponse({
-          computer,
-          providerConfiguration,
-          unavailableReason,
-        }),
+        answersAsBeforeComputers
+          ? { ...answer, computer: undefined, computerActionKinds: undefined }
+          : answer,
       );
     }
     if (
@@ -192,6 +194,7 @@ afterEach(() => {
   instanceProvisioned = false;
   unavailableReason = "provider_not_configured";
   computer = { status: "none" };
+  answersAsBeforeComputers = false;
   aiConfigRequests = 0;
   orgConfigured = false;
   submissions.length = 0;
@@ -1135,6 +1138,30 @@ test("a chat whose place is not read yet asks for no cloud model", async () => {
   expect(screen.queryByText(messages.ai.keyRequired.description)).toBeNull();
   composer.queryClient.clear();
 });
+
+test.each([
+  { cloud: true, sends: true, target: "cloud" },
+  { cloud: false, sends: false, target: "cloud" },
+  { cloud: false, sends: true, target: "computer" },
+] as const)(
+  "a server that does not say what the member's computers can do yet leaves the chat as it was: %j",
+  async ({ cloud, sends, target }) => {
+    answersAsBeforeComputers = true;
+    instanceProvisioned = cloud;
+    const composer = renderCanaryComposer(target);
+    const send = await writePrompt(composer);
+    await waitFor(() =>
+      expect(composer.gates.get("gate")?.availability).toBe(
+        cloud ? "available" : "unavailable",
+      ),
+    );
+    expect(isDisabledControl(send)).toBe(!sends);
+    fireEvent.click(send);
+    await settle();
+    expect(composer.sends).toHaveLength(sends ? 1 : 0);
+    composer.queryClient.clear();
+  },
+);
 
 test("a member who may start no AI work is told so on their computer too", async () => {
   unavailableReason = "member_assignment_required";

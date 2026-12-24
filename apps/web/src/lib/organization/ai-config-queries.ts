@@ -95,6 +95,33 @@ export const aiDefaultsPreviewOptions = ({
     },
   );
 
+type ComputerAnswer = Pick<
+  OrganizationAIAvailability,
+  "computer" | "computerActionKinds"
+>;
+
+/**
+ * The answer as the endpoint gives it. What it says of the member's computers
+ * is optional while API and web revisions overlap during a rolling deploy.
+ * Remove once `computer` is part of the minimum supported API contract.
+ */
+type AIAvailabilityAnswer = Omit<
+  OrganizationAIAvailability,
+  keyof ComputerAnswer
+> &
+  Partial<ComputerAnswer>;
+
+/** An answer that says nothing of the member's computers leaves them unknown. */
+const readAIAvailability = ({
+  computer = { status: "unreadable" },
+  computerActionKinds = [],
+  ...answer
+}: AIAvailabilityAnswer): OrganizationAIAvailability => ({
+  ...answer,
+  computer,
+  computerActionKinds,
+});
+
 /**
  * AI availability for any org member, regardless of admin
  * permissions on the full AI config. Returns just the booleans
@@ -114,7 +141,7 @@ export const aiAvailabilityOptions = ({
           fetch: { signal },
         });
 
-        return unwrapApiResponse(response);
+        return readAIAvailability(unwrapApiResponse(response));
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
