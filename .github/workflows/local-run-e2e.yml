@@ -148,6 +148,8 @@ jobs:
         with:
           name: local-run-stand-in
           path: apps/desktop/src-tauri/target/debug/examples/runner_stand_in
+          # Re-run attempts keep earlier artifacts.
+          overwrite: true
           retention-days: 1
           if-no-files-found: error
 
