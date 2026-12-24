@@ -1,10 +1,9 @@
 use crate::logging::best_effort;
-use tauri::{
-  AppHandle, Manager, Wry,
-  menu::{
-    CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, Submenu, SubmenuBuilder,
-  },
+use std::{
+  sync::{Mutex, PoisonError},
+  time::Duration,
 };
+use tauri::{AppHandle, Manager};
 
 use crate::PreferencesTab;
 use crate::activity::{
@@ -18,6 +17,7 @@ use crate::dictation_hold_key::{KeyNames, MenuCommand};
 use crate::dictation_language::{self, Choice};
 use crate::i18n::{active_locale, t, t_fmt, t_plural};
 use crate::transcribe_recording::{MS_PER_MINUTE, TrayTranscription};
+use crate::tray_menu::{MenuEntry, Showing};
 use crate::types::{AppSnapshot, SessionSnapshot};
 
 #[cfg(target_os = "macos")]
@@ -49,6 +49,7 @@ const PAUSE_ACTIVITY_ACTION: &str = "activity-pause";
 const RESUME_ACTIVITY_ACTION: &str = "activity-resume";
 const ACTIVITY_STATUS_ITEM: &str = "activity-status";
 const ACTIVITY_NOW_ITEM: &str = "activity-now";
+const ACTIVITY_PAUSE_ITEM: &str = "activity-pause-until";
 /// Opens the account settings, like the top-level reconnect item.
 const ACTIVITY_RECONNECT_ACTION: &str = "activity-reconnect";
 const MILLIS_PER_TENTH_HOUR: u64 = 360_000;
@@ -402,17 +403,26 @@ fn get_tray_status_label(snapshot: &AppSnapshot) -> Option<String> {
   Some(t_plural("tray.activeEdits", snapshot.sessions.len()))
 }
 
-/// Rebuilds the tray menu from `snapshot`. The menu is the one native string
-/// the app caches, so both state changes and a language change come through
-/// here. A failed rebuild leaves the previous menu in place.
+/// Shows `snapshot` in the tray. The menu is the one native string the app
+/// caches, so both state changes and a language change come through here. A
+/// failed change leaves the previous menu in place.
 ///
 /// Callers run on async workers, but AppKit status items may only be touched
 /// on the main thread: dropping the last tray handle elsewhere removes the
 /// status item off the main thread and aborts the process. The work hops to
 /// the main thread instead.
 pub fn refresh(app: &AppHandle, snapshot: &AppSnapshot) {
-  let handle = app.clone();
   let snapshot = snapshot.clone();
+  on_main_thread(app, move |app, main_thread| {
+    refresh_on_main_thread(app, &snapshot, main_thread);
+  });
+}
+
+fn on_main_thread(
+  app: &AppHandle,
+  run: impl FnOnce(&AppHandle, &TrayMainThread) + Send + 'static,
+) {
+  let handle = app.clone();
   if app
     .run_on_main_thread(move || {
       #[cfg(target_os = "macos")]
@@ -420,11 +430,115 @@ pub fn refresh(app: &AppHandle, snapshot: &AppSnapshot) {
         TrayMainThread::new().expect("tray work must run on the main thread");
       #[cfg(not(target_os = "macos"))]
       let main_thread = TrayMainThread;
-      refresh_on_main_thread(&handle, &snapshot, &main_thread);
+      run(&handle, &main_thread);
     })
     .is_err()
   {
-    tracing::warn!("tray refresh skipped: the event loop is gone");
+    tracing::warn!("tray work skipped: the event loop is gone");
+  }
+}
+
+/// How often a refresh the open menu holds back is tried again.
+const MENU_CLOSE_CHECK: Duration = Duration::from_millis(250);
+
+/// The refresh an open menu holds back; managed once for the app's lifetime.
+#[derive(Default)]
+pub struct HeldRefresh(Mutex<Held>);
+
+#[derive(Default)]
+struct Held {
+  /// The newest state the menu does not show yet.
+  snapshot: Option<AppSnapshot>,
+  check: Check,
+}
+
+/// Whether the menu is about to be looked at again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Check {
+  #[default]
+  Idle,
+  Scheduled,
+}
+
+impl Held {
+  /// Keeps `snapshot` for later, over an older one. True when a check has to
+  /// be scheduled for it: one runs at a time.
+  fn hold(&mut self, snapshot: AppSnapshot) -> bool {
+    self.snapshot = Some(snapshot);
+    std::mem::replace(&mut self.check, Check::Scheduled) == Check::Idle
+  }
+
+  /// The menu shows a newer state than the one held.
+  fn shown(&mut self) {
+    self.snapshot = None;
+  }
+
+  /// The check ran: what is left to show, if anything still is.
+  fn check(&mut self) -> Option<AppSnapshot> {
+    self.check = Check::Idle;
+    self.snapshot.take()
+  }
+}
+
+fn held<T>(app: &AppHandle, change: impl FnOnce(&mut Held) -> T) -> T {
+  // Plain values, so a panic elsewhere cannot leave them half-written.
+  change(
+    &mut app
+      .state::<HeldRefresh>()
+      .0
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner),
+  )
+}
+
+/// Tries `snapshot` again shortly, and again until the open menu closed.
+fn refresh_once_closed(app: &AppHandle, snapshot: &AppSnapshot) {
+  if !held(app, |held| held.hold(snapshot.clone())) {
+    return;
+  }
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    tokio::time::sleep(MENU_CLOSE_CHECK).await;
+    on_main_thread(&app, |app, main_thread| {
+      if let Some(snapshot) = held(app, Held::check) {
+        refresh_on_main_thread(app, &snapshot, main_thread);
+      }
+    });
+  });
+}
+
+/// What the status icon is called. The configuration gives it as the tooltip,
+/// which is also the name Windows reads out.
+#[cfg(any(target_os = "macos", test))]
+const STATUS_ICON_NAME: &str = "stella desktop";
+
+/// Names the status icon for VoiceOver: the menu bar reads a button's own
+/// label, not its tooltip.
+#[cfg(target_os = "macos")]
+pub fn name_status_icon(app: &AppHandle) {
+  on_main_thread(app, name_status_icon_on_main_thread);
+}
+
+#[cfg(target_os = "macos")]
+#[allow(
+  clippy::disallowed_methods,
+  reason = "the tray owner: the main-thread proof keeps every native handle local"
+)]
+fn name_status_icon_on_main_thread(app: &AppHandle, _main_thread: &TrayMainThread) {
+  use objc2_app_kit::NSAccessibility as _;
+
+  let Some(tray) = app.tray_by_id("main") else {
+    return;
+  };
+  let named = tray.with_inner_tray_icon(|inner| {
+    let button = inner.ns_status_item()?.button(TrayMainThread::new()?)?;
+    button.setAccessibilityLabel(Some(&objc2_foundation::NSString::from_str(
+      STATUS_ICON_NAME,
+    )));
+    Some(())
+  });
+  if !matches!(named, Ok(Some(()))) {
+    tracing::warn!("status icon was not named");
   }
 }
 
@@ -434,20 +548,9 @@ pub fn refresh(app: &AppHandle, snapshot: &AppSnapshot) {
   allow(dead_code, reason = "only builds with the speech engine drive these")
 )]
 pub fn set_status_mark(app: &AppHandle, mark: Option<&'static str>) {
-  let handle = app.clone();
-  if app
-    .run_on_main_thread(move || {
-      #[cfg(target_os = "macos")]
-      let main_thread =
-        TrayMainThread::new().expect("tray work must run on the main thread");
-      #[cfg(not(target_os = "macos"))]
-      let main_thread = TrayMainThread;
-      set_status_mark_on_main_thread(&handle, mark, &main_thread);
-    })
-    .is_err()
-  {
-    tracing::warn!("tray mark skipped: the event loop is gone");
-  }
+  on_main_thread(app, move |app, main_thread| {
+    set_status_mark_on_main_thread(app, mark, main_thread);
+  });
 }
 
 #[cfg_attr(
@@ -526,27 +629,28 @@ fn status_icon_placement_on_main_thread(
 fn refresh_on_main_thread(
   app: &AppHandle,
   snapshot: &AppSnapshot,
-  main_thread: &TrayMainThread,
+  _main_thread: &TrayMainThread,
 ) {
   let binding = activity_binding(app);
   let activity = crate::activity::tray_activity(app);
-  let menu =
-    build_tray_menu_with_activity(app, snapshot, activity.as_ref(), main_thread);
+  let menu = tray_menu(app, snapshot, activity.as_ref());
   let Some(tray) = app.tray_by_id("main") else {
     return;
   };
-  // Building native menu items can hop threads. Never install a projection
-  // copied from the account that was unlinked while those items were built.
+  // Never show a projection copied from an account that was unlinked while
+  // the menu was put together.
   let current = binding == activity_binding(app);
   let menu = if current {
     menu
   } else {
     let activity =
       crate::activity::tray_activity(app).map(TrayActivity::without_projection);
-    build_tray_menu_with_activity(app, snapshot, activity.as_ref(), main_thread)
+    tray_menu(app, snapshot, activity.as_ref())
   };
-  if let Ok(menu) = menu {
-    best_effort(tray.set_menu(Some(menu)), "tray menu was not updated");
+  match crate::tray_menu::show(app, &tray, menu) {
+    Ok(Showing::Now) => held(app, Held::shown),
+    Ok(Showing::AfterClose) => refresh_once_closed(app, snapshot),
+    Err(error) => crate::logging::log_cause(&error, "tray menu was not updated"),
   }
   let recording = current
     && matches!(
@@ -710,49 +814,36 @@ pub fn menu_entries(app: &AppHandle) -> Vec<Vec<TrayMenuEntry>> {
     .collect()
 }
 
-fn build_tray_menu_with_activity(
+/// What the menu says now.
+fn tray_menu(
   app: &AppHandle,
   snapshot: &AppSnapshot,
   activity: Option<&TrayActivity>,
-  _main_thread: &TrayMainThread,
-) -> tauri::Result<Menu<Wry>> {
-  let mut builder = MenuBuilder::new(app);
+) -> Vec<MenuEntry> {
+  let mut menu = Vec::new();
 
   // What needs the user right now: open edits, a running transcription, a
   // lost sign-in. Idle, the menu starts with its actions.
-  let mut needs_user = false;
   if let Some(status) = get_tray_status_label(snapshot) {
-    builder = builder.item(
-      &MenuItemBuilder::with_id("status", status)
-        .enabled(false)
-        .build(app)?,
-    );
-    for session in &snapshot.sessions {
-      builder = builder.item(&build_session_menu(app, session)?);
-    }
-    needs_user = true;
+    menu.push(MenuEntry::line("status", status));
+    menu.extend(snapshot.sessions.iter().map(session_menu));
   }
   // An open Transcribe window is easy to lose behind other apps; it comes
   // back from the top of the menu.
   if let Some(transcription) = crate::transcribe_recording::tray_state(app) {
-    builder = builder.item(
-      &MenuItemBuilder::with_id(
-        SHOW_TRANSCRIPTION_ACTION,
-        transcription_label(transcription, active_locale()),
-      )
-      .build(app)?,
-    );
-    needs_user = true;
+    menu.push(MenuEntry::action(
+      SHOW_TRANSCRIPTION_ACTION,
+      transcription_label(transcription, active_locale()),
+    ));
   }
   if crate::account::reconnect_needed() {
-    builder = builder.item(
-      &MenuItemBuilder::with_id(RECONNECT_ACCOUNT_ACTION, t("tray.reconnectAccount"))
-        .build(app)?,
-    );
-    needs_user = true;
+    menu.push(MenuEntry::action(
+      RECONNECT_ACCOUNT_ACTION,
+      t("tray.reconnectAccount"),
+    ));
   }
-  if needs_user {
-    builder = builder.separator();
+  if !menu.is_empty() {
+    menu.push(MenuEntry::Separator);
   }
 
   let clipboard_enabled = !crate::managed_policy::current().clipboard_disabled;
@@ -766,16 +857,16 @@ fn build_tray_menu_with_activity(
     shown_features(clipboard_enabled, dictation.as_ref(), activity.is_some());
   for (index, group) in TrayEntry::groups(features).into_iter().enumerate() {
     if index > 0 {
-      builder = builder.separator();
+      menu.push(MenuEntry::Separator);
     }
     for entry in group {
       let action = match (entry, &dictation, activity) {
         (TrayEntry::Feature(TrayFeature::Dictation), Some(dictation), _) => {
-          builder = builder.item(&build_dictation_menu(app, dictation)?);
+          menu.push(dictation_submenu(dictation));
           continue;
         }
         (TrayEntry::Feature(TrayFeature::Activity), _, Some(activity)) => {
-          builder = builder.item(&build_activity_menu(app, activity)?);
+          menu.push(activity_submenu(activity));
           continue;
         }
         (TrayEntry::Feature(TrayFeature::Dictation), None, _)
@@ -785,156 +876,101 @@ fn build_tray_menu_with_activity(
         (TrayEntry::Settings, _, _) => OPEN_PREFERENCES_ACTION,
         (TrayEntry::Quit, _, _) => QUIT_ACTION,
       };
-      builder = builder
-        .item(&MenuItemBuilder::with_id(action, t(entry.label_key())).build(app)?);
+      menu.push(MenuEntry::action(action, t(entry.label_key())));
     }
   }
-
-  builder.build()
+  menu
 }
 
 /// One open edit: its state, then what can be done with it.
-fn build_session_menu(
-  app: &AppHandle,
-  session: &SessionSnapshot,
-) -> tauri::Result<Submenu<Wry>> {
-  SubmenuBuilder::new(app, &session.file_name)
-    .item(
-      &MenuItemBuilder::with_id(
+fn session_menu(session: &SessionSnapshot) -> MenuEntry {
+  let action = |prefix: &str, label: &str| {
+    MenuEntry::action(format!("{prefix}{}", session.id), t(label))
+  };
+  MenuEntry::Submenu {
+    text: session.file_name.clone(),
+    entries: vec![
+      MenuEntry::line(
         format!("status-{}", session.id),
         format_session_status(session),
-      )
-      .enabled(false)
-      .build(app)?,
-    )
-    .separator()
-    .item(
-      &MenuItemBuilder::with_id(
-        format!("{SESSION_OPEN_PREFIX}{}", session.id),
-        t("tray.openFile"),
-      )
-      .build(app)?,
-    )
-    .item(
-      &MenuItemBuilder::with_id(
-        format!("{SESSION_REVEAL_PREFIX}{}", session.id),
-        t("tray.revealInFolder"),
-      )
-      .build(app)?,
-    )
-    .item(
-      &MenuItemBuilder::with_id(
-        format!("{SESSION_FINISH_PREFIX}{}", session.id),
-        t("tray.finishEditing"),
-      )
-      .enabled(!session.takeover_detected)
-      .build(app)?,
-    )
-    .item(
-      &MenuItemBuilder::with_id(
-        format!("{SESSION_RETRY_PREFIX}{}", session.id),
-        t("tray.retryNow"),
-      )
-      .enabled(can_retry_session(session))
-      .build(app)?,
-    )
-    .build()
+      ),
+      MenuEntry::Separator,
+      action(SESSION_OPEN_PREFIX, "tray.openFile"),
+      action(SESSION_REVEAL_PREFIX, "tray.revealInFolder"),
+      action(SESSION_FINISH_PREFIX, "tray.finishEditing")
+        .available(!session.takeover_detected),
+      action(SESSION_RETRY_PREFIX, "tray.retryNow")
+        .available(can_retry_session(session)),
+    ],
+  }
 }
 
-fn build_dictation_menu(
-  app: &AppHandle,
-  dictation: &DictationMenu,
-) -> tauri::Result<Submenu<Wry>> {
-  let menu = SubmenuBuilder::new(app, t("tray.dictate"));
-  let settings = MenuItemBuilder::with_id(
-    OPEN_DICTATION_SETTINGS_ACTION,
-    t("tray.dictationSettings"),
-  )
-  .build(app)?;
-  match dictation {
-    DictationMenu::Managed => menu
-      .item(
-        &MenuItemBuilder::with_id(DICTATION_STATUS_ITEM, t("tray.dictationManaged"))
-          .enabled(false)
-          .build(app)?,
-      )
-      .separator()
-      .item(&settings),
-    DictationMenu::Off => menu.item(
-      &MenuItemBuilder::with_id(
-        OPEN_DICTATION_SETTINGS_ACTION,
-        t("tray.dictationTurnOn"),
-      )
-      .build(app)?,
-    ),
+fn dictation_submenu(dictation: &DictationMenu) -> MenuEntry {
+  let settings =
+    MenuEntry::action(OPEN_DICTATION_SETTINGS_ACTION, t("tray.dictationSettings"));
+  let entries = match dictation {
+    DictationMenu::Managed => vec![
+      MenuEntry::line(DICTATION_STATUS_ITEM, t("tray.dictationManaged")),
+      MenuEntry::Separator,
+      settings,
+    ],
+    DictationMenu::Off => vec![MenuEntry::action(
+      OPEN_DICTATION_SETTINGS_ACTION,
+      t("tray.dictationTurnOn"),
+    )],
     DictationMenu::On {
       control,
       hint,
       can_retype,
       languages,
-    } => dictation_control_items(app, menu, *control)?
-      .item(
-        &MenuItemBuilder::with_id(DICTATION_HINT_ITEM, hint)
-          .enabled(false)
-          .build(app)?,
-      )
-      .item(
-        &MenuItemBuilder::with_id(
-          OPEN_TRANSCRIBE_LIVE_ACTION,
-          t("tray.dictateInWindow"),
-        )
-        .build(app)?,
-      )
-      .item(
-        &MenuItemBuilder::with_id(RETYPE_DICTATION_ACTION, t("tray.dictationRetype"))
-          .enabled(*can_retype)
-          .build(app)?,
-      )
-      .item(
-        &MenuItemBuilder::with_id(FIX_DICTATION_ACTION, t("tray.dictationFix"))
-          .build(app)?,
-      )
-      .item(&build_dictation_language_menu(app, languages)?)
-      .separator()
-      .item(&settings),
+    } => {
+      let mut entries = dictation_control_entries(*control);
+      entries.extend([
+        MenuEntry::line(DICTATION_HINT_ITEM, hint),
+        MenuEntry::action(OPEN_TRANSCRIBE_LIVE_ACTION, t("tray.dictateInWindow")),
+        MenuEntry::action(RETYPE_DICTATION_ACTION, t("tray.dictationRetype"))
+          .available(*can_retype),
+        MenuEntry::action(FIX_DICTATION_ACTION, t("tray.dictationFix")),
+        dictation_language_submenu(languages),
+        MenuEntry::Separator,
+        settings,
+      ]);
+      entries
+    }
+  };
+  MenuEntry::Submenu {
+    text: t("tray.dictate").to_string(),
+    entries,
   }
-  .build()
 }
 
-fn dictation_control_items<'m>(
-  app: &AppHandle,
-  menu: SubmenuBuilder<'m, Wry, AppHandle>,
-  control: Option<DictationControl>,
-) -> tauri::Result<SubmenuBuilder<'m, Wry, AppHandle>> {
-  let item = |id: &str, label: &str| MenuItemBuilder::with_id(id, t(label)).build(app);
-  Ok(match control {
-    None => menu,
-    Some(DictationControl::Start) => menu
-      .item(&item(START_DICTATION_ACTION, "tray.dictationStart")?)
-      .separator(),
-    Some(DictationControl::StopOrCancel) => menu
-      .item(&item(STOP_DICTATION_ACTION, "tray.dictationStop")?)
-      .item(&item(CANCEL_DICTATION_ACTION, "tray.dictationCancel")?)
-      .separator(),
-  })
+fn dictation_control_entries(control: Option<DictationControl>) -> Vec<MenuEntry> {
+  match control {
+    None => Vec::new(),
+    Some(DictationControl::Start) => vec![
+      MenuEntry::action(START_DICTATION_ACTION, t("tray.dictationStart")),
+      MenuEntry::Separator,
+    ],
+    Some(DictationControl::StopOrCancel) => vec![
+      MenuEntry::action(STOP_DICTATION_ACTION, t("tray.dictationStop")),
+      MenuEntry::action(CANCEL_DICTATION_ACTION, t("tray.dictationCancel")),
+      MenuEntry::Separator,
+    ],
+  }
 }
 
-fn build_dictation_language_menu(
-  app: &AppHandle,
-  languages: &[TrayLanguage],
-) -> tauri::Result<Submenu<Wry>> {
-  let mut menu = SubmenuBuilder::new(app, t("settings.language"));
-  for language in languages {
-    menu = menu.item(
-      &CheckMenuItemBuilder::with_id(
-        format!("{DICTATION_LANGUAGE_PREFIX}{}", language.stored),
-        &language.label,
-      )
-      .checked(language.checked)
-      .build(app)?,
-    );
+fn dictation_language_submenu(languages: &[TrayLanguage]) -> MenuEntry {
+  MenuEntry::Submenu {
+    text: t("settings.language").to_string(),
+    entries: languages
+      .iter()
+      .map(|language| MenuEntry::Check {
+        id: format!("{DICTATION_LANGUAGE_PREFIX}{}", language.stored),
+        text: language.label.clone(),
+        checked: language.checked,
+      })
+      .collect(),
   }
-  menu.build()
 }
 
 /// What a stopped Activity entry offers: the reason, and a way back to the
@@ -960,114 +996,101 @@ fn stopped_activity_items(
   )
 }
 
-fn build_activity_menu(
-  app: &AppHandle,
-  activity: &TrayActivity,
-) -> tauri::Result<Submenu<Wry>> {
-  let mut menu = SubmenuBuilder::new(app, t("tray.activity"));
-  let snapshot = match activity {
-    TrayActivity::Live(snapshot) => snapshot.as_ref(),
+fn activity_submenu(activity: &TrayActivity) -> MenuEntry {
+  let entries = match activity {
+    TrayActivity::Live(None) => vec![open_activity()],
+    TrayActivity::Live(Some(snapshot)) => live_activity_entries(snapshot),
     TrayActivity::Stopped(stopped, history) => {
       let (status, action) = stopped_activity_items(*stopped);
-      menu = menu
-        .item(
-          &MenuItemBuilder::with_id(ACTIVITY_STATUS_ITEM, t(status))
-            .enabled(false)
-            .build(app)?,
-        )
-        .separator();
-      if let Some((action, label)) = action {
-        menu = menu.item(&MenuItemBuilder::with_id(action, t(label)).build(app)?);
-      }
+      let mut entries = vec![
+        MenuEntry::line(ACTIVITY_STATUS_ITEM, t(status)),
+        MenuEntry::Separator,
+      ];
+      entries.extend(action.map(|(action, label)| MenuEntry::action(action, t(label))));
       // What was recorded stays readable while Activity cannot record.
       match history {
-        StoppedHistory::Readable => {
-          menu = menu.item(
-            &MenuItemBuilder::with_id(OPEN_ACTIVITY_ACTION, t("tray.openActivity"))
-              .build(app)?,
-          );
-        }
+        StoppedHistory::Readable => entries.push(open_activity()),
         StoppedHistory::Unavailable => {}
       }
-      return menu.build();
+      entries
     }
   };
-  if let Some(activity) = snapshot {
-    menu = menu.item(
-      &MenuItemBuilder::with_id(ACTIVITY_STATUS_ITEM, activity_status_label(activity))
-        .enabled(false)
-        .build(app)?,
-    );
-    if activity.status == ActivityRecordingStatus::Recording
-      && let Some(name) = &activity.now
-    {
-      menu = menu.item(
-        &MenuItemBuilder::with_id(
-          ACTIVITY_NOW_ITEM,
-          t_fmt("tray.activityNow", &[("name", name)]),
-        )
-        .enabled(false)
-        .build(app)?,
-      );
-    }
-    if let Some(pause) = activity.pause {
-      let label = match pause {
-        Pause::Timed { resume_at } => {
-          let time = resume_at
-            .with_timezone(&chrono::Local)
-            .format("%H:%M")
-            .to_string();
-          t_fmt(
-            "activity.resumeAt",
-            &[("time", &locale_digits(&time, active_locale()))],
-          )
-        }
-        Pause::Manual { reason } => t_fmt(
-          "activity.pauseNeedsResume",
-          &[("reason", t(reason.activity_key()))],
-        ),
-      };
-      menu = menu.item(&MenuItemBuilder::new(label).enabled(false).build(app)?);
-    }
-    menu = menu.separator();
-    let timed =
-      activity.timed_pause_available && activity.status != ActivityRecordingStatus::Off;
-    if let Some((action, label)) = activity_action(activity.status)
-      && (!timed || activity.status == ActivityRecordingStatus::Paused)
-    {
-      menu = menu.item(&MenuItemBuilder::with_id(action, t(label)).build(app)?);
-    }
-    if timed {
-      let mut choices = SubmenuBuilder::new(app, t("tray.activityPause"));
-      for duration in PauseDuration::ALL {
-        let minutes = locale_digits(&duration.minutes().to_string(), active_locale());
-        choices = choices.item(
-          &MenuItemBuilder::with_id(
-            duration.tray_action(),
-            t_fmt("activity.pauseForMinutes", &[("minutes", &minutes)]),
-          )
-          .build(app)?,
-        );
-      }
-      menu = menu.item(
-        &choices
-          .item(
-            &MenuItemBuilder::with_id(
-              PAUSE_ACTIVITY_ACTION,
-              t("activity.pauseIndefinitely"),
-            )
-            .build(app)?,
-          )
-          .build()?,
-      );
-    }
+  MenuEntry::Submenu {
+    text: t("tray.activity").to_string(),
+    entries,
   }
-  menu
-    .item(
-      &MenuItemBuilder::with_id(OPEN_ACTIVITY_ACTION, t("tray.openActivity"))
-        .build(app)?,
-    )
-    .build()
+}
+
+fn open_activity() -> MenuEntry {
+  MenuEntry::action(OPEN_ACTIVITY_ACTION, t("tray.openActivity"))
+}
+
+fn live_activity_entries(activity: &TrayActivitySnapshot) -> Vec<MenuEntry> {
+  let mut entries = vec![MenuEntry::line(
+    ACTIVITY_STATUS_ITEM,
+    activity_status_label(activity),
+  )];
+  if activity.status == ActivityRecordingStatus::Recording
+    && let Some(name) = &activity.now
+  {
+    entries.push(MenuEntry::line(
+      ACTIVITY_NOW_ITEM,
+      t_fmt("tray.activityNow", &[("name", name)]),
+    ));
+  }
+  if let Some(pause) = activity.pause {
+    let label = match pause {
+      Pause::Timed { resume_at } => {
+        let time = resume_at
+          .with_timezone(&chrono::Local)
+          .format("%H:%M")
+          .to_string();
+        t_fmt(
+          "activity.resumeAt",
+          &[("time", &locale_digits(&time, active_locale()))],
+        )
+      }
+      Pause::Manual { reason } => t_fmt(
+        "activity.pauseNeedsResume",
+        &[("reason", t(reason.activity_key()))],
+      ),
+    };
+    entries.push(MenuEntry::line(ACTIVITY_PAUSE_ITEM, label));
+  }
+  entries.push(MenuEntry::Separator);
+  let timed =
+    activity.timed_pause_available && activity.status != ActivityRecordingStatus::Off;
+  if let Some((action, label)) = activity_action(activity.status)
+    && (!timed || activity.status == ActivityRecordingStatus::Paused)
+  {
+    entries.push(MenuEntry::action(action, t(label)));
+  }
+  if timed {
+    entries.push(pause_submenu());
+  }
+  entries.push(open_activity());
+  entries
+}
+
+fn pause_submenu() -> MenuEntry {
+  let mut entries: Vec<_> = PauseDuration::ALL
+    .into_iter()
+    .map(|duration| {
+      let minutes = locale_digits(&duration.minutes().to_string(), active_locale());
+      MenuEntry::action(
+        duration.tray_action(),
+        t_fmt("activity.pauseForMinutes", &[("minutes", &minutes)]),
+      )
+    })
+    .collect();
+  entries.push(MenuEntry::action(
+    PAUSE_ACTIVITY_ACTION,
+    t("activity.pauseIndefinitely"),
+  ));
+  MenuEntry::Submenu {
+    text: t("tray.activityPause").to_string(),
+    entries,
+  }
 }
 
 pub fn get_session_id_from_action<'a>(
@@ -1428,6 +1451,7 @@ mod tests {
         template,
         "{platform} template flag"
       );
+      assert_eq!(tray["tooltip"], STATUS_ICON_NAME, "{platform} name");
     }
     let expected = if cfg!(target_os = "macos") {
       TEMPLATE_TRAY_ART.png
@@ -1576,6 +1600,68 @@ mod tests {
         ("de", "Deutsch", true),
       ]
     );
+  }
+
+  fn recording(now: Option<&str>, total_ms: u64) -> TrayActivity {
+    TrayActivity::Live(Some(TrayActivitySnapshot {
+      status: ActivityRecordingStatus::Recording,
+      pause: None,
+      timed_pause_available: true,
+      total_ms,
+      now: now.map(str::to_string),
+    }))
+  }
+
+  #[test]
+  fn recording_on_changes_the_activity_entries_where_they_stand() {
+    init_i18n();
+    let before = [activity_submenu(&recording(Some("Word"), 0))];
+    let after = [activity_submenu(&recording(Some("Outlook"), 3_600_000))];
+    assert_ne!(before, after);
+    assert!(crate::tray_menu::same_places(&before, &after));
+    let idle = [activity_submenu(&recording(None, 0))];
+    assert!(
+      !crate::tray_menu::same_places(&before, &idle),
+      "an entry that goes away moves the ones below it"
+    );
+  }
+
+  #[test]
+  fn an_open_edit_keeps_its_entries_while_it_saves() {
+    init_i18n();
+    let ready = make_session(SessionStatus::Ready);
+    let mut moved = make_session(SessionStatus::Error);
+    moved.takeover_detected = true;
+    let before = [session_menu(&ready)];
+    let after = [session_menu(&moved)];
+    assert_ne!(before, after);
+    assert!(crate::tray_menu::same_places(&before, &after));
+    let mut other = make_session(SessionStatus::Ready);
+    other.id = "another-session".into();
+    assert!(!crate::tray_menu::same_places(
+      &before,
+      &[session_menu(&other)]
+    ));
+  }
+
+  #[test]
+  fn a_held_refresh_shows_the_newest_state_and_is_checked_once_at_a_time() {
+    let older = make_snapshot(Vec::new());
+    let newer = make_snapshot(vec![make_session(SessionStatus::Ready)]);
+    let mut held = Held::default();
+    assert!(
+      held.hold(older.clone()),
+      "the first one schedules the check"
+    );
+    assert!(!held.hold(newer), "a check is already scheduled");
+    assert_eq!(
+      held.check().map(|snapshot| snapshot.sessions.len()),
+      Some(1)
+    );
+    assert!(held.hold(older.clone()), "still open: checked again");
+    held.shown();
+    assert!(held.check().is_none(), "a newer state is already shown");
+    assert!(held.hold(older));
   }
 
   #[test]

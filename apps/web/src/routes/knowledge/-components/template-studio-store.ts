@@ -1,5 +1,9 @@
+import { createContext, use } from "react";
+
 import type { Node as DocumentNode } from "@tiptap/pm/model";
-import { create } from "zustand";
+import { panic } from "better-result";
+import { create, createStore, useStore } from "zustand";
+import type { StoreApi } from "zustand";
 
 import { pushEach } from "@stll/collections";
 import type { DirectiveRange, TemplatePreviewValue } from "@stll/folio-react";
@@ -12,11 +16,12 @@ import {
   templateValueSourceTransition,
 } from "@/routes/knowledge/-components/template-value-source";
 
-// The Studio's editable manifest data + live document selection. Lives in a
-// module-level store (not the inspector tab payload, which must be
-// structured-cloneable) so the full-width Folio page and the Fields/Clauses/
-// History tab — rendered in the global inspector, a separate React tree — share
-// one source of truth. Only one template is authored at a time.
+// The Studio's editable manifest data + live document selection. Each opened
+// template has a session of its own, made with its Studio: work that a
+// template started and that ends after it was left ends in that session, and
+// nothing here names "the current" one. The full-width Folio page hands it down
+// by context; the Fields/Clauses/History tab, rendered in the global inspector,
+// a separate React tree, finds it by its template (`useOpenTemplateStudio`).
 
 export type StudioField = TemplateEditableField & {
   aiPrompt: string | undefined;
@@ -74,7 +79,7 @@ export type StudioActions = {
   makeField: () => void;
   /** Persist the document + manifest. Resolves true only on a successful
    *  save, so callers (e.g. "Save and leave") can await it before navigating
-   *  away and unmounting the page (which resets the shared store). */
+   *  away and unmounting the page (which ends the session). */
   save: () => Promise<boolean>;
   /** Rewrite the path's markers in the document and rename the field.
    *  Returns false when the new path is invalid or already taken. */
@@ -196,25 +201,20 @@ export type StudioSaveCheckpoint = {
 };
 
 type StudioState = {
-  /** Null until a template page mounts and seeds the session. */
-  templateId: string | null;
+  templateId: string;
   fields: StudioField[];
   /** The directive the document caret currently sits in, or null. */
   selected: DirectiveRange | null;
   /** Unsaved manifest or document edits since the last load/save. */
   isDirty: boolean;
   /** Fill-facet ("Vyplnit") values, kept here so they survive a facet switch
-   *  (e.g. editing a field and returning) instead of remounting away. Cleared
-   *  when the session is (re)initialised or reset for another template. */
+   *  (e.g. editing a field and returning) instead of remounting away. */
   fillValues: Record<string, unknown> | null;
   setFillValues: (values: Record<string, unknown> | null) => void;
   actions: StudioActions | null;
   ui: StudioUiState;
   setActions: (actions: StudioActions | null) => void;
   patchUi: (patch: Partial<StudioUiState>) => void;
-  init: (session: TemplateStudioSession) => void;
-  /** Clear the session on page unmount, but only if it still owns it. */
-  reset: (templateId: string) => void;
   upsertField: (path: string, patch: Partial<StudioField>) => void;
   removeField: (path: string) => void;
   renameField: (oldPath: string, newPath: string) => void;
@@ -229,8 +229,8 @@ type StudioState = {
    *  collides on the per-template unique-slot constraint — resolvable: each step
    *  was validated against the live document when recorded, so the log order is
    *  always replayable. Leaving without saving discards the document edit and
-   *  this log together (cleared on init/reset), so a link row never ends up
-   *  pointing at a slot name the stored document lacks. */
+   *  this log together, so a link row never ends up pointing at a slot name
+   *  the stored document lacks. */
   pendingSlotRenames: PendingSlotRename[];
   /** Append a replay step for a linked clause's slot rename. */
   setPendingSlotRename: (
@@ -250,7 +250,9 @@ type StudioState = {
   setSelected: (selected: DirectiveRange | null) => void;
   markDirty: () => void;
   activeSave: symbol | null;
-  beginSave: (templateId: string) => {
+  /** The Studio was left: a save on its way stops where it can. */
+  abandonSave: () => void;
+  beginSave: () => {
     isCurrent: () => boolean;
     markSaved: (
       checkpoint: StudioSaveCheckpoint,
@@ -282,197 +284,211 @@ const syncMirrorAdaptation = (
   return next.some((field, index) => field !== fields[index]) ? next : fields;
 };
 
-export const useTemplateStudioStore = create<StudioState>((set, get) => ({
-  templateId: null,
-  fields: [],
-  outline: [],
-  setOutline: (outline) =>
-    set((state) => {
-      const fields = syncMirrorAdaptation(state.fields, outline);
-      return fields !== state.fields
-        ? { outline, fields, isDirty: true }
-        : { outline };
-    }),
-  adaptMirroredField: (path) =>
-    set((state) => {
-      const target = state.fields.find((field) => field.path === path);
-      if (!target || target.aiAdapt) {
-        return state;
-      }
-      const mirrorAdaptAt = fieldCounts(state.outline).get(path) ?? 0;
-      if (mirrorAdaptAt < 2) {
-        return state;
-      }
-      return {
-        fields: state.fields.map((field) =>
-          field === target ? { ...field, aiAdapt: true, mirrorAdaptAt } : field,
-        ),
-        isDirty: true,
-      };
-    }),
-  selected: null,
-  isDirty: false,
-  fillValues: null,
-  setFillValues: (fillValues) => set({ fillValues }),
-  actions: null,
-  ui: DEFAULT_UI,
-  setActions: (actions) => set({ actions }),
-  patchUi: (patch) => set((state) => ({ ui: { ...state.ui, ...patch } })),
-  init: (session) =>
-    set({
-      templateId: session.templateId,
-      activeSave: null,
-      fields: session.fields,
-      selected: null,
-      isDirty: false,
-      fillValues: null,
-      pendingMirrorRequests: [],
-      pendingSlotRenames: [],
-    }),
-  reset: (templateId) =>
-    set((state) =>
-      state.templateId === templateId
-        ? {
-            templateId: null,
-            activeSave: null,
-            fields: [],
-            selected: null,
-            isDirty: false,
-            fillValues: null,
-            actions: null,
-            ui: DEFAULT_UI,
-            pendingMirrorRequests: [],
-            pendingSlotRenames: [],
-          }
-        : state,
-    ),
-  pendingMirrorRequests: [],
-  enqueueMirrorRequests: (requests) =>
-    set((state) => ({
-      pendingMirrorRequests: [...state.pendingMirrorRequests, ...requests],
-    })),
-  clearMirrorRequests: () => set({ pendingMirrorRequests: [] }),
-  upsertField: (path, patch) =>
-    set((state) => {
-      const exists = state.fields.some((f) => f.path === path);
-      if (!exists) {
-        const field = defaultStudioField(path);
-        const next = { ...field, ...patch };
+export type TemplateStudio = StoreApi<StudioState>;
+
+export const createTemplateStudio = ({
+  templateId,
+  fields: initialFields,
+}: TemplateStudioSession): TemplateStudio =>
+  createStore<StudioState>((set, get) => ({
+    templateId,
+    fields: initialFields,
+    outline: [],
+    setOutline: (outline) =>
+      set((state) => {
+        const fields = syncMirrorAdaptation(state.fields, outline);
+        return fields !== state.fields
+          ? { outline, fields, isDirty: true }
+          : { outline };
+      }),
+    adaptMirroredField: (path) =>
+      set((state) => {
+        const target = state.fields.find((field) => field.path === path);
+        if (!target || target.aiAdapt) {
+          return state;
+        }
+        const mirrorAdaptAt = fieldCounts(state.outline).get(path) ?? 0;
+        if (mirrorAdaptAt < 2) {
+          return state;
+        }
         return {
-          fields: [
-            ...state.fields,
-            {
-              ...next,
-              ...templateValueSourceTransition({
-                field,
-                patch,
-                preserveDraft: true,
-              }),
-            },
-          ],
+          fields: state.fields.map((field) =>
+            field === target
+              ? { ...field, aiAdapt: true, mirrorAdaptAt }
+              : field,
+          ),
           isDirty: true,
         };
-      }
-      const fields = state.fields.map((field) => {
-        if (field.path !== path) {
-          return field;
+      }),
+    selected: null,
+    isDirty: false,
+    fillValues: null,
+    setFillValues: (fillValues) => set({ fillValues }),
+    actions: null,
+    ui: DEFAULT_UI,
+    setActions: (actions) => set({ actions }),
+    patchUi: (patch) => set((state) => ({ ui: { ...state.ui, ...patch } })),
+    pendingMirrorRequests: [],
+    enqueueMirrorRequests: (requests) =>
+      set((state) => ({
+        pendingMirrorRequests: [...state.pendingMirrorRequests, ...requests],
+      })),
+    clearMirrorRequests: () => set({ pendingMirrorRequests: [] }),
+    upsertField: (path, patch) =>
+      set((state) => {
+        const exists = state.fields.some((f) => f.path === path);
+        if (!exists) {
+          const field = defaultStudioField(path);
+          const next = { ...field, ...patch };
+          return {
+            fields: [
+              ...state.fields,
+              {
+                ...next,
+                ...templateValueSourceTransition({
+                  field,
+                  patch,
+                  preserveDraft: true,
+                }),
+              },
+            ],
+            isDirty: true,
+          };
         }
-        const next = { ...field, ...patch };
-        if (patch.aiAdapt !== undefined) {
-          next.mirrorAdaptAt = undefined;
+        const fields = state.fields.map((field) => {
+          if (field.path !== path) {
+            return field;
+          }
+          const next = { ...field, ...patch };
+          if (patch.aiAdapt !== undefined) {
+            next.mirrorAdaptAt = undefined;
+          }
+          return {
+            ...next,
+            ...templateValueSourceTransition({
+              field,
+              patch,
+              preserveDraft: true,
+            }),
+          };
+        });
+        return { fields, isDirty: true };
+      }),
+    removeField: (path) =>
+      set((state) => ({
+        fields: state.fields.filter((f) => f.path !== path),
+      })),
+    renameField: (oldPath, newPath) =>
+      set((state) => ({
+        fields: syncMirrorAdaptation(
+          state.fields.map((f) =>
+            f.path === oldPath ? { ...f, path: newPath } : f,
+          ),
+          state.outline,
+        ),
+        isDirty: true,
+      })),
+    pendingSlotRenames: [],
+    setPendingSlotRename: (linkId, slotName, fromSlot) =>
+      set((state) => ({
+        pendingSlotRenames: [
+          ...state.pendingSlotRenames,
+          { linkId, slotName, fromSlot },
+        ],
+      })),
+    clearPendingSlotRename: (linkId) =>
+      set((state) => {
+        const remaining = state.pendingSlotRenames.filter(
+          (step) => step.linkId !== linkId,
+        );
+        if (remaining.length === state.pendingSlotRenames.length) {
+          return state;
         }
+        return { pendingSlotRenames: remaining };
+      }),
+    dropPendingSlotRenames: (flushed) =>
+      set((state) => {
+        if (flushed.length === 0) {
+          return state;
+        }
+        // Remove by step identity, not by position: if any other path ever
+        // removes a step while a flush is in flight, a positional slice would
+        // drop the wrong entries. Steps are frozen object literals appended
+        // once, so reference equality identifies exactly the replayed ones.
+        const flushedSet = new Set(flushed);
         return {
-          ...next,
-          ...templateValueSourceTransition({
-            field,
-            patch,
-            preserveDraft: true,
-          }),
+          pendingSlotRenames: state.pendingSlotRenames.filter(
+            (step) => !flushedSet.has(step),
+          ),
         };
-      });
-      return { fields, isDirty: true };
-    }),
-  removeField: (path) =>
-    set((state) => ({
-      fields: state.fields.filter((f) => f.path !== path),
-    })),
-  renameField: (oldPath, newPath) =>
-    set((state) => ({
-      fields: syncMirrorAdaptation(
-        state.fields.map((f) =>
-          f.path === oldPath ? { ...f, path: newPath } : f,
-        ),
-        state.outline,
-      ),
-      isDirty: true,
-    })),
-  pendingSlotRenames: [],
-  setPendingSlotRename: (linkId, slotName, fromSlot) =>
-    set((state) => ({
-      pendingSlotRenames: [
-        ...state.pendingSlotRenames,
-        { linkId, slotName, fromSlot },
-      ],
-    })),
-  clearPendingSlotRename: (linkId) =>
-    set((state) => {
-      const remaining = state.pendingSlotRenames.filter(
-        (step) => step.linkId !== linkId,
-      );
-      if (remaining.length === state.pendingSlotRenames.length) {
-        return state;
+      }),
+    setSelected: (selected) => set({ selected }),
+    markDirty: () => set({ isDirty: true }),
+    activeSave: null,
+    abandonSave: () => set({ activeSave: null }),
+    beginSave: () => {
+      if (get().activeSave !== null) {
+        return null;
       }
-      return { pendingSlotRenames: remaining };
-    }),
-  dropPendingSlotRenames: (flushed) =>
-    set((state) => {
-      if (flushed.length === 0) {
-        return state;
-      }
-      // Remove by step identity, not by position: if any other path ever
-      // removes a step while a flush is in flight, a positional slice would
-      // drop the wrong entries. Steps are frozen object literals appended
-      // once, so reference equality identifies exactly the replayed ones.
-      const flushedSet = new Set(flushed);
+      const token = Symbol("template-save");
+      set({ activeSave: token });
+      const isCurrent = () => get().activeSave === token;
       return {
-        pendingSlotRenames: state.pendingSlotRenames.filter(
-          (step) => !flushedSet.has(step),
-        ),
+        isCurrent,
+        markSaved: (checkpoint, currentDocument) => {
+          if (!isCurrent()) {
+            return false;
+          }
+          // ProseMirror documents and field arrays are immutable. Moving the
+          // caret changes editor state without changing the saved document.
+          const { fields, pendingSlotRenames } = get();
+          const saved =
+            fields === checkpoint.fields &&
+            currentDocument === checkpoint.document &&
+            pendingSlotRenames.length === 0;
+          set({ isDirty: !saved });
+          return saved;
+        },
+        release: () => {
+          if (isCurrent()) {
+            set({ activeSave: null });
+          }
+        },
       };
-    }),
-  setSelected: (selected) => set({ selected }),
-  markDirty: () => set({ isDirty: true }),
-  activeSave: null,
-  beginSave: (templateId) => {
-    const current = get();
-    if (current.templateId !== templateId || current.activeSave !== null) {
-      return null;
-    }
-    // Reopening the same template creates a new editing session.
-    const token = Symbol("template-save");
-    set({ activeSave: token });
-    const isCurrent = () => get().activeSave === token;
-    return {
-      isCurrent,
-      markSaved: (checkpoint, currentDocument) => {
-        if (!isCurrent()) {
-          return false;
-        }
-        // ProseMirror documents and field arrays are immutable. Moving the
-        // caret changes editor state without changing the saved document.
-        const { fields, pendingSlotRenames } = get();
-        const saved =
-          fields === checkpoint.fields &&
-          currentDocument === checkpoint.document &&
-          pendingSlotRenames.length === 0;
-        set({ isDirty: !saved });
-        return saved;
-      },
-      release: () => {
-        if (isCurrent()) {
-          set({ activeSave: null });
-        }
-      },
-    };
-  },
-}));
+    },
+  }));
+
+/** The session of the Studio this is rendered in. */
+export const TemplateStudioContext = createContext<TemplateStudio | null>(null);
+
+export const useTemplateStudio = (): TemplateStudio =>
+  use(TemplateStudioContext) ??
+  panic("A part of the template Studio is rendered outside of one");
+
+export const useTemplateStudioState = <Selected>(
+  select: (state: StudioState) => Selected,
+): Selected => useStore(useTemplateStudio(), select);
+
+const useOpenStudios = create<Readonly<Record<string, TemplateStudio>>>(
+  () => ({}),
+);
+
+/** Lets the template's inspector tab find its session, until the returned
+ *  function is called. */
+export const openTemplateStudio = (studio: TemplateStudio): (() => void) => {
+  const { templateId } = studio.getState();
+  useOpenStudios.setState({ [templateId]: studio });
+  return () => {
+    useOpenStudios.setState((open) => {
+      if (open[templateId] !== studio) {
+        return open;
+      }
+      const { [templateId]: _closed, ...others } = open;
+      return others;
+    }, true);
+  };
+};
+
+export const useOpenTemplateStudio = (
+  templateId: string,
+): TemplateStudio | null => useOpenStudios((open) => open[templateId] ?? null);

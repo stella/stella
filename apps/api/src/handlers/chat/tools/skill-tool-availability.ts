@@ -1,9 +1,11 @@
 import { pushEach } from "@stll/collections";
 
 import {
+  type ChatToolModels,
   getChatTools,
   type GetChatToolsProps,
   NEVER_EXECUTED_DOWNLOAD_SOURCE,
+  NEVER_EXECUTED_TOOL_MODELS,
   SKILL_GATED_TOOLS,
 } from "@/api/handlers/chat/tools/chat-tools";
 import {
@@ -96,6 +98,7 @@ const chatOfferedToolNames = ({
 
 export type ChatSkillToolContext = Omit<
   GetChatToolsProps,
+  | keyof ChatToolModels
   | "activeSkillContext"
   | "downloadSource"
   | "externalTools"
@@ -120,6 +123,7 @@ export const chatToolNamesForSkills = ({
 }: ChatSkillToolContext): ReadonlySet<string> => {
   const tools = getChatTools({
     ...props,
+    ...NEVER_EXECUTED_TOOL_MODELS,
     activeSkillContext: null,
     downloadSource: NEVER_EXECUTED_DOWNLOAD_SOURCE,
     // A skill-gated tool is offered to the turn whose skill declares it, so

@@ -880,6 +880,7 @@ describe("notice publication outcomes", () => {
           ecli: refused.ecli ?? null,
           metadata: refused.metadata,
           sourceDescriptor: null,
+          courtSentences: [],
           provisionKeys: [],
           rankingSignals: {
             citationAuthorityBucket: 0,

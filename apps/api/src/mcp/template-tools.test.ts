@@ -30,6 +30,7 @@ import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import type { templateDecideConditionsLogic } from "@/api/lib/templates/template-decide-conditions";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
+import type { AnonymizeTextFieldsInput } from "@/api/mcp/anonymization-core";
 import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
 import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
@@ -1032,21 +1033,14 @@ describe("MCP template tools", () => {
         },
       ],
     } satisfies DescribeTemplateResult);
-    anonymizeTextFieldsMock.mockResolvedValue(
-      Result.ok({
-        entityCount: 7,
-        fields: [
-          // The listed row's own name comes first, then the record's text.
-          "[PERSON_1] template",
-          "[PERSON_1] POA",
-          "[PERSON_1] role",
-          "[PERSON_1] director",
-          "[company name], [PERSON_1] registry",
-          "{{[PERSON_1].name}}",
-          "{{[PERSON_1].name}} is split across runs.",
-          "Retype {{[PERSON_1].name}} in one run.",
-        ],
-      }),
+    anonymizeTextFieldsMock.mockImplementation(
+      async ({ fields }: AnonymizeTextFieldsInput) =>
+        Result.ok({
+          entityCount: fields.length,
+          fields: fields.map((field) =>
+            field.replaceAll("Smith", "[PERSON_1]"),
+          ),
+        }),
     );
 
     const result = await handleMcpToolCall({
@@ -1072,10 +1066,8 @@ describe("MCP template tools", () => {
           },
         },
       ],
-      // The configure skeleton hands back the SAME source objects, so the
-      // redaction that rewrote them above covers it too. A copy here would
-      // return the org-authored text the anonymized surface just removed, and
-      // the redactor walks `fields[]`, not `configure`.
+      // The configure skeleton carries its own copy of each source, with text
+      // fields of its own.
       configure: {
         fields: [
           {
@@ -1096,7 +1088,7 @@ describe("MCP template tools", () => {
       ],
     });
     expect(anonymizeTextFieldsMock.mock.calls.at(0)?.[0]).toMatchObject({
-      fields: [
+      fields: expect.arrayContaining([
         "Listed template",
         "Smith POA",
         "Smith role",
@@ -1105,7 +1097,7 @@ describe("MCP template tools", () => {
         "{{Smith.name}}",
         "{{Smith.name}} is split across runs.",
         "Retype {{Smith.name}} in one run.",
-      ],
+      ]),
       workspaceId: "org_1",
     });
 

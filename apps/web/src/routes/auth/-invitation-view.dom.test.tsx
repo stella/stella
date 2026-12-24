@@ -25,11 +25,13 @@ const {
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { reportUnhandledAuthClientError } =
   await import("@/lib/account/auth-code-report");
 const { InvitationRefusal } = await import("./-invitation-view");
-const { loadInvitationView } = await import("./-invitation-view.logic");
+const { isInNoOrganization, loadInvitationView } =
+  await import("./-invitation-view.logic");
 
 const originalFetch = globalThis.fetch;
 
@@ -154,7 +156,7 @@ test("a role the app has no words for is a defect, not a sentence", async () => 
 test("the wrong account sees whose session this is and can sign out", async () => {
   await renderRefusal("YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION");
 
-  await screen.findByText(messages.errors.apiCodes.invitationOtherRecipient);
+  await screen.findByText(messages.auth.invitation.otherAddressTitle);
   screen.getByText(
     "You are signed in as person@example.test. Sign out, then sign in with the address the invitation was sent to.",
   );
@@ -177,7 +179,7 @@ test("the wrong account sees whose session this is and can sign out", async () =
 test("an unverified account is told how to verify its address", async () => {
   await renderRefusal("EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION");
 
-  await screen.findByText(messages.errors.apiCodes.invitationEmailUnverified);
+  await screen.findByText(messages.auth.invitation.unverifiedTitle);
   screen.getByText(
     "To verify person@example.test, sign out, then sign in with a one-time code sent to that address.",
   );
@@ -200,101 +202,119 @@ test.each([
   expect(reported).toEqual([]);
 });
 
-test("accepting refreshes the session before the destination loads and never reads the consumed invitation again", async () => {
-  const { InvitationPage } = await import("./-accept-invitation.page");
-  const calls: string[] = [];
-  let accepted = false;
-  const json = (status: number, body: unknown) =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { "content-type": "application/json" },
+test.each([
+  { destination: "/auth/joined", memberships: [], whose: "first" },
+  {
+    destination: "/workspaces",
+    memberships: [{ id: "organization-2", name: "Harbrook" }],
+    whose: "another",
+  },
+] as const)(
+  "accepting $whose organization refreshes the session before $destination loads and never reads the consumed invitation again",
+  async ({ destination, memberships }) => {
+    const { InvitationPage } = await import("./-accept-invitation.page");
+    const calls: string[] = [];
+    let accepted = false;
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input.toString(),
+        );
+        calls.push(pathname);
+        if (pathname.endsWith("/organization/get-invitation")) {
+          // Accepting consumes the invitation, as the server does.
+          return await Promise.resolve(
+            accepted
+              ? json(400, {
+                  code: "INVITATION_NOT_FOUND",
+                  message: "Invitation not found",
+                })
+              : json(200, pendingInvitation("member")),
+          );
+        }
+        if (pathname.endsWith("/organization/accept-invitation")) {
+          accepted = true;
+          return await Promise.resolve(
+            json(200, { invitation: pendingInvitation("member") }),
+          );
+        }
+        if (pathname.endsWith("/organization/list")) {
+          return await Promise.resolve(json(200, memberships));
+        }
+        return await Promise.resolve(json(200, null));
+      },
+      { preconnect: () => undefined },
+    );
+
+    const root = createRootRoute();
+    const invitation = createRoute({
+      getParentRoute: () => root,
+      path: "/auth/accept-invitation/$invitationId",
+      beforeLoad: () => ({ signedInEmail: "person@example.test" }),
+      loader: async ({ params }) => ({
+        ...(await loadInvitationView(params.invitationId)),
+        isFirstOrganization: await isInNoOrganization(),
+      }),
+      component: InvitationPage,
     });
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL) => {
-      const { pathname } = new URL(
-        input instanceof Request ? input.url : input.toString(),
-      );
-      calls.push(pathname);
-      if (pathname.endsWith("/organization/get-invitation")) {
-        // Accepting consumes the invitation, as the server does.
-        return await Promise.resolve(
-          accepted
-            ? json(400, {
-                code: "INVITATION_NOT_FOUND",
-                message: "Invitation not found",
-              })
-            : json(200, pendingInvitation("member")),
-        );
-      }
-      if (pathname.endsWith("/organization/accept-invitation")) {
-        accepted = true;
-        return await Promise.resolve(
-          json(200, { invitation: pendingInvitation("member") }),
-        );
-      }
-      return await Promise.resolve(json(200, null));
-    },
-    { preconnect: () => undefined },
-  );
+    const next = createRoute({
+      getParentRoute: () => root,
+      path: destination,
+      loader: () => {
+        calls.push("loader");
+      },
+    });
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ["/auth/accept-invitation/invitation-1"],
+      }),
+      routeTree: root.addChildren([invitation, next]),
+    });
+    await router.load();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <RouterProvider router={router} />
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
 
-  const root = createRootRoute();
-  const invitation = createRoute({
-    getParentRoute: () => root,
-    path: "/auth/accept-invitation/$invitationId",
-    beforeLoad: () => ({ signedInEmail: "person@example.test" }),
-    loader: async ({ params }) => await loadInvitationView(params.invitationId),
-    component: InvitationPage,
-  });
-  const workspaces = createRoute({
-    getParentRoute: () => root,
-    path: "/workspaces",
-    loader: () => {
-      calls.push("loader /workspaces");
-    },
-  });
-  const router = createRouter({
-    history: createMemoryHistory({
-      initialEntries: ["/auth/accept-invitation/invitation-1"],
-    }),
-    routeTree: root.addChildren([invitation, workspaces]),
-  });
-  await router.load();
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <RouterProvider router={router} />
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+    const accept = (
+      await screen.findByText(messages.auth.invitation.join)
+    ).closest("button");
+    if (accept === null) {
+      throw new Error("The invitation offers no accept button");
+    }
+    fireEvent.click(accept);
 
-  const accept = (await screen.findByText(messages.common.accept)).closest(
-    "button",
-  );
-  if (accept === null) {
-    throw new Error("The invitation offers no accept button");
-  }
-  fireEvent.click(accept);
-
-  await waitFor(() => {
-    expect(router.state.location.pathname).toBe("/workspaces");
-    expect(router.state.status).toBe("idle");
-  });
-  const acceptedAt = calls.findIndex((path) =>
-    path.endsWith("/organization/accept-invitation"),
-  );
-  expect(acceptedAt).toBeGreaterThan(-1);
-  // The destination reads the cached session, so the refresh lands first.
-  const refreshedAt = calls.findIndex(
-    (path, index) => index > acceptedAt && path.endsWith("/get-session"),
-  );
-  expect(refreshedAt).toBeGreaterThan(acceptedAt);
-  expect(calls.indexOf("loader /workspaces")).toBeGreaterThan(refreshedAt);
-  expect(
-    calls
-      .slice(acceptedAt)
-      .filter((path) => path.endsWith("/organization/get-invitation")),
-  ).toEqual([]);
-});
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(destination);
+      expect(router.state.status).toBe("idle");
+    });
+    const acceptedAt = calls.findIndex((path) =>
+      path.endsWith("/organization/accept-invitation"),
+    );
+    expect(acceptedAt).toBeGreaterThan(-1);
+    // The destination reads the cached session, so the refresh lands first.
+    const refreshedAt = calls.findIndex(
+      (path, index) => index > acceptedAt && path.endsWith("/get-session"),
+    );
+    expect(refreshedAt).toBeGreaterThan(acceptedAt);
+    expect(calls.indexOf("loader")).toBeGreaterThan(refreshedAt);
+    expect(
+      calls
+        .slice(acceptedAt)
+        .filter((path) => path.endsWith("/organization/get-invitation")),
+    ).toEqual([]);
+  },
+);
 
 test("retrying after organization activation fails skips re-accepting and hides Decline", async () => {
   const { InvitationPage } = await import("./-accept-invitation.page");
@@ -357,7 +377,7 @@ test("retrying after organization activation fails skips re-accepting and hides 
       if (view.type === "missing") {
         throw new Error("Expected pending invitation");
       }
-      return view;
+      return { ...view, isFirstOrganization: false };
     },
     component: InvitationPage,
   });
@@ -376,14 +396,16 @@ test("retrying after organization activation fails skips re-accepting and hides 
   render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <RouterProvider router={router} />
+        <FormattingProvider locale="en" timeZone="UTC">
+          <RouterProvider router={router} />
+        </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
 
-  const accept = (await screen.findByText(messages.common.accept)).closest(
-    "button",
-  );
+  const accept = (
+    await screen.findByText(messages.auth.invitation.join)
+  ).closest("button");
   if (accept === null) {
     throw new Error("The invitation offers no accept button");
   }

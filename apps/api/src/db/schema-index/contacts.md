@@ -164,78 +164,78 @@ audit_logs.activity_category    text                null              contacts.t
 audit_logs.created_at           timestamptz         default,not null  contacts.ts:709
 ```
 
-## account_audit_logs · `accountAuditLogs` · contacts.ts:823 · rls
+## account_audit_logs · `accountAuditLogs` · contacts.ts:828 · rls
 
 Account audit history belongs to its user, independently of organization membership.
 
 ```text
-account_audit_logs.id                uuid         pk,not null       contacts.ts:826
-account_audit_logs.user_id           text         fk,not null       contacts.ts:827
-account_audit_logs.event_type        text         not null          contacts.ts:832
-account_audit_logs.resource_id       text         not null          contacts.ts:835
-account_audit_logs.request_metadata  jsonb        null              contacts.ts:836
-account_audit_logs.group_id          uuid         not null          contacts.ts:841
-account_audit_logs.created_at        timestamptz  default,not null  contacts.ts:842
+account_audit_logs.id                uuid         pk,not null       contacts.ts:831
+account_audit_logs.user_id           text         fk,not null       contacts.ts:832
+account_audit_logs.event_type        text         not null          contacts.ts:837
+account_audit_logs.resource_id       text         not null          contacts.ts:840
+account_audit_logs.request_metadata  jsonb        null              contacts.ts:841
+account_audit_logs.group_id          uuid         not null          contacts.ts:846
+account_audit_logs.created_at        timestamptz  default,not null  contacts.ts:847
 ```
 
-## scheduler_jobs · `schedulerJobs` · contacts.ts:891 · rls
+## scheduler_jobs · `schedulerJobs` · contacts.ts:896 · rls
 
 -- Scheduler --
 
 ```text
-scheduler_jobs.id                              varchar      pk,not null       contacts.ts:894
-scheduler_jobs.task                            varchar      not null          contacts.ts:895
-scheduler_jobs.description                     text         null              contacts.ts:896
-scheduler_jobs.schedule                        jsonb        not null          contacts.ts:897
-scheduler_jobs.payload                         jsonb        null              contacts.ts:898
-scheduler_jobs.enabled                         boolean      default,not null  contacts.ts:899
-scheduler_jobs.paused_by                       text         null              contacts.ts:900
-scheduler_jobs.paused_since                    timestamptz  null              contacts.ts:901
-scheduler_jobs.paused_until                    timestamptz  null              contacts.ts:902
-scheduler_jobs.pause_reason                    text         null              contacts.ts:903
-scheduler_jobs.next_run_at                     timestamptz  not null          contacts.ts:904
-scheduler_jobs.last_run_at                     timestamptz  null              contacts.ts:905
-scheduler_jobs.last_success_at                 timestamptz  null              contacts.ts:906
-scheduler_jobs.last_failure_at                 timestamptz  null              contacts.ts:907
-scheduler_jobs.last_error                      text         null              contacts.ts:908
-scheduler_jobs.consecutive_statement_timeouts  smallint     default,not null  contacts.ts:910  Runs in a row that ended on a statement timeout; any other outcome resets it.
-scheduler_jobs.parked_reason                   text         null              contacts.ts:915  Set when the job parked: it does not run again until another release claims it.
-scheduler_jobs.parked_release                  text         null              contacts.ts:916
-scheduler_jobs.locked_at                       timestamptz  null              contacts.ts:917
-scheduler_jobs.locked_until                    timestamptz  null              contacts.ts:918
-scheduler_jobs.locked_by                       varchar      null              contacts.ts:919
-scheduler_jobs.created_at                      timestamptz  default,not null  contacts.ts:920
-scheduler_jobs.updated_at                      timestamptz  default,not null  contacts.ts:921
+scheduler_jobs.id                              varchar      pk,not null       contacts.ts:899
+scheduler_jobs.task                            varchar      not null          contacts.ts:900
+scheduler_jobs.description                     text         null              contacts.ts:901
+scheduler_jobs.schedule                        jsonb        not null          contacts.ts:902
+scheduler_jobs.payload                         jsonb        null              contacts.ts:903
+scheduler_jobs.enabled                         boolean      default,not null  contacts.ts:904
+scheduler_jobs.paused_by                       text         null              contacts.ts:905
+scheduler_jobs.paused_since                    timestamptz  null              contacts.ts:906
+scheduler_jobs.paused_until                    timestamptz  null              contacts.ts:907
+scheduler_jobs.pause_reason                    text         null              contacts.ts:908
+scheduler_jobs.next_run_at                     timestamptz  not null          contacts.ts:909
+scheduler_jobs.last_run_at                     timestamptz  null              contacts.ts:910
+scheduler_jobs.last_success_at                 timestamptz  null              contacts.ts:911
+scheduler_jobs.last_failure_at                 timestamptz  null              contacts.ts:912
+scheduler_jobs.last_error                      text         null              contacts.ts:913
+scheduler_jobs.consecutive_statement_timeouts  smallint     default,not null  contacts.ts:915  Runs in a row that ended on a statement timeout; any other outcome resets it.
+scheduler_jobs.parked_reason                   text         null              contacts.ts:920  Set when the job parked: it does not run again until another release claims it.
+scheduler_jobs.parked_release                  text         null              contacts.ts:921
+scheduler_jobs.locked_at                       timestamptz  null              contacts.ts:922
+scheduler_jobs.locked_until                    timestamptz  null              contacts.ts:923
+scheduler_jobs.locked_by                       varchar      null              contacts.ts:924
+scheduler_jobs.created_at                      timestamptz  default,not null  contacts.ts:925
+scheduler_jobs.updated_at                      timestamptz  default,not null  contacts.ts:926
 ```
 
-## scheduler_job_runs · `schedulerJobRuns` · contacts.ts:971 · rls
+## scheduler_job_runs · `schedulerJobRuns` · contacts.ts:976 · rls
 
 ```text
-scheduler_job_runs.id           pUuid        pk,not null       contacts.ts:974
-scheduler_job_runs.job_id       varchar      fk,not null       contacts.ts:975
-scheduler_job_runs.task         varchar      not null          contacts.ts:979
-scheduler_job_runs.runner_id    varchar      not null          contacts.ts:980
-scheduler_job_runs.status       text         default,not null  contacts.ts:981
-scheduler_job_runs.started_at   timestamptz  default,not null  contacts.ts:985
-scheduler_job_runs.finished_at  timestamptz  null              contacts.ts:986
-scheduler_job_runs.duration_ms  integer      null              contacts.ts:987
-scheduler_job_runs.error        text         null              contacts.ts:988
+scheduler_job_runs.id           pUuid        pk,not null       contacts.ts:979
+scheduler_job_runs.job_id       varchar      fk,not null       contacts.ts:980
+scheduler_job_runs.task         varchar      not null          contacts.ts:984
+scheduler_job_runs.runner_id    varchar      not null          contacts.ts:985
+scheduler_job_runs.status       text         default,not null  contacts.ts:986
+scheduler_job_runs.started_at   timestamptz  default,not null  contacts.ts:990
+scheduler_job_runs.finished_at  timestamptz  null              contacts.ts:991
+scheduler_job_runs.duration_ms  integer      null              contacts.ts:992
+scheduler_job_runs.error        text         null              contacts.ts:993
 ```
 
-## infosoud_tracked_cases · `infoSoudTrackedCases` · contacts.ts:1008
+## infosoud_tracked_cases · `infoSoudTrackedCases` · contacts.ts:1013
 
 -- InfoSoud Tracking --
 
 ```text
-infosoud_tracked_cases.id                    pUuid            pk,not null       contacts.ts:1011
-infosoud_tracked_cases.workspace_id          safeWorkspaceId  fk,not null       contacts.ts:1012
-infosoud_tracked_cases.court_code            varchar          not null          contacts.ts:1015
-infosoud_tracked_cases.spis_zn               varchar          not null          contacts.ts:1016
-infosoud_tracked_cases.enabled               boolean          default,not null  contacts.ts:1017
-infosoud_tracked_cases.created_by            text             fk,null           contacts.ts:1018
-infosoud_tracked_cases.last_sync_attempt_at  timestamptz      null              contacts.ts:1021
-infosoud_tracked_cases.last_synced_at        timestamptz      null              contacts.ts:1022
-infosoud_tracked_cases.last_sync_error       text             null              contacts.ts:1023
-infosoud_tracked_cases.created_at            timestamptz      default,not null  contacts.ts:1024
-infosoud_tracked_cases.updated_at            timestamptz      default,not null  contacts.ts:1025
+infosoud_tracked_cases.id                    pUuid            pk,not null       contacts.ts:1016
+infosoud_tracked_cases.workspace_id          safeWorkspaceId  fk,not null       contacts.ts:1017
+infosoud_tracked_cases.court_code            varchar          not null          contacts.ts:1020
+infosoud_tracked_cases.spis_zn               varchar          not null          contacts.ts:1021
+infosoud_tracked_cases.enabled               boolean          default,not null  contacts.ts:1022
+infosoud_tracked_cases.created_by            text             fk,null           contacts.ts:1023
+infosoud_tracked_cases.last_sync_attempt_at  timestamptz      null              contacts.ts:1026
+infosoud_tracked_cases.last_synced_at        timestamptz      null              contacts.ts:1027
+infosoud_tracked_cases.last_sync_error       text             null              contacts.ts:1028
+infosoud_tracked_cases.created_at            timestamptz      default,not null  contacts.ts:1029
+infosoud_tracked_cases.updated_at            timestamptz      default,not null  contacts.ts:1030
 ```

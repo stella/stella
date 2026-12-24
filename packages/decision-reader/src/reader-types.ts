@@ -1,4 +1,5 @@
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
+import type { CourtSentenceRecord } from "@stll/api-contract/case-law-court-sentences";
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import type { CaseLawDecisionLanguageAlternate } from "@stll/api-contract/case-law-decision-route";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -23,6 +24,8 @@ export type ReaderDecision = {
   court: string;
   courtAbbreviation: string | null;
   courtTier: CourtTierLabel;
+  /** Absent where no court publishes sentences of its own about it. */
+  courtLegalSentences?: readonly CourtSentenceRecord[] | undefined;
   documentAst: unknown;
   documentPending: boolean;
   documentReadFailed: boolean;

@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SKILL_PROPOSAL_COMMENTS_MAX } from "@stll/api-contract/agent-skills";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
 import { resultTx } from "@/api/db/safe-db";
@@ -44,7 +45,6 @@ import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models"
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
-const COMMENTS_MAX = 50;
 const INSTRUCTIONS_MAX_CHARS = 2000;
 const SUMMARY_MAX_CHARS = 600;
 const GENERATION_TIMEOUT_MS = 90_000;
@@ -59,7 +59,7 @@ const fromCommentsBodySchema = v.object({
     v.pipe(
       v.array(resourceIdSchema("agentSkillComment")),
       v.minLength(1),
-      v.maxLength(COMMENTS_MAX),
+      v.maxLength(SKILL_PROPOSAL_COMMENTS_MAX),
       v.description(
         "Comments to apply. Omit to apply every unresolved comment written against the skill's newest revision.",
       ),
@@ -147,7 +147,7 @@ const commentBatchRefusal = (
     return new HandlerError({
       status: 400,
       code: "skill_proposal_comments_too_many",
-      message: `This skill has more than ${COMMENTS_MAX} open comments. Select up to ${COMMENTS_MAX} to apply.`,
+      message: `This skill has more than ${SKILL_PROPOSAL_COMMENTS_MAX} open comments. Select up to ${SKILL_PROPOSAL_COMMENTS_MAX} to apply.`,
     });
   }
   // An id the caller named but cannot see (another skill, another org)
@@ -236,7 +236,7 @@ const loadCommentSource = async (
       )
       .orderBy(asc(agentSkillComments.createdAt), asc(agentSkillComments.id))
       .$dynamic(),
-    COMMENTS_MAX,
+    SKILL_PROPOSAL_COMMENTS_MAX,
   );
   const refusal = commentBatchRefusal(read, commentIds);
   if (refusal !== null) {
@@ -424,10 +424,9 @@ export const createCreateProposalFromComments = (
         );
       }
 
-      const summary = buildSummary({
-        applied: source.comments.length,
-        generated: generation.value.object.summary,
-      });
+      const summary = generation.value.object.summary
+        .trim()
+        .slice(0, SUMMARY_MAX_CHARS);
       const commentIds = source.comments.map((comment) => comment.id);
 
       const created = yield* Result.await(
@@ -486,19 +485,6 @@ export const createCreateProposalFromComments = (
       } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
     },
   );
-
-const buildSummary = ({
-  applied,
-  generated,
-}: {
-  applied: number;
-  generated: string;
-}): string => {
-  const prefix = `Applied ${applied} ${applied === 1 ? "comment" : "comments"}: `;
-  const trimmed = generated.trim();
-  const room = Math.max(0, SUMMARY_MAX_CHARS - prefix.length);
-  return trimmed ? `${prefix}${trimmed.slice(0, room)}` : prefix.trimEnd();
-};
 
 const buildPrompt = ({
   comments,

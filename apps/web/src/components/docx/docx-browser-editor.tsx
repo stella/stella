@@ -13,6 +13,7 @@ import { FolioUIProvider, FormattingBar } from "@stll/folio-react";
 import type {
   DocxCompatibility,
   DocxEditorCollaboration,
+  DocxEditorProps,
   DocxEditorRef,
 } from "@stll/folio-react";
 import {
@@ -190,6 +191,19 @@ export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   );
 };
 
+/** The editor's optional props are exact: one that is not given is left out. */
+const givenEditorOptions = (
+  {
+    initialScrollTop,
+    onScrollTopChange,
+  }: Pick<DocxBrowserEditorProps, "initialScrollTop" | "onScrollTopChange">,
+  collaboration: DocxEditorProps["collaboration"],
+) => ({
+  ...(collaboration === undefined ? {} : { collaboration }),
+  ...(initialScrollTop === undefined ? {} : { initialScrollTop }),
+  ...(onScrollTopChange === undefined ? {} : { onScrollTopChange }),
+});
+
 const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const {
     workspaceId,
@@ -204,13 +218,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     canUnlock,
     collaboration,
     isEditing = true,
-    initialScrollTop,
     onClose,
     onCompatibilityChange,
     onBlockedUnlock,
     onEvidenceReferencesDialogStateChange,
     onUnlockedChange,
-    onScrollTopChange,
     scaleOffset = 0,
     showActionBar = true,
     surface,
@@ -324,7 +336,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
   useDocxWheelZoom(containerRef, editorRef);
-  const editorHandle = useComposedRefs(attachEditor, view.attachScroll);
+  const editorHandle = useComposedRefs<DocxEditorRef>(
+    attachEditor,
+    editSession.record.attachEditor,
+    view.attachScroll,
+  );
 
   const evidence = useEvidenceReferenceInsertion({
     canUnlock,
@@ -356,7 +372,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
-    markDirty: editSession.markDirty,
+    record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
     sessionId: activeEditSessionId(state),
     setAutosaveStatus,
@@ -500,15 +516,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           derivedFields={evidence.derivedFields}
           showToolbar={showActionBar || opening.showsEditTools}
           toolbarExtra={toolbarExtra}
-          {...(activeCollaboration !== undefined
-            ? { collaboration: activeCollaboration }
-            : {})}
           onChange={view.editorChange(
             isUnlocked ? autosave.handleChange : null,
           )}
           onReadonlyEditAttempt={handleReadonlyEditAttempt}
-          {...(initialScrollTop !== undefined ? { initialScrollTop } : {})}
-          {...(onScrollTopChange !== undefined ? { onScrollTopChange } : {})}
+          {...givenEditorOptions(props, activeCollaboration)}
           loadingIndicator={loadingFallback}
           preserveDocumentWhileLoading
         />

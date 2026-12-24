@@ -50,7 +50,8 @@ const onboardingFlow = {
   landmarks: [
     `${onboarding} h1`,
     `${onboarding} :is([data-slot="input-face"], [data-slot="input-control"])`,
-    `${onboarding} div:has(> :is(button[type="submit"], [data-slot="button-face"]))`,
+    `${onboarding} [data-slot="setup-footer"]`,
+    `${onboarding} [data-slot="sidebar-preview"]`,
   ],
   loaded: `${onboarding} button[type="submit"]`,
   waitOn: "/v1/catalogue/native-tool-deploy-availability",

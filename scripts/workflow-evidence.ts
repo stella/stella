@@ -3,10 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import apiPackage from "../apps/api/package.json" with { type: "json" };
-import {
-  deriveCapabilityId,
-  isWellFormedCapabilityId,
-} from "../apps/api/scripts/lib/capability-catalog";
+import { deriveCapabilityId } from "../apps/api/scripts/lib/capability-catalog";
 import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
 import {
   missingMutationOutcomes,
@@ -27,7 +24,9 @@ import {
 } from "../packages/scripts/src/syntax-tree";
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
 import { buildImportGraph } from "./api-test-impact";
+import { catalogWrites } from "./capability-document";
 import { guardEnforcesFile } from "./guard-rollouts";
+import { journeyCoverageFailures } from "./journey-coverage";
 import { relocateLedgerEntries } from "./ledger-membership";
 
 const catalog = "docs/capability-coverage.md";
@@ -37,51 +36,6 @@ const handlerPrefix = "@/api/handlers/";
 
 export const workflowTest = (id: string, postgres = false) =>
   `${folder}/${id}${postgres ? ".postgres" : ""}.test.ts`;
-
-// The checked-in projection is generated and independently checked against
-// the mounted handlers. Reject format drift instead of silently losing rows.
-const catalogWrites = (markdown: string) => {
-  const ids = new Set<string>();
-  const writes = new Map<string, "write" | "write, destructive">();
-  for (const row of markdown.split("\n")) {
-    if (row === "## Waived internal handlers") {
-      break;
-    }
-    if (
-      !row.startsWith("|") ||
-      row.startsWith("| ---") ||
-      row.startsWith("| Capability |")
-    ) {
-      continue;
-    }
-    const [, name, access] = row.split("|").map((cell) => cell.trim());
-    const id = /^`([^`]+)`$/u.exec(name ?? "")?.at(1);
-    if (!id || !isWellFormedCapabilityId(id) || ids.has(id)) {
-      panic(`Unexpected capability row: ${row}`);
-    }
-    ids.add(id);
-    switch (access) {
-      case undefined:
-        return panic("Missing capability access");
-      case "read":
-        break;
-      case "write":
-      case "write, destructive":
-        writes.set(id, access);
-        break;
-      default:
-        panic(`Unknown capability access: ${access}`);
-    }
-  }
-  if (!writes.size) {
-    panic("No write capabilities found");
-  }
-  return writes;
-};
-
-export const writeCapabilities = (markdown: string) => [
-  ...catalogWrites(markdown).keys(),
-];
 
 const handlerRoot = "apps/api/src/handlers";
 const libraryRoot = "apps/api/src/lib";
@@ -603,6 +557,9 @@ if (import.meta.main) {
       },
     ),
   ]) {
+    failures.push(item);
+  }
+  for (const item of journeyCoverageFailures(repository, base)) {
     failures.push(item);
   }
   if (failures.length) {

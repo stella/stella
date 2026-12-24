@@ -27,7 +27,7 @@ const { MEMBER_SESSION } =
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { templateRecipesOptions } = await import("@/lib/knowledge/queries");
 const { FieldFace } = await import("./template-studio-fields");
-const { defaultStudioField, useTemplateStudioStore } =
+const { createTemplateStudio, defaultStudioField, TemplateStudioContext } =
   await import("./template-studio-store");
 
 const templateId = "template-fixture";
@@ -35,7 +35,6 @@ const organizationId = MEMBER_SESSION.session.activeOrganizationId;
 
 afterEach(async () => {
   await act(async () => cleanup());
-  useTemplateStudioStore.getState().reset(templateId);
   globalThis.fetch = originalFetch;
 });
 afterAll(async () => {
@@ -86,7 +85,7 @@ test("recipe creation locks the name across competing submits and retries a refu
     label: "Party",
     required: true,
   };
-  useTemplateStudioStore.getState().init({ templateId, fields: [field] });
+  const studio = createTemplateStudio({ templateId, fields: [field] });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -112,7 +111,9 @@ test("recipe creation locks the name across competing submits and retries a refu
                   wordEditShortcut: null,
                 }}
               >
-                <FieldFace field={field} onUpdate={() => undefined} />
+                <TemplateStudioContext value={studio}>
+                  <FieldFace field={field} onUpdate={() => undefined} />
+                </TemplateStudioContext>
               </AuthenticatedUserProvider>
             </TooltipProvider>
           </FormattingProvider>

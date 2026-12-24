@@ -320,7 +320,6 @@ if (!databaseUrl || !runPostgresTests) {
                 id: jobId,
                 task: RECONCILE_CLAIMED_ERASURES_TASK,
                 schedule: { type: "interval", everyMs: 60_000 },
-                payload: { cursor: null },
                 nextRunAt: FIXED_NOW,
                 lockedAt: FIXED_NOW,
                 lockedBy: "erasure-fixture",
@@ -356,9 +355,8 @@ if (!databaseUrl || !runPostgresTests) {
               }),
             );
             expect(result?.isOk()).toBe(true);
-            expect(continuations).toEqual([
-              new Date(FIXED_NOW.getTime() + 1000),
-            ]);
+            // One due source is a whole lap: no cursor, no further run.
+            expect(continuations).toEqual([]);
             expect(
               (
                 await db
@@ -366,7 +364,7 @@ if (!databaseUrl || !runPostgresTests) {
                   .from(schedulerJobs)
                   .where(eq(schedulerJobs.id, jobId))
               ).at(0)?.payload,
-            ).toEqual({ cursor: sourceId });
+            ).toBeNull();
           } finally {
             await db.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
           }

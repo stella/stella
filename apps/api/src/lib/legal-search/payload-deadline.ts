@@ -65,8 +65,9 @@ export const refusePayloadDeadlineWait =
 export const askTombstonesAhead = async (
   askAhead: NonNullable<CorpusTombstoneReader["askAhead"]>,
   locations: readonly string[],
+  signal?: AbortSignal,
 ): Promise<CorpusTombstoneReader> => {
-  const ahead = await askAhead(locations);
+  const ahead = await askAhead(locations, signal);
   if (ahead.isErr()) {
     throw ahead.error;
   }
@@ -76,7 +77,10 @@ export const askTombstonesAhead = async (
 type TombstonesBeforeDeadlineOptions = {
   readTombstones: CorpusTombstoneReader;
   storedKey: string;
-  /** The read's own; one that is aborted already asks nothing. */
+  /**
+   * The read's own; one that is aborted already asks nothing, and an abort ends a wait
+   * between two questions.
+   */
   signal: AbortSignal | undefined;
 };
 
@@ -92,5 +96,5 @@ export const tombstonesBeforeDeadline = async ({
   signal?.throwIfAborted();
   return readTombstones.askAhead === undefined
     ? readTombstones
-    : await askTombstonesAhead(readTombstones.askAhead, [storedKey]);
+    : await askTombstonesAhead(readTombstones.askAhead, [storedKey], signal);
 };

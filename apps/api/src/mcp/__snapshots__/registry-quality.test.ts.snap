@@ -661,7 +661,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             ],
             "type": "string"
           },
-          "description": "Fields: details (court/date/ECLI/url/source_url), metadata (other publisher fields), textFields (published abstract/headnote/legalSentence/summary), source (publisher name), citations (summary), outline (single decision). Omit: all on page 1, none later or with query. []: text/identity only. Use a JSON array of strings; a single string is read as a one-item list.",
+          "description": "details (court/date/ECLI/url/source_url), metadata (other fields), textFields (abstract/headnote/legalSentence/summary; courtLegalSentences: not its text), source (publisher), citations (summary), outline (one decision). Omit: all on page 1, none later or with query. []: text/identity only. Use a JSON array of strings; a single string is read as a one-item list.",
           "x-stella-agent-input": {
             "kind": "string-list"
           }
@@ -9637,7 +9637,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             ],
             "type": "string"
           },
-          "description": "Fields: details (court/date/ECLI/url/source_url), metadata (other publisher fields), textFields (published abstract/headnote/legalSentence/summary), source (publisher name), citations (summary), outline (single decision). Omit: all on page 1, none later or with query. []: text/identity only. Use a JSON array of strings; a single string is read as a one-item list.",
+          "description": "details (court/date/ECLI/url/source_url), metadata (other fields), textFields (abstract/headnote/legalSentence/summary; courtLegalSentences: not its text), source (publisher), citations (summary), outline (one decision). Omit: all on page 1, none later or with query. []: text/identity only. Use a JSON array of strings; a single string is read as a one-item list.",
           "x-stella-agent-input": {
             "kind": "string-list"
           }
@@ -19446,7 +19446,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             ],
             "type": "string"
           },
-          "description": "Fields: details (court/date/ECLI/url/source_url), metadata (other publisher fields), textFields (published abstract/headnote/legalSentence/summary), source (publisher name), citations (summary), outline (single decision). Omit: all on page 1, none later or with query. []: text/identity only. Use a JSON array of strings; a single string is read as a one-item list.",
+          "description": "details (court/date/ECLI/url/source_url), metadata (other fields), textFields (abstract/headnote/legalSentence/summary; courtLegalSentences: not its text), source (publisher), citations (summary), outline (one decision). Omit: all on page 1, none later or with query. []: text/identity only. Use a JSON array of strings; a single string is read as a one-item list.",
           "x-stella-agent-input": {
             "kind": "string-list"
           }
@@ -22107,7 +22107,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
             ],
             "type": "string"
           },
-          "description": "Fields: details (court/date/ECLI/url/source_url), metadata (other publisher fields), textFields (published abstract/headnote/legalSentence/summary), source (publisher name), citations (summary), outline (single decision). Omit: all on page 1, none later or with query. []: text/identity only. Use a JSON array of strings; a single string is read as a one-item list.",
+          "description": "details (court/date/ECLI/url/source_url), metadata (other fields), textFields (abstract/headnote/legalSentence/summary; courtLegalSentences: not its text), source (publisher), citations (summary), outline (one decision). Omit: all on page 1, none later or with query. []: text/identity only. Use a JSON array of strings; a single string is read as a one-item list.",
           "x-stella-agent-input": {
             "kind": "string-list"
           }

@@ -127,7 +127,6 @@
     "elsewhereReview": "Zkontrolujte navržené změny v editoru dokumentů. Pak se sem vraťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potřebuje klíč. Z bezpečnostních důvodů se klíče přidávají v aplikaci stella na počítači, ne v mobilní aplikaci.",
     "elsewhereUnreadable": "Aplikaci se nepodařilo načíst další krok. Obnovte chat nebo ho otevřete na webu.",
-    "emptyDescription": "Zde se zobrazí nové konverzace a nedávná vlákna.",
     "emptyTitle": "Zatím žádné konverzace",
     "failure": {
       "aiDeadlineExceeded": "AI neodpověděla včas. Zkuste to za chvíli znovu.",
@@ -837,6 +836,7 @@
     "warmTitle": "Nechat mikrofon zapnutý"
   },
   "law": {
+    "courtSentencesReadFailed": "Právní věty soudu se nepodařilo načíst",
     "headnote": "Právní věta",
     "loadFailed": "Judikaturu se nepodařilo načíst.",
     "newest": "Nejnovější rozhodnutí",
@@ -1251,8 +1251,9 @@
     "continueWithEmail": "Pokračovat e-mailem",
     "continueWithGoogle": "Pokračovat přes Google",
     "continueWithMicrosoft": "Pokračovat přes Microsoft",
-    "continueWithSso": "Jednotné přihlášení (SSO)",
+    "continueWithSso": "Pokračovat přes SSO",
     "done": "Hotovo",
+    "email": "E-mail",
     "errors": {
       "address": "Zadejte adresu https, například stella.example.com.",
       "denied": "Přihlášení nebylo schváleno.",
@@ -1260,14 +1261,21 @@
       "unreachable": "Na této adrese neodpověděl žádný server stella."
     },
     "options": "Možnosti přihlášení",
+    "reason": "Dokumenty přečtete, naskenujete a na cokoli z nich se zeptáte.",
+    "scene": {
+      "matter": "Prodloužení nájmu Riverside",
+      "saved": "Uloženo do spisu",
+      "scan": "Podepsaná nájemní smlouva",
+      "scanDetail": "Sken, 4 strany"
+    },
     "serverDescription": "Aplikace se přihlašuje ke službě stella. Jiný server zadejte, jen pokud vaše organizace provozuje vlastní.",
     "serverLabel": "Adresa serveru",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "Vaše relace skončila. Přihlaste se znovu.",
     "submit": "Přihlásit se",
-    "subtitle": "Dokumenty, judikatura i revize pod kontrolou. S pomocí AI.",
     "terms": "Pokračováním souhlasíte s našimi <terms>smluvními podmínkami</terms>.",
+    "title": "Vaše spisy vždy po ruce",
     "useStella": "Použít stella"
   },
   "signedFile": {

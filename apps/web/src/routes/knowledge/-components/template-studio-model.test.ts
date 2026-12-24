@@ -5,8 +5,8 @@ import {
   studioFieldToManifestField,
 } from "./template-studio-model";
 import {
+  createTemplateStudio,
   defaultStudioField,
-  useTemplateStudioStore,
 } from "./template-studio-store";
 import {
   type TemplateEditableField,
@@ -249,35 +249,32 @@ describe("template value-source state", () => {
 });
 
 test("undo and redo follow the mirrored field without overriding an explicit AI choice", () => {
-  const studio = useTemplateStudioStore.getState();
   const path = "signer";
-  const templateId = "engagement";
+  const { getState } = createTemplateStudio({
+    templateId: "engagement",
+    fields: [defaultStudioField(path)],
+  });
+  const studio = getState();
   const original = { type: "field", path, from: 1 } as const;
   const mirror = { type: "field", path, from: 30 } as const;
-  const adapts = () => useTemplateStudioStore.getState().fields.at(0)?.aiAdapt;
-  studio.init({ templateId, fields: [defaultStudioField(path)] });
-  try {
-    studio.setOutline([original, mirror]);
-    studio.adaptMirroredField(path);
-    expect(adapts()).toBe(true);
-    studio.setOutline([original]);
-    expect(adapts()).toBe(false);
-    studio.setOutline([original, mirror]);
-    expect(adapts()).toBe(true);
-    const renamed = { ...original, path: "client" };
-    const renamedMirror = { ...mirror, path: renamed.path };
-    studio.setOutline([renamed, renamedMirror]);
-    studio.renameField(path, renamed.path);
-    expect(adapts()).toBe(true);
-    studio.setOutline([renamed]);
-    expect(adapts()).toBe(false);
-    studio.setOutline([renamed, renamedMirror]);
-    expect(adapts()).toBe(true);
-    studio.upsertField(renamed.path, { aiAdapt: true });
-    studio.setOutline([renamed]);
-    expect(adapts()).toBe(true);
-  } finally {
-    studio.reset(templateId);
-    studio.setOutline([]);
-  }
+  const adapts = () => getState().fields.at(0)?.aiAdapt;
+  studio.setOutline([original, mirror]);
+  studio.adaptMirroredField(path);
+  expect(adapts()).toBe(true);
+  studio.setOutline([original]);
+  expect(adapts()).toBe(false);
+  studio.setOutline([original, mirror]);
+  expect(adapts()).toBe(true);
+  const renamed = { ...original, path: "client" };
+  const renamedMirror = { ...mirror, path: renamed.path };
+  studio.setOutline([renamed, renamedMirror]);
+  studio.renameField(path, renamed.path);
+  expect(adapts()).toBe(true);
+  studio.setOutline([renamed]);
+  expect(adapts()).toBe(false);
+  studio.setOutline([renamed, renamedMirror]);
+  expect(adapts()).toBe(true);
+  studio.upsertField(renamed.path, { aiAdapt: true });
+  studio.setOutline([renamed]);
+  expect(adapts()).toBe(true);
 });

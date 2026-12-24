@@ -13,18 +13,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
-import {
-  EVIDENCE_ANNOTATION,
-  isBrowserWrite,
-  writeDomain,
-} from "../apps/web/e2e/core/evidence";
+import { isBrowserWrite, writeDomain } from "../apps/web/e2e/core/evidence";
 import {
   CORE_WORKFLOW,
   REQUIRED_EVIDENCE,
+  requiredAnnotations,
   unregisteredWorkflows,
   type WorkflowTag,
   workflowVerdicts,
 } from "../apps/web/e2e/core/workflows";
+import { writeCapabilities } from "./capability-document";
 import {
   journeyReport,
   parseFirstRun,
@@ -42,7 +40,6 @@ import {
   selectReports,
 } from "./core-journeys-parts";
 import { parseRegistry } from "./flaky-test-quarantine";
-import { writeCapabilities } from "./workflow-evidence";
 
 const root = path.resolve(import.meta.dir, "..");
 const tags = Object.values(CORE_WORKFLOW);
@@ -77,12 +74,7 @@ const journeyRun = (
     {
       status: outcome === "failed" ? "failed" : "passed",
       annotations:
-        outcome === "passed without evidence"
-          ? []
-          : REQUIRED_EVIDENCE[tag].map((description) => ({
-              type: EVIDENCE_ANNOTATION,
-              description,
-            })),
+        outcome === "passed without evidence" ? [] : requiredAnnotations(tag),
     },
   ],
 });

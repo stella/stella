@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
+import { DATA_SOURCE_TOOLS } from "@/api/lib/data-sources/registry";
 import type { McpMode } from "@/api/mcp/constants";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { finalizeToolEgress } from "@/api/mcp/egress";
@@ -193,6 +194,61 @@ describe("read_document in anonymized mode", () => {
     for (const cell of cellsNaming(value)) {
       expect(await readCell(cell)).not.toContain(value.trim());
       expect(await readCell(cell, "default")).toContain(value);
+    }
+  });
+
+  test.each([
+    "petraDvorakova",
+    "buyerPetraDvorakova",
+    "petraDvořáková",
+    "ico27082440",
+  ])("reads the key %s of a record like its values", async (key) => {
+    const cell = record({ status: "approved", [key]: "granted" });
+    const answer = await readCell(cell);
+    expect(answer).not.toContain(key);
+    expect(answer).not.toMatch(/petra|dvor|dvoř|27082440/iu);
+    // A new name costs neither the value nor the keys beside it.
+    const stored = await readCell(cell, "default");
+    expect(stored).toContain(key);
+    for (const kept of [/granted/gu, /status\\*":\\*"approved/gu]) {
+      expect(answer.match(kept)).toEqual(stored.match(kept));
+    }
+  });
+
+  test("keeps two keys apart whose names are withheld alike", async () => {
+    const answer = await readCell(
+      record({ ico27082440: "granted", dic27082440: "refused" }),
+    );
+    expect(answer).not.toContain("27082440");
+    expect(answer).toContain("granted");
+    expect(answer).toContain("refused");
+  });
+
+  test("an issue names its field as the record beside it does", async () => {
+    const answer = await readCell({
+      version: 1,
+      type: "record",
+      schemaVersion: 1,
+      state: {
+        status: "input-needs-review",
+        input: { petraDvorakova: null },
+        issues: [{ key: "petraDvorakova", code: "missing", message: "Empty" }],
+      },
+    });
+    expect(answer).not.toContain("petraDvorakova");
+    expect(answer).toMatch(/"input\\*":\{\\*"\[PERSON_1\]/u);
+    expect(answer).toMatch(/"key\\*":\\*"\[PERSON_1\]/u);
+  });
+
+  test("keeps the field names of stella's own data sources", async () => {
+    const keys = DATA_SOURCE_TOOLS.flatMap(({ input, output }) =>
+      [...input.fields, ...output.schema.fields].map(({ key }) => key),
+    );
+    const answer = await readCell(
+      record(Object.fromEntries(keys.map((key) => [key, true]))),
+    );
+    for (const key of new Set(keys)) {
+      expect(answer).toContain(`${key}\\":true`);
     }
   });
 

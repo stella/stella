@@ -45,6 +45,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -95,6 +96,7 @@ export type DeductionDetail<T> = Pick<
 >;
 
 type AdvanceDeductionDialogProps = {
+  grant: BillingReadGrant;
   detail: DeductionDetail<DeductingInvoice>;
   /** The paid advances the read lists as deductible on this draft. */
   advances: readonly ListedAdvance[];
@@ -126,6 +128,7 @@ export const AdvanceDeductionDialog = ({
 );
 
 const AdvanceDeductionForm = ({
+  grant,
   detail,
   advances,
   workspaceId,
@@ -241,7 +244,8 @@ const AdvanceDeductionForm = ({
     sharedFlight: flight,
     validate: () => {
       const state = queryClient.getQueryState(
-        invoiceByIdOptions(workspaceId, invoice.id).queryKey,
+        invoiceByIdOptions(grant, { workspaceId, invoiceId: invoice.id })
+          .queryKey,
       );
       return (
         ready &&

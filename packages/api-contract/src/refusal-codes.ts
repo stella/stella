@@ -14,6 +14,7 @@ import type {
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   SKILL_PROPOSAL_NOT_FOUND_CODE,
   SKILL_PROPOSAL_SELF_REVIEW_CODE,
+  SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
   SkillProposalReviewRefusal,
@@ -234,6 +235,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof SKILL_FROM_CHAT_REFUSAL_CODE>
   | ValueOf<typeof SKILL_PACKAGE_REFUSAL_CODE>
   | SkillProposalReviewRefusal
+  | ValueOf<typeof SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE>
   | ValueOf<typeof SKILL_RESOURCE_REFUSAL_CODE>
   | typeof AI_CLIENT_ACCESS_NOT_ALLOWED_CODE
   | typeof AI_MONEY_COLUMN_UNAVAILABLE_CODE
@@ -382,6 +384,7 @@ export type StructuralApiRefusalCode =
   | "company_not_found"
   | "contact_export_too_large"
   | "conflict"
+  | "consult_local_target_conflict"
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "credit_note_released_work"

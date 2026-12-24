@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract";
 import { RATE_TABLE_SCOPES } from "@stll/api-contract/billing";
 import { moneySchema } from "@stll/api-contract/billing-money";
+import { COURT_SENTENCE_KINDS } from "@stll/api-contract/case-law-court-sentences";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { DoctrineTreatment } from "@stll/api-contract/case-law-doctrine";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
@@ -133,6 +134,7 @@ import {
   projectionBranch,
   publicUrl,
   strippedField,
+  strippedObject,
   unenumeratedJson,
 } from "./projection-schema";
 
@@ -579,7 +581,16 @@ const documentProcessingRemediationProjection = v.variant("type", [
       tool: v.literal(MCP_CAPABILITY_EXECUTORS.write),
       // Internal chat cannot invoke generic capabilities. Strip arguments
       // defensively if this unreachable branch is ever returned.
-      arguments: strippedField(),
+      arguments: strippedObject({
+        capability: v.literal("entities.ocr.create"),
+        input: v.strictObject({
+          params: v.strictObject({
+            matterId: passthroughId(),
+            entityId: passthroughId(),
+          }),
+          body: v.strictObject({ fieldId: passthroughId() }),
+        }),
+      }),
     }),
   ),
   projectionBranch(
@@ -2201,6 +2212,23 @@ const caseLawDecisionProjection = v.strictObject({
       cites: directionBasisProjection,
     }),
   ),
+  // The court's own legal sentences about the decision, published apart from
+  // it under the source named here. Never text of the decision.
+  courtLegalSentences: v.optional(
+    v.array(
+      v.strictObject({
+        source: v.string(),
+        source_url: v.optional(publicUrl()),
+        sentences: v.array(
+          v.strictObject({
+            kind: v.picklist(COURT_SENTENCE_KINDS),
+            text: v.string(),
+          }),
+        ),
+        keywords: v.array(v.string()),
+      }),
+    ),
+  ),
 });
 
 /**
@@ -3145,7 +3173,6 @@ export const TEMPLATE_DESCRIBE_PROJECTION = v.strictObject({
     fields: v.array(
       v.strictObject({
         path: v.string(),
-        label: v.optional(v.string()),
         input_type: v.optional(v.string()),
         source: TEMPLATE_FIELD_SOURCE_PROJECTION,
       }),

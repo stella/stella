@@ -10,6 +10,11 @@ const tags = {
 
 export const accessArea = {
   tags,
+  covers: {
+    [tags.inviteAccept]: {
+      screens: ["/auth/accept-invitation/$invitationId", "/auth/joined"],
+    },
+  },
   required: {
     [tags.organizationLogin]: ["activate", "navigation", "session"],
     [tags.professionalUse]: ["accept", "acceptance", "matter-list"],

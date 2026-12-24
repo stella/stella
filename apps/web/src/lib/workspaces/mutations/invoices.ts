@@ -21,6 +21,7 @@ import {
   reportUserVisibleError,
 } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -139,15 +140,23 @@ const settleInvoiceReads = async (
   unsubscribe();
 };
 
+type ReadCurrentInvoiceOptions = {
+  queryClient: QueryClient;
+  grant: BillingReadGrant;
+  workspaceId: string;
+  invoiceId: string;
+};
+
 /** Reads the invoice as it is now, past the cache and any earlier read. */
-export const readCurrentInvoice = async (
-  queryClient: QueryClient,
-  workspaceId: string,
-  invoiceId: string,
-): Promise<InvoiceDetail> => {
+export const readCurrentInvoice = async ({
+  queryClient,
+  grant,
+  workspaceId,
+  invoiceId,
+}: ReadCurrentInvoiceOptions): Promise<InvoiceDetail> => {
   await settleInvoiceReads(queryClient, workspaceId, invoiceId);
   return await queryClient.query({
-    ...invoiceByIdOptions(workspaceId, invoiceId),
+    ...invoiceByIdOptions(grant, { workspaceId, invoiceId }),
     staleTime: 0,
   });
 };
@@ -163,6 +172,7 @@ export const invoiceLastReadAt = (
 
 type ReportWhenUndoneOptions = {
   queryClient: QueryClient;
+  grant: BillingReadGrant;
   target: InvoiceTransitionTarget;
   report: () => void;
 };
@@ -174,10 +184,11 @@ type ReportWhenUndoneOptions = {
  */
 const reportWhenUndone = ({
   queryClient,
+  grant,
   target: { workspaceId, invoiceId, action },
   report,
 }: ReportWhenUndoneOptions) => {
-  const { queryKey } = invoiceByIdOptions(workspaceId, invoiceId);
+  const { queryKey } = invoiceByIdOptions(grant, { workspaceId, invoiceId });
   const queryHash = hashKey(queryKey);
   const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
     if (
@@ -197,6 +208,8 @@ const reportWhenUndone = ({
 
 type TransitionInvoiceOptions = InvoiceTransitionTarget & {
   queryClient: QueryClient;
+  /** An unclear reply is answered by reading the invoice. */
+  grant: BillingReadGrant;
   /** Tells the person when an unconfirmed transition turns out not to have
    *  happened, which can be long after this call. */
   onFoundUndone: (error: APIError) => void;
@@ -210,6 +223,7 @@ type TransitionInvoiceOptions = InvoiceTransitionTarget & {
  */
 export const transitionInvoice = async ({
   queryClient,
+  grant,
   onFoundUndone,
   ...target
 }: TransitionInvoiceOptions): Promise<InvoiceTransitionOutcome> => {
@@ -238,13 +252,19 @@ export const transitionInvoice = async ({
   const { error } = reply;
   const read = await Result.tryPromise({
     try: async () =>
-      await readCurrentInvoice(queryClient, workspaceId, invoiceId),
+      await readCurrentInvoice({
+        queryClient,
+        grant,
+        workspaceId,
+        invoiceId,
+      }),
     catch: (cause) => cause,
   });
   if (Result.isError(read)) {
     reportUserVisibleError(read.error, undefined, undefined);
     reportWhenUndone({
       queryClient,
+      grant,
       target,
       report: () => onFoundUndone(error),
     });
@@ -330,6 +350,7 @@ export type InvoiceTransition = {
 };
 
 type UseInvoiceTransitionOptions = {
+  grant: BillingReadGrant;
   workspaceId: string;
   invoiceId: string;
   read: InvoiceRead;
@@ -341,6 +362,7 @@ type UseInvoiceTransitionOptions = {
  * render through `InvoiceTransitionButton`, which shows this state.
  */
 export const useInvoiceTransition = ({
+  grant,
   workspaceId,
   invoiceId,
   read,
@@ -365,6 +387,7 @@ export const useInvoiceTransition = ({
       await transitionInvoice({
         ...target,
         queryClient,
+        grant,
         onFoundUndone: notifyFailed,
       }),
   });

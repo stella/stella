@@ -29,8 +29,6 @@ import {
 } from "@/api/handlers/chat/skill-availability/offered-tools";
 import { anySkillRequiresTools } from "@/api/lib/agent-skills/required-tools";
 import { resolvesToBuiltInSkill } from "@/api/lib/agent-skills/skills";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -230,14 +228,7 @@ export const createListUnavailableChatSkills = ({
       scopedDb,
       session,
       user,
-      getOrgAISettings,
     }) {
-      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-        await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
       const switches = [body.anonymized, body.browserExtension, body.webSearch];
       // Any field names the composer's chat; none asks about the widest.
       const asksAboutChat = Object.keys(body).length > 0;
@@ -385,8 +376,6 @@ export const createListUnavailableChatSkills = ({
             loadWebSearchProviders,
             memberRole,
             organizationId: session.activeOrganizationId,
-            orgAIConfig,
-            managedAIResidency,
             safeDb,
             scopedDb,
             userId: user.id,

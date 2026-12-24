@@ -46,6 +46,7 @@ const STEP: OnboardingSnapshot = {
     search: null,
     wifi: null,
   },
+  taskbarDate: null,
 };
 
 /** Dictation on, the speech model still to download, stella AI offered. */
@@ -59,6 +60,7 @@ const setup = en.onboarding.dictationSetup;
 const SCREENS = [
   { name: "microphone", title: setup.microphone.title },
   { name: "transcription", title: setup.transcription.title },
+  { name: "cleanup", title: setup.cleanup.title },
 ] as const;
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -126,7 +128,7 @@ for (const scheme of ["light", "dark"] as const) {
       platform: "mac",
       scheme,
     });
-    await continueTo(page, setup.transcription.title);
+    await continueTo(page, setup.cleanup.title);
 
     await expect(page.getByText(setup.cleanup.computer)).toBeVisible();
     await expectFits(page);

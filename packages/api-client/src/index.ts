@@ -130,11 +130,20 @@ type RequestFetchOptions<THeaders> = Omit<RequestInit, "headers"> & {
   readonly headers?: RequestFetchHeaders<THeaders>;
 };
 
+/**
+ * A route tree may give a route a `grant`: what the caller must already hold
+ * to ask for it. It is required at the call and is never sent.
+ */
+type GrantOption<TRoute> = TRoute extends { readonly grant: infer TGrant }
+  ? { readonly grant: TGrant }
+  : NoOptions;
+
 /** Per-request options: the route's query and headers, and fetch settings. */
 export type RequestOptions<TRoute extends RouteShape> = QueryOption<
   TRoute["query"]
 > &
-  HeadersOption<TRoute["headers"]> & {
+  HeadersOption<TRoute["headers"]> &
+  GrantOption<TRoute> & {
     readonly fetch?: RequestFetchOptions<TRoute["headers"]>;
   };
 

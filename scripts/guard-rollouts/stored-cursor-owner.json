@@ -1,0 +1,19 @@
+{
+  "id": "stored-cursor-owner",
+  "rules": ["stored-cursor-owner/stored-cursor-owner"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "stored-cursor-owner/stored-cursor-owner",
+    "apps/api/src/lib/scheduler"
+  ]
+}

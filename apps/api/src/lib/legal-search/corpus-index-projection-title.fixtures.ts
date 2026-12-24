@@ -71,6 +71,7 @@ export const TITLE_PROJECTION_FIXTURES = CASE_LAW_JURISDICTIONS.flatMap(
       decisionDate: "2029-03-26",
       ecli: null,
       metadata: null,
+      courtSentences: [],
       provisionKeys: [],
       rankingSignals: {
         citationAuthorityBucket: 0,

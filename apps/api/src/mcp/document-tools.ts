@@ -618,7 +618,7 @@ const loadVersionHistory = async ({
  * states of a file serve the web interface and repeat parts of the document,
  * so no caller receives them.
  */
-const documentFieldContent = (content: FieldContent) => {
+export const documentFieldContent = (content: FieldContent) => {
   if (content.type !== "file") {
     return content;
   }

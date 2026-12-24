@@ -1186,6 +1186,8 @@ const AUTH_CLIENT_READS: Record<string, PerUserRead> = {
       "lib/organization/queries.ts",
       // Signs in and picks an organization; nothing is cached.
       "routes/auth/-components/dev-quick-start-button.tsx",
+      // Read in the invitation's route loader; nothing is cached.
+      "routes/auth/-invitation-view.logic.ts",
     ],
     keys: () => [organizationListOptions(USER).queryKey],
   },

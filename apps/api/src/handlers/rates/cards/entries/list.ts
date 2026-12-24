@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
+
 import {
   loadRateCardOwner,
   rateCardEntryParamsSchema,
@@ -10,7 +12,6 @@ import {
 } from "@/api/handlers/rates/entries/list";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { RATE_CARD_READ_PERMISSION } from "@/api/lib/billing/rate-table-owner";
 import { rateEntryMoneyResponse } from "@/api/lib/billing/response-schemas";
 
 const config = {

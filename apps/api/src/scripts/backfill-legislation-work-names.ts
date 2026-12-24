@@ -66,8 +66,10 @@ const afterFlag = plan.after;
 // A report only reads, so it takes no lane and cannot block a writer.
 const { rootDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession({ reads: "self-governed" });
-const stop = openScriptStop();
+  : await openCaseLawReadOnlySession({
+      reads: { listedFor: "src/scripts/backfill-legislation-work-names.ts" },
+    });
+using stop = openScriptStop();
 const db: ScopedDb = async (fn) => await rootDb.transaction(fn);
 
 let cursor: SafeId<"legislationDocument"> | null =

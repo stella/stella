@@ -5,17 +5,21 @@ import {
 } from "@playwright/test";
 import { panic } from "better-result";
 import { expect, onTestFinished, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
+import {
+  CHAT_TURN_INTENT,
+  type ChatTurnIntent,
+} from "@stll/api-contract/chat-turn-request";
 
 import { accessArea } from "../core/areas/access";
 import type { WorkflowArea } from "../core/areas/area";
-import { chatArea } from "../core/areas/chat";
+import { CHAT_REWRITE_JOURNEY, chatArea } from "../core/areas/chat";
 import { contactsArea } from "../core/areas/contacts";
 import { documentsArea } from "../core/areas/documents";
 import { emailArea } from "../core/areas/email";
@@ -23,19 +27,24 @@ import { legalArea } from "../core/areas/legal";
 import { mattersArea } from "../core/areas/matters";
 import { moneyArea } from "../core/areas/money";
 import {
+  chatRewriteKind,
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
   observeFulfillment,
   observeRead,
   OVERLAPPING_READ_ANNOTATION,
   readDownload,
+  SCREEN_ANNOTATION,
   startWorkflow,
 } from "../core/evidence";
+import { screenOf, webScreens } from "../core/screens";
 import {
   CORE_WORKFLOW,
   missingEvidence,
   REQUIRED_EVIDENCE,
+  requiredAnnotations,
   workflowFailures,
+  type WorkflowTag,
 } from "../core/workflows";
 import { apiGet } from "../helpers/api";
 
@@ -45,13 +54,14 @@ const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
   results: [
     {
       status: "passed",
-      annotations: REQUIRED_EVIDENCE[tag].map((description) => ({
-        type: EVIDENCE_ANNOTATION,
-        description,
-      })),
+      annotations: requiredAnnotations(tag),
     },
   ],
 }));
+
+/** The screens a journey covers, for a check that is only about its reads. */
+const openedScreens = (tag: WorkflowTag) =>
+  requiredAnnotations(tag).filter(({ type }) => type === SCREEN_ANNOTATION);
 
 test("no area replaces a name, a tag or a request that another area registers", () => {
   const areas: Record<string, WorkflowArea> = {
@@ -141,11 +151,88 @@ test("a journey names the evidence its own run did not show", () => {
   for (const { tags, results } of passing) {
     const annotations = results[0]?.annotations ?? panic("Missing annotations");
     expect(missingEvidence({ tags, annotations })).toEqual([]);
-    expect(missingEvidence({ tags, annotations: [] })).toEqual([
-      expect.stringContaining(tags[0] ?? panic("Missing tag")),
-    ]);
+    expect(missingEvidence({ tags, annotations: [] }).at(0)).toContain(
+      tags[0] ?? panic("Missing tag"),
+    );
   }
   expect(missingEvidence({ tags: ["@visual"], annotations: [] })).toEqual([]);
+});
+
+test("a route file's address is the one its route declares", () => {
+  const routes = nodePath.join(import.meta.dir, "../../src/routes");
+  const files = readdirSync(routes, { recursive: true, encoding: "utf-8" });
+  const declared = files.flatMap((file) => {
+    if (screenOf(file) === undefined) {
+      return [];
+    }
+    const id = /createFileRoute\(\s*"([^"]+)"/u
+      .exec(readFileSync(nodePath.join(routes, file), "utf-8"))
+      ?.at(1);
+    const address = (id ?? panic(`${file} declares no route`))
+      .replaceAll(/\/_[^/]+/gu, "")
+      .replaceAll(/_(?=\/|$)/gu, "")
+      .replace(/\/$/u, "");
+    expect(screenOf(file), file).toBe(address === "" ? "/" : address);
+    return [address];
+  });
+  expect(declared.length).toBeGreaterThan(0);
+  expect(webScreens()).toContain("/time/approvals");
+  expect(webScreens()).not.toContain("/dev");
+});
+
+test("a covered screen counts only when the journey opened it", async () => {
+  const tag = CORE_WORKFLOW.taskName;
+  const run =
+    passing.find(({ tags }) => tags.includes(tag)) ?? panic("Missing journey");
+  const evidence =
+    run.results
+      .at(0)
+      ?.annotations.filter(({ type }) => type === EVIDENCE_ANNOTATION) ??
+    panic("Missing evidence");
+  const check = async (addresses: readonly string[]) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    for (const address of addresses) {
+      workflow.open(address);
+    }
+    await workflow.stop();
+    workflow.open("http://localhost/workspaces/private");
+    return {
+      annotations,
+      failures: workflowFailures([
+        ...passing.filter((other) => other !== run),
+        {
+          ...run,
+          results: [
+            { status: "passed", annotations: [...evidence, ...annotations] },
+          ],
+        },
+      ]),
+    };
+  };
+  const opened = [
+    "about:blank",
+    "http://localhost/time",
+    "http://localhost/workspaces/private/view?matter=private",
+    "http://localhost/workspaces/private/view",
+    "http://localhost/no-such-screen/private",
+  ];
+  expect((await check(opened)).failures).toEqual([
+    `${tag} never opened a screen it covers: /workspaces/$workspaceId`,
+  ]);
+  const complete = await check([
+    ...opened,
+    "http://localhost/workspaces/private",
+  ]);
+  expect(complete.failures).toEqual([]);
+  expect(complete.annotations).toEqual(
+    [
+      "/time",
+      "/workspaces/$workspaceId/$viewId",
+      "/workspaces/$workspaceId",
+    ].map((description) => ({ type: SCREEN_ANNOTATION, description })),
+  );
 });
 
 test("each workflow needs its own first-attempt success", () => {
@@ -239,7 +326,15 @@ test.each([
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       );
@@ -323,6 +418,7 @@ test("a second matter's write cannot finish the first matter's visibility round 
 
 const observeConversation = (
   tag:
+    | (typeof CHAT_REWRITE_JOURNEY)[ChatTurnIntent]
     | typeof CORE_WORKFLOW.newThread
     | typeof CORE_WORKFLOW.sendAfterStop
     | typeof CORE_WORKFLOW.teamSkill,
@@ -333,6 +429,7 @@ const observeConversation = (
   onTestFinished(async () => await workflow.stop());
   const ok = () => true;
   return {
+    annotations,
     workflow,
     send: ({ threadId, id }: { threadId: string; id: string }) =>
       workflow.response({
@@ -342,6 +439,31 @@ const observeConversation = (
           url: () => "http://localhost/v1/chat",
           postDataJSON: () => ({
             forwardedProps: { threadId, message: { id, role: "user" } },
+          }),
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      }),
+    rewrite: ({
+      intent,
+      runId,
+      threadId,
+    }: {
+      intent: ChatTurnIntent;
+      runId: string;
+      threadId: string;
+    }) =>
+      workflow.response({
+        ok,
+        request: () => ({
+          method: () => "POST",
+          url: () => "http://localhost/v1/chat",
+          postDataJSON: () => ({
+            forwardedProps: {
+              threadId,
+              runId,
+              turnIntent: intent,
+              message: { id: "opening", role: "user" },
+            },
           }),
         }),
         serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
@@ -360,7 +482,15 @@ const observeConversation = (
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       ),
@@ -456,6 +586,73 @@ test("a replayed send or another thread cannot complete a stopped conversation",
   await read("first");
   expect(failures()).toEqual([]);
 });
+
+test("each rewrite of stored chat history has a journey of its own that must send it", () => {
+  const intents = Object.values(CHAT_TURN_INTENT);
+  expect(
+    new Set(intents.map((intent) => CHAT_REWRITE_JOURNEY[intent])).size,
+  ).toBe(intents.length);
+  for (const intent of intents) {
+    const required: readonly string[] =
+      REQUIRED_EVIDENCE[CHAT_REWRITE_JOURNEY[intent]];
+    expect(required).toContain(chatRewriteKind(intent));
+  }
+});
+
+test.each(Object.values(CHAT_TURN_INTENT))(
+  "only a new %s of the journey's own conversation counts as one",
+  async (intent) => {
+    const { annotations, failures, read, reload, rewrite, send } =
+      observeConversation(CHAT_REWRITE_JOURNEY[intent]);
+    const others = Object.values(CHAT_TURN_INTENT).filter(
+      (other) => other !== intent,
+    );
+    const required: readonly string[] =
+      REQUIRED_EVIDENCE[CHAT_REWRITE_JOURNEY[intent]];
+    const rewrites = required.flatMap((kind, index) =>
+      kind === chatRewriteKind(intent) ? [index] : [],
+    );
+    let sent = 0;
+    // The messages the journey sends before the rewrite that follows `run`.
+    const sendAfter = (run: number) => {
+      const due = required
+        .slice(0, rewrites.at(run))
+        .filter((kind) => kind === "send").length;
+      for (; sent < due; sent += 1) {
+        send({ threadId: "first", id: `question ${String(sent)}` });
+      }
+    };
+    sendAfter(0);
+    // Another conversation's, another kind and a turn of its own.
+    rewrite({ intent, runId: "elsewhere", threadId: "other" });
+    for (const other of others) {
+      rewrite({ intent: other, runId: other, threadId: "first" });
+    }
+    send({ threadId: "first", id: "a new turn" });
+    await read("first");
+    reload();
+    await read("first");
+    expect(failures()).toHaveLength(1);
+
+    const runs = rewrites.length;
+    for (let run = 1; run <= runs; run += 1) {
+      // The same run a second time is the same rewrite.
+      for (let delivery = 0; delivery < 2; delivery += 1) {
+        rewrite({ intent, runId: `run ${String(run)}`, threadId: "first" });
+        await read("first");
+        sendAfter(run);
+      }
+      reload();
+      await read("first");
+      expect(failures()).toHaveLength(run === runs ? 0 : 1);
+      expect(
+        annotations.filter(
+          ({ description }) => description === chatRewriteKind(intent),
+        ),
+      ).toHaveLength(run);
+    }
+  },
+);
 
 type Observer = NonNullable<ReturnType<typeof startWorkflow>>;
 
@@ -657,7 +854,15 @@ test.each([
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       );
@@ -1206,7 +1411,18 @@ test("an earlier read finishing after a write cannot certify the saved title", a
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(CORE_WORKFLOW.chat)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [
+                      ...annotations,
+                      ...openedScreens(CORE_WORKFLOW.chat),
+                    ],
+                  },
+                ],
+              }
             : run,
         ),
       );

@@ -1,9 +1,9 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import { schedulerJobs } from "@/api/db/schema";
 import {
   dropOutlivedSavedStates,
@@ -25,9 +25,14 @@ import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
 } from "@/api/lib/safe-id-boundaries";
+import {
+  readStoredCursor,
+  rowIdCursor,
+} from "@/api/lib/scheduler/due-row-walk";
 import { runIndependentSteps } from "@/api/lib/scheduler/independent-steps";
 import type { SchedulerJob, SchedulerTask } from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
+import { isRecord } from "@/api/lib/type-guards";
 
 /**
  * The three recurring passes that keep per-decision raw storage honest.
@@ -57,6 +62,11 @@ const leaseFence = (job: SchedulerJob) =>
       job.lockedBy ?? panic("Raw storage pass requires a scheduler lease"),
     ),
   );
+
+type RawPassOptions = {
+  /** Test seam; production goes through the corpus write boundary. */
+  scopedDb?: ScopedDb;
+};
 
 /**
  * Delete the raw prefixes owed a sweep (erased decisions, lost writes) and
@@ -141,15 +151,10 @@ export const reconcileCaseLawRawSweepsTask: SchedulerTask = async ({
   });
 };
 
-const parseRowCursor = (payload: Record<string, unknown> | null) => {
-  const value = payload?.["cursor"] ?? null;
-  if (value === null) {
-    return null;
-  }
-  if (typeof value !== "string" || !isUuid(value)) {
-    return panic("Raw row pass cursor must be a UUID");
-  }
-  return brandPersistedCaseLawDecisionId(value);
+type RawRowsOptions = RawPassOptions & {
+  /** Monotonic: measures how long the page took. */
+  clock?: () => number;
+  reconcilePage?: typeof reconcileCaseLawRawLayoutPage;
 };
 
 /**
@@ -158,141 +163,151 @@ const parseRowCursor = (payload: Record<string, unknown> | null) => {
  * at the end, so rows written in the older layout by a task that had not
  * yet been replaced are reached on a later pass.
  */
-export const reconcileCaseLawRawRowsTask: SchedulerTask = async ({
-  db,
-  job,
-  logger,
-  runId,
-  scheduleContinuation,
-  signal,
-}) => {
-  signal.throwIfAborted();
-  const cursor = parseRowCursor(job.payload);
-  const page = await reconcileCaseLawRawLayoutPage({
-    scopedDb: getCaseLawIngestionDb(),
-    cursor,
-    limit: ROW_PAGE_LIMIT,
-    mode: RAW_LAYOUT_MODE.APPLY,
-    signal,
-  });
-  // Checkpoint last, and only as far as every row before it is settled. The
-  // audit row commits with the checkpoint: a cursor never passes a page whose
-  // changes went unrecorded.
-  await db.transaction(async (tx) => {
-    await tx
-      .update(schedulerJobs)
-      .set({ payload: { cursor: page.resumeAfter } })
-      .where(leaseFence(job));
-    await recordSystemAudit(tx, "system:case-law-raw-storage", {
-      subject: runId,
-      counts: {
-        sweptPrefixes: 0,
-        failedSweeps: 0,
-        migratedRows: page.counts.migrated,
-        queuedSweeps: 0,
+export const createReconcileCaseLawRawRowsTask =
+  ({
+    scopedDb,
+    clock = () => performance.now(),
+    reconcilePage = reconcileCaseLawRawLayoutPage,
+  }: RawRowsOptions = {}): SchedulerTask =>
+  async ({ db, dueAt, job, logger, runId, scheduleContinuation, signal }) => {
+    signal.throwIfAborted();
+    const startedAt = clock();
+    const cursor = readStoredCursor(
+      { job, logger },
+      {
+        stored: job.payload?.["cursor"],
+        decode: rowIdCursor(brandPersistedCaseLawDecisionId),
       },
-    });
-  });
-  logger.info("scheduler.case_law_raw_rows_reconciled", {
-    "caseLawRawRows.current": page.counts.current,
-    "caseLawRawRows.packed": page.counts.packed,
-    "caseLawRawRows.migrated": page.counts.migrated,
-    "caseLawRawRows.overtaken": page.counts.overtaken,
-    "caseLawRawRows.unmovable": page.counts.unmovable,
-    "caseLawRawRows.dangling": page.counts.dangling,
-    "caseLawRawRows.retry": page.counts.retry,
-    "caseLawRawRows.copies": page.counts.copies,
-    "caseLawRawRows.passComplete": page.resumeAfter === null,
-  });
-  for (const { decisionId, outcome } of page.reported) {
-    logger.warn("case_law.raw_storage.row_unreconciled", {
-      decisionId,
-      outcome,
-    });
-  }
-  // A page that moved decisions is the backfill still running: the next
-  // page follows at once. A page that only checked waits for the schedule.
-  if (
-    page.counts.migrated > 0 &&
-    page.resumeAfter !== null &&
-    !signal.aborted
-  ) {
-    scheduleContinuation(
-      new Date(
-        Temporal.Now.instant().epochMilliseconds + CONTINUATION_DELAY_MS,
-      ),
     );
-  }
-};
+    const page = await reconcilePage({
+      scopedDb: scopedDb ?? getCaseLawIngestionDb(),
+      cursor,
+      limit: ROW_PAGE_LIMIT,
+      mode: RAW_LAYOUT_MODE.APPLY,
+      signal,
+    });
+    // Checkpoint last, and only as far as every row before it is settled. The
+    // audit row commits with the checkpoint: a cursor never passes a page whose
+    // changes went unrecorded.
+    await db.transaction(async (tx) => {
+      await tx
+        .update(schedulerJobs)
+        .set({ payload: { cursor: page.resumeAfter } })
+        .where(leaseFence(job));
+      await recordSystemAudit(tx, "system:case-law-raw-storage", {
+        subject: runId,
+        counts: {
+          sweptPrefixes: 0,
+          failedSweeps: 0,
+          migratedRows: page.counts.migrated,
+          queuedSweeps: 0,
+        },
+      });
+    });
+    logger.info("scheduler.case_law_raw_rows_reconciled", {
+      "caseLawRawRows.current": page.counts.current,
+      "caseLawRawRows.packed": page.counts.packed,
+      "caseLawRawRows.migrated": page.counts.migrated,
+      "caseLawRawRows.overtaken": page.counts.overtaken,
+      "caseLawRawRows.unmovable": page.counts.unmovable,
+      "caseLawRawRows.dangling": page.counts.dangling,
+      "caseLawRawRows.retry": page.counts.retry,
+      "caseLawRawRows.copies": page.counts.copies,
+      "caseLawRawRows.passComplete": page.resumeAfter === null,
+    });
+    for (const { decisionId, outcome } of page.reported) {
+      logger.warn("case_law.raw_storage.row_unreconciled", {
+        decisionId,
+        outcome,
+      });
+    }
+    // A page that moved decisions is the backfill still running: the next
+    // page follows after a pause, counted from the end of this one. A page
+    // that only checked waits for the schedule.
+    if (
+      page.counts.migrated > 0 &&
+      page.resumeAfter !== null &&
+      !signal.aborted
+    ) {
+      scheduleContinuation(
+        new Date(
+          dueAt.claimedAtDate().getTime() +
+            (clock() - startedAt) +
+            CONTINUATION_DELAY_MS,
+        ),
+      );
+    }
+  };
 
-const parseCensusCursor = (
-  payload: Record<string, unknown> | null,
-): RawCensusCursor | null => {
-  const sourceId = payload?.["sourceId"] ?? null;
-  const startAfter = payload?.["startAfter"] ?? null;
-  if (sourceId === null) {
+const decodeCensusCursor = (stored: unknown): RawCensusCursor | null => {
+  if (!isRecord(stored)) {
     return null;
   }
-  if (typeof sourceId !== "string" || !isUuid(sourceId)) {
-    return panic("Raw census cursor source must be a UUID");
-  }
-  if (startAfter !== null && typeof startAfter !== "string") {
-    return panic("Raw census cursor key must be a string");
+  const { sourceId, startAfter = null } = stored;
+  if (
+    typeof sourceId !== "string" ||
+    !isUuid(sourceId) ||
+    (startAfter !== null && typeof startAfter !== "string")
+  ) {
+    return null;
   }
   return { sourceId: brandPersistedCaseLawSourceId(sourceId), startAfter };
 };
+
+export const reconcileCaseLawRawRowsTask = createReconcileCaseLawRawRowsTask();
 
 /**
  * One page of raw objects, source by source: prefixes whose decision is
  * erased or was never written are queued for a sweep.
  */
-export const censusCaseLawRawObjectsTask: SchedulerTask = async ({
-  db,
-  job,
-  logger,
-  runId,
-  signal,
-}) => {
-  signal.throwIfAborted();
-  const page = await censusCaseLawRawObjectsPage({
-    scopedDb: getCaseLawIngestionDb(),
-    cursor: parseCensusCursor(job.payload),
-    maxKeys: CENSUS_PAGE_KEYS,
-    mode: RAW_CENSUS_MODE.APPLY,
-    signal,
-  });
-  // The audit row commits with the checkpoint, as in the row pass.
-  await db.transaction(async (tx) => {
-    await tx
-      .update(schedulerJobs)
-      .set({
-        payload:
-          page.next === null
-            ? null
-            : {
-                sourceId: page.next.sourceId,
-                startAfter: page.next.startAfter,
-              },
-      })
-      .where(leaseFence(job));
-    await recordSystemAudit(tx, "system:case-law-raw-storage", {
-      subject: runId,
-      counts: {
-        sweptPrefixes: 0,
-        failedSweeps: 0,
-        migratedRows: 0,
-        queuedSweeps: page.counts.queued,
-      },
+export const createCensusCaseLawRawObjectsTask =
+  ({ scopedDb }: RawPassOptions = {}): SchedulerTask =>
+  async ({ db, job, logger, runId, signal }) => {
+    signal.throwIfAborted();
+    const page = await censusCaseLawRawObjectsPage({
+      scopedDb: scopedDb ?? getCaseLawIngestionDb(),
+      cursor: readStoredCursor(
+        { job, logger },
+        { stored: job.payload, decode: decodeCensusCursor },
+      ),
+      maxKeys: CENSUS_PAGE_KEYS,
+      mode: RAW_CENSUS_MODE.APPLY,
+      signal,
     });
-  });
-  logger.info("scheduler.case_law_raw_objects_censused", {
-    "caseLawRawObjects.live": page.counts.live,
-    "caseLawRawObjects.reserved": page.counts.reserved,
-    "caseLawRawObjects.erased": page.counts.erased,
-    "caseLawRawObjects.orphaned": page.counts.orphaned,
-    "caseLawRawObjects.recent": page.counts.recent,
-    "caseLawRawObjects.unrecognized": page.counts.unrecognized,
-    "caseLawRawObjects.queued": page.counts.queued,
-    "caseLawRawObjects.passComplete": page.next === null,
-  });
-};
+    // The audit row commits with the checkpoint, as in the row pass.
+    await db.transaction(async (tx) => {
+      await tx
+        .update(schedulerJobs)
+        .set({
+          payload:
+            page.next === null
+              ? null
+              : {
+                  sourceId: page.next.sourceId,
+                  startAfter: page.next.startAfter,
+                },
+        })
+        .where(leaseFence(job));
+      await recordSystemAudit(tx, "system:case-law-raw-storage", {
+        subject: runId,
+        counts: {
+          sweptPrefixes: 0,
+          failedSweeps: 0,
+          migratedRows: 0,
+          queuedSweeps: page.counts.queued,
+        },
+      });
+    });
+    logger.info("scheduler.case_law_raw_objects_censused", {
+      "caseLawRawObjects.live": page.counts.live,
+      "caseLawRawObjects.reserved": page.counts.reserved,
+      "caseLawRawObjects.erased": page.counts.erased,
+      "caseLawRawObjects.orphaned": page.counts.orphaned,
+      "caseLawRawObjects.recent": page.counts.recent,
+      "caseLawRawObjects.unrecognized": page.counts.unrecognized,
+      "caseLawRawObjects.queued": page.counts.queued,
+      "caseLawRawObjects.passComplete": page.next === null,
+    });
+  };
+
+export const censusCaseLawRawObjectsTask = createCensusCaseLawRawObjectsTask();

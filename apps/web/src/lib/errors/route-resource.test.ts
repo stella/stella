@@ -150,7 +150,7 @@ const PARAM_EXEMPTIONS = [
   {
     path: "/auth/accept-invitation/$invitationId",
     reason:
-      "Better Auth invitation tokens are opaque, and the loader already maps non-pending tokens to notFound().",
+      "Better Auth invitation tokens are opaque, and the page says itself when one is no longer open.",
   },
   {
     path: "/knowledge/company-formats/$registry/$companyId",

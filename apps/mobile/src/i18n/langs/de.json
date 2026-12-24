@@ -127,7 +127,6 @@
     "elsewhereReview": "Prüfen Sie die vorgeschlagenen Änderungen im Dokumenteditor. Kehren Sie dann hierher zurück und aktualisieren Sie den Chat.",
     "elsewhereSecret": "Dieser Schritt braucht einen Schlüssel. Aus Sicherheitsgründen werden Schlüssel in stella auf Ihrem Computer hinzugefügt, nicht in der App.",
     "elsewhereUnreadable": "Die App konnte den nächsten Schritt nicht laden. Aktualisieren Sie den Chat oder öffnen Sie ihn im Web.",
-    "emptyDescription": "Neue Konversationen und aktuelle Verläufe erscheinen hier.",
     "emptyTitle": "Noch keine Konversationen",
     "failure": {
       "aiDeadlineExceeded": "Die KI hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es gleich noch einmal.",
@@ -837,6 +836,7 @@
     "warmTitle": "Mikrofon bereithalten"
   },
   "law": {
+    "courtSentencesReadFailed": "Die Leitsätze des Gerichts konnten nicht geladen werden",
     "headnote": "Leitsatz",
     "loadFailed": "Die Rechtsprechung konnte nicht geladen werden.",
     "newest": "Neueste Entscheidungen",
@@ -1247,12 +1247,13 @@
     "toggleList": "Liste ein- oder ausblenden"
   },
   "signIn": {
-    "continueWithApple": "Mit Apple fortfahren",
+    "continueWithApple": "Weiter mit Apple",
     "continueWithEmail": "Mit E-Mail fortfahren",
-    "continueWithGoogle": "Mit Google fortfahren",
-    "continueWithMicrosoft": "Mit Microsoft fortfahren",
-    "continueWithSso": "Single Sign-On (SSO)",
+    "continueWithGoogle": "Weiter mit Google",
+    "continueWithMicrosoft": "Weiter mit Microsoft",
+    "continueWithSso": "Mit SSO fortfahren",
     "done": "Fertig",
+    "email": "E-Mail",
     "errors": {
       "address": "Geben Sie eine https-Adresse ein, etwa stella.example.com.",
       "denied": "Die Anmeldung wurde nicht genehmigt.",
@@ -1260,14 +1261,21 @@
       "unreachable": "Unter dieser Adresse hat kein stella-Server geantwortet."
     },
     "options": "Anmeldeoptionen",
+    "reason": "Dokumente lesen, scannen und stella dazu befragen.",
+    "scene": {
+      "matter": "Verlängerung des Mietvertrags Riverside",
+      "saved": "In der Akte gespeichert",
+      "scan": "Unterzeichneter Mietvertrag",
+      "scanDetail": "Scan, 4 Seiten"
+    },
     "serverDescription": "Die App meldet sich bei stella an. Geben Sie nur dann einen anderen Server an, wenn Ihre Organisation einen eigenen betreibt.",
     "serverLabel": "Serveradresse",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.",
     "submit": "Anmelden",
-    "subtitle": "Dokumente, Rechtsprechung und Prüfung im Griff. Mit Hilfe von KI.",
     "terms": "Mit dem Fortfahren stimmen Sie unseren <terms>Nutzungsbedingungen</terms> zu.",
+    "title": "Ihre Akten, wo immer Sie sind",
     "useStella": "stella verwenden"
   },
   "signedFile": {

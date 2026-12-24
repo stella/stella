@@ -195,7 +195,7 @@ await runScriptWithErrorOutput(async () => {
     ingestionDb,
     IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES,
   );
-  const stop = openScriptStop();
+  using stop = openScriptStop();
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   await refreshS3();
   await refreshCorpusS3();

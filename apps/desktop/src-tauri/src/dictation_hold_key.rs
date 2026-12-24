@@ -29,9 +29,9 @@
 //! characters waits [`TYPING_DELAY`] first, so typing one does not open the
 //! microphone.
 
-use std::time::Duration;
+use std::{collections::HashMap, sync::LazyLock, time::Duration};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::dictation_cancel_confirm::{CancelConfirm, CancelStep};
 
@@ -724,15 +724,40 @@ enum Modifier {
   Super,
 }
 
+/// What one language calls its keys.
+#[derive(Deserialize)]
+struct LocalKeyNames {
+  /// Where its keyboards print another name than Ctrl.
+  control: Option<String>,
+  space: String,
+}
+
+/// By language; `shortcut-keys.ts` reads the same file for the windows.
+static LOCAL_KEY_NAMES: LazyLock<HashMap<String, LocalKeyNames>> =
+  LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../src/shared/key-names.json"))
+      .expect("the bundled key names are valid")
+  });
+
+fn space_label(language: &str) -> &'static str {
+  LOCAL_KEY_NAMES
+    .get(language)
+    .map_or("Space", |local| local.space.as_str())
+}
+
 /// A modifier's name, as `shortcut-keys.ts` names it for the windows.
 fn modifier_label(modifier: Modifier, names: KeyNames, language: &str) -> &'static str {
+  let control = || {
+    LOCAL_KEY_NAMES
+      .get(language)
+      .and_then(|local| local.control.as_deref())
+      .unwrap_or("Ctrl")
+  };
   match (names, modifier) {
     (KeyNames::Mac, Modifier::Control) => "⌃",
     (KeyNames::Mac, Modifier::Alt) => "⌥",
     (KeyNames::Mac, Modifier::Super) => "⌘",
-    // German keyboards print Strg.
-    (_, Modifier::Control) if language == "de" => "Strg",
-    (_, Modifier::Control) => "Ctrl",
+    (_, Modifier::Control) => control(),
     (_, Modifier::Alt) => "Alt",
     (KeyNames::Windows, Modifier::Super) => "Win",
     (KeyNames::Other, Modifier::Super) => "Super",
@@ -759,9 +784,12 @@ impl HoldChoice {
       Self::ControlWindows => {
         format!("{}+{}", name(Modifier::Control), name(Modifier::Super))
       }
-      Self::Combination => {
-        [name(Modifier::Control), name(Modifier::Alt), "Space"].join(join)
-      }
+      Self::Combination => [
+        name(Modifier::Control),
+        name(Modifier::Alt),
+        space_label(language),
+      ]
+      .join(join),
     }
   }
 
@@ -851,6 +879,14 @@ mod tests {
     assert_eq!(
       HoldChoice::Combination.label(KeyNames::Windows, "en", right),
       "Ctrl+Alt+Space"
+    );
+    assert_eq!(
+      HoldChoice::Combination.label(KeyNames::Windows, "de", right),
+      "Strg+Alt+Leertaste"
+    );
+    assert_eq!(
+      HoldChoice::Combination.label(KeyNames::Mac, "pt", right),
+      "⌃⌥Espaço"
     );
     assert_eq!(
       HoldChoice::ControlWindows.label(KeyNames::Windows, "de", right),

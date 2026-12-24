@@ -88,8 +88,12 @@ import { createUserFileKey } from "@/api/lib/files/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { quotedPromptName } from "@/api/lib/prompt-safety";
 import { putS3ObjectWithSignal, S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import { isUserFileUrl, toUserFileUrl } from "@/api/lib/user-files/types";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -501,7 +505,8 @@ export const attachmentText = ({
 }: {
   fileName: string;
   content: string;
-}): string => `Attached file "${fileName}":\n\n${content}`;
+}): string =>
+  `Attached file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: fileName })}:\n\n${content}`;
 
 // A chat attachment is read whole and then cut to the chat context limit; it
 // is not a windowed document read.

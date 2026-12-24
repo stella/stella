@@ -20,6 +20,7 @@ import type { MarketingLocale } from "@stll/playwright-tools/marketing-locales";
 import { setFixedBrowserTime } from "@stll/ui/browser-clock";
 
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
+import { apiJson, respond } from "../helpers/route-mock";
 import { test } from "../helpers/storm-watch-fixture";
 import {
   getMarketingAgentThreadId,
@@ -67,6 +68,8 @@ const VERSION_CAPTION_OFFSET_MS = 5 * 60_000;
 // The product-shot frame for captures without their own clip: the app's main
 // column, below the sidebar.
 const DEFAULT_CLIP = { x: 255, y: 0, width: 1137, height: 710 } as const;
+
+const SUGGESTED_PROMPTS_ROUTE = "**/v1/chat/threads/*/suggested-prompts*";
 
 // The time entries span fixed dates (Dec 2024 - Feb 2025); naming the day in
 // the URL keeps the timesheet off the wall-clock "today".
@@ -360,6 +363,25 @@ const captureLocale = async ({
         await page.clock.setSystemTime(Date.now());
         clockPinned = false;
       }
+      const scenario =
+        "decisionText" in capture
+          ? MARKETING_CASE_LAW[locale].find(
+              (item) => item.caseNumber === capture.decisionText,
+            )
+          : undefined;
+      if (scenario !== undefined) {
+        // The suggestions are the one part of this conversation the app
+        // generates instead of storing, so the capture answers for the model.
+        await page.route(SUGGESTED_PROMPTS_ROUTE, async (route) => {
+          await respond(
+            route,
+            apiJson("v1/chat/threads/:threadId/suggested-prompts", "post", {
+              prompts: scenario.nextSteps,
+              ranOn: { target: "cloud" },
+            }),
+          );
+        });
+      }
       // The navigation policy reads `waitUntil` as a literal, so the two
       // lifecycles are separate calls.
       if ("decisionText" in capture) {
@@ -414,9 +436,6 @@ const captureLocale = async ({
             name: uiText(locale, "inspector.showPane"),
           })
           .click();
-        const scenario = MARKETING_CASE_LAW[locale].find(
-          (item) => item.caseNumber === capture.decisionText,
-        );
         if (scenario === undefined) {
           throw new Error(`${capture.name}: no rich reader scenario`);
         }
@@ -441,6 +460,10 @@ const captureLocale = async ({
         await expect(
           inspectorChat.locator('[data-slot="prompt-suggestions"]'),
         ).toHaveCount(0);
+        const nextSteps = inspectorChat.locator(
+          "[data-chat-follow-ups] li button",
+        );
+        await expect(nextSteps).toHaveText(scenario.nextSteps);
         const citations = inspectorChat.locator("[data-decision-citation]");
         await expect(citations).toHaveCount(2);
         // Compact inline cards show the court's short form; the full case
@@ -527,6 +550,7 @@ const captureLocale = async ({
         requiredElements.push(
           ...(await messages.all()),
           ...(await citations.all()),
+          ...(await nextSteps.all()),
         );
         for (const element of requiredElements) {
           await expect(element).toBeVisible();
@@ -615,7 +639,9 @@ const captureLocale = async ({
         // rather than a single hit.
         await expect(
           page.locator('main a[href*="/cases/"]').nth(1),
-        ).toBeVisible({ timeout: COLD_COMPILE_TIMEOUT });
+        ).toBeVisible({
+          timeout: COLD_COMPILE_TIMEOUT,
+        });
         await page.waitForLoadState("networkidle");
         await expect(page.locator("#route-error-title")).toHaveCount(0);
       }
@@ -647,7 +673,10 @@ const captureLocale = async ({
       // Placeholder or fixture text fails the capture before it is shot: a
       // hard stop, so an update run can never write it into a baseline.
       const violations = findCaptureTextViolations(
-        await page.evaluate(collectCaptureText, { checkLayout: true }),
+        await page.evaluate(collectCaptureText, {
+          checkLayout: true,
+          frame: "clip" in capture ? capture.clip : DEFAULT_CLIP,
+        }),
       );
       expect(
         violations,
@@ -677,6 +706,9 @@ const captureLocale = async ({
         maxDiffPixelRatio: 0.005,
         scale: "device",
       });
+      if (scenario !== undefined) {
+        await page.unroute(SUGGESTED_PROMPTS_ROUTE);
+      }
       // `?editing=true` opened an edit session, i.e. a lease-backed lock on the
       // Supplier Agreement. A full navigation never unmounts the editor, so
       // the session would outlive this capture and badge the document in the
@@ -809,7 +841,9 @@ const resolveViewName = async ({
 }: ResolveViewNameOptions) => {
   const response = await request.get(
     `${MARKETING_URLS.apiUrl}/v1/views/${workspaceId}`,
-    { headers: { "Accept-Language": locale } },
+    {
+      headers: { "Accept-Language": locale },
+    },
   );
   expect(response.ok(), await response.text()).toBe(true);
   const view = v

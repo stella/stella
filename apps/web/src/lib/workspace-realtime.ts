@@ -364,6 +364,36 @@ export const RESOURCE_MUTATION_CONTRACTS = {
       RESOURCE_TYPE.AGENT_SKILL_REVISION,
     ],
   },
+  // stella writes a proposal from notes on the skill.
+  draftSkillProposalFromNotes: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
+  // stella suggests a proposal of its own.
+  suggestSkillImprovements: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
+  // A proposal's text is saved as the skill's draft.
+  takeOverSkillProposal: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
   uninstallCatalogueEntry: {
     resources: [
       RESOURCE_TYPE.AGENT_SKILL,

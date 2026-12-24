@@ -13,7 +13,7 @@ const lettersOf = (word: string) =>
   word.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
 /** Matches the clean sentence to the words said, in order: what has no
- *  match is a filler or a word said twice. */
+ *  match was taken back, or said twice. */
 export const alignSpokenWords = (
   heard: string,
   typed: string,

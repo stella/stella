@@ -121,6 +121,8 @@ const CONSUMERS = {
   // A skill is built for a country whose law stella can search.
   "apps/web/src/routes/knowledge/-member/skill-build/skill-build.logic.ts":
     "search",
+  // Setup names a country's law where stella can search it.
+  "apps/web/src/components/setup/country-sources.logic.ts": "search",
   "apps/web/src/lib/case-law-route.ts": "search",
   "apps/web/src/components/legal-citation-search.ts": "search",
   "apps/web/src/routes/law/index.tsx": "search",

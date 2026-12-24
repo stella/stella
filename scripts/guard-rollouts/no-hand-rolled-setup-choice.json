@@ -13,6 +13,7 @@
     "all",
     "--deny",
     "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
-    "apps/desktop/src/onboarding"
+    "apps/desktop/src/onboarding",
+    "apps/web/src/routes/onboarding"
   ]
 }

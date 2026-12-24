@@ -1,4 +1,4 @@
-import type { ComponentProps, ComponentType } from "react";
+import type { ComponentProps } from "react";
 
 import { panic } from "better-result";
 
@@ -15,21 +15,6 @@ import { BlocksIcon, ServerIcon, SparklesIcon, WindIcon } from "@stll/ui/icons";
 import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 
 type IconProps = ComponentProps<"svg">;
-type IconComponent = ComponentType<IconProps>;
-
-const PROVIDER_ICONS = {
-  google: GeminiLogoIcon,
-  anthropic: ClaudeLogoIcon,
-  openai: OpenAILogoIcon,
-  openrouter: SparklesIcon,
-  mistral: WindIcon,
-  bedrock: BlocksIcon,
-  azure_foundry: MicrosoftIcon,
-  openai_compatible: ServerIcon,
-} as const satisfies Record<ProviderValue, IconComponent>;
-
-export const getProviderIcon = (provider: ProviderValue): IconComponent =>
-  PROVIDER_ICONS[provider];
 
 export const AIProviderIcon = ({
   provider,

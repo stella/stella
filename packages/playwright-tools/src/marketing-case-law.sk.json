@@ -11,6 +11,10 @@
     "answer": "Nie. Kritika postupov súdov a sudcov je prirodzená a nemožno z nej vyvodiť pomer medzi kritizovaným sudcom a sťažovateľom. Objektívne pochybnosti o nezaujatosti preto nevznikajú.",
     "followUp": "Ako ústavný súd posúdil subjektívnu nestrannosť sudcu spravodajcu?",
     "followUpAnswer": "Sudca síce komunikáciu sťažovateľa vníma negatívne, nemožno z toho však vyvodiť otvorené nepriateľstvo ani neznášanlivosť. Zo subjektívneho hľadiska preto niet pochýb o jeho nezaujatosti.",
+    "nextSteps": [
+      "Prečo na vylúčenie nestačí, že je sudca zamestnancom žalovanej univerzity?",
+      "Prečo ústavný súd v iných veciach sudcu pre pomer k univerzite vylúčil?"
+    ],
     "highlightNumber": 9,
     "underlineNumber": 8
   },
@@ -26,6 +30,10 @@
     "answer": "Áno. Záver, že zastupovanie externým poradcom sudcu zakladá pochybnosti o jeho nezaujatosti, ústavný súd uplatnil aj na bývalú poradkyňu pre ich pracovný a kolegiálny pomer.",
     "followUp": "Prečo o vylúčení nerozhodoval senát, ktorého je sudca členom?",
     "followUpAnswer": "O vylúčení sudcu II. senátu rozhoduje podľa § 51 ods. 2 prvej vety zákona o ústavnom súde a rozvrhu práce III. senát. O námietke tak rozhoduje senát, v ktorom dotknutý sudca nesedí.",
+    "nextSteps": [
+      "Išlo o subjektívne alebo objektívne pochybnosti o nezaujatosti sudcu?",
+      "O ktoré skoršie rozhodnutia sa ústavný súd oprel?"
+    ],
     "highlightNumber": 3,
     "underlineNumber": 2
   },
@@ -41,6 +49,10 @@
     "answer": "Sama osebe nie. Podľa § 49 ods. 1 zákona o ústavnom súde rozhoduje, či vznikajú subjektívne alebo objektívne pochybnosti o nezaujatosti, a sudca tu nepriateľský pomer k sťažovateľovi neprejavil.",
     "followUp": "Kto o vylúčení sudcu Petra Straku rozhodoval?",
     "followUpAnswer": "III. senát ústavného súdu, keďže sudca Straka je členom II. senátu. Príslušnosť vyplýva z § 51 ods. 2 prvej vety zákona o ústavnom súde a z rozvrhu práce.",
+    "nextSteps": [
+      "Aké konanie sudcu by založilo pochybnosti o jeho nezaujatosti?",
+      "Čím sa vec líši od prípadu Chmelíř proti Českej republike?"
+    ],
     "highlightNumber": 3,
     "underlineNumber": 2
   }

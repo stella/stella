@@ -5,6 +5,8 @@ import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { browserSiteGrantOrigin } from "@stll/api-contract/browser-site-grants";
 import {
   BROWSER_SITE_NOTE_REFUSAL_CODE,
+  BROWSER_SITE_NOTE_STEP_CHARS,
+  BROWSER_SITE_NOTE_TEXT_CHARS,
   browserSiteNotesSchema,
   READ_SITE_NOTES_TOOL_NAME,
   readBrowserSiteNotesInputSchema,
@@ -23,10 +25,16 @@ import {
 } from "@/api/lib/chat/browser-site-notes/store";
 
 import { nullAsAbsent } from "./input-schemas";
+import {
+  defineTextFieldSpec,
+  deriveTextFieldPaths,
+  runTextFieldSpecs,
+} from "./text-field-spec";
 import { defineMcpToolSet } from "./tool-types";
-import type { TypedMcpToolHandler } from "./tool-types";
+import type { McpTextFieldSpec, TypedMcpToolHandler } from "./tool-types";
 import {
   internalFailureResult,
+  structuredEgressPlan,
   structuredErrorResult,
   toolDataResult,
   validationErrorResult,
@@ -51,6 +59,32 @@ const saveArgsSchema = nullAsAbsent(saveBrowserSiteNotesInputSchema);
 const NOT_HTTPS_HINT =
   "Pass the address of a page on the website as the browser reported it (https://...); only HTTPS websites keep notes.";
 
+type SiteNotesPayload = v.InferOutput<typeof browserSiteNotesSchema>;
+
+/** A placeholder can be longer than its text; the published bounds still hold. */
+const siteNotesTextFieldSpecs = (
+  organizationId: string,
+): readonly McpTextFieldSpec<SiteNotesPayload>[] => [
+  defineTextFieldSpec({
+    path: "notes[].step",
+    items: (payload: SiteNotesPayload) => payload.notes,
+    scope: () => organizationId,
+    read: (note) => note.step,
+    apply: (note, value) => {
+      note.step = value.slice(0, BROWSER_SITE_NOTE_STEP_CHARS);
+    },
+  }),
+  defineTextFieldSpec({
+    path: "notes[].text",
+    items: (payload: SiteNotesPayload) => payload.notes,
+    scope: () => organizationId,
+    read: (note) => note.text,
+    apply: (note, value) => {
+      note.text = value.slice(0, BROWSER_SITE_NOTE_TEXT_CHARS);
+    },
+  }),
+];
+
 const definitions = [
   defineValibotMcpTool({
     name: READ_SITE_NOTES_TOOL_NAME,
@@ -66,10 +100,10 @@ const definitions = [
     access: "read",
     permissions: { type: "all", permissions: { chat: ["create"] } },
     readClass: "tenant",
-    // The API keeps no personal data, credential or search address in a
-    // note (`browserSiteNoteContentRefusal`): what is left describes a
-    // website's forms and filters.
-    anonymized: { exposure: "passthrough" },
+    anonymized: {
+      exposure: "anonymize",
+      textFields: deriveTextFieldPaths(siteNotesTextFieldSpecs("")),
+    },
     scope: "stella:read",
   }),
   defineValibotMcpTool({
@@ -127,7 +161,14 @@ const handleReadSiteNotes: TypedMcpToolHandler<
   if (Result.isError(notes)) {
     return internalFailureResult(notes.error, "mcp.read_site_notes.read_error");
   }
-  return toolDataResult({ origin, notes: notes.value });
+  const payload = { origin, notes: notes.value.map((note) => ({ ...note })) };
+  return structuredEgressPlan({
+    payload,
+    textFields: runTextFieldSpecs(
+      siteNotesTextFieldSpecs(context.organizationId),
+      payload,
+    ),
+  });
 };
 
 const handleSaveSiteNotes: TypedMcpToolHandler<

@@ -526,6 +526,7 @@
         "valibot": "catalog:",
       },
       "devDependencies": {
+        "@playwright/test": "^1.66.0",
         "@stll/typescript-config": "workspace:*",
         "@tailwindcss/cli": "4.3.5",
         "@types/office-js": "^1.0.618",
@@ -703,7 +704,6 @@
         "@tiptap/suggestion": "^3.35.2",
         "better-auth": "catalog:",
         "better-result": "catalog:",
-        "cobe": "^2.2.1",
         "diff": "catalog:",
         "driver.js": "1.14.0",
         "isbot": "5.2.6",
@@ -849,7 +849,7 @@
     },
     "packages/anonymize-chat": {
       "name": "@stll/anonymize-chat",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "dependencies": {
         "@stll/anonymize-wasm": "catalog:",
         "@stll/text-normalize": "workspace:*",
@@ -1094,7 +1094,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.68",
+      "version": "0.6.71",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1160,7 +1160,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.17.0",
+      "version": "9.19.0",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -2120,7 +2120,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.128.0",
+      "version": "0.131.0",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
@@ -2214,7 +2214,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.27.27",
+      "version": "0.27.30",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
@@ -4585,8 +4585,6 @@
     "clsx": ["clsx@2.1.1", "", {}, "sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA=="],
 
     "cn": ["cn@0.4.0", "", { "bin": { "cn": "bin/cn.mjs" } }, "sha512-qOAeUhPwPzBxx6jaeQdo646XIKliKHc2j1ZF7Ngb1o0pJZKH5gq8FkA0aVdUdPFUDXNXyUCXpCtoJISo6dhizg=="],
-
-    "cobe": ["cobe@2.2.1", "", {}, "sha512-TgNskAOz68oxr13K7DuUsjMIT/Hg8karfTzT+vMoofpWST+C7iXNXilmsor8IlsVnN2tMEoS0eDDkk/iOPdJ4g=="],
 
     "collapse-white-space": ["collapse-white-space@2.1.0", "", {}, "sha512-loKTxY1zCOuG4j9f6EPnuyyYkf58RnhhWTvRoZEokgB+WbdXehfjFviyOVYkqzEWz1Q5kRiZdBYS5SwxbQYwzw=="],
 

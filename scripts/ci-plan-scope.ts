@@ -762,6 +762,7 @@ const DESKTOP_RUST_INPUTS = [
   "apps/desktop/src/activity/preview-apps.json",
   "apps/desktop/src/activity/password-managers.json",
   "apps/desktop/src/activity/detail-scrub.json",
+  "apps/desktop/src/shared/key-names.json",
   "apps/desktop/src/clipboard/clipboard-types.ts",
   "apps/desktop/src/mainview/settings-pages.ts",
   "packages/api-contract/src/desktop-account-link.fixtures.json",

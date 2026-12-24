@@ -4,8 +4,8 @@ import { panic, Result } from "better-result";
 
 import { apiOAuthResourceUrl } from "@stll/api-contract/api-oauth-resource";
 import { mobileRedirectUri } from "@stll/api-contract/mobile-client";
+import type { SignInOption } from "@stll/api-contract/sign-in-options";
 
-import type { MobileSignInProvider } from "@/connection/capabilities";
 import { epochMilliseconds } from "@/connection/clock";
 import type { TokenError } from "@/connection/errors";
 import {
@@ -45,7 +45,7 @@ type SessionContextValue = {
   readonly state: SessionState;
   readonly signIn: (
     serverUrlInput: string,
-    provider?: MobileSignInProvider,
+    provider?: SignInOption,
   ) => Promise<Result<void, SignInError>>;
   readonly signOut: () => Promise<Result<void, TokenError>>;
   /**

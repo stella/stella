@@ -683,7 +683,6 @@ export const AIKeyRequiredDialog = ({
             <div className="grid gap-3">
               <QueryViewFeedback view={configView} />
               <AIConfigProvidersEditor
-                compact
                 disabled={saveMutation.isPending}
                 onProvidersChange={(next) => {
                   saveMutation.reset();

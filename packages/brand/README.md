@@ -1,7 +1,7 @@
 # @stll/brand
 
-The brand's claim in every language, and its palette: typed hex values and the
-sRGB triples derived from them.
+The brand's claim in every language, its palette (typed hex values and the sRGB
+triples derived from them) and its typefaces.
 
 ## What lives here
 
@@ -14,6 +14,9 @@ sRGB triples derived from them.
   (generated PDFs, canvas pages, QR codes).
 - `BRAND_SRGB`, `NEUTRAL_SRGB` and `srgbFromHex`: the same colours as sRGB
   channels in 0..1, computed from the hex values, for PDF operators.
+- `@stll/brand/fonts.css`: the faces `--font-sans` names, DM Sans and Noto Sans
+  Arabic, with their files in `src/fonts`. An app that ships them also ships
+  `OFL-DMSans.txt` and `OFL-NotoSansArabic.txt`, as their licence asks.
 
 Interface colour is not here: it comes from the theme tokens in
 `packages/ui/src/styles/theme.css`. The `no-raw-color-literals` lint rule and
@@ -27,4 +30,5 @@ content, file-format defaults).
 
 ## License
 
-Apache-2.0
+Apache-2.0. The typefaces in `src/fonts` are under the SIL Open Font License 1.1;
+their licence texts lie beside them.

@@ -216,7 +216,6 @@
       "endpointDescription": "Usa el punto de conexión /openai/v1 de Azure OpenAI o Azure Foundry. stella guarda el punto de conexión normalizado.",
       "googleApiNotEnabled": "Habilita la Generative Language API en el proyecto de Google Cloud al que pertenece esta clave y vuelve a intentarlo.",
       "googleKeyRestricted": "Revisa las restricciones de API, direcciones IP y sitios de referencia de esta clave en Google Cloud. Permite la API necesaria y las solicitudes de tu servidor y vuelve a intentarlo.",
-      "keepSavedKey": "Conservar clave guardada",
       "keyFormatHint": "Esta clave tiene un formato inusual para {provider}. Guárdala para comprobarla con el proveedor.",
       "keyNeed": {
         "builtIn": "Opcional. Sin una clave propia, la IA de esta organización usa modelos proporcionados por stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Elige un proveedor y un modelo multimodal ofrecido para cada categoría de IA.",
       "modelsPanel": "Modos",
       "newApiKey": "Nueva clave API",
-      "newApiKeyDescription": "Sustituirá la clave guardada al guardar los cambios.",
       "noModelResults": "No hay modelos ofrecidos que coincidan",
       "noProviders": "Aún no hay claves de proveedores.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Quitar proveedor",
       "removeProviderConfirm": "¿Eliminar {provider} y sus credenciales guardadas?",
       "replaceKey": "Sustituir clave",
-      "requireProvider": "Mantenga configurado al menos un proveedor.",
       "resolveErrorsBeforeSaving": "Corrija los errores de configuración resaltados antes de guardar.",
       "roleUnavailable": "{provider} no admite esta función.",
       "roles": {
@@ -755,7 +752,7 @@
       "auditLogsUnknownResource": "elemento desconocido",
       "auditResourceKinds": {
         "agent_skill": "habilidad",
-        "agent_skill_comment": "comentario de habilidad",
+        "agent_skill_comment": "nota de habilidad",
         "agent_skill_proposal": "propuesta de habilidad",
         "ai_memory": "memoria de IA",
         "announcement": "anuncio",

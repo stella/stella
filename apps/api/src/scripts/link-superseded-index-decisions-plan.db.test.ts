@@ -613,7 +613,7 @@ test("the portal's own decision keeps the sentences when it arrived first", asyn
   ).toEqual([]);
 });
 
-test("the public reader has no way to the stored sentences", async () => {
+test("the public reader has no way to the stored records themselves", async () => {
   await store(indexSource, { ecli: ECLI });
   await ingestSentences(buildSkNssSentences(skNssIndexEntry()));
   expect(await attachedHosts()).toHaveLength(1);

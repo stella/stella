@@ -1,5 +1,8 @@
+import { Fragment } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { SIGN_IN_OPTIONS } from "@stll/api-contract/sign-in-options";
+import type { SignInOption } from "@stll/api-contract/sign-in-options";
 import { ButtonFace, FaceLabelPending, InputFace } from "@stll/ui/control-face";
 import { TextSeparator } from "@stll/ui/separator";
 import { cn } from "@stll/ui/utils";
@@ -13,9 +16,38 @@ import type { SignInEntryMethod } from "./sign-in-panel.logic";
 
 export const SIGN_IN_CREDENTIAL_INPUT_SIZE = "lg";
 
+type SocialControls = Record<
+  (typeof configuredSocialProviders)[number],
+  ReactNode
+>;
+
+const SocialOption = ({
+  provider,
+  social,
+}: {
+  provider: keyof SocialControls;
+  social: "pending" | SocialControls;
+}) =>
+  configuredSocialProviders.includes(provider) ? (
+    <div className="min-h-11" data-auth-provider={provider}>
+      {social === "pending" ? (
+        <ButtonFace
+          className="w-full"
+          size="lg"
+          layout="wrap"
+          variant="outline"
+        >
+          <FaceLabelPending className="w-40" />
+        </ButtonFace>
+      ) : (
+        social[provider]
+      )}
+    </div>
+  ) : null;
+
 /**
- * The sign-in options, top to bottom: single sign-on, the social providers,
- * then the email step with its terms line. Every option is one full-width
+ * The sign-in options in the order every surface offers them
+ * (`SIGN_IN_OPTIONS`), then the terms line. Every option is one full-width
  * control of the same height, so the column reads as one list.
  */
 export const SignInPanelShell = ({
@@ -33,8 +65,7 @@ export const SignInPanelShell = ({
 }: {
   heading?: ReactNode;
   sso?: ReactNode;
-  social:
-    "pending" | Record<(typeof configuredSocialProviders)[number], ReactNode>;
+  social: "pending" | SocialControls;
   beforeCredentials?: ReactNode;
   bootstrap?: ReactNode;
   credentials?: ReactNode;
@@ -43,49 +74,39 @@ export const SignInPanelShell = ({
   feedback?: ReactNode;
   professionalUse?: ReactNode;
   className?: string | undefined;
-}) => (
-  <div className={cn("flex w-full max-w-md flex-col gap-3", className)}>
-    {heading}
-    {sso}
-    {configuredSocialProviders.length > 0 && (
-      <div className="flex flex-col gap-3">
-        {configuredSocialProviders.map((provider) => (
-          <div
-            className="min-h-11"
-            data-auth-provider={provider}
-            key={provider}
-          >
-            {social === "pending" ? (
-              <ButtonFace
-                className="w-full"
-                size="lg"
-                layout="wrap"
-                variant="outline"
-              >
-                <FaceLabelPending className="w-40" />
-              </ButtonFace>
-            ) : (
-              social[provider]
-            )}
-          </div>
-        ))}
-      </div>
-    )}
-    {beforeCredentials}
-    {bootstrap}
-    {credentials}
-    {alternate}
-    {feedback}
-    {terms !== undefined && (
-      <p className="text-foreground-muted text-center text-xs">{terms}</p>
-    )}
-    {professionalUse !== undefined &&
-      professionalUse !== null &&
-      professionalUse !== false && (
-        <p className="text-foreground-muted text-xs">{professionalUse}</p>
+}) => {
+  const controls = {
+    sso,
+    google: <SocialOption provider="google" social={social} />,
+    microsoft: <SocialOption provider="microsoft" social={social} />,
+    apple: <SocialOption provider="apple" social={social} />,
+    email: (
+      <>
+        {beforeCredentials}
+        {bootstrap}
+        {credentials}
+        {alternate}
+      </>
+    ),
+  } satisfies Record<SignInOption, ReactNode>;
+  return (
+    <div className={cn("flex w-full max-w-md flex-col gap-3", className)}>
+      {heading}
+      {SIGN_IN_OPTIONS.map((option) => (
+        <Fragment key={option}>{controls[option]}</Fragment>
+      ))}
+      {feedback}
+      {terms !== undefined && (
+        <p className="text-foreground-muted text-center text-xs">{terms}</p>
       )}
-  </div>
-);
+      {professionalUse !== undefined &&
+        professionalUse !== null &&
+        professionalUse !== false && (
+          <p className="text-foreground-muted text-xs">{professionalUse}</p>
+        )}
+    </div>
+  );
+};
 
 /** One sign-in step on its own: the heading and that step's single task. */
 export const SignInStepShell = ({

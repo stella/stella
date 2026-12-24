@@ -104,7 +104,8 @@ import {
 import {
   type OutlineNode,
   type StudioField,
-  useTemplateStudioStore,
+  useTemplateStudio,
+  useTemplateStudioState,
 } from "@/routes/knowledge/-components/template-studio-store";
 import { FieldConfigEditor } from "@/routes/knowledge/-components/template-wizard";
 
@@ -120,27 +121,22 @@ const effectiveSlotByLink = (
 
 export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
-  const templateId = useTemplateStudioStore((s) => s.templateId);
+  const actions = useTemplateStudioState((s) => s.actions);
+  const templateId = useTemplateStudioState((s) => s.templateId);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const [linkOpen, setLinkOpen] = useState(false);
-  const clausesOptions = templateClausesOptions(
-    activeOrganizationId,
-    templateId ?? "",
+  const { data: linksData, status: linksStatus } = useQuery(
+    templateClausesOptions(activeOrganizationId, templateId),
   );
-  const { data: linksData, status: linksStatus } = useQuery({
-    ...clausesOptions,
-    enabled: templateId !== null,
-  });
-  // Only "success" means the link set is known. While pending (including the
-  // disabled state before templateId seeds) or errored, `link` stays undefined
-  // for want of data, not because the slot is genuinely unlinked; a rename
-  // must be held back rather than silently treated as unlinked.
+  // Only "success" means the link set is known. While pending or errored,
+  // `link` stays undefined for want of data, not because the slot is genuinely
+  // unlinked; a rename must be held back rather than silently treated as
+  // unlinked.
   const linksReady = linksStatus === "success";
-  const pendingSlotRenames = useTemplateStudioStore(
+  const pendingSlotRenames = useTemplateStudioState(
     (s) => s.pendingSlotRenames,
   );
-  const setPendingSlotRename = useTemplateStudioStore(
+  const setPendingSlotRename = useTemplateStudioState(
     (s) => s.setPendingSlotRename,
   );
   const effectiveSlots = effectiveSlotByLink(pendingSlotRenames);
@@ -220,7 +216,7 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
             {t("clauses.noLinkedClauses")}
           </p>
         )}
-        {link !== undefined && templateId !== null && (
+        {link !== undefined && (
           <LinkedClauseCard link={link} templateId={templateId} />
         )}
         <Button
@@ -232,15 +228,13 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
           {t("clauses.linkClause")}
         </Button>
       </div>
-      {templateId === null ? null : (
-        <LinkClauseDialog
-          defaultSlotName={selected.expr}
-          onOpenChange={setLinkOpen}
-          open={linkOpen}
-          reservedSlotNames={reservedSlotNames}
-          templateId={templateId}
-        />
-      )}
+      <LinkClauseDialog
+        defaultSlotName={selected.expr}
+        onOpenChange={setLinkOpen}
+        open={linkOpen}
+        reservedSlotNames={reservedSlotNames}
+        templateId={templateId}
+      />
     </ScrollArea>
   );
 };
@@ -575,7 +569,7 @@ const OutlineRow = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const actions = useTemplateStudioStore((s) => s.actions);
+  const actions = useTemplateStudioState((s) => s.actions);
 
   const jump = () => {
     if (node.from >= 0) {
@@ -1101,7 +1095,7 @@ const FieldConditionSection = ({
 }) => {
   const conditionId = useId();
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
+  const actions = useTemplateStudioState((s) => s.actions);
   const rewrite = (next: string) =>
     actions?.rewriteFieldConditionExpr(field.path, next) ?? false;
 
@@ -1190,10 +1184,11 @@ export const FieldFace = ({
   const whoFillsId = useId();
   const insertOutputId = useId();
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
-  const fields = useTemplateStudioStore((s) => s.fields);
+  const studio = useTemplateStudio();
+  const actions = useTemplateStudioState((s) => s.actions);
+  const fields = useTemplateStudioState((s) => s.fields);
   const fieldCount = fields.length;
-  const outline = useTemplateStudioStore((s) => s.outline);
+  const outline = useTemplateStudioState((s) => s.outline);
 
   // `@`-mention source for the AI-instruction inputs: every other field's
   // path/label, so an author can reference a sibling field. The mention node
@@ -1222,9 +1217,9 @@ export const FieldFace = ({
   // (cancelling any pending lookup preview so it cannot re-set it).
   useExternalSyncEffect(
     () => () => {
-      useTemplateStudioStore.getState().actions?.setFillPreview(null);
+      studio.getState().actions?.setFillPreview(null);
     },
-    [field.path],
+    [field.path, studio],
   );
 
   const repeat = fieldRepeatState(field, outline);
@@ -1587,8 +1582,8 @@ const SaveRecipeDialog = ({
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const outline = useTemplateStudioStore((s) => s.outline);
-  const fields = useTemplateStudioStore((s) => s.fields);
+  const outline = useTemplateStudioState((s) => s.outline);
+  const fields = useTemplateStudioState((s) => s.fields);
   const [name, setName] = useState("");
   const definition = buildRecipeDefinition(fieldPath, outline, fields);
   const trimmed = name.trim();

@@ -60,6 +60,10 @@ const WALL_CLOCK_TOLERANCE: Duration = Duration::from_secs(1);
 /// this often.
 const KEYCHAIN_RETRY: Duration = Duration::from_secs(30);
 
+/// Where the operating system keeps secrets, as its own users know it: the
+/// Keychain on a Mac, a password store elsewhere.
+const NAMES_KEYCHAIN: bool = cfg!(target_os = "macos");
+
 /// Why Activity cannot record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,7 +111,8 @@ impl StopReason {
       Self::SignedOut => "tray.activityStoppedSignedOut",
       Self::NotConfirmed => "tray.activityStoppedNotConfirmed",
       Self::StoreKeyUnavailable => "tray.activityStoppedStoreKey",
-      Self::KeychainNotAnswering => "tray.activityStoppedKeychain",
+      Self::KeychainNotAnswering if NAMES_KEYCHAIN => "tray.activityStoppedKeychainMac",
+      Self::KeychainNotAnswering => "tray.activityStoppedKeychainPc",
       Self::StoreUnreadable => "tray.activityStoppedStoreUnreadable",
       Self::SamplerStalled => "activity.stopReason.samplerStalled",
     }
@@ -131,7 +136,10 @@ impl StopReason {
       Self::SignedOut => "activity.stopReason.signedOut",
       Self::NotConfirmed => "activity.stopReason.notConfirmed",
       Self::StoreKeyUnavailable => "activity.stopReason.storeKeyUnavailable",
-      Self::KeychainNotAnswering => "activity.stopReason.keychainNotAnswering",
+      Self::KeychainNotAnswering if NAMES_KEYCHAIN => {
+        "activity.stopReason.keychainNotAnsweringMac"
+      }
+      Self::KeychainNotAnswering => "activity.stopReason.keychainNotAnsweringPc",
       Self::StoreUnreadable => "activity.stopReason.storeUnreadable",
       Self::SamplerStalled => "activity.stopReason.samplerStalled",
     }
@@ -144,8 +152,14 @@ impl StopReason {
       Self::BlockedByPolicy => "notification.activityStoppedPolicyBody",
       Self::SignedOut => "notification.activityStoppedSignedOutBody",
       Self::NotConfirmed => "notification.activityStoppedNotConfirmedBody",
-      Self::StoreKeyUnavailable => "notification.activityStoppedStoreKeyBody",
-      Self::KeychainNotAnswering => "notification.activityStoppedKeychainBody",
+      Self::StoreKeyUnavailable if NAMES_KEYCHAIN => {
+        "notification.activityStoppedStoreKeyBodyMac"
+      }
+      Self::StoreKeyUnavailable => "notification.activityStoppedStoreKeyBodyPc",
+      Self::KeychainNotAnswering if NAMES_KEYCHAIN => {
+        "notification.activityStoppedKeychainBodyMac"
+      }
+      Self::KeychainNotAnswering => "notification.activityStoppedKeychainBodyPc",
       Self::StoreUnreadable => "notification.activityStoppedStoreUnreadableBody",
       Self::SamplerStalled => "notification.activityStoppedSamplerStalledBody",
     }
@@ -1834,7 +1848,15 @@ mod tests {
   #[test]
   fn every_stop_has_tray_and_notification_text_in_every_locale() {
     crate::i18n::init_en();
-    let mut keys = vec!["notification.activityStoppedTitle"];
+    let mut keys = vec![
+      "notification.activityStoppedTitle",
+      "tray.activityStoppedKeychainMac",
+      "tray.activityStoppedKeychainPc",
+      "notification.activityStoppedStoreKeyBodyMac",
+      "notification.activityStoppedStoreKeyBodyPc",
+      "notification.activityStoppedKeychainBodyMac",
+      "notification.activityStoppedKeychainBodyPc",
+    ];
     for reason in StopReason::ALL {
       keys.push(reason.tray_key());
       keys.push(reason.notification_key());

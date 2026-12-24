@@ -2,28 +2,30 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type {
-  RecordCellState,
-  RecordProvenance,
-  RecordResult,
-} from "@stll/api-contract/record-cell";
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 import { cents } from "@stll/money";
 
 import { BILLING_STATUS, INVOICE_BILLING_PURPOSE } from "@/api/db/schema";
-import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
+import type { ClauseParagraph, ClauseRun } from "@/api/lib/clauses/types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import type {
+  McpErrorAttachment,
+  McpValidationIssue,
+} from "@/api/mcp/error-codes";
 import type { AnonymizingMcpToolName } from "@/api/mcp/static-tool-definitions";
 import {
+  type InternalToolError,
   isMcpEgressPlan,
   type McpEgressPlan,
   type McpToolResponse,
 } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import type { Filled } from "@/api/tests/helpers/filled";
+import { cellsOfEveryType } from "@/api/tests/helpers/document-cells";
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
@@ -153,6 +155,7 @@ const { COMPAT_TOOL_SET } = await import("@/api/mcp/compat-tools");
 const { STELLA_TOOL_SET } = await import("@/api/mcp/stella-tools");
 const { DOCUMENT_TOOL_SET } = await import("@/api/mcp/document-tools");
 const { MATTER_TOOL_SET } = await import("@/api/mcp/matter-tools");
+const { SITE_NOTES_TOOL_SET } = await import("@/api/mcp/site-notes-tools");
 const { TEMPLATE_TOOL_SET } = await import("@/api/mcp/template-tools");
 const { BILLING_TOOL_SET } = await import("@/api/mcp/billing-tools");
 const { KNOWLEDGE_TOOL_SET } = await import("@/api/mcp/knowledge-tools");
@@ -164,6 +167,11 @@ const { READER_ANNOTATION_TOOL_SET } =
 /** A unique, greppable token for one tool's one declared textFields entry. */
 const mkSeed = (tool: string, index: number): string =>
   `SEED_${tool}_${index}_TOKEN`;
+
+type KeysOfUnion<TValue> = TValue extends unknown ? keyof TValue : never;
+
+/** Every part of a refusal, whichever branch of the union declares it. */
+type RefusalPart = Extract<KeysOfUnion<InternalToolError>, string>;
 
 type ChainableRows = {
   from: (...args: unknown[]) => ChainableRows;
@@ -389,6 +397,7 @@ const expectReturnedCell = (result: CallToolResult, fieldId: string): void => {
  * string against the handler's real JSON shape.
  */
 const expectSeedsQueuedForAnonymization = (seeds: readonly string[]): void => {
+  expect(seeds.length).toBeGreaterThan(0);
   const queued = anonymizeTextFieldsMock.mock.calls.flatMap(
     (call) => call[0].fields,
   );
@@ -1227,127 +1236,6 @@ describe("MCP anonymization canary corpus", () => {
     },
   );
 
-  /**
-   * One cell of every column type, record state and record result, with all it
-   * can hold; a new one, or a new part of one at any depth, does not compile
-   * without a value here.
-   */
-  const cellsOfEveryType = (seed: () => string): FieldContent[] => {
-    const provenance = () =>
-      ({
-        url: `https://example.com/${seed()}`,
-        retrievedAt: "2026-01-01T00:00:00.000Z",
-        sha256: "0".repeat(64),
-        sourceDataAsOf: seed(),
-      }) satisfies Filled<RecordProvenance>;
-    const records = () => [{ name: seed(), count: 2 }, { name: seed() }];
-    const results = {
-      one: { kind: "one", record: { name: seed() } },
-      many: { kind: "many", records: records(), selected: 0 },
-      candidates: { kind: "candidates", records: records(), selected: 1 },
-    } satisfies {
-      [TKind in RecordResult["kind"]]: Filled<
-        Extract<RecordResult, { kind: TKind }>
-      >;
-    };
-    const states = {
-      "input-needs-review": {
-        status: "input-needs-review",
-        input: { query: seed() },
-        issues: [{ key: "query", code: "invalid", message: seed() }],
-      },
-      "not-found": {
-        status: "not-found",
-        input: { query: seed() },
-        provenance: provenance(),
-      },
-      resolved: {
-        status: "resolved",
-        input: { query: seed() },
-        provenance: provenance(),
-        result: results.one,
-      },
-    } satisfies {
-      [TStatus in RecordCellState["status"]]: Filled<
-        Extract<RecordCellState, { status: TStatus }>
-      >;
-    };
-    const recordCell = (state: RecordCellState): FieldContent => ({
-      version: 1,
-      type: "record",
-      schemaVersion: 1,
-      state,
-    });
-    const byType = {
-      text: { version: 1, type: "text", value: seed() },
-      "single-select": { version: 1, type: "single-select", value: seed() },
-      "multi-select": {
-        version: 1,
-        type: "multi-select",
-        value: [seed(), seed()],
-      },
-      clip: {
-        version: 1,
-        type: "clip",
-        url: `https://example.com/${seed()}`,
-        snippet: seed(),
-        citation: seed(),
-        jurisdiction: seed(),
-        sourceType: seed(),
-      },
-      file: {
-        version: 1,
-        type: "file",
-        id: "00000000-0000-4000-8000-0000000f0001",
-        fileName: seed(),
-        mimeType: "application/pdf",
-        sizeBytes: 1,
-        encrypted: false,
-        sha256Hex: "0".repeat(64),
-        pdfFileId: "00000000-0000-4000-8000-0000000f0002",
-        pdfDerivative: {
-          status: "failed",
-          reason: "processing",
-          conversionRefusal: { kind: "unsupported_field", fieldType: seed() },
-        },
-        thumbnailFileId: "00000000-0000-4000-8000-0000000f0003",
-        placeholder: seed(),
-        thumbnailDerivative: { status: "not-required" },
-        scanWarnings: [seed()],
-      },
-      person: {
-        version: 1,
-        type: "person",
-        userId: "user_2",
-        name: seed(),
-        image: `https://example.com/${seed()}.png`,
-      },
-      record: {
-        version: 1,
-        type: "record",
-        schemaVersion: 1,
-        state: states.resolved,
-      },
-      date: { version: 1, type: "date", value: seed() },
-      int: { version: 1, type: "int", value: 1, currency: "EUR" },
-      money: { version: 1, type: "money", amountCents: 1, currency: "EUR" },
-      error: { version: 1, type: "error" },
-      pending: { version: 1, type: "pending" },
-      unsupported: { version: 1, type: "unsupported" },
-    } satisfies {
-      [TType in FieldContent["type"]]: Filled<
-        Extract<FieldContent, { type: TType }>
-      >;
-    };
-    return [
-      ...Object.values(byType),
-      recordCell(states["input-needs-review"]),
-      recordCell(states["not-found"]),
-      recordCell({ status: "resolved", result: results.many }),
-      recordCell({ status: "resolved", result: results.candidates }),
-    ];
-  };
-
   for (const [index, { type }] of cellsOfEveryType(() => "").entries()) {
     documentCanary(
       `read_document leaves no text of a ${type} cell as written (${index})`,
@@ -1670,11 +1558,18 @@ describe("MCP anonymization canary corpus", () => {
       const labelSeed = mkSeed(tool, 4);
       const hintSeed = mkSeed(tool, 5);
       const aiPromptSeed = mkSeed(tool, 6);
+      const structural: string[] = [];
+      const seed = () => {
+        const next = mkSeed(tool, 100 + structural.length);
+        structural.push(next);
+        return next;
+      };
       describeStoredTemplateMock.mockResolvedValue({
         name: nameSeed,
         fields: [
           {
-            path: "field1",
+            path: seed(),
+            visibleWhen: seed(),
             label: labelSeed,
             inputType: "text",
             required: false,
@@ -1683,15 +1578,27 @@ describe("MCP anonymization canary corpus", () => {
             formats: null,
             aiPrompt: aiPromptSeed,
             aiAdapt: false,
-            optionsFrom: null,
+            optionsFrom: seed(),
+            validation: { pattern: seed() },
             dateFormat: null,
             parts: null,
             format: null,
           },
+          {
+            path: "total",
+            inputType: "text",
+            required: false,
+            formula: seed(),
+          },
         ],
-        arrays: [],
-        conditions: [],
-        computed: [],
+        arrays: [
+          { path: seed(), itemFieldPaths: [seed()], itemAliases: [seed()] },
+        ],
+        conditions: [
+          { path: seed(), kind: "rule", condition: seed() },
+          { path: seed(), kind: "asked" },
+        ],
+        computed: [{ path: seed(), formula: seed() }],
       });
       const context = buildContext({
         tx: {
@@ -1722,7 +1629,13 @@ describe("MCP anonymization canary corpus", () => {
       });
       const result = await finalize(context, response);
 
-      const seeds = [nameSeed, labelSeed, hintSeed, aiPromptSeed];
+      const seeds = [
+        ...structural,
+        nameSeed,
+        labelSeed,
+        hintSeed,
+        aiPromptSeed,
+      ];
       expectNoSeedLeak(result, seeds);
       expectSeedsQueuedForAnonymization(seeds);
     },
@@ -2120,9 +2033,11 @@ describe("MCP anonymization canary corpus", () => {
       recordedDescriptionSeed,
       recordedUnitSeed,
       matterNameSeed,
-      ...Object.values(buyerSeeds),
+      buyerSeeds.buyerName,
+      buyerSeeds.buyerCountry,
     ];
-    expectNoSeedLeak(result, seeds);
+    // The buyer's numbers and address are left out, not masked.
+    expectNoSeedLeak(result, [...seeds, ...Object.values(buyerSeeds)]);
     expectSeedsQueuedForAnonymization(seeds);
   };
   invoicesCanary(
@@ -2253,16 +2168,43 @@ describe("MCP anonymization canary corpus", () => {
     },
   );
 
+  /**
+   * A paragraph with all it can hold; a new part does not compile without a
+   * value here.
+   */
+  const wholeParagraph = (seed: () => string) =>
+    ({
+      text: seed(),
+      style: seed(),
+      level: 1,
+      runs: [
+        {
+          text: seed(),
+          bold: true,
+          italic: false,
+        } satisfies Required<ClauseRun>,
+      ],
+      isDirective: true,
+      directiveKind: "if",
+      directiveExpression: seed(),
+      listKind: "bullet",
+      numbering: { kind: "levelOnly", ilvl: 0 },
+    }) satisfies Required<ClauseParagraph>;
+
   clausesCanary(
     "list_clauses detail anonymizes authored clause and variant text",
     async (tool) => {
       const titleSeed = mkSeed(tool, 4);
       const descriptionSeed = mkSeed(tool, 5);
       const usageNotesSeed = mkSeed(tool, 6);
-      const bodySeed = mkSeed(tool, 7);
       const variantLabelSeed = mkSeed(tool, 8);
-      const variantBodySeed = mkSeed(tool, 9);
       const metadataSeed = mkSeed(tool, 10);
+      const paragraphSeeds: string[] = [];
+      const seed = () => {
+        const next = mkSeed(tool, 100 + paragraphSeeds.length);
+        paragraphSeeds.push(next);
+        return next;
+      };
       const tx = {
         select: () => clauseRows(titleSeed, descriptionSeed),
         $count: async () => 0,
@@ -2275,7 +2217,7 @@ describe("MCP anonymization canary corpus", () => {
               description: descriptionSeed,
               usageNotes: usageNotesSeed,
               language: "en",
-              body: [{ text: bodySeed }],
+              body: [wholeParagraph(seed)],
               metadata: { notes: metadataSeed },
               currentVersion: 1,
               createdBy: "user_1",
@@ -2285,7 +2227,7 @@ describe("MCP anonymization canary corpus", () => {
                 {
                   id: "var_1",
                   label: variantLabelSeed,
-                  body: [{ text: variantBodySeed }],
+                  body: [wholeParagraph(seed)],
                   sortOrder: 0,
                   createdAt: new Date("2026-01-01"),
                 },
@@ -2310,12 +2252,11 @@ describe("MCP anonymization canary corpus", () => {
       const result = await finalize(context, response);
 
       const seeds = [
+        ...paragraphSeeds,
         titleSeed,
         descriptionSeed,
         usageNotesSeed,
-        bodySeed,
         variantLabelSeed,
-        variantBodySeed,
       ];
       expectNoSeedLeak(result, seeds);
       expectNoSeedLeak(result, [metadataSeed]);
@@ -2326,7 +2267,12 @@ describe("MCP anonymization canary corpus", () => {
   clausesCanary(
     "list_clauses (version detail) anonymizes the version body",
     async (tool) => {
-      const versionBodySeed = mkSeed(tool, 10);
+      const seeds: string[] = [];
+      const seed = () => {
+        const next = mkSeed(tool, 100 + seeds.length);
+        seeds.push(next);
+        return next;
+      };
       const tx = {
         select: () => clauseRows("Fixture clause", null),
         query: {
@@ -2339,7 +2285,7 @@ describe("MCP anonymization canary corpus", () => {
             findFirst: async () => ({
               id: "00000000-0000-4000-8000-000000040001",
               version: 1,
-              body: [{ text: versionBodySeed }],
+              body: [wholeParagraph(seed)],
               createdAt: new Date("2026-01-01"),
             }),
           },
@@ -2360,8 +2306,8 @@ describe("MCP anonymization canary corpus", () => {
       });
       const result = await finalize(context, response);
 
-      expectNoSeedLeak(result, [versionBodySeed]);
-      expectSeedsQueuedForAnonymization([versionBodySeed]);
+      expectNoSeedLeak(result, seeds);
+      expectSeedsQueuedForAnonymization(seeds);
     },
   );
 
@@ -2484,6 +2430,18 @@ describe("MCP anonymization canary corpus", () => {
       const talkingPointSeed = mkSeed(tool, 14);
       const escalationSeed = mkSeed(tool, 15);
       const purposeSeed = mkSeed(tool, 16);
+      const structural: string[] = [];
+      const seed = () => {
+        const next = mkSeed(tool, 100 + structural.length);
+        structural.push(next);
+        return next;
+      };
+      const select = () => ({
+        version: 1,
+        type: "single-select",
+        options: [{ color: "gray", value: seed() }],
+        fallback: seed(),
+      });
       const tx = {
         // The listed row the full read's `detail` is added to.
         select: () =>
@@ -2503,7 +2461,11 @@ describe("MCP anonymization canary corpus", () => {
               id: "00000000-0000-4000-8000-000000050002",
               name: nameSeed,
               description: descriptionSeed,
-              scope: "organization",
+              scope: {
+                documentTypeKey: seed(),
+                perspective: seed(),
+                trigger: seed(),
+              },
               positions: {
                 version: 3,
                 items: [
@@ -2523,10 +2485,43 @@ describe("MCP anonymization canary corpus", () => {
                       escalation: escalationSeed,
                     },
                     enabled: true,
+                    check: {
+                      kind: "constraint",
+                      condition: {
+                        type: "group",
+                        combinator: "and",
+                        children: [
+                          {
+                            type: "compare",
+                            op: "eq",
+                            left: { type: "path", path: seed() },
+                            right: { type: "literal", value: seed() },
+                          },
+                          {
+                            type: "compare",
+                            op: "eq",
+                            left: { type: "formula", expr: seed() },
+                            right: { type: "literal", value: [seed()] },
+                          },
+                          {
+                            type: "predicate",
+                            op: "contains",
+                            operand: { type: "kind" },
+                            value: seed(),
+                          },
+                          {
+                            type: "predicate",
+                            op: "in",
+                            operand: { type: "kind" },
+                            value: [seed(), seed()],
+                          },
+                        ],
+                      },
+                    },
                     ask: {
                       mode: "manual",
                       question: questionSeed,
-                      content: { type: "text" },
+                      content: select(),
                     },
                     standard: {
                       source: "tiers",
@@ -2571,7 +2566,7 @@ describe("MCP anonymization canary corpus", () => {
                       mode: "auto",
                       derived: {
                         question: derivedQuestionSeed,
-                        content: { type: "text" },
+                        content: select(),
                         rulesHash: "hash",
                       },
                     },
@@ -2607,6 +2602,7 @@ describe("MCP anonymization canary corpus", () => {
       const result = await finalize(context, response);
 
       const seeds = [
+        ...structural,
         nameSeed,
         descriptionSeed,
         issueSeed,
@@ -2627,4 +2623,99 @@ describe("MCP anonymization canary corpus", () => {
       expectSeedsQueuedForAnonymization(seeds);
     },
   );
+
+  canaryTestsFor("read_site_notes")(
+    "read_site_notes anonymizes each note's step and text",
+    async (tool) => {
+      const seeds = [mkSeed(tool, 0), mkSeed(tool, 1)] as const;
+      const context = buildContext();
+      const response = await mcpToolHandler(
+        SITE_NOTES_TOOL_SET,
+        "read_site_notes",
+      )({
+        args: { url: "https://research.example.org/search" },
+        context: {
+          ...context,
+          testDependencies: {
+            ...context.testDependencies,
+            readBrowserSiteNotes: async () =>
+              await Promise.resolve(
+                Result.ok([
+                  {
+                    id: toSafeId<"chatBrowserSiteNote">(
+                      "01990000-0000-7000-8000-0000000000a1",
+                    ),
+                    kind: "works" as const,
+                    step: seeds[0],
+                    text: seeds[1],
+                    confirmedAt: "2026-01-01T00:00:00.000Z",
+                  },
+                ]),
+              ),
+          },
+        },
+      });
+      const result = await finalize(context, response);
+
+      expectNoSeedLeak(result, seeds);
+      expectSeedsQueuedForAnonymization(seeds);
+    },
+  );
+
+  /**
+   * A refusal with every part it can hold; a new part does not compile without
+   * a value here.
+   */
+  const wholeRefusal = (seed: () => string) => {
+    const issue = {
+      path: "name",
+      message: seed(),
+      reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      code: "invalid",
+    } as const satisfies Required<McpValidationIssue>;
+    const attachment = {
+      attachmentId: "file_1",
+      fileName: seed(),
+    } satisfies Required<McpErrorAttachment>;
+    return {
+      type: "structured",
+      code: "validation_error",
+      message: `No single match for ${seed()}`,
+      hint: `Pass the id of ${seed()}`,
+      issues: [issue],
+      attachments: [attachment],
+      legalAnswer: documentMiss("document_1"),
+      retryable: false,
+      retryAfterMs: 1,
+      contactUrl: "https://stll.app/contact",
+      requestId: "request_1",
+    } as const satisfies Record<RefusalPart, unknown>;
+  };
+
+  test("a refusal's words leave under the same rules as an answer's", async () => {
+    const seeds: string[] = [];
+    const error = wholeRefusal(() => {
+      const next = mkSeed("refusal", seeds.length);
+      seeds.push(next);
+      return next;
+    });
+    const written = structuredClone(error);
+    const refusal = { status: "error", error } as const;
+
+    const result = await finalize(buildContext(), refusal);
+
+    expect(result.isError).toBe(true);
+    expect(seeds.length).toBeGreaterThan(0);
+    expectNoSeedLeak(result, seeds);
+    const { type: _type, message: _message, hint: _hint, ...kept } = error;
+    expect(JSON.parse(parseResultText(result))).toMatchObject({
+      error: {
+        ...kept,
+        issues: [{ ...error.issues[0], message: expect.any(String) }],
+        attachments: [{ attachmentId: "file_1", fileName: "File 1" }],
+      },
+    });
+    // The handler's own result is not rewritten.
+    expect(error).toEqual(written);
+  });
 });

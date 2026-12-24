@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 
@@ -16,8 +16,8 @@ import {
   submittedMatterTimeOptions,
 } from "./matter-approval-queries";
 import {
-  ensureReviewsMatterExpenses,
-  useReviewsMatterExpenses,
+  ensureMatterExpensesReviewGrant,
+  useMatterExpensesReviewGrant,
 } from "./matter-expense-review-access";
 
 /** Whoever approves time; a matter lead approves only the expenses here. */
@@ -34,7 +34,7 @@ export const usePendingApprovalCount = (workspaceId: string): number => {
     select: (context) => context.user.id,
   });
   const approvesTime = usePermissions(TIME_APPROVER);
-  const reviewsExpenses = useReviewsMatterExpenses(workspaceId);
+  const expensesGrant = useMatterExpensesReviewGrant(workspaceId);
   const time = queryView(
     useQuery({
       ...submittedMatterTimeOptions(workspaceId, userId),
@@ -42,17 +42,20 @@ export const usePendingApprovalCount = (workspaceId: string): number => {
     }),
   );
   useQueryViewError(time, "usePendingApprovalCount:time");
-  const expenses = queryView(
-    useQuery({
-      ...draftMatterExpensesOptions(workspaceId),
-      enabled: reviewsExpenses,
-    }),
-  );
+  const expensesQuery = useQueries({
+    queries: (expensesGrant === null ? [] : [expensesGrant]).map((grant) =>
+      draftMatterExpensesOptions({ grant, workspaceId }),
+    ),
+  }).at(0);
+  const expenses =
+    expensesQuery === undefined
+      ? ({ type: "pending" } as const)
+      : queryView(expensesQuery);
   useQueryViewError(expenses, "usePendingApprovalCount:expenses");
-  // A disabled query still answers from the cache, so each count is gated too.
+  // A disabled query still answers from the cache, so its count is gated too.
   return (
     (approvesTime && time.type === "items" ? time.items.length : 0) +
-    (reviewsExpenses && expenses.type === "items" ? expenses.items.length : 0)
+    (expenses.type === "items" ? expenses.items.length : 0)
   );
 };
 
@@ -89,12 +92,15 @@ export const prefetchPendingApprovals = async ({
     }
   };
   const prefetchExpenses = async () => {
-    if (
-      await ensureReviewsMatterExpenses({ queryClient, userId, workspaceId })
-    ) {
+    const grant = await ensureMatterExpensesReviewGrant({
+      queryClient,
+      userId,
+      workspaceId,
+    });
+    if (grant !== null) {
       await prefetchRouteQuery(
         queryClient,
-        draftMatterExpensesOptions(workspaceId),
+        draftMatterExpensesOptions({ grant, workspaceId }),
         captureError,
       );
     }

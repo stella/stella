@@ -11,6 +11,7 @@ import { Text } from "@stll/ui/text";
 import { ChatThreadRow } from "@/components/chat-thread-row";
 import { EmptyCard } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
+import { useNewChat } from "@/components/new-chat";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import { listContentStyle } from "@/components/screen-content";
@@ -259,9 +260,12 @@ const RunsFailedNotice = ({ onRetry }: { onRetry: () => void }) => {
 /** Nothing yet, or nothing that matches what was searched for. */
 const NoThreads = ({ search }: { search: string }) => {
   const t = useTranslations("chat");
+  const startChat = useNewChat();
   if (search === "") {
     return (
-      <EmptyCard description={t("emptyDescription")} title={t("emptyTitle")} />
+      <EmptyCard title={t("emptyTitle")}>
+        <Button onPress={startChat}>{t("newChat")}</Button>
+      </EmptyCard>
     );
   }
   return (

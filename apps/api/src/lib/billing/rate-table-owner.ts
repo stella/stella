@@ -3,15 +3,9 @@ import { and, eq, isNull, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import type { RateTableScope } from "@stll/api-contract/billing";
-import { withBillingRead } from "@stll/permissions";
 
 import { billingCodes, rateTables } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-
-/** Reading a rate card shows money, so it needs the matter read grant too. */
-export const RATE_CARD_READ_PERMISSION = withBillingRead({
-  rate: ["read"],
-});
 
 /** Who owns a rate table. Mirrors `rate_tables_scope_owner_check`. */
 export type RateTableOwner =

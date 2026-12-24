@@ -5,6 +5,7 @@ import type {
   CaseLawPayloadOwner,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
+import type { CaseLawScriptReads } from "@/api/lib/case-law/read-brake";
 import {
   type CorpusTombstoneReader,
   sessionTombstoneReader,
@@ -13,11 +14,12 @@ import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";
 import { LIMITS } from "@/api/lib/limits";
 import { readS3ObjectIfPresent } from "@/api/lib/s3";
 
-type StoredRawReads = "write-paced" | "paged";
-
 type StoredRawCliReaderOptions = {
-  /** A dry run holds no lane and writes nothing, so it reads as a walk. */
-  reads?: StoredRawReads;
+  /**
+   * How the reader's own session asks for withdrawn payloads. A dry run holds
+   * no lane and writes nothing, so it reads as a walk.
+   */
+  reads: CaseLawScriptReads;
   maxPackedBytes?: number;
   readTombstones?: CorpusTombstoneReader;
   scheduleTimeout?: Parameters<typeof createStoredRawS3Reader>[1];
@@ -25,21 +27,17 @@ type StoredRawCliReaderOptions = {
 
 type OperatorSession = Awaited<ReturnType<typeof openCaseLawReadOnlySession>>;
 
-const openSession = {
-  "write-paced": async () =>
-    await openCaseLawReadOnlySession({ reads: "write-paced" }),
-  paged: async () => await openCaseLawReadOnlySession({ reads: "paged" }),
-} as const satisfies Record<StoredRawReads, () => Promise<OperatorSession>>;
-
 /**
  * One session for the reader, opened by its first question: its reads share
  * the load verdict. One that did not open is not kept, so the next question
  * opens it again.
  */
-const operatorTombstones = (reads: StoredRawReads): CorpusTombstoneReader => {
+const operatorTombstones = (
+  reads: CaseLawScriptReads,
+): CorpusTombstoneReader => {
   let opened: Promise<OperatorSession> | null = null;
   return sessionTombstoneReader(async (work) => {
-    opened ??= openSession[reads]();
+    opened ??= openCaseLawReadOnlySession({ reads });
     const opening = opened;
     const session = await Result.tryPromise({
       try: async () => await opening,
@@ -59,11 +57,11 @@ const operatorTombstones = (reads: StoredRawReads): CorpusTombstoneReader => {
 export const createStoredRawCliReader = (
   runAdmitted: typeof readAdmittedCaseLawPayload,
   {
-    reads = "write-paced",
+    reads,
     maxPackedBytes = LIMITS.corpusPayloadMaxDecompressedBytes,
     readTombstones = operatorTombstones(reads),
     scheduleTimeout,
-  }: StoredRawCliReaderOptions = {},
+  }: StoredRawCliReaderOptions,
 ) => {
   const readObject: Parameters<typeof createStoredRawS3Reader>[0] = async ({
     key,
