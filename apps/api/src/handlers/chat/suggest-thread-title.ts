@@ -18,11 +18,6 @@ import {
   TITLE_MAX_OUTPUT_TOKENS,
 } from "@/api/handlers/chat/thread-title-prompt";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import {
-  memberAIAccessError,
-  storedAIConfigUnreadableError,
-} from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -31,6 +26,10 @@ import {
   generateCustomerText,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import {
+  aiWorkSettings,
+  requireMemberAIAccess,
+} from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -156,14 +155,15 @@ export const createSuggestThreadTitle = ({
       );
     }
 
-    const orgAISettings = await getOrgAISettings();
-    if (orgAISettings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-    const accessError = memberAIAccessError(orgAISettings.orgAIConfigStatus);
-    if (accessError !== null) {
-      return Result.err(accessError);
-    }
+    const orgAISettings = aiWorkSettings(await getOrgAISettings());
+    yield* Result.await(
+      requireMemberAIAccess({
+        organizationId: session.activeOrganizationId,
+        orgAIConfigStatus: orgAISettings.orgAIConfigStatus,
+        safeDb,
+        userId: user.id,
+      }),
+    );
 
     const authorization = yield* Result.await(
       authorizeHandlerUsage({

@@ -39,11 +39,6 @@ export default {
           "Case-law research answers run on a cloud model only; their kind is on the local-run backlog.",
       },
       {
-        path: "apps/api/src/handlers/chat/send-message.ts",
-        reason:
-          "A chat turn picks its own run target; this checks the turn that runs in the cloud.",
-      },
-      {
         path: "apps/api/src/handlers/contacts/extract-procuracao.ts",
         reason:
           "Reading a power of attorney runs on a cloud model only; its kind is on the local-run backlog.",

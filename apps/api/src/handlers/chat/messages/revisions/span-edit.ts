@@ -25,11 +25,7 @@ import {
 } from "@/api/handlers/chat/messages/revisions/span-proposal";
 import { threadTenantWorkspaceIds } from "@/api/handlers/chat/thread-tenant-workspace-ids";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import {
-  ORG_AI_CONFIG_STATUS,
-  type OrgAIConfigStatus,
-} from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -38,6 +34,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -195,10 +192,7 @@ export const createProposeMessageSpanEdit = ({
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
       const read = yield* Result.await(

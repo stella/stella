@@ -18,8 +18,6 @@ import {
   normalizeCaseLawRefinedQuery,
 } from "@/api/handlers/case-law/decisions/search-refine-query";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   createCompletionSession,
@@ -29,6 +27,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -99,10 +98,7 @@ export const createRefineCaseLawSearch = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return yield* Result.err(storedAIConfigUnreadableError());
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       const countryRead = readPublicLawCountry(body.country, {
         domain: "caseLaw",

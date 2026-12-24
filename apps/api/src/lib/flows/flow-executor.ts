@@ -31,17 +31,17 @@ import {
 } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import {
-  orgAIConfigStatusError,
-  ownedActionStatusError,
-} from "@/api/lib/ai-config-response";
+import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerTextDeps,
   generateCustomerText,
 } from "@/api/lib/ai-execution/customer-completion";
+import {
+  aiWorkSettings,
+  requireMemberAIAccess,
+} from "@/api/lib/ai-execution/member-ai-access";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
@@ -538,26 +538,29 @@ const runAiStep = async ({
     documents,
   });
 
-  const settings = await scopedDb(
-    async (tx) =>
-      await loadAISettings(tx, { organizationId, userId: actorUserId }),
+  const { orgAIConfig, orgAIConfigStatus, managedAIResidency } = aiWorkSettings(
+    await scopedDb(
+      async (tx) =>
+        await loadAISettings(tx, { organizationId, userId: actorUserId }),
+    ),
   );
   const manual = run.triggerSource.type === "manual";
   // A manual run's step may run on the member's computer, which needs no
   // cloud model; an automated one has only the cloud.
   const refusal = manual
-    ? ownedActionStatusError(settings.orgAIConfigStatus)
-    : orgAIConfigStatusError(settings.orgAIConfigStatus);
-  if (
-    settings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable ||
-    refusal !== null
-  ) {
+    ? await requireMemberAIAccess({
+        organizationId,
+        orgAIConfigStatus,
+        safeDb,
+        userId: actorUserId,
+      }).then((access) => (Result.isError(access) ? access.error : null))
+    : orgAIConfigStatusError(orgAIConfigStatus);
+  if (refusal !== null) {
     throw new FlowStepError({
       message: "AI is not available for this organization.",
       cause: refusal,
     });
   }
-  const { orgAIConfig, orgAIConfigStatus, managedAIResidency } = settings;
   // Every step settles against the organization's usage as it runs; the
   // initiator pre-flighted the whole run's estimate under the same action
   // type before enqueueing it.

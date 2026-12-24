@@ -634,7 +634,7 @@ const proofDeps = (
 type KindRun = { text: string; ranOn: AIRanOn };
 
 /** The organization's AI config status every handler of the proof reads. */
-const organization: { status: Exclude<OrgAIConfigStatus, "unreadable"> } = {
+const organization: { status: OrgAIConfigStatus } = {
   status: ORG_AI_CONFIG_STATUS.ok,
 };
 
@@ -1049,6 +1049,7 @@ const OWNED_KIND_DRIVERS: Record<
       initialTitle: SEEDED_THREAD_TITLE,
       messages,
       organizationId: ids.orgA,
+      cloud: { orgAIConfigStatus: organization.status },
       orgAIConfig: null,
       managedAIResidency: "eu",
       promptCachingEnabled: false,
@@ -1800,6 +1801,9 @@ const COMPUTER_FAILURES: Record<
   },
 };
 
+/** Runs in the background and loads the settings itself, not `organization`. */
+const LOADS_OWN_SETTINGS = "documents.describe";
+
 describe("without an organization key, the member's computer alone answers", () => {
   const withoutKey = () => {
     testState.setConfig("USE_MOCK_AI", false);
@@ -1810,13 +1814,16 @@ describe("without an organization key, the member's computer alone answers", () 
     test(`${kind}: the computer's answer is the result`, async () => {
       withoutKey();
       await setPolicy("preferred");
-      // An organization that may only use its own key has none here either.
-      const statuses = NO_RESPONSE_KINDS.has(kind)
-        ? ([ORG_AI_CONFIG_STATUS.ok] as const)
-        : ([
-            ORG_AI_CONFIG_STATUS.ok,
-            ORG_AI_CONFIG_STATUS.ownKeyRequired,
-          ] as const);
+      // An organization that may only use its own key has none here either,
+      // and settings that cannot be read allow none.
+      const statuses =
+        kind === LOADS_OWN_SETTINGS
+          ? ([ORG_AI_CONFIG_STATUS.ok] as const)
+          : ([
+              ORG_AI_CONFIG_STATUS.ok,
+              ORG_AI_CONFIG_STATUS.ownKeyRequired,
+              ORG_AI_CONFIG_STATUS.unreadable,
+            ] as const);
       for (const status of statuses) {
         organization.status = status;
         const runBell = createLocalRunBell();
@@ -1902,6 +1909,35 @@ describe("without an organization key, the member's computer alone answers", () 
       await setAgents("on");
       expect(told).toEqual(expected);
     });
+
+    if (kind !== LOADS_OWN_SETTINGS) {
+      test(`${kind}: stella's own models never stand in for an organization's key or settings that cannot be read`, async () => {
+        testState.setConfig("USE_MOCK_AI", true);
+        testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+        await setPolicy("preferred");
+        for (const status of [
+          ORG_AI_CONFIG_STATUS.ownKeyRequired,
+          ORG_AI_CONFIG_STATUS.unreadable,
+        ]) {
+          organization.status = status;
+          const { cloud, deps } = proofDeps(
+            createLocalRunBell(),
+            createComputerBell(),
+          );
+          const refused = await rejectionOf(
+            OWNED_KIND_DRIVERS[kind](deps),
+          ).finally(() => {
+            organization.status = ORG_AI_CONFIG_STATUS.ok;
+          });
+          if (!NO_RESPONSE_KINDS.has(kind)) {
+            expect(refused).toMatchObject({
+              code: AI_FAILURE_CODES.local_runner_no_computer,
+            });
+          }
+          expect(cloud.dispatches).toBe(0);
+        }
+      });
+    }
 
     if (!NO_RESPONSE_KINDS.has(kind)) {
       test(`${kind}: a member without AI access is refused before any computer is asked`, async () => {

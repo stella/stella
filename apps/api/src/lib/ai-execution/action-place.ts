@@ -125,8 +125,16 @@ export type CloudSide =
   | { type: "usable" }
   /** No cloud model is usable; the member's computer may still answer. */
   | { type: "no_model"; refusal: HandlerError }
-  /** The member may start no AI work, or the config is unreadable: nothing runs. */
+  /**
+   * The organization's settings cannot be read: no cloud model is usable, and
+   * whether the member may start AI work is still to be read.
+   */
+  | { type: "unreadable"; refusal: HandlerError }
+  /** The member may start no AI work: nothing runs. */
   | { type: "barred"; refusal: HandlerError };
+
+/** The cloud side once the member's own admission to AI work is known. */
+export type SettledCloudSide = Exclude<CloudSide, { type: "unreadable" }>;
 
 type ActionPlace =
   | { type: "computer"; computer: MemberComputer }
@@ -144,7 +152,7 @@ const barred = (refusal: HandlerError): PlaceWithoutComputer => ({
 /** Where an action goes that the member's computer does not answer. */
 export const placeWithoutComputer = (
   gap: ComputerGap,
-  cloud: CloudSide,
+  cloud: SettledCloudSide,
 ): PlaceWithoutComputer => {
   switch (cloud.type) {
     case "usable":
@@ -160,7 +168,7 @@ export const placeWithoutComputer = (
 };
 
 type DecideActionPlaceOptions = {
-  cloud: CloudSide;
+  cloud: SettledCloudSide;
   /** Read only for a member who may start AI work. */
   readComputer: () => Promise<ComputerSide>;
 };
@@ -179,7 +187,7 @@ export const decideActionPlace = async ({
     : placeWithoutComputer(computer.gap, cloud);
 };
 
-type CloudSideOptions = {
+export type CloudSideOptions = {
   /** Beside `orgAIConfig`: whether the organization's cloud models may answer. */
   orgAIConfigStatus: OrgAIConfigStatus;
   orgAIConfig: OrgAIConfig | null;
@@ -215,6 +223,7 @@ export const readCloudSide = ({
     case ORG_AI_CONFIG_STATUS.ownKeyRequired:
       return { type: "no_model", refusal };
     case ORG_AI_CONFIG_STATUS.unreadable:
+      return { type: "unreadable", refusal };
     case ORG_AI_CONFIG_STATUS.memberAssignmentRequired:
       return { type: "barred", refusal };
     default:
@@ -389,13 +398,40 @@ export const readComputerSide = async (
 
 export type ActionPlaceDeps = ComputerSideDeps & {
   readCloud: typeof readCloudSide;
+  /** Whether the organization admits the member to AI work, read by itself. */
+  readSeat: (owner: RunOwner) => Promise<Result<void, HandlerError>>;
 };
 
-type RefusalBeforeStartOptions = CloudSideOptions & {
-  actionKind: ActionKind;
+type ActingMember = {
   userId: RunOwner["userId"] | null;
   organizationId: RunOwner["organizationId"];
 };
+
+/**
+ * The cloud side with the member's admission known. Only settings that cannot
+ * be read leave it open; every other status already says it.
+ */
+export const settleCloudSide = async (
+  { readSeat }: Pick<ActionPlaceDeps, "readSeat">,
+  cloud: CloudSide,
+  { userId, organizationId }: ActingMember,
+): Promise<SettledCloudSide> => {
+  if (cloud.type !== "unreadable") {
+    return cloud;
+  }
+  const { refusal } = cloud;
+  // Work that acts for no member runs on no computer either.
+  if (userId === null) {
+    return { type: "no_model", refusal };
+  }
+  const seat = await readSeat({ userId, organizationId });
+  return Result.isError(seat)
+    ? { type: "barred", refusal: seat.error }
+    : { type: "no_model", refusal };
+};
+
+type RefusalBeforeStartOptions = CloudSideOptions &
+  ActingMember & { actionKind: ActionKind };
 
 /**
  * Why nothing can run this action now, for a caller that must know before it
@@ -411,7 +447,10 @@ export const refusalBeforeStart = async (
     ...cloudOptions
   }: RefusalBeforeStartOptions,
 ): Promise<ActionUnavailableError | null> => {
-  const cloud = deps.readCloud(cloudOptions);
+  const cloud = await settleCloudSide(deps, deps.readCloud(cloudOptions), {
+    userId,
+    organizationId,
+  });
   if (cloud.type === "usable") {
     return null;
   }

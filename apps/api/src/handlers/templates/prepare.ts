@@ -5,12 +5,11 @@ import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { prepareTemplateFromDocument } from "@/api/handlers/templates/prepare-template";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   customerCompletionDeps,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -95,10 +94,7 @@ export const createPrepareTemplate = (
       getOrgAISettings,
     }) {
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-        await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+        aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
       const { file } = body;

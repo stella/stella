@@ -1,16 +1,17 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { ComputerAIAvailability } from "@stll/api-contract/organization-ai-availability";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
-import { ownedActionStatusError } from "@/api/lib/ai-config-response";
+import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
 import {
   type ActionPlaceDeps,
   chooseComputer,
   readAccessGap,
 } from "@/api/lib/ai-execution/action-place";
 import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
+import { requireMemberAIAccess } from "@/api/lib/ai-execution/member-ai-access";
 import type { MemberRunner, RunOwner } from "@/api/lib/desktop-runner/store";
 
 /** What the member's computers report, by the same choice an action makes. */
@@ -64,8 +65,18 @@ export const readComputerAvailability = async ({
   orgAIConfigStatus,
   placeDeps = actionPlaceDeps,
 }: ReadComputerAvailabilityOptions): Promise<ComputerAIAvailability> => {
-  if (ownedActionStatusError(orgAIConfigStatus) !== null) {
-    return { status: "not_permitted" };
+  const access = await requireMemberAIAccess({
+    ...owner,
+    orgAIConfigStatus,
+    safeDb,
+  });
+  if (Result.isError(access)) {
+    return {
+      status:
+        access.error.code === AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE
+          ? "not_permitted"
+          : "unreadable",
+    };
   }
   const { control, readAccess } = placeDeps(safeDb);
   const gap = await readAccessGap({ readAccess }, owner);

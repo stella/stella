@@ -25,11 +25,6 @@ import {
   RECAP_PROMPT_VERSION,
 } from "@/api/handlers/chat/thread-recap";
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import {
-  memberAIAccessError,
-  storedAIConfigUnreadableError,
-} from "@/api/lib/ai-config-response";
 import { refusalBeforeStart } from "@/api/lib/ai-execution/action-place";
 import {
   type CustomerCompletionDeps,
@@ -41,6 +36,10 @@ import {
   readStoredResultRanOn,
   recordAIExecution,
 } from "@/api/lib/ai-execution/execution-records";
+import {
+  aiWorkSettings,
+  requireMemberAIAccess,
+} from "@/api/lib/ai-execution/member-ai-access";
 import { captureError } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
@@ -136,15 +135,17 @@ export const createGetThreadRecap = (
       managedAIResidency,
       orgAIConfigStatus,
       promptCachingEnabled,
-    } = await getOrgAISettings();
+    } = aiWorkSettings(await getOrgAISettings());
     // The recap is a non-critical nicety: without one the response says why
     // rather than blocking the thread view.
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return noRecap(barredAbsence(storedAIConfigUnreadableError()));
-    }
-    const accessError = memberAIAccessError(orgAIConfigStatus);
-    if (accessError !== null) {
-      return noRecap(barredAbsence(accessError));
+    const access = await requireMemberAIAccess({
+      organizationId: session.activeOrganizationId,
+      orgAIConfigStatus,
+      safeDb,
+      userId: user.id,
+    });
+    if (Result.isError(access)) {
+      return noRecap(barredAbsence(access.error));
     }
 
     const scope = yield* resolveChatScope({

@@ -20,8 +20,6 @@ import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -29,6 +27,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -157,10 +156,7 @@ export const createRewriteClause = (
       getOrgAISettings,
     }) {
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-        await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+        aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
 

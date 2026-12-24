@@ -158,18 +158,6 @@ export const orgAIConfigStatusError = (
   }
 };
 
-/**
- * The same for an action the member's computer may run: refuses only what
- * stops it everywhere, an unreadable config or a member without AI access.
- * Whether a cloud model may answer is for the action's owner to say.
- */
-export const ownedActionStatusError = (
-  status: OrgAIConfigStatus,
-): HandlerError | null =>
-  status === ORG_AI_CONFIG_STATUS.ownKeyRequired
-    ? null
-    : orgAIConfigStatusError(status);
-
 export const providerResponseRegion = (
   providerConfig: OrgAIProviderConfig,
 ): DataRegion => {

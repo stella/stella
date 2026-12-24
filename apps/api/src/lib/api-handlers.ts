@@ -50,13 +50,14 @@ import { decodeRouteInput, routeContext } from "@/api/http/route-input";
 import type { RawParams, RouteContext } from "@/api/http/route-input";
 import { HttpStatusResponse, status, unwrapStatus } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   memberAssignmentRequiredError,
   orgAIConfigStatusError,
-  ownedActionStatusError,
 } from "@/api/lib/ai-config-response";
 import { readCloudSide } from "@/api/lib/ai-execution/action-place";
+import { requireMemberAIAccess } from "@/api/lib/ai-execution/member-ai-access";
 import { isOwnedCompletionKind } from "@/api/lib/ai-execution/owned-kinds";
 import { captureObservedError } from "@/api/lib/analytics/capture";
 import {
@@ -147,7 +148,10 @@ import {
 } from "@/api/lib/proofs/checked-transaction";
 import type { CheckedOperationContext } from "@/api/lib/proofs/checked-transaction";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
-import type { PeriodActionKind } from "@/api/lib/rate-limit/action-kinds";
+import type {
+  ActionKind,
+  PeriodActionKind,
+} from "@/api/lib/rate-limit/action-kinds";
 import {
   admitModelDispatch,
   type ModelDispatchAdmission,
@@ -1535,29 +1539,24 @@ const createSafeScopedHandler = <
             if (!checkedConfig.requiresUsage) {
               return Result.ok(undefined);
             }
-            const { orgAIConfig, orgAIConfigStatus } =
-              await checkedContext.getOrgAISettings();
-            const owned =
-              checkedConfig.actionAdmission !== undefined &&
-              isOwnedCompletionKind(checkedConfig.actionAdmission.actionKind);
-            const configStatusError = owned
-              ? ownedActionStatusError(orgAIConfigStatus)
-              : orgAIConfigStatusError(orgAIConfigStatus);
-            if (configStatusError) {
-              return Result.err(configStatusError);
+            const settings = await checkedContext.getOrgAISettings();
+            const admitted = await admitAIAction({
+              actionKind: checkedConfig.actionAdmission?.actionKind,
+              metering: checkedConfig.requiresUsage,
+              organizationId: checkedContext.session.activeOrganizationId,
+              safeDb: checkedContext.safeDb,
+              settings,
+              userId: checkedContext.user.id,
+            });
+            if (Result.isError(admitted)) {
+              return Result.err(admitted.error);
             }
-            const metering = owned
-              ? ownedActionMetering({
-                  metering: checkedConfig.requiresUsage,
-                  orgAIConfig,
-                  orgAIConfigStatus,
-                })
-              : checkedConfig.requiresUsage;
+            const metering = admitted.value;
             if (metering !== null && env.USAGE_ENFORCEMENT_ENABLED) {
               const meteringContext = resolveMeteringContext({
                 metering,
                 organizationId: checkedContext.session.activeOrganizationId,
-                orgAIConfig,
+                orgAIConfig: settings.orgAIConfig,
                 workspaceId: hasWorkspaceId(checkedContext)
                   ? checkedContext.workspaceId
                   : null,
@@ -1806,6 +1805,38 @@ export const ownedActionMetering = ({
   }).type === "usable"
     ? metering
     : null;
+
+type AdmitAIActionOptions = {
+  actionKind: ActionKind | undefined;
+  metering: UsageMeteringConfig;
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  settings: Readonly<OrgSettingsForAuth>;
+  userId: SafeId<"user">;
+};
+
+/**
+ * Hold an action to the organization's AI settings before it starts, and say
+ * what it can spend. One the member's computer may run needs only their own
+ * admission to AI work; its owner decides whether a cloud model may answer.
+ */
+const admitAIAction = async ({
+  actionKind,
+  metering,
+  settings: { orgAIConfig, orgAIConfigStatus },
+  ...member
+}: AdmitAIActionOptions): Promise<
+  Result<UsageMeteringConfig | null, HandlerError>
+> => {
+  if (actionKind === undefined || !isOwnedCompletionKind(actionKind)) {
+    const refused = orgAIConfigStatusError(orgAIConfigStatus);
+    return refused === null ? Result.ok(metering) : Result.err(refused);
+  }
+  const access = await requireMemberAIAccess({ orgAIConfigStatus, ...member });
+  return access.map(() =>
+    ownedActionMetering({ metering, orgAIConfig, orgAIConfigStatus }),
+  );
+};
 
 type UsagePreflightInput = {
   metering: UsageMeteringConfig | null;

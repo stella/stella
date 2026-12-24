@@ -1,9 +1,12 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import suggest from "@/api/handlers/templates/fields/suggest";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { toSafeId } from "@/api/lib/branded-types";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   createTestHandlerContext,
   createTestOrgAISettingsGetter,
@@ -22,6 +25,10 @@ testWriteWorkflow(
         from: () => ({ where: () => ({ limit: async () => [] }) }),
       }),
     });
+    const unreadableDb: SafeDb = async <T>() =>
+      await Promise.resolve(
+        Result.err<T, SafeDbError>(new DatabaseError({ message: "Down" })),
+      );
     const fault = { triggered: false };
     const unreadableSettings = createTestOrgAISettingsGetter({
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
@@ -36,7 +43,11 @@ testWriteWorkflow(
         ...db,
         audit: NO_AUDIT,
         session: { activeOrganizationId: toSafeId<"organization">("org_test") },
-        ...(!readable && { getOrgAISettings: readUnreadable }),
+        // With no seat to read either, no computer may stand in.
+        ...(!readable && {
+          getOrgAISettings: readUnreadable,
+          safeDb: unreadableDb,
+        }),
         body: v.parse(suggest.config.body, {
           text,
           instructions: "Only the parties",

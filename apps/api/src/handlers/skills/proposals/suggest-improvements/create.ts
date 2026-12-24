@@ -20,8 +20,6 @@ import {
 } from "@/api/lib/agent-skills/revisions";
 import { checkSkillPackage } from "@/api/lib/agent-skills/skill-package-check";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -30,6 +28,7 @@ import {
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -168,10 +167,7 @@ export const createSuggestSkillImprovements = (
       user,
       getOrgAISettings,
     }) {
-      const orgAISettings = await getOrgAISettings();
-      if (orgAISettings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+      const orgAISettings = aiWorkSettings(await getOrgAISettings());
 
       const source = yield* Result.await(
         resultTx(safeDb, async (tx) => {

@@ -2970,6 +2970,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           runBell,
           readAccess: async () => await Promise.resolve("allowed" as const),
           readCloud: () => ({ type: "usable" as const }),
+          readSeat: async () => await Promise.resolve(Result.ok(undefined)),
           now: () => fixedTime.getTime(),
           answerMs: 5000,
           pollMs: 50,

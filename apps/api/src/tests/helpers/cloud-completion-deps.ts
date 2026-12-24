@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import type { CustomerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -11,6 +13,7 @@ export const cloudOnlyCompletionDeps = (): CustomerCompletionDeps => ({
   runBell: asTestRaw<CustomerCompletionDeps["runBell"]>({}),
   readAccess: async () => await Promise.resolve("organization_off"),
   readCloud: () => ({ type: "usable" }),
+  readSeat: async () => await Promise.resolve(Result.ok(undefined)),
   now: () => 0,
   answerMs: 60_000,
   pollMs: 1000,

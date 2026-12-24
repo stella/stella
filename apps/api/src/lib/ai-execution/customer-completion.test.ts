@@ -73,10 +73,13 @@ type FakeRun = {
 const fakeDeps = ({
   access = "allowed",
   cloud = { type: "usable" },
+  seat = Result.ok(undefined),
   answers,
 }: {
   access?: ComputerAccess;
   cloud?: ReturnType<CustomerTextDeps["readCloud"]>;
+  /** Read only when the organization's settings are not. */
+  seat?: Awaited<ReturnType<CustomerTextDeps["readSeat"]>>;
   answers: readonly (
     | { type: "text"; text: string }
     | {
@@ -230,6 +233,7 @@ const fakeDeps = ({
     },
     readAccess: async () => await Promise.resolve(access),
     readCloud: () => cloud,
+    readSeat: async () => await Promise.resolve(seat),
     generateText: async () => {
       cloudCalls.push("text");
       return await Promise.resolve("cloud text");
@@ -348,9 +352,12 @@ describe("a customer completion on the member's computer", () => {
   /** A computer that reports a cancelled run's end only after some reads. */
   const endingLate = (
     reads: number,
-    cloud?: Parameters<typeof fakeDeps>[0]["cloud"],
+    cloud?: ReturnType<CustomerTextDeps["readCloud"]>,
   ) => {
-    const fake = fakeDeps({ cloud, answers: [{ type: "silent" }] });
+    const fake = fakeDeps({
+      ...(cloud === undefined ? {} : { cloud }),
+      answers: [{ type: "silent" }],
+    });
     const { cancelRun, readRun } = fake.deps.control;
     let left = 0;
     fake.deps.control.cancelRun = async (input) => {
@@ -880,6 +887,60 @@ describe("with no usable cloud model", () => {
     });
     expect((await refusalOf(fake)).reason).toEqual({ type: "barred" });
     expect(fake.started).toEqual([]);
+  });
+
+  test("settings that cannot be read keep only the cloud away from an admitted member", async () => {
+    const unreadable = { type: "unreadable", refusal: cloud.refusal } as const;
+    const answered = fakeDeps({
+      cloud: unreadable,
+      answers: [{ type: "text", text: "Drafted the lease." }],
+    });
+    const result = await generateCustomerText(textOptions(), answered.deps);
+    expect(result.execution.target).toBe("desktop");
+
+    const silent = fakeDeps({
+      cloud: unreadable,
+      answers: [{ type: "finished", outcome: "failed" }],
+    });
+    expect((await refusalOf(silent)).reason).toEqual({ type: "failed" });
+
+    const seatRefusal = new HandlerError({ status: 403, message: "No seat" });
+    const unseated = fakeDeps({
+      cloud: unreadable,
+      seat: Result.err(seatRefusal),
+      answers: [{ type: "text", text: "never" }],
+    });
+    expect(await refusalOf(unseated)).toMatchObject({
+      reason: { type: "barred" },
+      message: seatRefusal.message,
+    });
+    expect(unseated.started).toEqual([]);
+    expect([
+      ...answered.cloudCalls,
+      ...silent.cloudCalls,
+      ...unseated.cloudCalls,
+    ]).toEqual([]);
+  });
+
+  test("a caller's own refusal keeps the cloud away, whatever the settings allow", async () => {
+    const refused = {
+      ...textOptions(),
+      orgAIConfigStatus: undefined,
+      cloudRefusal: cloud.refusal,
+    };
+    const answered = fakeDeps({
+      answers: [{ type: "text", text: "Drafted the lease." }],
+    });
+    const result = await generateCustomerText(refused, answered.deps);
+    expect(result.execution.target).toBe("desktop");
+
+    const silent = fakeDeps({
+      answers: [{ type: "finished", outcome: "failed" }],
+    });
+    expect((await refusalOf(silent, refused)).reason).toEqual({
+      type: "failed",
+    });
+    expect([...answered.cloudCalls, ...silent.cloudCalls]).toEqual([]);
   });
 });
 

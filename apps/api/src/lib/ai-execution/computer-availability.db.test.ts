@@ -24,6 +24,7 @@ import {
   reportedAvailability,
 } from "@/api/lib/ai-execution/computer-availability";
 import { updateDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
+import type { SafeId } from "@/api/lib/branded-types";
 import type { MemberRunner } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -145,8 +146,10 @@ describe("whether the member's computers may be used at all", () => {
   const read = async ({
     orgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
     runners = Result.ok([computer(READY)]),
+    userId = ids.userA1,
   }: {
     orgAIConfigStatus?: OrgAIConfigStatus;
+    userId?: SafeId<"user">;
     runners?: Result<MemberRunner[], DatabaseError>;
   } = {}) => {
     let reads = 0;
@@ -157,7 +160,7 @@ describe("whether the member's computers may be used at all", () => {
     };
     const answer = await readComputerAvailability({
       safeDb: counting,
-      owner: { userId: ids.userA1, organizationId: ids.orgA },
+      owner: { userId, organizationId: ids.orgA },
       orgAIConfigStatus,
       placeDeps: (safeDb) => ({
         control: {
@@ -179,15 +182,23 @@ describe("whether the member's computers may be used at all", () => {
     });
     await turnAgentsOn();
     expect(await read()).toEqual({ answer: { status: "ready" }, reads: 2 });
-    for (const orgAIConfigStatus of [
-      ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
-      ORG_AI_CONFIG_STATUS.unreadable,
-    ]) {
-      expect(await read({ orgAIConfigStatus })).toEqual({
-        answer: { status: "not_permitted" },
-        reads: 0,
-      });
-    }
+    expect(
+      await read({
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+      }),
+    ).toEqual({ answer: { status: "not_permitted" }, reads: 0 });
+  });
+
+  test("settings that cannot be read leave the member's seat to decide", async () => {
+    await turnAgentsOn();
+    const { unreadable } = ORG_AI_CONFIG_STATUS;
+    expect(await read({ orgAIConfigStatus: unreadable })).toEqual({
+      answer: { status: "ready" },
+      reads: 3,
+    });
+    expect(
+      await read({ orgAIConfigStatus: unreadable, userId: ids.userB1 }),
+    ).toEqual({ answer: { status: "not_permitted" }, reads: 1 });
   });
 
   test("an organization that may use only its own key still has its members' computers", async () => {

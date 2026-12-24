@@ -19,11 +19,6 @@ import { buildRecapTranscript } from "@/api/handlers/chat/thread-recap-transcrip
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import {
-  memberAIAccessError,
-  storedAIConfigUnreadableError,
-} from "@/api/lib/ai-config-response";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
 import { refusalBeforeStart } from "@/api/lib/ai-execution/action-place";
 import {
@@ -33,6 +28,10 @@ import {
   generateCustomerText,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import {
+  aiWorkSettings,
+  requireMemberAIAccess,
+} from "@/api/lib/ai-execution/member-ai-access";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
@@ -317,14 +316,16 @@ export const createGetSuggestedPrompts = (
       managedAIResidency,
       orgAIConfigStatus,
       promptCachingEnabled,
-    } = await getOrgAISettings();
+    } = aiWorkSettings(await getOrgAISettings());
 
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return noPrompts(barredAbsence(storedAIConfigUnreadableError()));
-    }
-    const accessError = memberAIAccessError(orgAIConfigStatus);
-    if (accessError !== null) {
-      return noPrompts(barredAbsence(accessError));
+    const access = await requireMemberAIAccess({
+      organizationId: session.activeOrganizationId,
+      orgAIConfigStatus,
+      safeDb,
+      userId: user.id,
+    });
+    if (Result.isError(access)) {
+      return noPrompts(barredAbsence(access.error));
     }
 
     const thread = yield* Result.await(

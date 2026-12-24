@@ -111,6 +111,7 @@ const start = async ({ steps, runners, orgAIConfigStatus }: StartOptions) => {
     }),
     readAccess: async () => await Promise.resolve("allowed" as const),
     readCloud: readCloudSide,
+    readSeat: async () => await Promise.resolve(Result.ok(undefined)),
   }));
   const answered = await Result.tryPromise({
     try: async () =>

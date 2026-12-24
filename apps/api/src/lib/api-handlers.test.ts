@@ -21,7 +21,10 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createOrgAISettingsGetter } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
-import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
+import {
+  AI_CONFIG_UNREADABLE_ERROR_CODE,
+  AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
+} from "@/api/lib/ai-config-response";
 import {
   captureError,
   detached,
@@ -740,6 +743,14 @@ describe("createSafeRootHandler member AI access", () => {
         ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
       ),
     ).toMatchObject({ code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE });
+    // Settings that cannot be read leave it to the seat, which this ledger
+    // cannot read either.
+    expect(
+      await answer(
+        "time-entries.polish-narrative",
+        ORG_AI_CONFIG_STATUS.unreadable,
+      ),
+    ).toMatchObject({ code: AI_CONFIG_UNREADABLE_ERROR_CODE });
     expect(
       await answer("editor.autocomplete", ORG_AI_CONFIG_STATUS.ownKeyRequired),
     ).toMatchObject({ code: AI_FAILURE_CODES.own_key_required });

@@ -4,9 +4,8 @@ import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
 import { loadEntityVersionDiffSources } from "@/api/handlers/entities/version-diff-sources";
 import type { VersionSummaryCompletionDeps } from "@/api/lib/ai-change-summary";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
@@ -73,10 +72,7 @@ export const createVersionSummarize = (
       getOrgAISettings,
     }) {
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-        await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+        aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
 

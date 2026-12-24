@@ -18,15 +18,17 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   type ActionPlaceDeps,
   type CloudSide,
+  type CloudSideOptions,
   type ComputerGap,
   type ComputerSide,
   decideActionPlace,
   type MemberComputer,
   type PlaceWithoutComputer,
   placeWithoutComputer,
-  type readCloudSide,
   readComputerSide,
   recordedReason,
+  settleCloudSide,
+  type SettledCloudSide,
   standingGap,
 } from "@/api/lib/ai-execution/action-place";
 import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
@@ -40,7 +42,10 @@ import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
-import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import {
+  DatabaseError,
+  type HandlerError,
+} from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -154,7 +159,7 @@ const finalText = (messages: readonly unknown[]) => {
  */
 export type CustomerCompletionDeps = Pick<
   ActionPlaceDeps,
-  "readAccess" | "readCloud"
+  "readAccess" | "readCloud" | "readSeat"
 > & {
   control: Pick<
     DesktopRunnerControl,
@@ -637,6 +642,15 @@ const runOnDesktop = async ({
   }
 };
 
+/**
+ * What the cloud side is read from: the settings' status, or the refusal of a
+ * caller that already knows no cloud model may answer. None can say that one
+ * may.
+ */
+export type CloudCheck =
+  | (Pick<CloudSideOptions, "orgAIConfigStatus"> & { cloudRefusal?: undefined })
+  | { cloudRefusal: HandlerError; orgAIConfigStatus?: undefined };
+
 type OwnedOptions = {
   admission: {
     userId: RunOwner["userId"] | null;
@@ -657,7 +671,8 @@ type OwnedOptions = {
   messages?: ModelMessage[] | undefined;
   prompt?: string | undefined;
   system?: string | undefined;
-} & Parameters<typeof readCloudSide>[0];
+} & Omit<CloudSideOptions, "orgAIConfigStatus"> &
+  CloudCheck;
 
 /** The messages a completion answers, from the caller's prompt or messages. */
 const completionMessages = (options: OwnedOptions): ModelMessage[] =>
@@ -729,6 +744,28 @@ const completionBudget = (
   };
 };
 
+/** The cloud side of a call, and the time each place has for it. */
+const startCall = async (
+  deps: CustomerCompletionDeps,
+  options: OwnedOptions & { deadlineMs?: number | undefined },
+): Promise<{
+  budget: ReturnType<typeof completionBudget>;
+  cloud: SettledCloudSide;
+}> => {
+  const cloud: CloudSide =
+    options.cloudRefusal === undefined
+      ? deps.readCloud(options)
+      : { type: "no_model", refusal: options.cloudRefusal };
+  const budget = completionBudget(deps, options.deadlineMs, cloud);
+  return {
+    budget,
+    cloud: await withGenerationDeadline(
+      { deadlineMs: budget.cloudDeadline() },
+      async () => await settleCloudSide(deps, cloud, options.admission),
+    ),
+  };
+};
+
 const desktopRecord = (
   actionKind: ActionKind,
   computer: MemberComputer,
@@ -787,8 +824,7 @@ const generateCustomerTextOnce = async (
   options: Parameters<typeof generateTanStackTextForTask>[0] & OwnedOptions,
   deps: CustomerTextDeps,
 ): Promise<CustomerTextResult> => {
-  const cloud = deps.readCloud(options);
-  const budget = completionBudget(deps, options.deadlineMs, cloud);
+  const { budget, cloud } = await startCall(deps, options);
   const withoutComputer = async (
     place: PlaceWithoutComputer,
   ): Promise<CustomerTextResult> => {
@@ -980,8 +1016,7 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
     OwnedOptions,
   deps: CustomerObjectDeps,
 ): Promise<CustomerObjectResult<v.InferOutput<TSchema>>> => {
-  const cloud = deps.readCloud(options);
-  const budget = completionBudget(deps, options.deadlineMs, cloud);
+  const { budget, cloud } = await startCall(deps, options);
   const withoutComputer = async (
     place: PlaceWithoutComputer,
   ): Promise<CustomerObjectResult<v.InferOutput<TSchema>>> => {

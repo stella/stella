@@ -23,10 +23,7 @@ import { Temporal } from "@stll/time";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { envBase } from "@/api/env-base";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import {
-  ORG_AI_CONFIG_STATUS,
-  type OrgAIConfigStatus,
-} from "@/api/lib/ai-config-loader-core";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -34,6 +31,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -357,10 +355,7 @@ export const createExpandCaseLawSearch = ({
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.ok(NO_ALTERNATIVES);
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       const countryRead = readPublicLawCountry(body.country, {
         domain: "caseLaw",

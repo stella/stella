@@ -20,6 +20,7 @@ import {
   readComputerSide,
   recordedReason,
   refusalBeforeStart,
+  type SettledCloudSide,
   standingGap,
 } from "@/api/lib/ai-execution/action-place";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -235,10 +236,10 @@ describe("the computer side of an action", () => {
 
 describe("where an action goes", () => {
   const computer = choose([runner("desk-1", [ready("claude-code")])]);
-  const usable: CloudSide = { type: "usable" };
+  const usable: SettledCloudSide = { type: "usable" };
   const refusal = new HandlerError({ status: 403, message: "No cloud model" });
-  const noModel: CloudSide = { type: "no_model", refusal };
-  const decide = async (side: ComputerSide, cloud: CloudSide) =>
+  const noModel: SettledCloudSide = { type: "no_model", refusal };
+  const decide = async (side: ComputerSide, cloud: SettledCloudSide) =>
     await decideActionPlace({
       cloud,
       readComputer: async () => await Promise.resolve(side),
@@ -301,7 +302,7 @@ describe("where an action goes", () => {
       type: "barred",
       refusal: { code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE },
     });
-    expect(side(ORG_AI_CONFIG_STATUS.unreadable).type).toBe("barred");
+    expect(side(ORG_AI_CONFIG_STATUS.unreadable).type).toBe("unreadable");
   });
 
   test("a cloud answer records why the computer gave none", () => {
@@ -338,10 +339,15 @@ describe("whether anything can run an action, before its caller starts work", ()
   const before = async (
     cloud: CloudSide,
     runners?: readonly MemberRunner[],
+    seat: Result<void, HandlerError> = Result.ok(undefined),
   ) => {
     const side = deps({}, runners);
     const refused = await refusalBeforeStart(
-      { ...side.deps, readCloud: () => cloud },
+      {
+        ...side.deps,
+        readCloud: () => cloud,
+        readSeat: async () => await Promise.resolve(seat),
+      },
       {
         ...OWNER,
         actionKind: "time-entries.polish-narrative",
@@ -373,6 +379,18 @@ describe("whether anything can run an action, before its caller starts work", ()
   test("a member barred from AI work is refused, and no computer is read", async () => {
     expect(await before({ type: "barred", refusal })).toMatchObject({
       refused: { reason: { type: "barred" }, message: refusal.message },
+      reads: 0,
+    });
+  });
+
+  test("settings that cannot be read leave the member's seat to decide", async () => {
+    const unreadable: CloudSide = { type: "unreadable", refusal };
+    expect((await before(unreadable)).refused).toBeNull();
+    const noSeat = new HandlerError({ status: 403, message: "No seat" });
+    expect(
+      await before(unreadable, undefined, Result.err(noSeat)),
+    ).toMatchObject({
+      refused: { reason: { type: "barred" }, message: noSeat.message },
       reads: 0,
     });
   });
