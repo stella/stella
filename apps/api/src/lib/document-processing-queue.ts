@@ -49,7 +49,6 @@ import {
   scoutRuns,
   workspaces,
 } from "@/api/db/schema";
-import type { DocumentCitationStatus } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
@@ -178,14 +177,13 @@ import {
   deadlineScoutDue,
 } from "@/api/lib/scouts/document-deadline-skip";
 import { documentScoutsEnabled } from "@/api/lib/scouts/document-scout-config";
-import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 import {
   EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
   executeNativeExtraction,
   readNativeExtraction,
   requiresDurableNativeExtraction,
 } from "@/api/lib/search/process-extraction";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { indexEntityProjection } from "@/api/lib/search/projection-repair-queue";
 import { getSearchMaintenance } from "@/api/lib/search/provider";
 import { dispatchDocumentNaming } from "@/api/lib/uploads/document-naming/dispatch";
 import {
@@ -1195,42 +1193,17 @@ export const completeDocumentProcessingRun = async ({
 };
 
 type IndexDocumentProjectionAtJobBoundaryOptions = {
-  indexEntity: () => Promise<DocumentCitationStatus | null>;
-  queueCitationLookup: () => Promise<void>;
+  indexEntity: () => Promise<void>;
 };
 
-/**
- * A citation lookup that failed does not fail the run: the text is published,
- * and the lookup is repeated from the search repair queue.
- */
 export const indexDocumentProjectionAtJobBoundary = async ({
   indexEntity,
-  queueCitationLookup,
 }: IndexDocumentProjectionAtJobBoundaryOptions): Promise<void> => {
-  const indexed = await indexDocumentProjection({
-    indexEntity: async () => {
-      if ((await indexEntity()) === "failed") {
-        await queueCitationLookup();
-      }
-    },
-  });
+  const indexed = await indexDocumentProjection({ indexEntity });
   if (Result.isError(indexed)) {
     throw indexed.error;
   }
 };
-
-const runProjection = (
-  database: typeof rootDb,
-  entityId: SafeId<"entity">,
-): IndexDocumentProjectionAtJobBoundaryOptions => ({
-  indexEntity: async () => await upsertSearchDocument(entityId, { database }),
-  queueCitationLookup: async () => {
-    await withAggregateTransaction(database, async (tx) => {
-      // audit: skip - derived search projection queued for another rebuild
-      await enqueueEntitySearchRepairs(tx, [entityId]);
-    });
-  },
-});
 
 /**
  * Applies the organization's processing policy to a claimed OCR run. A
@@ -1380,9 +1353,10 @@ const runNativeExtractionAttempt = async ({
     await markRunCancelled(database, run.id, claimToken, "source_superseded");
     return;
   }
-  await indexDocumentProjectionAtJobBoundary(
-    runProjection(database, run.entityId),
-  );
+  await indexDocumentProjectionAtJobBoundary({
+    indexEntity: async () =>
+      await indexEntityProjection(run.entityId, { database }),
+  });
   attemptSignal.throwIfAborted();
   await completeDocumentProcessingRun({ claimToken, database, run });
   return;
@@ -1818,9 +1792,10 @@ export const processDocumentProcessingRun = async (
         }
       }
 
-      await indexDocumentProjectionAtJobBoundary(
-        runProjection(database, run.entityId),
-      );
+      await indexDocumentProjectionAtJobBoundary({
+        indexEntity: async () =>
+          await indexEntityProjection(run.entityId, { database }),
+      });
       attemptSignal.throwIfAborted();
 
       await completeDocumentProcessingRun({ claimToken, database, run });

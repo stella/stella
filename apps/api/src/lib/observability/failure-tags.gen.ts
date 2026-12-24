@@ -250,7 +250,6 @@ export const FAILURE_TAGS = [
   "DockerKeeperError",
   "DoctorError",
   "DocumentBuildError",
-  "DocumentCitationLookupError",
   "DocumentDeadlineScoutError",
   "DocumentNamingError",
   "DocumentOcrError",

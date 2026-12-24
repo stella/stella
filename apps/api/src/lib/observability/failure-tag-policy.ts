@@ -262,7 +262,6 @@ export const TAGGED_FAILURE_REASON = {
   DockerEndpointError: "tagged_failure",
   DockerKeeperError: "tagged_failure",
   DocumentBuildError: "tagged_failure",
-  DocumentCitationLookupError: "upstream_unavailable",
   DocumentDeadlineScoutError: "tagged_failure",
   DocumentNamingError: "tagged_failure",
   DocumentOcrError: "tagged_failure",

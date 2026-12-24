@@ -116,7 +116,7 @@ const open = async () => {
     await flushMatter(async (claim) => {
       const first = await flushMatter(interrupt);
       overlappingAttempts += first.failed;
-      await interrupt(claim);
+      return await interrupt(claim);
     });
     return overlappingAttempts;
   };

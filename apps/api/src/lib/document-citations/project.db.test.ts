@@ -19,18 +19,17 @@ import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import {
   type IndexEntityDependencies,
-  repairSearchDocument,
   upsertSearchDocument,
 } from "@/api/lib/search/index-entity";
 import type { SearchProjectionRepairFence } from "@/api/lib/search/projection-repair-fence";
 import {
-  enqueueEntitySearchRepairs,
   flushSearchRepairs,
+  indexEntityProjection,
+  repairEntityProjection,
   SEARCH_PROJECTION_KIND,
   type SearchProjectionRepairDeps,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import {
   createTestIds,
@@ -284,32 +283,34 @@ test("failed corpus lookup marks citations not_checked, short-circuits further l
 test("a failed lookup is repeated from the repair queue until it is stored", async () => {
   await replaceText("ECLI:EU:C:2022:97", "2026-03-01T10:00:00.000005Z");
   const lookup = { isAvailable: false };
+  const dependencies = {
+    database: projectionDatabase(),
+    syncActivity: async () => undefined,
+    notifyEntityIndexed: () => undefined,
+    prepareCitations: async (
+      ...[jurisdictions, source, token]: Parameters<
+        typeof prepareDocumentCitations
+      >
+    ) =>
+      await prepareDocumentCitations(jurisdictions, source, token, {
+        caseLawDb: asTestRaw<CaseLawPublicReadDb>(
+          async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) => {
+            if (!lookup.isAvailable) {
+              throw new Error("corpus offline");
+            }
+            return await withPublicLawReaderRole(
+              db,
+              async (tx) => await read(asTestRaw(tx)),
+            );
+          },
+        ),
+      }),
+  };
   const deps = asTestRaw<SearchProjectionRepairDeps>({
     db,
     repair: {
-      entity: async (claim: SearchProjectionRepairFence<"entity">) => {
-        await repairSearchDocument(claim, {
-          database: projectionDatabase(),
-          syncActivity: async () => undefined,
-          notifyEntityIndexed: () => undefined,
-          prepareCitations: async (jurisdictions, source, token) =>
-            await prepareDocumentCitations(jurisdictions, source, token, {
-              caseLawDb: asTestRaw<CaseLawPublicReadDb>(
-                async <T>(
-                  read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-                ) => {
-                  if (!lookup.isAvailable) {
-                    throw new Error("corpus offline");
-                  }
-                  return await withPublicLawReaderRole(
-                    db,
-                    async (tx) => await read(asTestRaw(tx)),
-                  );
-                },
-              ),
-            }),
-        });
-      },
+      entity: async (claim: SearchProjectionRepairFence<"entity">) =>
+        await repairEntityProjection(claim, dependencies),
     },
   });
   const flush = async () =>
@@ -327,13 +328,12 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
       .from(searchProjectionRepairQueue)
       .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
 
-  await transactionScopedDb(db)(
-    async (tx) => await enqueueEntitySearchRepairs(tx, [ids.entityA1]),
-  );
-  expect(await flush()).toEqual({ failed: 1, repaired: 0 });
+  await indexEntityProjection(ids.entityA1, dependencies);
   // The text is found meanwhile, and the document still waits for its lookup.
   expect(await readText()).toContain("ECLI:EU:C:2022:97");
   expect(await readCitationsStatus()).toBe("failed");
+  expect(await queued()).toEqual([{ attempts: 0, isDue: true }]);
+  expect(await flush()).toEqual({ failed: 1, repaired: 0 });
   expect(await queued()).toEqual([{ attempts: 1, isDue: false }]);
 
   lookup.isAvailable = true;

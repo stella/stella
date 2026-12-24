@@ -18,12 +18,17 @@ import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scop
 import { errorTag } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
-import { repairSearchDocument } from "@/api/lib/search/index-entity";
+import {
+  type IndexEntityDependencies,
+  repairSearchDocument,
+  upsertSearchDocument,
+} from "@/api/lib/search/index-entity";
 import {
   repairContactSearchDocument,
   repairWorkspaceSearchDocument,
 } from "@/api/lib/search/index-global";
 import { lockCurrentSearchProjectionRepair } from "@/api/lib/search/projection-repair-fence";
+import type { SearchProjectionRepairFence } from "@/api/lib/search/projection-repair-fence";
 
 /**
  * The one path by which an entity, contact, or matter search projection is
@@ -102,12 +107,18 @@ type SearchProjectionRepairClaimOf<Kind extends SearchProjectionKind> = Extract<
 
 type ClaimedRepair = SearchProjectionRepairClaim & { attempts: number };
 
+/**
+ * An `unfinished` repair published what it could, and its source still waits
+ * for the rest: the mark stays and follows the schedule of a failed repair.
+ */
+export type SearchProjectionRepairResult = "repaired" | "unfinished";
+
 export type SearchProjectionRepairDeps = {
   db: SearchProjectionRepairDb;
   repair: {
     [Kind in SearchProjectionKind]: (
       claim: SearchProjectionRepairClaimOf<Kind>,
-    ) => Promise<void>;
+    ) => Promise<SearchProjectionRepairResult>;
   };
 };
 
@@ -202,6 +213,18 @@ const repairContactProjection = async (
 };
 
 /**
+ * A document whose citations could not be looked up is published without
+ * them, and stays queued until the lookup answers.
+ */
+export const repairEntityProjection = async (
+  claim: SearchProjectionRepairFence<"entity">,
+  dependencies: IndexEntityDependencies,
+): Promise<SearchProjectionRepairResult> =>
+  (await repairSearchDocument(claim, dependencies)) === "failed"
+    ? "unfinished"
+    : "repaired";
+
+/**
  * Claims, settlements and every projection rebuild bound to one connection,
  * so no part of a drain or a flush reaches for a connection of its own.
  * Contact and matter projections read contacts, which the owner connection
@@ -212,8 +235,11 @@ export const createSearchProjectionRepairDeps = (
 ): SearchProjectionRepairDeps => ({
   db: database,
   repair: {
-    contact: async (claim) => await repairContactProjection(claim, database),
-    entity: async (claim) => await repairSearchDocument(claim, { database }),
+    contact: async (claim) => {
+      await repairContactProjection(claim, database);
+      return "repaired";
+    },
+    entity: async (claim) => await repairEntityProjection(claim, { database }),
     workspace: async (claim) => {
       const { organizationId } = claim;
       await withOwnerOrganizationScope(
@@ -221,6 +247,7 @@ export const createSearchProjectionRepairDeps = (
         organizationId,
         async (tx) => await repairWorkspaceSearchDocument(claim, tx),
       );
+      return "repaired";
     },
   },
 });
@@ -284,6 +311,26 @@ export const enqueueEntitySearchRepairs = async (
         .where(inArray(entities.id, ids)),
     )
     .onConflictDoUpdate(onRepeatedMark);
+};
+
+/**
+ * Rebuilds one entity's projection now, for a caller that holds no mark. A
+ * citation lookup that failed does not fail the rebuild: the text is
+ * published, and the lookup is repeated from the queue.
+ */
+export const indexEntityProjection = async (
+  entityId: SafeId<"entity">,
+  dependencies: IndexEntityDependencies & {
+    database: NonNullable<IndexEntityDependencies["database"]>;
+  },
+): Promise<void> => {
+  const citations = await upsertSearchDocument(entityId, dependencies);
+  if (citations === "failed") {
+    await withAggregateTransaction(
+      dependencies.database,
+      async (tx) => await enqueueEntitySearchRepairs(tx, [entityId]),
+    );
+  }
 };
 
 export const enqueueContactSearchRepairs = async (
@@ -488,17 +535,14 @@ const repairClaim = async ({
     try: async () => {
       switch (claim.kind) {
         case SEARCH_PROJECTION_KIND.contact:
-          await deps.repair.contact(claim);
-          return;
+          return await deps.repair.contact(claim);
         case SEARCH_PROJECTION_KIND.entity:
-          await deps.repair.entity(claim);
-          return;
+          return await deps.repair.entity(claim);
         case SEARCH_PROJECTION_KIND.workspace:
-          await deps.repair.workspace(claim);
-          return;
+          return await deps.repair.workspace(claim);
         default:
           claim satisfies never;
-          panic("Unknown search projection kind");
+          return panic("Unknown search projection kind");
       }
     },
     catch: (cause) =>
@@ -519,6 +563,13 @@ const repairClaim = async ({
       searchProjectionKind: claim.kind,
       searchProjectionSourceId: claim.sourceId,
     });
+    await settleFailed(deps.db, claim);
+    return;
+  }
+
+  // The part that did not answer reported its own failure.
+  if (attempt.value === "unfinished") {
+    outcome.failed += 1;
     await settleFailed(deps.db, claim);
     return;
   }

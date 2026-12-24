@@ -1,4 +1,4 @@
-import { panic, Result, TaggedError } from "better-result";
+import { panic, Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
@@ -667,30 +667,15 @@ export const upsertSearchDocument = async (
   return citationsOutcome;
 };
 
-class DocumentCitationLookupError extends TaggedError(
-  "DocumentCitationLookupError",
-)<{ message: string }> {}
-
-/**
- * Publishes the document under its queued mark. A citation lookup that failed
- * keeps the mark, although the text is published: the queue then repeats the
- * repair on its own schedule.
- */
+/** Publishes under a queued mark; answers as `upsertSearchDocument` does. */
 export const repairSearchDocument = async (
   fence: SearchProjectionRepairFence<"entity">,
   dependencies: IndexEntityDependencies = {},
-): Promise<void> => {
-  const citations = await upsertSearchDocument(
-    toSafeId<"entity">(fence.sourceId),
-    dependencies,
-    { fence, type: "repair" },
-  );
-  if (citations === "failed") {
-    throw new DocumentCitationLookupError({
-      message: "The document's citations could not be looked up",
-    });
-  }
-};
+): Promise<DocumentCitationStatus | null> =>
+  await upsertSearchDocument(toSafeId<"entity">(fence.sourceId), dependencies, {
+    fence,
+    type: "repair",
+  });
 
 export type IndexEntityDependencies = {
   database?: Pick<typeof rootDb, "query" | "select" | "transaction">;
