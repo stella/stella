@@ -9,6 +9,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { isOpenWorkLeft, registerOpenWork } from "@/hooks/settle-open-work";
 import type { LeaveAnswer, OpenWork } from "@/hooks/settle-open-work";
+import { registerTypedText } from "@/hooks/typed-text";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { transformUnknownError } from "@/lib/errors/client";
 
@@ -91,6 +92,24 @@ const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
 const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
   isAskedBeforeSessionChange(surface) && isOpenWorkLeft();
 
+/** Whether unsaved work of the surface is text the person can copy. */
+const HOLDS_TYPED_TEXT = {
+  "ai-provider-settings": true,
+  "chat-draft": true,
+  "chat-message-edit": true,
+  "contact-notes": true,
+  "contact-person-details": true,
+  "docx-edit-session": true,
+  // Only says that the document is open for editing; its edit session tells of
+  // the edits.
+  "document-docx-editor": false,
+  "file-upload": false,
+  "pdf-page-organizer": false,
+  "playbook-editor": true,
+  "skill-editor": true,
+  "template-studio": true,
+} as const satisfies Record<UnsavedWorkSurface, boolean>;
+
 export const hasUnsavedWork = (): boolean =>
   Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0) ||
   useLateReportersStore.getState().readers.some((isDirtyNow) => isDirtyNow());
@@ -105,6 +124,7 @@ export const holdUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
     asks: "with-the-rest",
     isUnsaved: () => true,
   });
+  const unregisterText = registerTypedText(() => HOLDS_TYPED_TEXT[surface]);
   const listening = new AbortController();
   window.addEventListener(
     "beforeunload",
@@ -117,6 +137,7 @@ export const holdUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
   );
   return () => {
     listening.abort();
+    unregisterText();
     unregisterOpen();
     unregister();
   };
@@ -370,6 +391,12 @@ const useOpenWork = (
     }
   }, [asks, askWhenUnsaved, isUnsaved, save]);
 
+  const holdsTypedText = HOLDS_TYPED_TEXT[options.surface];
+  useExternalSyncEffect(
+    () => (holdsTypedText ? registerTypedText(isUnsaved) : undefined),
+    [holdsTypedText, isUnsaved],
+  );
+
   return blocker;
 };
 
@@ -402,8 +429,8 @@ export const useUnsavedWork = (
 
   const shouldBlock = shouldBlockFor({ isDirtyNow, options, shareSettlement });
   const blocker = useBlocker({
-    shouldBlockFn: (move) =>
-      isLeftWithSession(surface) ? false : shouldBlock(move),
+    shouldBlockFn: async (move) =>
+      isLeftWithSession(surface) ? false : await shouldBlock(move),
     enableBeforeUnload: () =>
       !isLeftWithSession(surface) && (isDirty || isDirtyNow()),
     disabled: guard === "silent-reload" || (!isDirty && !reportsLate),

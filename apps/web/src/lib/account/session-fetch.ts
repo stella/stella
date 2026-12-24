@@ -210,14 +210,11 @@ const pageRefusalOf = (
   { headers }: Response,
   sentAs: "read" | "write",
 ): "read" | "write" | null => {
-  switch (headers.get(SESSION_REFUSED_HEADER)) {
-    case SESSION_REFUSED_FOR_PAGE:
-      return sentAs;
-    case SESSION_REFUSED_FOR_PAGE_READ:
-      return "read";
-    default:
-      return null;
+  const refused = headers.get(SESSION_REFUSED_HEADER);
+  if (refused === SESSION_REFUSED_FOR_PAGE) {
+    return sentAs;
   }
+  return refused === SESSION_REFUSED_FOR_PAGE_READ ? "read" : null;
 };
 
 type SendAsMemberOptions = {

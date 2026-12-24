@@ -17,12 +17,20 @@ type PageWork = {
   readonly done: Promise<undefined>;
 };
 
-const underWay = new Set<PageWork>();
+let underWay: readonly PageWork[] = [];
 
-let failures = 0;
+let unstored = 0;
 
-/** How much ended so far without the result it was started for. */
-export const pageWorkFailures = (): number => failures;
+/** Whether the work holds something of the person's that is not stored yet. A
+ *  file being prepared for their disk can be asked for again. */
+const isStoring = (kind: PageWorkKind): boolean => kind !== "download";
+
+/** How many saves and uploads ended so far without storing anything. */
+export const pageWorkFailures = (): number => unstored;
+
+/** Whether a save or an upload is under way now. */
+export const isPageStoring = (): boolean =>
+  underWay.some(({ kind }) => isStoring(kind));
 
 export type DuringPageWorkOptions<T> = {
   /** Whether what came back is what the work was for; anything by default. */
@@ -37,24 +45,24 @@ export const duringPageWork = async <T>(
 ): Promise<T> => {
   const { promise: done, resolve } = Promise.withResolvers<undefined>();
   const entry = { kind, done };
-  underWay.add(entry);
+  underWay = [...underWay, entry];
   let succeeded = false;
   try {
     const result = await work();
     succeeded = isDone(result);
     return result;
   } finally {
-    if (!succeeded) {
-      failures += 1;
+    if (!succeeded && isStoring(kind)) {
+      unstored += 1;
     }
-    underWay.delete(entry);
+    underWay = underWay.filter((other) => other !== entry);
     resolve(undefined);
   }
 };
 
 /** The kinds of work the page has under way now. */
 export const pageWorkUnderWay = (): ReadonlySet<PageWorkKind> =>
-  new Set([...underWay].map(({ kind }) => kind));
+  new Set(underWay.map(({ kind }) => kind));
 
 /** Resolves once nothing is under way, or when `signal` ends the wait. */
 export const pageWorkSettled = async (signal: AbortSignal): Promise<void> => {
@@ -66,14 +74,12 @@ export const pageWorkSettled = async (signal: AbortSignal): Promise<void> => {
   }
   // What starts meanwhile is waited for too.
   do {
-    // oxlint-disable-next-line no-await-in-loop -- each round waits for what the one before it started
     await Promise.race([
-      Promise.all([...underWay].map(async ({ done }) => await done)),
+      Promise.all(underWay.map(async ({ done }) => await done)),
       stopped,
     ]);
     // A step that follows an answer begins meanwhile, and counts as well.
-    // oxlint-disable-next-line no-await-in-loop -- each round waits for what the one before it started
     await sleep(0);
-  } while (underWay.size > 0 && !signal.aborted);
+  } while (underWay.length > 0 && !signal.aborted);
   signal.removeEventListener("abort", stop);
 };

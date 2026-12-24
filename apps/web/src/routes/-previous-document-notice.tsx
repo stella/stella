@@ -1,7 +1,7 @@
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { selectReadyCatalog, useI18nStore } from "@/i18n/i18n-store";
-import { showNoticeOfPreviousDocument } from "@/lib/next-document-notice";
+import { showNoticeOfPreviousDocument } from "@/lib/account/next-document-notice";
 
 /** Shows what the document before this one left to say, in words it has. */
 export const PreviousDocumentNotice = () => {

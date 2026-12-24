@@ -9,6 +9,9 @@ type Switchable = { setActive: (id: string) => void };
 export const switchThroughClient = (client: { organization: Switchable }) => {
   // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a member of any object is matched by its last name
   client.organization.setActive("next");
+};
+
+export const switchOptionally = (client: { organization?: Switchable }) => {
   // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves optional chaining does not hide the call
   client.organization?.setActive("next");
 };

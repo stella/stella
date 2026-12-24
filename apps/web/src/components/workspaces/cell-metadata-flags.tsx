@@ -568,6 +568,7 @@ export const useCellMetadataFlags = ({
   const flush = useTimedSave({
     save: drain,
     waitMs: 200,
+    storesTypedText: false,
   });
   useLayoutSyncEffect(() => () => flush.flush(), [key, flush]);
 

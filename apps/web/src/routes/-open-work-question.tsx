@@ -6,7 +6,11 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import type { LeaveWaitDialog } from "@/components/leave-wait-dialog";
 import type { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { registerOpenWorkQuestion } from "@/hooks/settle-open-work";
-import type { LeaveWait } from "@/hooks/settle-open-work";
+import type {
+  LeaveQuestion,
+  LeaveRisk,
+  LeaveWait,
+} from "@/hooks/settle-open-work";
 import { useLeaveQuestion } from "@/hooks/use-unsaved-work";
 import { detached } from "@/lib/detached";
 
@@ -64,15 +68,20 @@ const useCommitWait = () => {
  *  is open work. */
 export const OpenWorkQuestion = () => {
   const { ask, blocker } = useLeaveQuestion();
-  const [Dialog, setDialog] = useState<typeof UnsavedWorkDialog | null>(null);
+  const [view, setView] = useState<{
+    Dialog: typeof UnsavedWorkDialog;
+    risk: LeaveRisk;
+  } | null>(null);
   const waitForCommit = useCommitWait();
-  const { view, showWait } = useWaitView();
-  const loadAndAsk = useLatestCallback(async (isUnsaved: () => boolean) => {
-    const loaded = await loadDialog();
-    setDialog(() => loaded.UnsavedWorkDialog);
-    await waitForCommit();
-    return isUnsaved() ? await ask() : "leave";
-  });
+  const { view: waitView, showWait } = useWaitView();
+  const loadAndAsk = useLatestCallback(
+    async ({ risk, isAtRisk }: LeaveQuestion) => {
+      const { UnsavedWorkDialog: Dialog } = await loadDialog();
+      setView({ Dialog, risk });
+      await waitForCommit();
+      return isAtRisk() ? await ask() : "leave";
+    },
+  );
   useExternalSyncEffect(
     () =>
       registerOpenWorkQuestion({
@@ -88,8 +97,8 @@ export const OpenWorkQuestion = () => {
   );
   return (
     <>
-      {Dialog !== null && <Dialog blocker={blocker} />}
-      {view !== null && <view.Dialog wait={view.wait} />}
+      {view !== null && <view.Dialog blocker={blocker} risk={view.risk} />}
+      {waitView !== null && <waitView.Dialog wait={waitView.wait} />}
     </>
   );
 };

@@ -32,8 +32,6 @@ import {
 import { documentBootSessionPlaceholder } from "@/boot/session-read-attributes";
 import { documentBootSessionScript } from "@/boot/session-read-script";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
-import { OpenWorkQuestion } from "@/components/open-work-question";
-import { PreviousDocumentNotice } from "@/components/previous-document-notice";
 import {
   DefaultErrorComponent,
   DefaultNotFoundComponent,
@@ -53,6 +51,8 @@ import {
   useI18nStore,
 } from "@/i18n/i18n-store";
 import { markBooted } from "@/lib/browser-support/boot-watchdog";
+import { OpenWorkQuestion } from "@/routes/-open-work-question";
+import { PreviousDocumentNotice } from "@/routes/-previous-document-notice";
 import "@/fonts.css";
 import { BootChainLinks } from "@/boot/chain-preloads.server";
 import {

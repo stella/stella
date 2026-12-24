@@ -67,10 +67,14 @@ export const showUploadFailureToast = ({
       notifyUserError(refusal, title, { toastId, ...options });
       return;
     }
-    for (const { error } of failures) {
-      if (!isRefusedForPage(error)) {
-        reportUserVisibleError(error, undefined, undefined);
-      }
+    const reported = failures.filter(({ error }) => !isRefusedForPage(error));
+    if (reported.length === 0) {
+      // The page's own notice says what happened; nothing went wrong here.
+      stellaToast.update(toastId, { type: "warning", title, ...options });
+      return;
+    }
+    for (const { error } of reported) {
+      reportUserVisibleError(error, undefined, undefined);
     }
     notifyUserProblem("reported", title, { toastId, ...options });
     return;
