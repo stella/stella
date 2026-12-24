@@ -901,6 +901,7 @@ describe("resolveAuthoritativeSessionForSensitiveAuthPath", () => {
         ...Object.entries(OAUTH_PROVIDER_SESSION_PATHS).flatMap(
           ([path, use]) => (use === "browser-session" ? [path] : []),
         ),
+        "/email-otp/verify-email",
       ]),
     );
   });

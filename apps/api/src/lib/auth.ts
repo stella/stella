@@ -1010,12 +1010,10 @@ export const OAUTH_PROVIDER_SESSION_PATHS = {
   "/oauth2/update-client": "browser-session",
   "/oauth2/update-consent": "browser-session",
   "/oauth2/userinfo": "no-browser-session",
-} as const satisfies Record<string, "browser-session" | "no-browser-session">;
-
-const isOAuthProviderSessionPath = (
-  path: string,
-): path is keyof typeof OAUTH_PROVIDER_SESSION_PATHS =>
-  Object.hasOwn(OAUTH_PROVIDER_SESSION_PATHS, path);
+} as const satisfies Record<
+  `/${".well-known" | "admin/oauth2" | "oauth2"}/${string}`,
+  "browser-session" | "no-browser-session"
+>;
 
 const isTwoFactorSessionPath = (
   path: string,
@@ -1029,15 +1027,16 @@ export const TWO_FACTOR_MANAGE_PATHS: ReadonlySet<string> = new Set(
 );
 
 /**
- * These endpoints can either mint durable OAuth credentials or read or change
- * the account's second factor. They must never authorize from the signed
- * cookie snapshot. Resolve their session from storage instead.
+ * These endpoints mint durable OAuth credentials, read or change the account's
+ * second factor, or renew the signed cookie snapshot. They must never go by
+ * that snapshot. Resolve their session from storage instead.
  */
 export const AUTHORITATIVE_SESSION_PATHS: ReadonlySet<string> = new Set([
   ...Object.keys(TWO_FACTOR_SESSION_PATHS),
   ...Object.entries(OAUTH_PROVIDER_SESSION_PATHS).flatMap(([path, use]) =>
     use === "browser-session" ? [path] : [],
   ),
+  "/email-otp/verify-email",
 ]);
 const SIX_DIGIT_OTP_PATTERN = /^\d{6}$/u;
 
@@ -1114,6 +1113,18 @@ const removeSessionCookies = (ctx: SensitiveAuthPathContext): void => {
   }
   headers.set("cookie", remainingCookies.join("; "));
 };
+
+/**
+ * Better Auth rejects a request from a `before` hook by the APIError it
+ * throws.
+ */
+const valueOrThrow = <T>(result: Result<T, APIError>): T => {
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  return result.value;
+};
+
 /**
  * Establish database-backed session state before a sensitive plugin endpoint
  * runs. Better Auth's endpoint middleware reuses a resolved session from this
@@ -1142,15 +1153,12 @@ export const resolveAuthoritativeSessionForSensitiveAuthPath = async <
   if (path === undefined || !AUTHORITATIVE_SESSION_PATHS.has(path)) {
     return Result.ok(undefined);
   }
-  if (isOAuthProviderSessionPath(path)) {
+  if (!isTwoFactorSessionPath(path)) {
     // HTTP requests and server-side `auth.api.*` calls alike: whenever the
     // call carries cookies, the endpoint could read the cookie snapshot, so
     // resolve the session from storage. A call without cookies has no
     // snapshot to fall back to.
-    if (
-      OAUTH_PROVIDER_SESSION_PATHS[path] === "browser-session" &&
-      (ctx.headers?.get("cookie") ?? "") !== ""
-    ) {
+    if ((ctx.headers?.get("cookie") ?? "") !== "") {
       const session = await resolveSession({ ...ctx, path });
       if (!session) {
         // OAuth authorization queries are signed and survive the login
@@ -1165,9 +1173,6 @@ export const resolveAuthoritativeSessionForSensitiveAuthPath = async <
     panic("Authoritative-session hook ran outside HTTP dispatch");
   }
   const session = await resolveSession({ ...ctx, path });
-  if (!isTwoFactorSessionPath(path)) {
-    return Result.ok(undefined);
-  }
   const storageSession: StorageSessionHookResult = {
     context: { query: { ...ctx.query, disableCookieCache: true } },
   };
@@ -3567,12 +3572,7 @@ export const createAuth = (
           return undefined;
         }
         // First, so a refused request has reached nothing else.
-        const admitted = await requireStoredSession({ ctx, hasLiveSession });
-        // Better Auth rejects a request from a `before` hook by the APIError
-        // it throws.
-        if (Result.isError(admitted)) {
-          throw admitted.error;
-        }
+        valueOrThrow(await requireStoredSession({ ctx, hasLiveSession }));
         if (demoConfig.email) {
           const body: unknown = ctx.body;
           const email = isRecord(body) ? body["email"] : undefined;
@@ -3624,14 +3624,13 @@ export const createAuth = (
         await assertSelfhostEmailOtpAllowed(ctx.path);
         if (ctx.path === "/unlink-account") {
           const session = await getAuthoritativeSessionFromCtx(ctx);
-          const result = await unlinkAccountWithConfirmation({
-            session,
-            body: ctx.body,
-            request: ctx.request,
-          });
-          if (Result.isError(result)) {
-            throw result.error;
-          }
+          valueOrThrow(
+            await unlinkAccountWithConfirmation({
+              session,
+              body: ctx.body,
+              request: ctx.request,
+            }),
+          );
           if (session) {
             dispatchAccountSecurityAlert({
               email: session.user.email,
@@ -3660,17 +3659,15 @@ export const createAuth = (
           return loopbackRegistration;
         }
 
-        const authoritative =
+        const authoritative = valueOrThrow(
           await resolveAuthoritativeSessionForSensitiveAuthPath({
             ctx,
             resolveSession: async ({ path, request }) =>
               await getAuthoritativeSessionFromCtx({ ...ctx, path, request }),
-          });
-        if (Result.isError(authoritative)) {
-          throw authoritative.error;
-        }
-        if (authoritative.value) {
-          return authoritative.value;
+          }),
+        );
+        if (authoritative) {
+          return authoritative;
         }
 
         if (!shouldHandleSelfhostBootstrapPath(ctx.path)) {

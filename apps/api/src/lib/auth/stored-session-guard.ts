@@ -47,6 +47,7 @@ export const SESSION_FREE_AUTH_ENDPOINTS = [
   // For people who cannot sign in; they go by an emailed code or link.
   "/email-otp/request-password-reset",
   "/email-otp/reset-password",
+  "/email-otp/verify-email",
   "/forget-password/email-otp",
   "/request-password-reset",
   "/reset-password",
@@ -93,15 +94,31 @@ export type SessionLookup = {
   userId: SafeId<"user">;
 };
 
+type AuthEndpointContext = Parameters<typeof getSessionFromCtx>[0];
+
+/**
+ * The library answers a failed read with no session. Reading the row of the
+ * browser's credential again rejects while the store cannot be read.
+ */
+const rejectUnreadableSession = async (ctx: AuthEndpointContext) => {
+  const token = await ctx.getSignedCookie(
+    ctx.context.authCookies.sessionToken.name,
+    ctx.context.secret,
+  );
+  if (typeof token === "string") {
+    await ctx.context.internalAdapter.findSession(token);
+  }
+};
+
 type RequireStoredSessionOptions = {
-  ctx: Parameters<typeof getSessionFromCtx>[0];
+  ctx: AuthEndpointContext;
   /** Whether the stored session still holds; a failed read rejects. */
   hasLiveSession: (lookup: SessionLookup) => Promise<boolean>;
 };
 
 /**
  * Admits a request to an auth endpoint by the stored session behind it. The
- * browser presents a signed snapshot, which outlives the session it names.
+ * browser presents a signed snapshot; the stored session decides.
  */
 export const requireStoredSession = async ({
   ctx,
@@ -115,12 +132,13 @@ export const requireStoredSession = async ({
   if (current === null && ctx.request === undefined) {
     return Result.ok();
   }
-  if (
-    current !== null &&
-    (await hasLiveSession({
+  if (current === null) {
+    await rejectUnreadableSession(ctx);
+  } else if (
+    await hasLiveSession({
       sessionId: current.session.id,
       userId: brandPersistedUserId(current.user.id),
-    }))
+    })
   ) {
     return Result.ok();
   }

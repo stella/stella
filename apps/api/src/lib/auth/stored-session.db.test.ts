@@ -2,12 +2,19 @@ import { symmetricEncrypt } from "better-auth/crypto";
 import { panic } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
 import { createTestState } from "@stll/test-state";
 
-import { account, invitation, session, twoFactor } from "@/api/db/auth-schema";
+import {
+  account,
+  invitation,
+  oauthClient,
+  session,
+  twoFactor,
+} from "@/api/db/auth-schema";
 import {
   featureEnrolments,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
@@ -16,7 +23,11 @@ import {
 import { env } from "@/api/env";
 import { authCapabilitiesRoute } from "@/api/handlers/auth/routes";
 import { routes } from "@/api/http/route";
-import { getAuth, resolveMemberAuthorization } from "@/api/lib/auth";
+import {
+  createAuth,
+  getAuth,
+  resolveMemberAuthorization,
+} from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 import type {
@@ -31,6 +42,7 @@ import {
   createConfirmationOtp,
   TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE,
 } from "@/api/lib/confirmation-otp";
+import { readDevOtp } from "@/api/lib/dev-otp-store";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
@@ -44,8 +56,15 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
-import { servedAuthEndpoints } from "@/api/tests/helpers/mounted-auth-endpoints";
+import {
+  authPathsWithoutSessionStep,
+  servedAuthEndpoints,
+} from "@/api/tests/helpers/mounted-auth-endpoints";
 import type { MountedAuthEndpoint } from "@/api/tests/helpers/mounted-auth-endpoints";
+import {
+  authorizeOAuthClient,
+  registerOAuthClient,
+} from "@/api/tests/helpers/oauth-grant";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import {
   addMember,
@@ -161,14 +180,19 @@ const authRequest = async (
   { path, method }: MountedAuthEndpoint,
   cookie: string,
   {
+    auth = getAuth(),
     body = {},
     query = {},
-  }: { body?: object; query?: Record<string, string> } = {},
+  }: {
+    auth?: Pick<ReturnType<typeof createAuth>, "handler">;
+    body?: object;
+    query?: Record<string, string>;
+  } = {},
 ) => {
   const url = new URL(getAuthEndpointUrl(path.slice(1)));
   url.search = new URLSearchParams(query).toString();
   return await sendAuthRequest(
-    getAuth(),
+    auth,
     new Request(url.href, {
       method,
       headers: {
@@ -210,8 +234,24 @@ const SESSION_FREE_PATHS: ReadonlySet<string> = new Set(
 const sessionEndpoints = () =>
   servedAuthEndpoints().filter(({ path }) => !SESSION_FREE_PATHS.has(path));
 
-const sessionFreeEndpoints = () =>
-  servedAuthEndpoints().filter(({ path }) => SESSION_FREE_PATHS.has(path));
+/** The endpoints that read the session in their own handler. */
+const READS_SESSION_IN_HANDLER = [
+  "/account-info",
+  "/delete-user/callback",
+  "/get-access-token",
+  "/organization/delete",
+  "/organization/get-invitation",
+  "/organization/list-user-invitations",
+  "/organization/update",
+  "/refresh-token",
+  "/sign-in-methods/send-otp",
+];
+
+/** The auth server of a deployment that signs in by password as well. */
+const passwordAuth = () => {
+  testState.setConfig("SELFHOST_LOCAL_PASSWORD_AUTH", true);
+  return createAuth();
+};
 
 const REVOKE_SESSION = { path: "/revoke-session-by-id", method: "POST" };
 
@@ -284,7 +324,89 @@ const everySessionEndpointRefuses = () =>
     ]),
   );
 
+type AskWith = (cookie: string) => Promise<unknown>;
+
+const registrationSchema = v.object({ client_id: v.string() });
+
+const enterCode =
+  (path: string) => async (): Promise<AskWith> => async (cookie) =>
+    await answersOf([{ path, method: "POST" }], cookie, {
+      body: { code: "000000" },
+    });
+
+/**
+ * The session-free endpoints that read the session where there is one, each
+ * asked with an input that gets that far.
+ */
+const READS_SESSION_IF_ANY: Record<
+  string,
+  (device: HumanBrowser) => Promise<AskWith>
+> = {
+  "/two-factor/verify-backup-code": enterCode("/two-factor/verify-backup-code"),
+  "/two-factor/verify-otp": enterCode("/two-factor/verify-otp"),
+  "/two-factor/verify-totp": enterCode("/two-factor/verify-totp"),
+  "/oauth2/authorize": async () => {
+    const client = await registerOAuthClient();
+    return async (cookie) =>
+      (await authorizeOAuthClient({ cookieHeader: () => cookie }, client))
+        .redirect.pathname;
+  },
+  "/oauth2/register": async () => async (cookie) => {
+    const response = await authRequest(
+      { path: "/oauth2/register", method: "POST" },
+      cookie,
+      {
+        body: {
+          client_name: "Example app",
+          redirect_uris: ["https://app.example.test/callback"],
+          token_endpoint_auth_method: "none",
+        },
+      },
+    );
+    const { client_id: clientId } = v.parse(
+      registrationSchema,
+      await response.json(),
+    );
+    const [registered] = await testDb
+      .select({
+        userId: oauthClient.userId,
+        referenceId: oauthClient.referenceId,
+      })
+      .from(oauthClient)
+      .where(eq(oauthClient.clientId, clientId));
+    return { status: response.status, registered };
+  },
+  "/email-otp/verify-email": async ({ email }) => {
+    const auth = passwordAuth();
+    return async (cookie) => {
+      await auth.api.sendVerificationOTP({
+        body: { email, type: "email-verification" },
+      });
+      const response = await authRequest(
+        { path: "/email-otp/verify-email", method: "POST" },
+        cookie,
+        { auth, body: { email, otp: readDevOtp(email) } },
+      );
+      return {
+        status: response.status,
+        renewed: response.headers
+          .getSetCookie()
+          .filter((setCookie) => !/;\s*max-age=0\b/iu.test(setCookie))
+          .map((setCookie) => setCookie.split("=").at(0)),
+      };
+    };
+  },
+};
+
 describe("auth endpoints read the stored session", () => {
+  test("an endpoint answers without a session exactly when it needs none", () => {
+    expect(
+      authPathsWithoutSessionStep(passwordAuth())
+        .filter((path) => !SESSION_FREE_PATHS.has(path))
+        .toSorted(),
+    ).toEqual(READS_SESSION_IN_HANDLER);
+  });
+
   test("every endpoint that needs one refuses a session signed out elsewhere, and nothing is written", async () => {
     expect(sessionEndpoints().length).toBeGreaterThan(50);
     const team = await createTeam();
@@ -330,17 +452,33 @@ describe("auth endpoints read the stored session", () => {
   });
 
   test("the others answer an ended session as they answer no session", async () => {
-    const endpoints = sessionFreeEndpoints().filter(
-      ({ method, path }) => !READS_SNAPSHOT.has(`${method} ${path}`),
-    );
-    expect(endpoints.length).toBeGreaterThan(20);
     const team = await createTeam();
     const cookie = team.device.cookieHeader();
     await signOutFromOtherDevice(team);
-    expect(await answersOf(endpoints, cookie, {})).toEqual(
-      await answersOf(endpoints, "", {}),
+    const auth = passwordAuth();
+    const endpoints = servedAuthEndpoints(auth).filter(
+      ({ method, path }) =>
+        SESSION_FREE_PATHS.has(path) &&
+        !READS_SNAPSHOT.has(`${method} ${path}`),
+    );
+    expect(endpoints.length).toBeGreaterThan(20);
+    expect(await answersOf(endpoints, cookie, { auth })).toEqual(
+      await answersOf(endpoints, "", { auth }),
     );
   });
+
+  test.each(Object.entries(READS_SESSION_IF_ANY))(
+    "%s takes an ended session for none, and a stored one for what it is",
+    async (_path, prepare) => {
+      const team = await createTeam();
+      const ended = team.device.cookieHeader();
+      const ask = await prepare(team.device);
+      await signOutFromOtherDevice(team);
+      const signedOut = await ask("");
+      expect(await ask(ended)).toEqual(signedOut);
+      expect(await ask(team.otherDevice.cookieHeader())).not.toEqual(signedOut);
+    },
+  );
 
   test("a browser whose session ended signs out and in again", async () => {
     const team = await createTeam();
@@ -802,4 +940,39 @@ describe("a request that names a replaced session", () => {
       ).toBe(false);
     }
   });
+});
+
+/** The three places that read the stored session, by the routes behind each. */
+const READERS_OF_THE_STORED_SESSION = {
+  "an auth endpoint": ["endpoint"],
+  "a route that reads no member": ["account", "organizationProviders"],
+  "a member lookup": ["member", "matter", "gated"],
+} as const satisfies Record<string, readonly (typeof ROUTES)[number][]>;
+
+describe("a stored session that cannot be read", () => {
+  test.each(Object.entries(READERS_OF_THE_STORED_SESSION))(
+    "is a failure, not a refusal: %s",
+    async (_reader, readers) => {
+      const team = await createTeam();
+      const cookie = team.device.cookieHeader();
+      const workspaceId = await createMatter(team.organization.id);
+      const answers: unknown[] = [];
+      await testDb.execute(sql`alter table "session" rename to "session_away"`);
+      try {
+        for (const sent of [cookie, withoutSnapshot(cookie)]) {
+          const answered = await everyRouteFor(sent, workspaceId);
+          answers.push(readers.map((route) => [route, answered[route]]));
+        }
+      } finally {
+        await testDb.execute(
+          sql`alter table "session_away" rename to "session"`,
+        );
+      }
+      const failed = readers.map((route) => [
+        route,
+        { status: 500, refused: false },
+      ]);
+      expect(answers).toEqual([failed, failed]);
+    },
+  );
 });
