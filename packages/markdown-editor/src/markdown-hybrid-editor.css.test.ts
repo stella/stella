@@ -48,6 +48,16 @@ describe("markdown hybrid editor diff styles", () => {
   });
 });
 
+test("baseline text never covers the lines around it", () => {
+  const baselineRule =
+    /\.md-theme-stella :is\(\.md-diff-removed, \.md-diff-original\) \{(?<body>[^{}]*)\}/u.exec(
+      stylesheet,
+    );
+  expect(baselineRule?.groups?.["body"]).toContain(
+    "--md-block-active-background: transparent;",
+  );
+});
+
 test("the engine's own content padding holds unless a host sets the inset", () => {
   const paddedContent = [
     ...stylesheet.matchAll(/^(?<selector>[^{}\n]+)\{(?<body>[^{}]*)\}/gmu),

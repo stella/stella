@@ -151,8 +151,12 @@
 }
 
 /* Baseline text shown beside the document: a whole removed block, or the old
-   side of a changed block (its deleted words carry a del rect). */
+   side of a changed block (its deleted words carry a del rect). The engine
+   renders it as the active block, whose background spreads over the line above;
+   nobody edits this text, so it takes none. */
 .md-theme-stella :is(.md-diff-removed, .md-diff-original) {
+  --md-block-active-background: transparent;
+
   color: color-mix(in oklch, var(--destructive) 35%, var(--muted-foreground));
 }
 
