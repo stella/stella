@@ -5319,6 +5319,7 @@ export const lockChatThreadSettings = async (tx: Transaction, predicate: SQL) =>
     await tx
       .select({
         id: chatThreads.id,
+        userId: chatThreads.userId,
         titleSource: chatThreads.titleSource,
         webSearchEnabled: chatThreads.webSearchEnabled,
         chatModel: chatThreads.chatModel,

@@ -2,13 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import type { TimeEntrySuggestionEvidence } from "@stll/api-contract/time-entry-types";
 
-import {
-  composeSuggestionNarrative,
-  suggestionEvidenceLabels,
-} from "@/components/billing/time-suggestion-copy.logic";
+import { composeSuggestionNarrative } from "@/components/billing/time-suggestion-copy.logic";
 
 const labels = {
-  chatEvidence: (count: number, title: string) => `${count} in ${title}`,
   unnamedRecord: "Matter record",
 };
 
@@ -54,16 +50,5 @@ describe("composeSuggestionNarrative", () => {
 
   test("yields an empty narrative for empty evidence", () => {
     expect(composeSuggestionNarrative([], labels)).toBe("");
-  });
-});
-
-describe("suggestionEvidenceLabels", () => {
-  test("keeps one label per evidence item in day order", () => {
-    expect(suggestionEvidenceLabels(evidence, labels)).toEqual([
-      "2 in  Lease negotiation ",
-      "Lease v2",
-      "1 in Lease negotiation",
-      "Matter record",
-    ]);
   });
 });

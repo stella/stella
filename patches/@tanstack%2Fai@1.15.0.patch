@@ -2,6 +2,7 @@ Approval interrupts update the actual tool owner without rebuilding unrelated me
 Canonical TOOL_CALL_END input updates completed calls without resetting their state.
 Snapshot sibling results do not enrich terminal calls with absent output.
 Snapshots replace transient delta buffers before the next chunk.
+A tool result ends the text before it: words after it are a part of their own.
 Client requests and approvals share a batch. Server input pauses before later approvals.
 Sequential calls wait behind the first pending approval; plain client requests proceed.
 RUN_ERROR raw evidence retains HTTP status and AWS exception identity.
@@ -150,7 +151,28 @@ index fd5fdd7..9ebf742 100644
  		}
  	}
  	/**
-@@ -1697,7 +1693,7 @@
+@@ -1580,6 +1576,8 @@
+ 	handleToolCallResultEvent(chunk) {
+ 		const messageId = this.toolCallToMessage.get(chunk.toolCallId) ?? this.messages.find((m) => m.parts.some((p) => p.type === "tool-call" && p.id === chunk.toolCallId))?.id;
+ 		if (!messageId) return;
++		const textState = this.messageStates.get(messageId);
++		if (textState && textState.currentSegmentText !== textState.lastEmittedText) this.emitTextUpdateForMessage(messageId);
+ 		const extra = chunk;
+ 		const rawToolResultOutcome = tanstackMetadata(chunk)?.toolResultOutcome;
+ 		const toolResultOutcome = isToolResultOutcome(rawToolResultOutcome) ? rawToolResultOutcome : void 0;
+@@ -1588,6 +1586,11 @@
+ 		this.messages = updateToolCallWithOutput(this.messages, chunk.toolCallId, output, isOutputError ? "error" : void 0, void 0, appMetadata(chunk.metadata));
+ 		const resultState = isOutputError ? "error" : "complete";
+ 		this.messages = updateToolResultPart(this.messages, messageId, chunk.toolCallId, isContentPartArray(output) ? output : aguiContentToContentParts(chunk.content), resultState, resultState === "error" ? toolResultErrorText(output) : void 0, toolResultOutcome, chunk.metadata ?? {});
++		// Text after an appended result is a part of its own; a result updated in place leaves the last text open.
++		if (textState && this.messages.find((m) => m.id === messageId)?.parts.at(-1)?.type !== "text") {
++			textState.currentSegmentText = "";
++			textState.lastEmittedText = "";
++		}
+ 		this.emitMessagesChange();
+ 	}
+ 	/**
+@@ -1697,7 +1700,7 @@
  					});
  					continue;
  				}
@@ -159,7 +181,7 @@ index fd5fdd7..9ebf742 100644
  				if (resolvedMessageId) {
  					this.messages = updateToolCallApproval(this.messages, resolvedMessageId, toolCallId, interrupt.id);
  					this.emitMessagesChange();
-@@ -1738,7 +1734,8 @@
+@@ -1738,7 +1741,8 @@
  		const currentIds = runId !== void 0 ? this.callMessageIds.get(runId) ?? this.unassignedCallMessageIds : this.unassignedCallMessageIds;
  		if (runId) this.activeRuns.delete(runId);
  		else this.activeRuns.clear();

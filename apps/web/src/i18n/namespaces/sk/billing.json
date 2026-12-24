@@ -588,7 +588,6 @@
       "actionCount": "{count, plural, one {# akcia} few {# akcie} other {# akcií} many {# akcie}}",
       "activeVsLogged": "Aktivita {active} · Vykázané {logged}",
       "alreadyCovered": "Už pokryté zaznamenaným časom",
-      "chatEvidence": "{count, plural, one {# správa} few {# správy} other {# správ} many {# správy}} v konverzácii „{title}“",
       "engagedTime": "{duration} skutočnej aktivity",
       "keyboardHint": "Enter prijme, E upraví pred prijatím, Delete zamietne",
       "privacyNote": "Vidíte ich len vy. Nič sa nezaznamená, kým návrh neprijmete.",

@@ -327,6 +327,10 @@ describe("a regeneration of the latest user turn", () => {
       recordAuditEvent: async () => await Promise.resolve(),
       safeDb,
       threadId,
+      threadSettings: {
+        matters: { type: "created" },
+        runTarget: { requested: undefined, resumed: false },
+      },
       turnAcceptance: createChatTurnAcceptance({
         source: { type: "member" },
         organizationId: ids.orgA,

@@ -660,9 +660,9 @@ export const reservePlannedChatTurnOnTx = async ({
   pings: ChatRunPings;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<ChatTurnRefusal | "reserved"> => {
+}): Promise<ChatTurnRefusal | "reserved" | "thread-gone"> => {
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-    return "turn-running";
+    return "thread-gone";
   }
   // Compared before `canAcceptChatTurnOnTx` ends an expired turn: that writes
   // the message the expired turn resumed, a change this transaction makes.
