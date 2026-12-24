@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { ChatMessageAcceptedEdit } from "@stll/api-contract/chat-message-revisions";
 
@@ -8,13 +8,12 @@ import {
   chatMessageRevisions,
   chatMessages,
   chatThreads,
-  chatTurns,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { isChatPart } from "@/api/handlers/chat/chat-message-parts";
 import { hasChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
 import type { ChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
-import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/handlers/chat/chat-turn-state";
+import { hasActiveTurnOnTx } from "@/api/handlers/chat/messages/revisions/has-active-turn";
 import { normalizeRevisionContent } from "@/api/handlers/chat/messages/revisions/normalize-revision-content";
 import { hasUnsettledRevisionContent } from "@/api/handlers/chat/messages/revisions/revision-settlement";
 import { isRevisionEditSpanValid } from "@/api/handlers/chat/messages/revisions/revision-span";
@@ -166,18 +165,7 @@ export const writeChatMessageRevisionOnTx = async ({
   if (standing !== "editable") {
     return { type: standing } as const;
   }
-  const active = (
-    await tx
-      .select({ id: chatTurns.id })
-      .from(chatTurns)
-      .where(
-        and(
-          eq(chatTurns.threadId, threadId),
-          inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
-        ),
-      )
-      .limit(1)
-  ).at(0);
+  const active = await hasActiveTurnOnTx({ threadId, tx });
   const { normalized, content: original } = normalizeRevisionContent(
     message.content,
   );
