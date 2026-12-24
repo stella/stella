@@ -777,6 +777,19 @@ export const installPgliteAiMemoryActiveUserGuard = async (
   });
 };
 
+export const installPgliteWakeMemoryExtractionOnCloudReturn = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  await installPgliteMigration({
+    db,
+    migrationPath: nodePath.join(
+      DRIZZLE_DIR,
+      "20261224233424_wake_memory_extraction_on_cloud_return",
+      "migration.sql",
+    ),
+  });
+};
+
 const TREE_PARENT_CYCLE_GUARD_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261004003000_tree_parent_cycle_guard",

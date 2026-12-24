@@ -626,46 +626,146 @@ describe("memory extraction for a compaction's owner", () => {
     expect(transcriptSpy).not.toHaveBeenCalled();
     expect(await readSuggestions()).toEqual([]);
 
-    const readScheduled = async () =>
+    const readScheduled = async (organizationId: SafeId<"organization">) =>
       (
         await testDb
           .select({
             scheduledAt: organizationSettings.memoryExtractionScheduledAt,
           })
           .from(organizationSettings)
-          .where(eq(organizationSettings.organizationId, ids.orgA))
+          .where(eq(organizationSettings.organizationId, organizationId))
           .limit(1)
       ).at(0)?.scheduledAt ?? null;
     // Queue settled to null so the computer-only org is not claimed again.
-    expect(await readScheduled()).toBeNull();
+    expect(await readScheduled(ids.orgA)).toBeNull();
 
     await runExtractor();
     expect(generateSpy).not.toHaveBeenCalled();
     expect(transcriptSpy).not.toHaveBeenCalled();
-    expect(await readScheduled()).toBeNull();
+    expect(await readScheduled(ids.orgA)).toBeNull();
 
-    // Moving userThreadId back to the cloud and waking the org extracts it once,
-    // while matterThreadId (still on the computer) stays untouched.
+    // Moving userThreadId back to the cloud wakes the org via the trigger
+    // without touching scheduled_at manually; matterThreadId stays untouched.
     await testDb
       .update(chatThreads)
       .set({ chatLocalRunTarget: null })
       .where(eq(chatThreads.id, userThreadId));
-    await testDb
-      .update(organizationSettings)
-      .set({
-        memoryExtractionScheduledAt: new Date(Date.UTC(2026, 0, 1)),
-      })
-      .where(eq(organizationSettings.organizationId, ids.orgA));
+    expect(await readScheduled(ids.orgA)).not.toBeNull();
 
     await runExtractor();
     expect(generateSpy).toHaveBeenCalledTimes(1);
     expect((await readSuggestions()).map(({ content }) => content)).toEqual([
       PREFERENCE,
     ]);
-    expect(await readScheduled()).toBeNull();
+    expect(await readScheduled(ids.orgA)).toBeNull();
 
     // A follow-up pass extracts nothing more.
     await runExtractor();
     expect(generateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("cloud-return trigger ignores threads without pending summaries, approval-only changes, and other organizations", async () => {
+    const computerTarget: ChatLocalRunTarget = {
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    };
+    const readScheduled = async (organizationId: SafeId<"organization">) =>
+      (
+        await testDb
+          .select({
+            scheduledAt: organizationSettings.memoryExtractionScheduledAt,
+          })
+          .from(organizationSettings)
+          .where(eq(organizationSettings.organizationId, organizationId))
+          .limit(1)
+      ).at(0)?.scheduledAt ?? null;
+
+    // Move existing summarized threads to computer and drain orgA's queue.
+    await testDb
+      .update(chatThreads)
+      .set({ chatLocalRunTarget: computerTarget })
+      .where(inArray(chatThreads.id, [userThreadId, matterThreadId]));
+    await runExtractor();
+    expect(await readScheduled(ids.orgA)).toBeNull();
+
+    // Enable memory extraction on orgB with a clear queue so we can verify
+    // orgA's wake never touches orgB.
+    const originalOrgBSettings = (
+      await testDb
+        .select()
+        .from(organizationSettings)
+        .where(eq(organizationSettings.organizationId, ids.orgB))
+        .limit(1)
+    ).at(0);
+    if (!originalOrgBSettings) {
+      panic("orgB settings missing from fixture");
+    }
+    const emptyThreadId = createSafeId<"chatThread">();
+    try {
+      await testDb
+        .update(organizationSettings)
+        .set({
+          memoryExtractionEnabled: true,
+          memoryExtractionEnabledAt: new Date(Date.UTC(2026, 0, 1)),
+          memoryExtractionScheduledAt: null,
+        })
+        .where(eq(organizationSettings.organizationId, ids.orgB));
+
+      // 1. A chat without a pending summary returning to cloud does not wake.
+      await testDb.insert(chatThreads).values({
+        id: emptyThreadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        workspaceId: null,
+        dataWorkspaceIds: [],
+        contextMatterIds: [],
+        title: "No compaction yet",
+        chatLocalRunTarget: computerTarget,
+      });
+      await testDb
+        .update(chatThreads)
+        .set({ chatLocalRunTarget: null })
+        .where(eq(chatThreads.id, emptyThreadId));
+      expect(await readScheduled(ids.orgA)).toBeNull();
+
+      // 2. Changing approvals only (both on computer target and cloud approvals)
+      // does not wake the queue.
+      await testDb
+        .update(chatThreads)
+        .set({
+          chatLocalRunTarget: { ...computerTarget, approvals: "auto" },
+        })
+        .where(eq(chatThreads.id, userThreadId));
+      expect(await readScheduled(ids.orgA)).toBeNull();
+
+      await testDb
+        .update(chatThreads)
+        .set({ chatCloudApprovals: "auto" })
+        .where(eq(chatThreads.id, userThreadId));
+      expect(await readScheduled(ids.orgA)).toBeNull();
+
+      // 3. Returning userThreadId to cloud wakes orgA and leaves orgB untouched.
+      await testDb
+        .update(chatThreads)
+        .set({ chatLocalRunTarget: null })
+        .where(eq(chatThreads.id, userThreadId));
+      expect(await readScheduled(ids.orgA)).not.toBeNull();
+      expect(await readScheduled(ids.orgB)).toBeNull();
+    } finally {
+      await testDb.delete(chatThreads).where(eq(chatThreads.id, emptyThreadId));
+      await testDb
+        .update(organizationSettings)
+        .set({
+          memoryExtractionEnabled: originalOrgBSettings.memoryExtractionEnabled,
+          memoryExtractionEnabledAt:
+            originalOrgBSettings.memoryExtractionEnabledAt,
+          memoryExtractionScheduledAt:
+            originalOrgBSettings.memoryExtractionScheduledAt,
+        })
+        .where(eq(organizationSettings.organizationId, ids.orgB));
+    }
   });
 });

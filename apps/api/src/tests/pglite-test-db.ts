@@ -130,6 +130,7 @@ import {
   installPgliteTimeEntryTimerSignals,
   installPgliteTreeParentGuards,
   installPgliteUserFileOrganizationKeyGuard,
+  installPgliteWakeMemoryExtractionOnCloudReturn,
   installPgliteWorkspaceAccessObjects,
   installPgliteWorkspaceContactCapacity,
   readPglitePublicSanctionsGrants,
@@ -1142,6 +1143,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteUserFileOrganizationKeyGuard(db);
   await installPgliteConflictCheckRoutines(db);
   await installPgliteAiMemoryActiveUserGuard(db);
+  await installPgliteWakeMemoryExtractionOnCloudReturn(db);
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
   await installPgliteCorpusProjectionWorkGuard(db);
