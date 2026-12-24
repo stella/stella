@@ -3,13 +3,15 @@
 // commit; what the flush leaves behind, the scheduled repair brings up to date.
 
 import { panic, Result } from "better-result";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { eq, inArray, notInArray } from "drizzle-orm";
 
 import type { rootDb, Transaction } from "@/api/db/root";
 import { abortTransaction, safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  documentCounters,
+  documentReferenceCounters,
   entities,
   entityVersions,
   searchProjectionRepairQueue,
@@ -61,18 +63,34 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let db: typeof rootDb;
 let safeDb: SafeDb;
+let fixtureEntities: SafeId<"entity">[];
 
-// A database per test: the repair reads every owed row, also another test's.
-// timeout: the first test initializes the PGlite schema
-beforeEach(async () => {
+// timeout: the fixture initializes the PGlite schema
+beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   db = executeRowsDatabase(testDb);
   safeDb = executeRowsSafeDb(
     createSafeDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
   );
+  fixtureEntities = (
+    await testDb.select({ id: entities.id }).from(entities)
+  ).map(({ id }) => id);
 }, 120_000);
 
-afterEach(releaseRlsFixture);
+// The repair reads every owed row, also one that another test left.
+afterEach(async () => {
+  await testDb.delete(entities).where(notInArray(entities.id, fixtureEntities));
+  await testDb
+    .delete(workspaceSearchDocuments)
+    .where(inArray(workspaceSearchDocuments.workspaceId, [ids.wsA1, ids.wsA2]));
+  // The fixture numbers no documents in the second matter.
+  for (const counters of [documentCounters, documentReferenceCounters]) {
+    await testDb.delete(counters).where(eq(counters.workspaceId, ids.wsA2));
+  }
+  await testDb.delete(searchProjectionRepairQueue);
+});
+
+afterAll(releaseRlsFixture);
 
 const recordAuditEvent: AuditRecorder = async () => undefined;
 

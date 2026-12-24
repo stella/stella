@@ -4,9 +4,18 @@
 // behind, the scheduled repair brings up to date.
 
 import { panic, Result } from "better-result";
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import type { Mock } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
 import {
@@ -94,28 +103,40 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let db: typeof rootDb;
 let safeDb: SafeDb;
+let fixtureChats: SafeId<"chatThread">[];
 let flush: Mock<typeof flushModule.flushChatThreadSearchRepairs>;
 
 /** The process ends before the search documents are refreshed. */
 const flushNothing = async () => ({ failed: 0, repaired: 0 });
 
-// A database per test: the repair reads every owed row, also another test's.
-// timeout: the first test initializes the PGlite schema
-beforeEach(async () => {
+// timeout: the fixture initializes the PGlite schema
+beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   db = executeRowsDatabase(testDb);
   safeDb = executeRowsSafeDb(
     createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
+  fixtureChats = (
+    await testDb.select({ id: chatThreads.id }).from(chatThreads)
+  ).map(({ id }) => id);
+}, 120_000);
+
+beforeEach(() => {
   flush = spyOn(flushModule, "flushChatThreadSearchRepairs").mockImplementation(
     flushNothing,
   );
-}, 120_000);
+});
 
+// The repair reads every owed row, also one that another test left.
 afterEach(async () => {
   mock.restore();
-  await releaseRlsFixture();
+  await testDb
+    .delete(chatThreads)
+    .where(notInArray(chatThreads.id, fixtureChats));
+  await testDb.delete(searchProjectionRepairQueue);
 });
+
+afterAll(releaseRlsFixture);
 
 const recordAuditEvent: AuditRecorder = async () => undefined;
 
