@@ -22,6 +22,7 @@ import { resolveCaching } from "@/api/lib/ai-config";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
 import { refusalBeforeStart } from "@/api/lib/ai-execution/action-place";
 import {
+  completionDepsOfRequest,
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerTextDeps,
@@ -391,8 +392,8 @@ export const createGetSuggestedPrompts = (
       return noPrompts(NOT_FOR_THIS_CHAT);
     }
 
-    const completion = completionDeps(safeDb);
-    const refusal = await refusalBeforeStart(completion, {
+    const completion = completionDepsOfRequest(completionDeps);
+    const refusal = await refusalBeforeStart(completion(safeDb), {
       actionKind: "chat.suggested-prompts",
       userId: user.id,
       organizationId: session.activeOrganizationId,
@@ -482,7 +483,7 @@ export const createGetSuggestedPrompts = (
                 abortSignal: actionSignal,
                 deadlineMs: 15_000,
               },
-              completionDeps(checked.safeDb),
+              completion(checked.safeDb),
             );
             return Result.ok<SuggestedPromptsResult>(suggested);
           } catch (error) {

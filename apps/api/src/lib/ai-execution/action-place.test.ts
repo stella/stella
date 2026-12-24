@@ -345,6 +345,7 @@ describe("whether anything can run an action, before its caller starts work", ()
     const refused = await refusalBeforeStart(
       {
         ...side.deps,
+        session: null,
         readCloud: () => cloud,
         readSeat: async () => await Promise.resolve(seat),
       },

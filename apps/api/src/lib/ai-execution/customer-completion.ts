@@ -22,6 +22,7 @@ import {
   type ComputerGap,
   type ComputerSide,
   decideActionPlace,
+  type KeptComputer,
   type MemberComputer,
   type PlaceWithoutComputer,
   placeWithoutComputer,
@@ -892,9 +893,7 @@ const stopOnGap = (deps: CustomerCompletionDeps, gap: ComputerGap) => {
  * Later calls keep that; once the computer stops serving the request, no
  * later call goes to it, nor to a second computer.
  */
-export type CompletionSession = {
-  /** Whether a computer takes the request, chosen once by `choose`. */
-  computer: (choose: () => Promise<ComputerSide>) => Promise<ComputerSide>;
+export type CompletionSession = KeptComputer & {
   /** The computer stopped serving this request. */
   stop: (gap: ComputerGap) => void;
   /** One call finished, with where it ran. */
@@ -934,6 +933,17 @@ export const createCompletionSession = (): CompletionSession => {
     ranOn: () => ranOnAcrossCalls(executions),
     executions: () => executions,
   };
+};
+
+/**
+ * The collaborators of one request's calls, which share one session: a check
+ * whether anything can run the action, and the run that follows it.
+ */
+export const completionDepsOfRequest = <TDeps extends CustomerCompletionDeps>(
+  depsFor: (safeDb: SafeDb) => TDeps,
+) => {
+  const session = createCompletionSession();
+  return (safeDb: SafeDb) => ({ ...depsFor(safeDb), session });
 };
 
 const samePlace = (left: AIRanOn, right: AIRanOn) =>

@@ -376,11 +376,7 @@ type AccessGap = Extract<
  * The one answer to whether the member's computers may be used, for an action
  * and for what clients are told; null when they may.
  */
-export const readAccessGap = async (
-  { readAccess }: Pick<ComputerSideDeps, "readAccess">,
-  owner: RunOwner,
-): Promise<AccessGap | null> => {
-  const access = await readAccess(owner);
+export const accessGapOf = (access: ComputerAccess): AccessGap | null => {
   switch (access) {
     case "allowed":
       return null;
@@ -400,7 +396,7 @@ export const readComputerSide = async (
   deps: ComputerSideDeps,
   owner: RunOwner,
 ): Promise<ComputerSide> => {
-  const accessGap = await readAccessGap(deps, owner);
+  const accessGap = accessGapOf(await deps.readAccess(owner));
   if (accessGap !== null) {
     return gapSide(accessGap);
   }
@@ -452,16 +448,31 @@ export const settleCloudSide = async (
     : { type: "no_model", refusal };
 };
 
+/** One choice of the member's computer that a whole request keeps. */
+export type KeptComputer = {
+  /** Whether a computer takes the request, chosen once by `choose`. */
+  computer: (choose: () => Promise<ComputerSide>) => Promise<ComputerSide>;
+};
+
+type RefusalBeforeStartDeps = ActionPlaceDeps & {
+  /**
+   * The request's session, when the action runs in this request: its run keeps
+   * the computer chosen here. Null for a run that starts later, which reads
+   * the member's computers again.
+   */
+  session: KeptComputer | null;
+};
+
 type RefusalBeforeStartOptions = CloudSideOptions &
   ActingMember & { actionKind: ActionKind };
 
 /**
  * Why nothing can run this action now, for a caller that must know before it
  * starts work of its own; null when something may. With a usable cloud model
- * no computer is read. The action's own run checks the computer again.
+ * no computer is read.
  */
 export const refusalBeforeStart = async (
-  deps: ActionPlaceDeps,
+  deps: RefusalBeforeStartDeps,
   {
     actionKind,
     userId,
@@ -480,9 +491,14 @@ export const refusalBeforeStart = async (
     cloud,
     readComputer: async () => {
       const standing = standingGap({ actionKind, userId });
-      return standing !== null || userId === null
-        ? gapSide(standing ?? { type: "no_acting_member" })
-        : await readComputerSide(deps, { userId, organizationId });
+      if (standing !== null || userId === null) {
+        return gapSide(standing ?? { type: "no_acting_member" });
+      }
+      const read = async () =>
+        await readComputerSide(deps, { userId, organizationId });
+      return deps.session === null
+        ? await read()
+        : await deps.session.computer(read);
     },
   });
   return place.type === "none" ? place.refusal : null;

@@ -8,7 +8,11 @@ import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runn
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred, useFakeTimers } from "@stll/test-kit";
 
-import type { ComputerAccess } from "@/api/lib/ai-execution/action-place";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  type ComputerAccess,
+  refusalBeforeStart,
+} from "@/api/lib/ai-execution/action-place";
 import {
   CompletionCancelledError,
   createCompletionSession,
@@ -21,6 +25,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type {
   DesktopRunnerRunView,
   MemberRunner,
+  RunOwner,
 } from "@/api/lib/desktop-runner/store";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -847,6 +852,47 @@ describe("with no usable cloud model", () => {
     expect(refusal.retryable).toBe(true);
     expect(refusal.retryAfterMs).toBeGreaterThan(0);
     expect(refusal.hint).toContain(resetsAt);
+  });
+
+  test("a request that asked whether anything can run it reads the computers once", async () => {
+    const { deps: fake } = fakeDeps({
+      cloud,
+      answers: [{ type: "text", text: "Drafted the lease." }],
+    });
+    const reads: string[] = [];
+    const deps = {
+      ...fake,
+      session: createCompletionSession(),
+      readAccess: async () => {
+        reads.push("access");
+        return await Promise.resolve("allowed" as const);
+      },
+      control: {
+        ...fake.control,
+        readMemberRunners: async (options: { owner: RunOwner }) => {
+          reads.push("runners");
+          return await fake.control.readMemberRunners(options);
+        },
+        countOpenCompletionRuns: async (options: { owner: RunOwner }) => {
+          reads.push("open");
+          return await fake.control.countOpenCompletionRuns(options);
+        },
+      },
+    };
+    expect(
+      await refusalBeforeStart(deps, {
+        userId: USER,
+        organizationId: ORG,
+        actionKind: "time-entries.polish-narrative",
+        orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        dataClass: "customer",
+        task: "short-text",
+      }),
+    ).toBeNull();
+    const answered = await generateCustomerText(textOptions(), deps);
+    expect(answered.execution.target).toBe("desktop");
+    expect(reads).toEqual(["access", "runners", "open"]);
   });
 
   test("a request whose computer stopped ends every later call the same way", async () => {

@@ -87,8 +87,16 @@ export const createReadAIAvailability = (
   createSafeRootHandler(
     config,
     // oxlint-disable-next-line require-yield -- safe handlers must remain async generators for Result.gen error capture.
-    async function* ({ getOrgAISettings, memberRole, safeDb, session, user }) {
-      const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
+    async function* ({
+      featureAccessSnapshot,
+      getOrgAISettings,
+      memberRole,
+      safeDb,
+      session,
+      user,
+    }) {
+      const { desktopAIActions, orgAIConfig, orgAIConfigStatus } =
+        await getOrgAISettings();
       const instanceProvisioned = hasTanStackInstanceProvider();
       const orgConfigured = orgAIConfig !== null;
       const available =
@@ -126,6 +134,7 @@ export const createReadAIAvailability = (
             organizationId: session.activeOrganizationId,
           },
           orgAIConfigStatus,
+          requestFacts: { desktopAIActions, featureAccessSnapshot },
         }),
         computerActionKinds: OWNED_COMPLETION_KINDS,
       });

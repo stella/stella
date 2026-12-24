@@ -145,15 +145,18 @@ export const createStartFlowRun = (
             // A run whose AI steps nothing can run is refused here, not at its
             // first AI step.
             if (steps.some(({ kind }) => kind === "ai")) {
-              const refusal = await refusalBeforeStart(placeDeps(safeDb), {
-                actionKind: "flow.background",
-                userId: user.id,
-                organizationId,
-                orgAIConfig,
-                orgAIConfigStatus,
-                dataClass: "customer",
-                task: "chat",
-              });
+              const refusal = await refusalBeforeStart(
+                { ...placeDeps(safeDb), session: null },
+                {
+                  actionKind: "flow.background",
+                  userId: user.id,
+                  organizationId,
+                  orgAIConfig,
+                  orgAIConfigStatus,
+                  dataClass: "customer",
+                  task: "chat",
+                },
+              );
               if (refusal !== null) {
                 return Result.err(refusal);
               }

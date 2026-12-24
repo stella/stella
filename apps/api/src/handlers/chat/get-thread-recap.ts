@@ -27,6 +27,7 @@ import {
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
 import { refusalBeforeStart } from "@/api/lib/ai-execution/action-place";
 import {
+  completionDepsOfRequest,
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerTextDeps,
@@ -247,7 +248,7 @@ export const createGetThreadRecap = (
       return Result.ok<ThreadRecapResult>({ recap: cachedRecap, ranOn });
     }
 
-    const completion = completionDeps(safeDb);
+    const completion = completionDepsOfRequest(completionDeps)(safeDb);
     const refusal = await refusalBeforeStart(completion, {
       actionKind: "chat.thread-recap",
       userId: user.id,

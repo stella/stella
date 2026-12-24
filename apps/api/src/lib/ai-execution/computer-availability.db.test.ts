@@ -14,6 +14,7 @@ import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import { featureEnrolments } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import {
   ORG_AI_CONFIG_STATUS,
   type OrgAIConfigStatus,
@@ -23,7 +24,11 @@ import {
   readComputerAvailability,
   reportedAvailability,
 } from "@/api/lib/ai-execution/computer-availability";
-import { updateDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
+import {
+  type RequestComputerFacts,
+  updateDesktopAIActionPolicy,
+} from "@/api/lib/ai-execution/desktop-ai-actions";
+import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { MemberRunner } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -142,12 +147,32 @@ describe("whether the member's computers may be used at all", () => {
     ).unwrap();
   };
 
+  /** What a request of this member has read before its handler runs. */
+  const requestFacts = async (
+    userId: SafeId<"user">,
+  ): Promise<RequestComputerFacts> => {
+    const [settings, featureAccessSnapshot] = await Promise.all([
+      loadOrgSettingsForAuth(testDb, { organizationId: ids.orgA, userId }),
+      resolveFeatureAccessSnapshot({
+        tx: testDb,
+        organizationId: ids.orgA,
+        userId,
+      }),
+    ]);
+    return {
+      desktopAIActions: settings.desktopAIActions,
+      featureAccessSnapshot,
+    };
+  };
+
   /** The answer, with how many times it went to the database for it. */
   const read = async ({
+    facts,
     orgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
     runners = Result.ok([computer(READY)]),
     userId = ids.userA1,
   }: {
+    facts?: RequestComputerFacts;
     orgAIConfigStatus?: OrgAIConfigStatus;
     userId?: SafeId<"user">;
     runners?: Result<MemberRunner[], DatabaseError>;
@@ -162,6 +187,7 @@ describe("whether the member's computers may be used at all", () => {
       safeDb: counting,
       owner: { userId, organizationId: ids.orgA },
       orgAIConfigStatus,
+      requestFacts: facts ?? (await requestFacts(userId)),
       placeDeps: (safeDb) => ({
         control: {
           readMemberRunners: async () => {
@@ -175,13 +201,19 @@ describe("whether the member's computers may be used at all", () => {
     return { answer, reads };
   };
 
-  test("reads no further than its answer needs", async () => {
+  test("reads nothing until the member's computers may be used, then only their rows", async () => {
     expect(await read()).toEqual({
       answer: { status: "feature_off" },
-      reads: 1,
+      reads: 0,
     });
     await turnAgentsOn();
-    expect(await read()).toEqual({ answer: { status: "ready" }, reads: 2 });
+    expect(await read()).toEqual({ answer: { status: "ready" }, reads: 1 });
+    await setPolicy("off");
+    expect(await read()).toEqual({
+      answer: { status: "organization_off" },
+      reads: 0,
+    });
+    await setPolicy("preferred");
     expect(
       await read({
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
@@ -189,16 +221,34 @@ describe("whether the member's computers may be used at all", () => {
     ).toEqual({ answer: { status: "not_permitted" }, reads: 0 });
   });
 
+  test("a request that does not know the switches has them read", async () => {
+    await turnAgentsOn();
+    const known = await requestFacts(ids.userA1);
+    for (const facts of [
+      { ...known, desktopAIActions: null },
+      { desktopAIActions: known.desktopAIActions },
+    ]) {
+      expect(await read({ facts })).toEqual({
+        answer: { status: "ready" },
+        reads: 2,
+      });
+    }
+  });
+
   test("settings that cannot be read leave the member's seat to decide", async () => {
     await turnAgentsOn();
-    const { unreadable } = ORG_AI_CONFIG_STATUS;
-    expect(await read({ orgAIConfigStatus: unreadable })).toEqual({
+    const unreadable = {
+      facts: { ...(await requestFacts(ids.userA1)), desktopAIActions: null },
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+    };
+    expect(await read(unreadable)).toEqual({
       answer: { status: "ready" },
       reads: 3,
     });
-    expect(
-      await read({ orgAIConfigStatus: unreadable, userId: ids.userB1 }),
-    ).toEqual({ answer: { status: "not_permitted" }, reads: 1 });
+    expect(await read({ ...unreadable, userId: ids.userB1 })).toEqual({
+      answer: { status: "not_permitted" },
+      reads: 1,
+    });
   });
 
   test("an organization that may use only its own key still has its members' computers", async () => {

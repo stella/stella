@@ -647,12 +647,14 @@ const keylessSettings = (orgAIConfigStatus: OrgAIConfigStatus) =>
         orgAIConfig: null,
         orgAIConfigStatus,
         managedAIResidency: null,
+        desktopAIActions: null,
         promptCachingEnabled: null,
       } as const)
     : ({
         orgAIConfig: null,
         orgAIConfigStatus,
         managedAIResidency: "eu",
+        desktopAIActions: "preferred",
         promptCachingEnabled: false,
       } as const);
 

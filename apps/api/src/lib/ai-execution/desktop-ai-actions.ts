@@ -5,6 +5,7 @@ import {
   DEFAULT_DESKTOP_AI_ACTION_POLICY,
   type DesktopAIActionPolicy,
 } from "@stll/api-contract/desktop-ai-actions";
+import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { organizationSettings } from "@/api/db/schema";
@@ -16,6 +17,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runnerFeatureAccess } from "@/api/lib/desktop-runner/feature-access";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
+import {
+  type FeatureAccessSnapshot,
+  isFeatureEnabled,
+} from "@/api/lib/feature-access/policy";
 
 /** A settings row's policy; `preferred` for an organization without one. */
 export const desktopAIActionPolicyOf = (
@@ -50,29 +55,66 @@ export const readDesktopAIActionPolicy = async (
   );
 
 /**
- * Whether AI actions may use this member's computers now: the organization
- * lets them, and the member turned on agents on their computer. The member's
- * side is the decision that lets a computer connect, read again here because
- * an open connection outlives the switch.
+ * Whether AI actions may use a member's computers: the organization lets them,
+ * and the member turned on agents on their computer, asked only then.
+ */
+const computerAccessUnder = async (
+  policy: DesktopAIActionPolicy,
+  agentsOn: () => boolean | Promise<boolean>,
+): Promise<Exclude<ComputerAccess, "unreadable">> => {
+  switch (policy) {
+    case "off":
+      return "organization_off";
+    case "preferred":
+      return (await agentsOn()) ? "allowed" : "feature_off";
+    default:
+      policy satisfies never;
+      return panic("Unknown desktop AI action policy");
+  }
+};
+
+/**
+ * The access to this member's computers now. The member's side is the decision
+ * that lets a computer connect, read again here because an open connection
+ * outlives the switch.
  */
 export const readComputerAccess = async (
   safeDb: SafeDb,
   owner: RunOwner,
 ): Promise<Result<ComputerAccess, SafeDbError>> =>
-  await safeDb(async (tx) => {
-    const policy = await selectDesktopAIActionPolicy(tx, owner.organizationId);
-    switch (policy) {
-      case "off":
-        return "organization_off";
-      case "preferred":
-        return (await runnerFeatureAccess({ db: tx })(owner))
-          ? "allowed"
-          : "feature_off";
-      default:
-        policy satisfies never;
-        return panic("Unknown desktop AI action policy");
-    }
-  });
+  await safeDb(
+    async (tx) =>
+      await computerAccessUnder(
+        await selectDesktopAIActionPolicy(tx, owner.organizationId),
+        async () => await runnerFeatureAccess({ db: tx })(owner),
+      ),
+  );
+
+/** What a member's request has read before its handler runs. */
+export type RequestComputerFacts = {
+  /** From the organization's AI settings; null when those cannot be read. */
+  desktopAIActions: DesktopAIActionPolicy | null;
+  /** The member's feature decisions; absent for a caller that carries none. */
+  featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
+};
+
+/**
+ * The same access from what the member's request already read, without a query;
+ * null when that does not say.
+ */
+export const requestComputerAccess = async (
+  { desktopAIActions, featureAccessSnapshot }: RequestComputerFacts,
+  owner: RunOwner,
+): Promise<ComputerAccess | null> =>
+  desktopAIActions === null || featureAccessSnapshot === undefined
+    ? null
+    : await computerAccessUnder(desktopAIActions, () =>
+        isFeatureEnabled(
+          featureAccessSnapshot,
+          DESKTOP_RUNNER_FEATURE_ID,
+          owner,
+        ),
+      );
 
 type UpdateDesktopAIActionPolicyOptions = {
   organizationId: SafeId<"organization">;

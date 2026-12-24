@@ -6,11 +6,15 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
 import {
+  accessGapOf,
   type ActionPlaceDeps,
   chooseComputer,
-  readAccessGap,
 } from "@/api/lib/ai-execution/action-place";
 import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
+import {
+  requestComputerAccess,
+  type RequestComputerFacts,
+} from "@/api/lib/ai-execution/desktop-ai-actions";
 import { requireMemberAIAccess } from "@/api/lib/ai-execution/member-ai-access";
 import type { MemberRunner, RunOwner } from "@/api/lib/desktop-runner/store";
 
@@ -46,6 +50,7 @@ type ReadComputerAvailabilityOptions = {
   safeDb: SafeDb;
   owner: RunOwner;
   orgAIConfigStatus: OrgAIConfigStatus;
+  requestFacts: RequestComputerFacts;
   /** What an action's own decision reads; the running service's by default. */
   placeDeps?: (safeDb: SafeDb) => {
     readAccess: ActionPlaceDeps["readAccess"];
@@ -54,15 +59,17 @@ type ReadComputerAvailabilityOptions = {
 };
 
 /**
- * What the member's computers can do with AI actions now. Clients ask for it
- * often, so it reads no further than its answer needs: nothing for a member
- * who may start no AI work, and the computers' rows only where the
- * organization and the member let AI actions use them.
+ * What the member's computers can do with AI actions now. Every signed-in page
+ * asks, so it reads no further than its answer needs: whether they may be used
+ * at all comes from what the request has read, and only then are their rows
+ * read. The two switches are therefore as old as the request; an action reads
+ * them, and the computers' load, by itself when it starts.
  */
 export const readComputerAvailability = async ({
   safeDb,
   owner,
   orgAIConfigStatus,
+  requestFacts,
   placeDeps = actionPlaceDeps,
 }: ReadComputerAvailabilityOptions): Promise<ComputerAIAvailability> => {
   const access = await requireMemberAIAccess({
@@ -79,7 +86,8 @@ export const readComputerAvailability = async ({
     };
   }
   const { control, readAccess } = placeDeps(safeDb);
-  const gap = await readAccessGap({ readAccess }, owner);
+  const known = await requestComputerAccess(requestFacts, owner);
+  const gap = accessGapOf(known ?? (await readAccess(owner)));
   if (gap !== null) {
     return {
       status: gap.type === "policy_unreadable" ? "unreadable" : gap.type,
