@@ -25,7 +25,10 @@ import {
   openLocalRunRequestForMessage,
 } from "@stll/api-contract/chat-local-run-request";
 import type { LocalRunToolTitleKind } from "@stll/api-contract/chat-local-run-steps";
-import { isMemberAnsweredPart } from "@stll/api-contract/chat-member-wait";
+import {
+  isMemberAnsweredPart,
+  isTurnParkingPart,
+} from "@stll/api-contract/chat-member-wait";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_SEND_WAIT,
@@ -95,6 +98,7 @@ import type {
 } from "@/lib/api-contract";
 import { toAPIError } from "@/lib/errors/api";
 import { withProviderDiagnostic } from "@/lib/errors/provider-diagnostic";
+import type { SafeId } from "@/lib/safe-id";
 
 const MCP_CONNECTOR_APPROVAL_GRANT_PREFIX = "mcp-connector:";
 
@@ -772,6 +776,12 @@ export const getAwaitedAssistantMessageId = (
 ): string | null =>
   findAwaitedAssistantMessage(messages, isMemberAnsweredPart)?.id ?? null;
 
+/** Whether the conversation's turn is parked until the member answers a card
+ *  of its answer. The question of a run on their computer parks no turn. */
+export const isTurnParkedForMember = (
+  messages: readonly PersistedChatMessage[],
+): boolean => findAwaitedAssistantMessage(messages, isTurnParkingPart) !== null;
+
 /**
  * Everything a conversation has open for the member to answer, one key per
  * item: each part of the awaited assistant message only they can answer (an
@@ -1078,27 +1088,28 @@ const toTerminalIfRunningToolPart = (part: ChatPart): ChatPart => {
   return { ...part, state: INTERRUPTED_TOOL_CALL_STATE };
 };
 
-/** A server call of a turn that waits on the user: the server runs it once
- *  the user answers, so hydration leaves it as stored. */
+/** A call that runs off this page in a turn that has not ended: the server
+ *  runs it once the user answers, or the turn's log goes on to its result.
+ *  Hydration leaves it as stored. */
 const isHeldServerCall = (
   part: ChatPartAtAnyDepth,
-  awaitingUser: boolean,
+  turnOpen: boolean,
 ): boolean =>
-  awaitingUser &&
+  turnOpen &&
   part.type === "tool-call" &&
   part.state === "input-complete" &&
   !isBrowserResolvedChatToolCall(part);
 
 const toTerminalIfRunningChildPart = (
   part: SubagentChildPart,
-  awaitingUser: boolean,
+  turnOpen: boolean,
 ): SubagentChildPart => {
   if (part.type === "subagent") {
-    return toTerminalIfRunningSubagentRun(part, awaitingUser);
+    return toTerminalIfRunningSubagentRun(part, turnOpen);
   }
   if (
     part.type !== "tool-call" ||
-    isHeldServerCall(part, awaitingUser) ||
+    isHeldServerCall(part, turnOpen) ||
     !isRunningToolPart(part)
   ) {
     return part;
@@ -1110,11 +1121,11 @@ const toTerminalIfRunningChildPart = (
  *  depth. An unchanged run is returned by reference. */
 const toTerminalIfRunningSubagentRun = (
   part: SubagentChatPart,
-  awaitingUser: boolean,
+  turnOpen: boolean,
 ): SubagentChatPart => {
   const messages = part.subagent.messages.map((message) => {
     const parts = message.parts.map((child) =>
-      toTerminalIfRunningChildPart(child, awaitingUser),
+      toTerminalIfRunningChildPart(child, turnOpen),
     );
     return parts.every((child, index) => child === message.parts[index])
       ? message
@@ -1133,11 +1144,13 @@ const toTerminalIfRunningSubagentRun = (
  * `hasRunningToolCallInLatestAssistantMessage` / `isGenerating` — so the
  * composer leaves its stop/spinner state instead of wedging there forever.
  *
- * Applied at hydration from persistence: the server only persists finalized
- * turns (written at stream end, not mid-stream), so any running tool-call
- * part in server-loaded messages belongs to a turn whose stream died before
- * finishing (API restart / deploy / crash mid tool call). A stopped turn is
- * not rewritten here: the server settles it and the page reloads it.
+ * Applied at hydration from persistence, where a running tool-call part
+ * belongs to a turn whose stream died before finishing (API restart / deploy
+ * / crash mid tool call). The thread's active turn is the exception: a task
+ * that hands it over stores the answer so far, and the page reads on from
+ * the turn's log, so its calls stay as stored for the log to finish. A
+ * stopped turn is not rewritten here: the server settles it and the page
+ * reloads it.
  *
  * `ask-user` and approval-flow parts are user-owned and excluded by
  * `isRunningToolPart`. A complete `create-document` input is resumable by the
@@ -1146,25 +1159,32 @@ const toTerminalIfRunningSubagentRun = (
  * the same way. Messages and parts left unchanged are returned by reference
  * so downstream memoization stays stable.
  */
-export const sanitizeRunningToolCalls = (
-  messages: readonly PersistedChatMessage[],
-): PersistedChatMessage[] =>
-  messages.map((message) => {
+export const sanitizeRunningToolCalls = ({
+  activeTurnId,
+  messages,
+}: {
+  /** The thread's turn not yet settled, whose answer is the newest message;
+   *  null when every turn has settled. */
+  activeTurnId: SafeId<"chatTurn"> | null;
+  messages: readonly PersistedChatMessage[];
+}): PersistedChatMessage[] =>
+  messages.map((message, index) => {
     if (message.role !== "assistant") {
       return message;
     }
-    const awaitingUser =
+    const turnOpen =
+      (activeTurnId !== null && index === messages.length - 1) ||
       message.metadata?.turnOutcome?.type === "awaiting-user";
     const parts = message.parts.map((part) => {
       if (part.type === "subagent") {
-        return toTerminalIfRunningSubagentRun(part, awaitingUser);
+        return toTerminalIfRunningSubagentRun(part, turnOpen);
       }
-      return isHeldServerCall(part, awaitingUser)
+      return isHeldServerCall(part, turnOpen)
         ? part
         : toTerminalIfRunningToolPart(part);
     });
     const partsChanged = parts.some(
-      (part, index) => part !== message.parts[index],
+      (part, partIndex) => part !== message.parts[partIndex],
     );
     return partsChanged ? { ...message, parts } : message;
   });

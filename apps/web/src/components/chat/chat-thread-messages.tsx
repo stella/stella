@@ -3607,6 +3607,7 @@ const renderToolCallPart = (
     readOnly,
     shouldShowToolCalls,
     stepRefTargets,
+    streamdownComponents,
     threadRef,
     turnStatus,
   }: AssistantMessagePartsProps & {
@@ -3617,6 +3618,16 @@ const renderToolCallPart = (
     stepRefTargets: ReturnType<typeof stepFindsContext>["stepRefTargets"];
   },
 ): ReactElement => {
+  if (part.name === "spawn_subagents") {
+    return (
+      <SpawnSubagentsCard
+        key={part.id}
+        part={part}
+        streamdownComponents={streamdownComponents}
+        turnStatus={turnStatus}
+      />
+    );
+  }
   // A reader of a shared chat answers no step a run on someone else's
   // computer asks about.
   const request = readOnly
@@ -3887,16 +3898,6 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       return null;
     }
 
-    if (part.type === "tool-call" && part.name === "spawn_subagents") {
-      return (
-        <SpawnSubagentsCard
-          key={part.id}
-          part={part}
-          streamdownComponents={streamdownComponents}
-        />
-      );
-    }
-
     if (part.type === "tool-call") {
       return renderToolCallPart(part, {
         ...props,
@@ -3938,6 +3939,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
                 subagentGroups,
                 threadId: threadRef?.threadId,
                 toolCallByEntry,
+                turnStatus,
               });
         // A run that is still receiving parts at the end of a streaming
         // message relays its current step in the collapsed summary.
@@ -4078,6 +4080,7 @@ const renderRunStep = ({
   subagentGroups,
   threadId,
   toolCallByEntry,
+  turnStatus,
 }: {
   activeOrganizationId: string;
   entry: AssistantPartRenderEntry;
@@ -4090,6 +4093,7 @@ const renderRunStep = ({
   subagentGroups: ReturnType<typeof toLocalRunSubagentGroups>;
   threadId: string | undefined;
   toolCallByEntry: ReadonlyMap<AssistantPartRenderEntry, ToolCallRenderEntry>;
+  turnStatus: AssistantMessagePartsProps["turnStatus"];
 }): Awaited<ReactNode> => {
   const subagent = toolCallByEntry.get(entry);
   const steps =
@@ -4110,6 +4114,7 @@ const renderRunStep = ({
         .filter((step) => subagentGroups.rowIn.has(step.part.id))
         .map((step) => renderEntry(step.entry, step.index))}
       steps={steps.map(({ part }) => part)}
+      turnStatus={turnStatus}
     />
   );
 };

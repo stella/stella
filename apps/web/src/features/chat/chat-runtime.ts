@@ -100,6 +100,7 @@ import {
   hasRunningToolCallInLatestAssistantMessage,
   isApprovalPart,
   isChatClientRequestActive,
+  isTurnParkedForMember,
   openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
 import {
@@ -1470,8 +1471,7 @@ export const createChatRuntime = ({
               // A turn parked by a release without native resume state is
               // already whole on the loaded page; reloading cannot change it.
               type:
-                activeTurnId === null ||
-                getAwaitedAssistantMessageId(initialMessages) !== null
+                activeTurnId === null || isTurnParkedForMember(initialMessages)
                   ? "settled"
                   : "active",
             },

@@ -789,7 +789,7 @@ const seedFileThreadMessageCache = ({
       authorship: OWNER_AUTHORSHIP,
       activeTurnId: fetched.activeTurnId,
       attachedFiles: fetched.attachedFiles,
-      messages: sanitizeRunningToolCalls(fetched.messages),
+      messages: sanitizeRunningToolCalls(fetched),
       olderCursor: fetched.olderCursor,
       activeSkill: null,
       contextMatterIds: fetched.contextMatterIds,
@@ -1227,12 +1227,11 @@ export const chatThreadOptions = ({
         ...fetched,
         ...sharedAccess,
         readAt,
-        // Thread hydration is the one place persisted messages enter a
-        // fresh runtime with no live turn; drop any tool-call part left
-        // running by a stream that died mid call so the session does not
-        // load already wedged as "generating". See
+        // Persisted messages enter a fresh runtime here; settle any
+        // tool-call part left running by a stream that died mid call so the
+        // session does not load already wedged as "generating". See
         // `sanitizeRunningToolCalls`.
-        messages: sanitizeRunningToolCalls(fetched.messages),
+        messages: sanitizeRunningToolCalls(fetched),
       };
     },
   });
