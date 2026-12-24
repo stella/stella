@@ -204,6 +204,23 @@ describe("docxReviewMarkupToSearchText", () => {
     ).toBe(text);
   });
 
+  test.each([
+    {
+      name: "a mark that ends outside the mark it starts in",
+      markup:
+        "<review-insert>a<review-delete>b</review-insert>c</review-delete>",
+      searchText: "a<review-delete>b c</review-delete>",
+    },
+    {
+      name: "a mark that starts inside the opening tag of another",
+      markup:
+        "<review-insert <review-delete>>a</review-delete>b</review-insert>",
+      searchText: ">a</review-delete>b",
+    },
+  ])("keeps the tags of $name as text", ({ markup, searchText }) => {
+    expect(docxReviewMarkupToSearchText(markup)).toBe(searchText);
+  });
+
   test("search text of any mix of marks and spacing reads as one character at a time does", () => {
     const pieceArb = fc.constantFrom(
       ...REVIEW_TAGS.flatMap((tag) => [
