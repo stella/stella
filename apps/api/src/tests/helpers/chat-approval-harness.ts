@@ -302,9 +302,18 @@ export type HarnessModel = Pick<
   | "takeRequests"
 >;
 
+/** The violations in words, or null when the thread holds every invariant. */
+const violationReport = (
+  violations: readonly OracleViolation[],
+): string | null =>
+  violations.length === 0
+    ? null
+    : `The thread breaks an invariant: ${JSON.stringify(violations)}`;
+
 const expectNoViolations = (violations: readonly OracleViolation[]): void => {
-  if (violations.length > 0) {
-    panic(`The thread breaks an invariant: ${JSON.stringify(violations)}`);
+  const report = violationReport(violations);
+  if (report !== null) {
+    panic(report);
   }
 };
 
@@ -1752,14 +1761,13 @@ export const createApprovalHarness = ({
       return await createWebChatClient({
         context,
         // A page keeps rejoining a turn that is still live.
-        explainBusy: async () => {
-          expectNoViolations(
+        explainBusy: async () =>
+          violationReport(
             violationsOf(
               CHAT_ORACLE.persistedTurnSettles,
               await readLiveTurns(threadId),
             ),
-          );
-        },
+          ),
         profile,
         inFlight: () => inFlight,
         subscribeInFlight: (listener) => {

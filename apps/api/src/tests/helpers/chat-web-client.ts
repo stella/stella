@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { sleep } from "@stll/concurrency/sleep";
-import { withTimeout } from "@stll/concurrency/with-timeout";
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { runInRequest } from "@stll/start-runtime/test-request";
 
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
@@ -471,6 +471,43 @@ type WebChatThreadContext = Partial<WebChatContext> & {
  *  registry is keyed by organization, so each tab names its own. */
 let openedTabs = 0;
 
+/** Leaves the test most of its report margin when the read itself is stuck. */
+const BUSY_REASON_TIMEOUT_MS = 3000;
+
+type IdleFailureOptions = {
+  error: unknown;
+  /** What keeps the page from going idle, or null when nothing is known. */
+  explainBusy: () => Promise<string | null>;
+};
+
+/**
+ * What a wait for an idle page fails with: the reason the page stayed busy
+ * when the wait ran out of time and the reason can be read, else the error
+ * itself.
+ */
+export const idleFailure = async ({
+  error,
+  explainBusy,
+}: IdleFailureOptions): Promise<unknown> => {
+  if (!TimeoutError.is(error)) {
+    return error;
+  }
+  const reason = await Result.tryPromise(
+    async () =>
+      await withTimeout(async () => await explainBusy(), {
+        label: "Reading what keeps the page busy",
+        timeoutMs: BUSY_REASON_TIMEOUT_MS,
+      }),
+  );
+  return Result.isError(reason) || reason.value === null
+    ? error
+    : new TimeoutError({
+        message: `${error.message}. ${reason.value}`,
+        label: error.label,
+        cause: error,
+      });
+};
+
 /**
  * A browser tab on `threadId`, wired as the thread page wires it: its thread
  * query reads the stored thread through the API (`fetch`, which the harness
@@ -490,8 +527,7 @@ export const createWebChatClient = async ({
 }: {
   /** What the composer adds to every request; none by default. */
   context?: WebChatContext | undefined;
-  /** Throws the finding that keeps the page from going idle, if there is one. */
-  explainBusy: () => Promise<void>;
+  explainBusy: IdleFailureOptions["explainBusy"];
   inFlight: () => number;
   profile?: ChatHarnessProfile | undefined;
   subscribeInFlight: (listener: () => void) => () => void;
@@ -654,8 +690,7 @@ export const createWebChatClient = async ({
       catch: (cause) => cause,
     });
     if (Result.isError(idle)) {
-      await explainBusy();
-      throw idle.error;
+      throw await idleFailure({ error: idle.error, explainBusy });
     }
   };
   const settle = async () =>
