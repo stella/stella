@@ -293,20 +293,20 @@ enum WindowSessionEvent {
 pub const WINDOW_SESSION_EVENT: &str = "clipboard-window-session";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum WindowPresence {
+enum WindowPresence<Request = OpenRequest> {
   #[default]
   Hidden,
   Presented {
     /// The request that brought the window up, until its page says that the
     /// clips are painted.
-    unpainted: Option<OpenRequest>,
+    unpainted: Option<Request>,
   },
 }
 
-impl WindowPresence {
+impl<Request: Copy> WindowPresence<Request> {
   /// `Opened` only when the window was hidden: showing a window that is
   /// already up (the tray while it is open) keeps its session.
-  fn open(&mut self, request: Option<OpenRequest>) -> Option<WindowSessionEvent> {
+  fn open(&mut self, request: Option<Request>) -> Option<WindowSessionEvent> {
     match *self {
       Self::Hidden => {
         *self = Self::Presented { unpainted: request };
@@ -318,7 +318,7 @@ impl WindowPresence {
 
   /// The request whose wait ends with this paint. A page also paints while
   /// nobody looks, and again after the first frame: neither ends a wait.
-  fn painted(&mut self) -> Option<OpenRequest> {
+  fn painted(&mut self) -> Option<Request> {
     match self {
       Self::Presented { unpainted } => unpainted.take(),
       Self::Hidden => None,
@@ -1596,14 +1596,8 @@ mod tests {
 
   #[test]
   fn a_wait_ends_with_the_first_paint_of_the_window_it_brought_up() {
-    let request = OpenRequest {
-      at: Instant::now(),
-      kind: ClipboardOpenKind::Prepared,
-    };
-    let later = OpenRequest {
-      at: request.at + Duration::from_secs(1),
-      kind: ClipboardOpenKind::Reopen,
-    };
+    let request = "first";
+    let later = "later";
     let mut presence = WindowPresence::default();
     // A page kept ready paints while nobody waits for it.
     assert_eq!(presence.painted(), None);
@@ -1825,7 +1819,7 @@ mod tests {
     let reasons = [HideReason::Requested, HideReason::Deactivated];
     for first in reasons {
       for second in reasons {
-        let mut presence = WindowPresence::default();
+        let mut presence: WindowPresence = WindowPresence::default();
         assert_eq!(presence.hide(first), None, "nothing to end before an open");
         assert_eq!(presence.open(None), Some(WindowSessionEvent::Opened));
         assert_eq!(presence.open(None), None, "showing an open window keeps it");
