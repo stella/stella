@@ -30,6 +30,7 @@ const tags = {
   skillProposal: "@core-skill-proposal",
   templateFill: "@core-template-fill",
   clauseToTemplate: "@core-clause-to-template",
+  playbookReview: "@core-playbook-review",
 } as const;
 
 /**
@@ -79,6 +80,7 @@ export const chatArea = {
     [tags.clauseToTemplate]: {
       screens: ["/knowledge/clauses", "/knowledge/templates"],
     },
+    [tags.playbookReview]: { queues: ["document-review-runs-v2"] },
   },
   required: {
     [tags.chatShare]: [
@@ -196,6 +198,15 @@ export const chatArea = {
       "download",
       "download",
     ],
+    [tags.playbookReview]: [
+      "start-review",
+      "decide-finding",
+      "decide-finding",
+      "review-run",
+      "navigation",
+      "start-review",
+      "review-run",
+    ],
   },
   writes: {
     "update-skill": {
@@ -286,6 +297,16 @@ export const chatArea = {
         /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/[^/]+\/sync$/u,
       domain: "templates",
     },
+    "start-review": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-reviews\/runs$/u,
+      domain: "playbooks",
+    },
+    "decide-finding": {
+      pattern:
+        /^PATCH \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-reviews\/findings\/[^/]+$/u,
+      domain: "playbooks",
+    },
   },
   asks: {},
   reads: {
@@ -326,6 +347,10 @@ export const chatArea = {
     clause: { pattern: /^GET \/v1\/clauses\/(?<clauseId>[^/]+)$/u },
     "template-clauses": {
       pattern: /^GET \/v1\/templates\/(?<templateId>[^/]+)\/clauses$/u,
+    },
+    "review-run": {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-reviews\/runs\/[^/]+$/u,
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;
