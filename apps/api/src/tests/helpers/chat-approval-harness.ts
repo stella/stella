@@ -50,6 +50,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { ResponseSet } from "@/api/http/context";
 import { toResponse } from "@/api/http/respond";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
   featureAccessSnapshotFromAuthorization,
   resolveMemberAuthorization,
@@ -330,6 +331,7 @@ export const createApprovalHarness = ({
   organizationAIConfig = orgAIConfig,
   promptCachingEnabled = false,
   profile,
+  recordAuditEvent = async () => await Promise.resolve(),
   safeDb,
   scopedDb,
   sources = {},
@@ -410,6 +412,8 @@ export const createApprovalHarness = ({
   /** The organization's model selection; defaults to the harness's own. */
   organizationAIConfig?: OrgAIConfig | undefined;
   profile?: ChatHarnessProfile | undefined;
+  /** Receives what each send audits; dropped by default. */
+  recordAuditEvent?: AuditRecorder | undefined;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   testDb: TestDatabase;
@@ -722,7 +726,7 @@ export const createApprovalHarness = ({
         promptCachingEnabled,
       }),
       pinServerValidatedWorkspaceId: () => false,
-      recordAuditEvent: async () => await Promise.resolve(),
+      recordAuditEvent,
       request: request.request,
       // The lower-cased request headers the router hands every handler.
       headers: Object.fromEntries(request.request.headers),
