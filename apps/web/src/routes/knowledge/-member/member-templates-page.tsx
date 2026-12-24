@@ -4,7 +4,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
 import {
@@ -22,7 +22,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { TemplateList } from "@/routes/knowledge/-components/template-list";
 import { TemplateStudioPage } from "@/routes/knowledge/-components/template-studio";
-import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
+import { useOpenTemplateStudio } from "@/routes/knowledge/-components/template-studio-store";
 import { useOpenTemplate } from "@/routes/knowledge/-member/use-open-template";
 import { useTemplateNavStore } from "@/stores/knowledge/template-nav-store";
 
@@ -45,7 +45,6 @@ export function MemberTemplatesPage({
     select: (s) => s.template,
   });
   const navigate = templatesRouteApi.useNavigate();
-  const [confirmLeave, setConfirmLeave] = useState(false);
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     null,
@@ -127,52 +126,14 @@ export function MemberTemplatesPage({
 
   if (openTemplateId !== undefined) {
     return (
-      <>
-        <TemplateDetail
-          // Each template has a Studio of its own: the editor keeps the
-          // document it opened.
-          key={openTemplateId}
-          organizationId={activeOrganizationId}
-          onBack={() => {
-            // Leaving the Studio discards unsaved document/manifest edits.
-            if (useTemplateStudioStore.getState().isDirty) {
-              setConfirmLeave(true);
-              return;
-            }
-            closeStudio();
-          }}
-          onMissing={closeStudio}
-          templateId={openTemplateId}
-        />
-        <LeaveConfirmDialog
-          cancelLabel={t("common.goBackToEditing")}
-          description={t("common.unsavedLeaveConfirm")}
-          onOpenChange={setConfirmLeave}
-          open={confirmLeave}
-          primary={{
-            label: t("common.saveAndLeave"),
-            onClick: () => {
-              // A newer edit can arrive while the previous revision is uploading.
-              detached(
-                (async () => {
-                  const saved = await useTemplateStudioStore
-                    .getState()
-                    .actions?.save();
-                  if (saved) {
-                    closeStudio();
-                  }
-                })(),
-                "knowledge-templates.save",
-              );
-            },
-          }}
-          secondary={{
-            label: t("folio.discardChanges"),
-            variant: "destructive",
-            onClick: closeStudio,
-          }}
-        />
-      </>
+      <TemplateDetail
+        // Each template has a Studio of its own: the editor keeps the
+        // document it opened.
+        key={openTemplateId}
+        organizationId={activeOrganizationId}
+        onClose={closeStudio}
+        templateId={openTemplateId}
+      />
     );
   }
 
@@ -226,17 +187,17 @@ export function MemberTemplatesPage({
  *  (published via the nav store). */
 const TemplateDetail = ({
   templateId,
-  onBack,
-  onMissing,
+  onClose,
   organizationId: activeOrganizationId,
 }: {
   organizationId: string;
   templateId: string;
-  onBack: () => void;
-  /** The id cannot be opened by this org, so the URL must stop naming it. */
-  onMissing: () => void;
+  /** Takes the template out of the URL, which shows the list. */
+  onClose: () => void;
 }) => {
   const t = useTranslations();
+  const studio = useOpenTemplateStudio(templateId);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const format = useFormatter();
   const setNavOpen = useTemplateNavStore((s) => s.setOpen);
   const clearNav = useTemplateNavStore((s) => s.clear);
@@ -252,21 +213,36 @@ const TemplateDetail = ({
   const missing = APIError.is(error) && error.status === NOT_FOUND_STATUS;
   useExternalSyncEffect(() => {
     if (missing) {
-      onMissing();
+      onClose();
     }
-  }, [missing, onMissing]);
+  }, [missing, onClose]);
 
   // Publish the open template to the breadcrumb (Knowledge › Templates › Name)
   // and wire its "Templates" crumb back to the list; clear on leave. The name
   // arrives with the detail, so the crumb grows its tail once it loads.
   const openName = detail?.name ?? null;
+  const leave = useLatestCallback(() => {
+    // Leaving the Studio discards unsaved document/manifest edits.
+    if (studio?.getState().isDirty === true) {
+      setConfirmLeave(true);
+      return;
+    }
+    onClose();
+  });
+  const saveAndLeave = async () => {
+    // A newer edit can arrive while the previous revision is uploading.
+    const saved = await studio?.getState().actions?.save();
+    if (saved) {
+      onClose();
+    }
+  };
   useExternalSyncEffect(() => {
     if (openName === null) {
       return undefined;
     }
-    setNavOpen({ id: templateId, name: openName, exit: onBack });
+    setNavOpen({ id: templateId, name: openName, exit: leave });
     return () => clearNav();
-  }, [templateId, openName, onBack, setNavOpen, clearNav]);
+  }, [templateId, openName, leave, setNavOpen, clearNav]);
 
   const fieldCount = detail
     ? (detail.manifest?.fields.length ?? detail.fieldCount)
@@ -298,6 +274,21 @@ const TemplateDetail = ({
           templateId={templateId}
         />
       )}
+      <LeaveConfirmDialog
+        cancelLabel={t("common.goBackToEditing")}
+        description={t("common.unsavedLeaveConfirm")}
+        onOpenChange={setConfirmLeave}
+        open={confirmLeave}
+        primary={{
+          label: t("common.saveAndLeave"),
+          onClick: () => detached(saveAndLeave(), "knowledge-templates.save"),
+        }}
+        secondary={{
+          label: t("folio.discardChanges"),
+          variant: "destructive",
+          onClick: onClose,
+        }}
+      />
     </div>
   );
 };
