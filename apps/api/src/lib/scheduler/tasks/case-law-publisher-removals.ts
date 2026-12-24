@@ -113,9 +113,12 @@ export const createReconcileClaimedErasuresTask =
           signal: context.signal,
           mode: "claimed-erasures",
         });
-        return Result.isOk(reconciled)
-          ? { type: "worked" }
-          : { type: "failed", error: reconciled.error };
+        if (Result.isError(reconciled)) {
+          return { type: "failed", error: reconciled.error };
+        }
+        const { nextRetryAt, retried } = reconciled.value;
+        // With nothing retried, another run at once would get no further.
+        return { type: "worked", nextDueAt: retried > 0 ? nextRetryAt : null };
       },
       failureMessage: "Claimed erasure retry did not complete",
     });

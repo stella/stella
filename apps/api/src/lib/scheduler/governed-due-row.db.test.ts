@@ -3,7 +3,10 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import {
+  getPublisherRequestGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import {
   createScriptBackfillRuntime,
@@ -16,6 +19,10 @@ import {
   caseLawWithdrawalHolds,
   schedulerJobs,
 } from "@/api/db/schema";
+import {
+  reconcilePublisherRemovals,
+  REMOVAL_RETRY_PER_KIND_BUDGET,
+} from "@/api/handlers/case-law/ingestion/removal-reconciliation";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -101,7 +108,8 @@ const oneConnection = () => {
   };
 };
 
-type Admission = "admit" | "hold";
+/** "abort" admits the step and stops the run as the step begins. */
+type Admission = "admit" | "hold" | "abort";
 
 type GovernedRunOptions = {
   task: (options: {
@@ -127,6 +135,7 @@ const runTask = async ({
     return panic("The job row is missing");
   }
   const answers = [...steps];
+  const stop = new AbortController();
   const counted: Record<string, unknown>[] = [];
   const continuations: Date[] = [];
   const result = await task({
@@ -137,11 +146,16 @@ const runTask = async ({
           release: () => {},
         }),
         clock: () => CLAIMED_AT.getTime() + nth * BETWEEN_RUNS_MS,
-        readVerdict: async () =>
-          await Promise.resolve({
-            kind: answers.shift() === "admit" ? "normal" : "stop",
+        readVerdict: async () => {
+          const answer = answers.shift() ?? "hold";
+          if (answer === "abort") {
+            stop.abort();
+          }
+          return await Promise.resolve({
+            kind: answer === "hold" ? "stop" : "normal",
             signals: [],
-          }),
+          });
+        },
       }),
   })(
     asTestRaw<SchedulerTaskContext>({
@@ -161,7 +175,7 @@ const runTask = async ({
       scheduleContinuation: (at: Date) => {
         continuations.push(at);
       },
-      signal: new AbortController().signal,
+      signal: stop.signal,
     }),
   );
   return {
@@ -190,16 +204,8 @@ const storedCursor = async () =>
       .where(eq(schedulerJobs.id, JOB_ID))
   ).at(0)?.payload?.["walkCursor"];
 
-const insertSourceWithDecision = async (
-  sourceId = createSafeId<"caseLawSource">(),
-) => {
+const insertDecision = async (sourceId: SafeId<"caseLawSource">) => {
   const decisionId = createSafeId<"caseLawDecision">();
-  await db.insert(caseLawSources).values(
-    caseLawSourceRow({
-      id: sourceId,
-      adapterKey: `${ADAPTER_KEY_PREFIX}${sourceId}`,
-    }),
-  );
   await db.insert(caseLawDecisions).values({
     id: decisionId,
     sourceId,
@@ -211,6 +217,49 @@ const insertSourceWithDecision = async (
     redactedAt: DUE_SINCE,
   });
   return { sourceId, decisionId };
+};
+
+const insertSourceWithDecision = async (
+  sourceId = createSafeId<"caseLawSource">(),
+) => {
+  await db.insert(caseLawSources).values(
+    caseLawSourceRow({
+      id: sourceId,
+      adapterKey: `${ADAPTER_KEY_PREFIX}${sourceId}`,
+    }),
+  );
+  return await insertDecision(sourceId);
+};
+
+/** The accepted erasure of a decision, with its retry due. */
+const insertDueErasure = async ({
+  sourceId,
+  decisionId,
+}: Awaited<ReturnType<typeof insertDecision>>) => {
+  await db.insert(caseLawRemovalReconciliationItems).values({
+    sourceId,
+    decisionId,
+    kind: REMOVAL_RETRY_KIND.ERASURE,
+    payload: {
+      type: "pending",
+      operation: "erase",
+      claim: "accepted",
+      decisionId,
+      reason: REMOVAL_PENDING_REASON.STORES_PENDING,
+      evidence: {
+        type: "existing-redaction",
+        decisionId,
+        sourceId,
+        sourceDocumentId: `document-${decisionId}`,
+        sourceObservedAt: null,
+        sourceObservationOrder: null,
+        observedAt: DUE_SINCE.toISOString(),
+      },
+    },
+    nextAttemptAt: DUE_SINCE,
+    lastAttemptAt: DUE_SINCE,
+    lastError: REMOVAL_PENDING_REASON.STORES_PENDING,
+  });
 };
 
 /** Due holds, in the order the walk meets them. */
@@ -271,6 +320,18 @@ const holdTask = (settle?: SettleHold) => {
   };
 };
 
+/**
+ * The in-process database has one session, so an attempt that writes cannot
+ * run beside the step's own transaction.
+ */
+const oneSessionRuntime: typeof createScriptBackfillRuntime = () =>
+  asTestRaw<ReturnType<typeof createScriptBackfillRuntime>>({
+    step: async (work: () => Promise<{ value: unknown }>) => ({
+      value: (await work()).value,
+    }),
+    close: async () => await Promise.resolve(),
+  });
+
 const statementTimeout = () =>
   Object.assign(new Error("canceling statement due to statement timeout"), {
     errno: "57014",
@@ -321,6 +382,17 @@ test("a row the governor passes over stays due as it was, is counted once and is
   ]);
 });
 
+test("a row whose step breaks off before the attempt counts as failed", async () => {
+  await insertHolds(2);
+  const holds = holdTask();
+
+  const run = await runTask({ task: holds.task, steps: ["admit", "abort"] });
+
+  expect(run.result.isErr()).toBe(true);
+  expect(holds.attempted).toEqual([]);
+  expect(run.counted).toEqual([counts("failed")]);
+});
+
 test("a run the governor holds leaves the cursor where it was", async () => {
   await insertHolds(2);
   const holds = holdTask();
@@ -340,31 +412,7 @@ test("a source whose erasures end on a statement timeout keeps no other source w
     createSafeId<"caseLawSource">(),
   ].toSorted();
   for (const id of sourceIds) {
-    const { sourceId, decisionId } = await insertSourceWithDecision(id);
-    await db.insert(caseLawRemovalReconciliationItems).values({
-      sourceId,
-      decisionId,
-      kind: REMOVAL_RETRY_KIND.ERASURE,
-      payload: {
-        type: "pending",
-        operation: "erase",
-        claim: "accepted",
-        decisionId,
-        reason: REMOVAL_PENDING_REASON.STORES_PENDING,
-        evidence: {
-          type: "existing-redaction",
-          decisionId,
-          sourceId,
-          sourceDocumentId: `document-${decisionId}`,
-          sourceObservedAt: null,
-          sourceObservationOrder: null,
-          observedAt: DUE_SINCE.toISOString(),
-        },
-      },
-      nextAttemptAt: DUE_SINCE,
-      lastAttemptAt: DUE_SINCE,
-      lastError: REMOVAL_PENDING_REASON.STORES_PENDING,
-    });
+    await insertDueErasure(await insertSourceWithDecision(id));
   }
   const attempted: string[] = [];
   const task: GovernedRunOptions["task"] = ({ createRuntime }) =>
@@ -404,19 +452,88 @@ test("a source whose erasures end on a statement timeout keeps no other source w
   ).toEqual(sourceIds.slice(0, 1));
 });
 
+test("a source with more due erasures than one run takes goes on at once, until none is due", async () => {
+  const first = await insertSourceWithDecision();
+  await insertDueErasure(first);
+  for (let count = 0; count < REMOVAL_RETRY_PER_KIND_BUDGET; count += 1) {
+    await insertDueErasure(await insertDecision(first.sourceId));
+  }
+  const erased: string[] = [];
+  const task = () =>
+    createReconcileClaimedErasuresTask({
+      publisherGate: getPublisherRequestGate(),
+      scopedDb,
+      createRuntime: oneSessionRuntime,
+      reconcile: async (options) =>
+        await reconcilePublisherRemovals({
+          ...options,
+          now: () => CLAIMED_AT,
+          clock: () => 0,
+          remove: async ({ decisionId }) => {
+            erased.push(decisionId);
+            return await Promise.resolve(Result.ok({ type: "removed" }));
+          },
+        }),
+    });
+
+  const full = await runTask({ task });
+
+  expect(erased).toHaveLength(REMOVAL_RETRY_PER_KIND_BUDGET);
+  expect(full.continuations).toEqual([CLAIMED_AT]);
+
+  const rest = await runTask({ task, nth: 1 });
+
+  expect(new Set(erased).size).toBe(REMOVAL_RETRY_PER_KIND_BUDGET + 1);
+  expect(rest.continuations).toEqual([]);
+});
+
+test.each([
+  { left: "none", retried: 1, nextRetryAt: null, goesOn: false },
+  {
+    left: "one that is due",
+    retried: 1,
+    nextRetryAt: CLAIMED_AT,
+    goesOn: true,
+  },
+  {
+    left: "one that is due later",
+    retried: 1,
+    nextRetryAt: new Date(CLAIMED_AT.getTime() + 1),
+    goesOn: false,
+  },
+  {
+    left: "one that is due and that the run could not try",
+    retried: 0,
+    nextRetryAt: DUE_SINCE,
+    goesOn: false,
+  },
+])(
+  "after a run that leaves $left, the source goes on at once: $goesOn",
+  async ({ retried, nextRetryAt, goesOn }) => {
+    await insertDueErasure(await insertSourceWithDecision());
+
+    const run = await runTask({
+      task: ({ createRuntime }) =>
+        createReconcileClaimedErasuresTask({
+          publisherGate: asTestRaw<RegisteredPublisherGate>({}),
+          scopedDb,
+          createRuntime,
+          reconcile: async () =>
+            await Promise.resolve(
+              Result.ok({ type: "complete", checked: 0, retried, nextRetryAt }),
+            ),
+        }),
+    });
+
+    expect(run.counted).toEqual([counts("worked")]);
+    expect(run.continuations).toEqual(goesOn ? [CLAIMED_AT] : []);
+  },
+);
+
 test("a hold whose attempt throws is moved back, and the next one is worked on", async () => {
   const [first = panic("No hold"), second = panic("No hold")] =
     await insertHolds(2);
   const before = await holdRow(first);
-  // The in-process database has one session, so an attempt that writes
-  // cannot run beside the step's own transaction.
-  const oneSessionRuntime: typeof createScriptBackfillRuntime = () =>
-    asTestRaw<ReturnType<typeof createScriptBackfillRuntime>>({
-      step: async (work: () => Promise<{ value: unknown }>) => ({
-        value: (await work()).value,
-      }),
-      close: async () => await Promise.resolve(),
-    });
   const holds = holdTask(async ({ hold }) => {
     if (hold.decisionId === before.decisionId) {
       throw statementTimeout();
