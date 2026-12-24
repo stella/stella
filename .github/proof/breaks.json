@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-invoice-client-link",
+    "file": "apps/api/src/lib/billing/invoice-send-revocation.ts",
+    "search": "      AND ${invoiceSends.revokedAt} IS NULL\n",
+    "replace": "      AND ${invoiceSends.revokedAt} IS NULL\n      AND ${invoiceSends.firstViewedAt} IS NULL\n",
+    "expect": "an opened link can still be revoked"
+  },
+  {
+    "tag": "@core-draft-invoice-edit",
+    "file": "apps/api/src/handlers/invoices/lines/delete.ts",
+    "search": "invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,\n                status: BILLING_STATUS.APPROVED,",
+    "replace": "invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,\n                status: BILLING_STATUS.DRAFT,",
+    "expect": "the removed time can be billed again"
+  },
+  {
+    "tag": "@core-time-timer",
+    "file": "apps/api/src/lib/billing/time-timers.ts",
+    "search": "FLOOR(EXTRACT(EPOCH FROM (${now.toISOString()}",
+    "replace": "0 * FLOOR(EXTRACT(EPOCH FROM (${now.toISOString()}",
+    "expect": "the paused timer keeps the time worked"
+  }
+]
