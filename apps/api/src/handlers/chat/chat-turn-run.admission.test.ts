@@ -868,6 +868,7 @@ describe("chat run admission follows owned settlement", () => {
       const writtenMessages: Record<string, unknown>[] = [];
       const writtenTurns: Record<string, unknown>[] = [];
       const db = createScopedDbMock({
+        insert: () => ({ values: async () => undefined }),
         select: () => createSelectQueryMock([]),
         query: {
           chatThreadCompactions: {

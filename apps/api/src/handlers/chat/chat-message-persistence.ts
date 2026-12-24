@@ -515,8 +515,10 @@ const insertMessages = async ({
   });
 };
 
-/** Brings a chat's search documents up to its committed messages and title. */
-/** Settles the search marks these chats committed; the outcome is telemetry. */
+/**
+ * Brings the search documents of these chats up to their committed messages
+ * and titles, and settles the marks. What it answers is telemetry only.
+ */
 export type FlushChatSearchRepairs = (
   threadIds: readonly SafeId<"chatThread">[],
 ) => Promise<unknown>;
