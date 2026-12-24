@@ -2,6 +2,7 @@ import { TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import { fetchWithTimeout } from "@stll/fetch";
 
 import { AUTH_REQUEST_TIMEOUT_MS, sessionReadUrl } from "@/boot-prefetch";
@@ -48,16 +49,16 @@ const sendSessionChange: SendRequest = async (input, init) => {
 /** Resolves once the browser holds the cookies of every change under way. */
 const sessionChangesSettled = async (): Promise<void> => {
   const locks = webLocks();
-  if (!locks) {
-    await changesInTab;
-    return;
-  }
-  // A lock a frozen tab keeps ends the wait, not the request behind it.
+  // A change that takes too long, or a lock a frozen tab keeps, ends the wait,
+  // not the request behind it.
   await Promise.allSettled([
-    locks.request(
-      SESSION_CHANGE_LOCK,
-      { signal: AbortSignal.timeout(SESSION_CHANGE_WAIT_MS) },
-      () => undefined,
+    withTimeout(
+      async (signal) => {
+        await (locks
+          ? locks.request(SESSION_CHANGE_LOCK, { signal }, () => undefined)
+          : changesInTab);
+      },
+      { label: "session-change", timeoutMs: SESSION_CHANGE_WAIT_MS },
     ),
   ]);
 };
@@ -117,6 +118,11 @@ const readMemberAfterChanges = async (): Promise<PageMember | null> => {
   return await upcomingRead;
 };
 
+/** Closes an answer nobody reads; failing to says nothing about the request. */
+const close = async ({ body }: Response): Promise<void> => {
+  await Promise.allSettled([body?.cancel()]);
+};
+
 const sendForMember =
   (send: SendRequest): SendRequest =>
   async (input, init) => {
@@ -136,7 +142,7 @@ const sendForMember =
     const read = readMemberAfterChanges();
     const [settled] = await Promise.allSettled([read]);
     if (settled.status === "rejected") {
-      await response.body?.cancel();
+      await close(response);
     }
     const member = await read;
     if (
@@ -145,7 +151,7 @@ const sendForMember =
     ) {
       return response;
     }
-    await response.body?.cancel();
+    await close(response);
     return await send(again, request);
   };
 

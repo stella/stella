@@ -1,11 +1,13 @@
 import { panic } from "better-result";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
 import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
 import { assertProperty } from "@stll/property-testing";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { AUTH_REQUEST_TIMEOUT_MS } from "@/boot-prefetch";
 import { setPageMember } from "@/lib/account/page-member";
 import type { PageMember } from "@/lib/account/page-member";
 import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
@@ -343,8 +345,9 @@ test("a session that cannot be read fails the request instead of ending it", asy
         ? new Response(null, { status: 503 })
         : new Response(
             new ReadableStream({
-              cancel: () => {
+              cancel: async () => {
                 closed += 1;
+                return await Promise.reject(new Error("Already gone"));
               },
             }),
             { status: 401, headers: { [SESSION_REFUSED_HEADER]: "1" } },
@@ -360,6 +363,47 @@ test("a session that cannot be read fails the request instead of ending it", asy
   // Nobody receives the refusal, so its body is not left open.
   expect(closed).toBe(1);
 });
+
+test.each(["with Web Locks", "on plain HTTP"])(
+  "a change that does not end holds a refused request for a limited time, %s",
+  async (origin) => {
+    if (origin === "with Web Locks") {
+      installWebLocks();
+    }
+    setPageMember(ADA);
+    const { sessionReads } = await endSession();
+    const network = globalThis.fetch;
+    const change = Promise.withResolvers<Response>();
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) =>
+        pathOf(input) === "/change"
+          ? await change.promise
+          : await network(input, init),
+      { preconnect: originalFetch.preconnect },
+    );
+    jest.useFakeTimers();
+    try {
+      const changed = sessionChangeFetch(`${ORIGIN}/change`, {
+        method: "POST",
+        timeout: TIMEOUT,
+      });
+      const refused = write("/write");
+      for (let step = 0; step < 50; step += 1) {
+        await Promise.resolve();
+      }
+      expect(sessionReads()).toBe(0);
+
+      jest.advanceTimersByTime(AUTH_REQUEST_TIMEOUT_MS + 2000);
+      expect((await refused).status).toBe(401);
+      expect(sessionReads()).toBe(1);
+
+      change.resolve(Response.json({}));
+      expect((await changed).status).toBe(200);
+    } finally {
+      restoreRealTimers();
+    }
+  },
+);
 
 /** A Request that counts its copies. */
 class CountedRequest extends Request {
