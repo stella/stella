@@ -225,7 +225,7 @@
     "memos": 4,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioPage": {
+  "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioSurface": {
     "memos": 7,
     "reasons": [
       "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"
