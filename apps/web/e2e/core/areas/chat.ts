@@ -31,6 +31,7 @@ const tags = {
   templateFill: "@core-template-fill",
   clauseToTemplate: "@core-clause-to-template",
   playbookReview: "@core-playbook-review",
+  tableReview: "@core-table-review",
 } as const;
 
 /**
@@ -81,6 +82,7 @@ export const chatArea = {
       screens: ["/knowledge/clauses", "/knowledge/templates"],
     },
     [tags.playbookReview]: { queues: ["document-review-runs-v2"] },
+    [tags.tableReview]: { queues: ["workflow"] },
   },
   required: {
     [tags.chatShare]: [
@@ -207,6 +209,15 @@ export const chatArea = {
       "start-review",
       "review-run",
     ],
+    [tags.tableReview]: [
+      "start-table-run",
+      "navigation",
+      "update-field",
+      "entity",
+      "start-table-run",
+      "navigation",
+      "entity",
+    ],
   },
   writes: {
     "update-skill": {
@@ -306,6 +317,15 @@ export const chatArea = {
       pattern:
         /^PATCH \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-reviews\/findings\/[^/]+$/u,
       domain: "playbooks",
+    },
+    "start-table-run": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/workflow\/start$/u,
+      domain: "matters",
+    },
+    "update-field": {
+      pattern: /^POST \/v1\/fields\/(?<workspaceId>[^/]+)$/u,
+      domain: "fields",
     },
   },
   asks: {},
