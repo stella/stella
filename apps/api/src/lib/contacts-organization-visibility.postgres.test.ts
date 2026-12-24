@@ -7,6 +7,7 @@ import { rootDb } from "@/api/db/root";
 import { contacts } from "@/api/db/schema";
 import { contactsRoute } from "@/api/handlers/contacts/routes";
 import { getAuth } from "@/api/lib/auth";
+import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
@@ -22,6 +23,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { isRecord } from "@/api/lib/type-guards";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
@@ -195,12 +197,18 @@ describe.skipIf(!runPostgresTests)(
       expect(after.status).not.toBe(200);
       expect(visibleIds(after.text, everyId)).toEqual([]);
       // The other organization stays out of reach too.
-      const switched = await getAuth().api.setActiveOrganization({
-        body: { organizationId: otherFirmId },
-        headers: leaver.headers(),
-        asResponse: true,
-      });
-      expect(switched.ok).toBe(false);
+      const switched = await sendAuthRequest(
+        getAuth(),
+        new Request(getAuthEndpointUrl("organization/set-active"), {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: leaver.cookieHeader(),
+          },
+          body: JSON.stringify({ organizationId: otherFirmId }),
+        }),
+      );
+      expect(switched.status, await switched.text()).toBe(401);
       expect(visibleIds((await listContacts(leaver)).text, everyId)).toEqual(
         [],
       );
