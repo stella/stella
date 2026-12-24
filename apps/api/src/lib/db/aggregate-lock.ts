@@ -836,6 +836,8 @@ type LockHistory = {
   held: Map<string, HeldLock>;
   aliases: Map<string, string>;
   matterKeys: Set<string | typeof QUERIED_MATTERS>;
+  /** Chats whose row a statement of their own locked. */
+  chatRows: Set<SafeId<"chatThread">>;
   parent: LockHistory | undefined;
   children: Set<LockHistory>;
 };
@@ -854,6 +856,7 @@ const lockHistory = (tx: object): LockHistory => {
     held: new Map(),
     aliases: new Map(),
     matterKeys: new Set(),
+    chatRows: new Set(),
     parent: undefined,
     children: new Set(),
   };
@@ -1008,6 +1011,26 @@ const retainLock = (history: LockHistory, lock: HeldLock): void => {
             : lock.mode,
         },
   );
+};
+
+/**
+ * A chat's stored-content fence comes before its row. The provider call that
+ * holds the fence locks the row on a session of its own, so Postgres sees no
+ * cycle when a transaction waits for the fence with the row held.
+ */
+const assertContentFenceBeforeChatRow = (
+  history: LockHistory,
+  threadId: SafeId<"chatThread">,
+): void => {
+  for (
+    let level: LockHistory | undefined = history;
+    level !== undefined;
+    level = level.parent
+  ) {
+    if (level.chatRows.has(threadId)) {
+      panic("Take the chat's stored-content fence before its row");
+    }
+  }
 };
 
 /** Postgres prints a uuid in lower case; the key hashes that text. */
@@ -1305,6 +1328,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     held: new Map(),
     aliases: new Map(),
     matterKeys: new Set(),
+    chatRows: new Set(),
     parent,
     children: new Set(),
   };
@@ -1323,6 +1347,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
           held: history.held,
           aliases: history.aliases,
           matterKeys: history.matterKeys,
+          chatRows: history.chatRows,
         };
       } finally {
         history.status = "closed";
@@ -1339,6 +1364,9 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     }
     for (const matter of committed.matterKeys) {
       parent.matterKeys.add(matter);
+    }
+    for (const threadId of committed.chatRows) {
+      parent.chatRows.add(threadId);
     }
     return committed.value;
   } finally {
@@ -2793,6 +2821,12 @@ const acquireAggregateLock = async (
       );
     }
     assertLockOrder(history, lock, wait);
+    if (
+      options.aggregate === "chatStoredContentEgress" &&
+      !held.some((previous) => previous.key === key)
+    ) {
+      assertContentFenceBeforeChatRow(history, options.id);
+    }
     const statements = {
       shared: {
         block: sql`pg_advisory_xact_lock_shared(${resource.first}, ${resource.second})`,
@@ -5314,8 +5348,11 @@ export const lockMatterCreationMembers = async ({
     .for("update");
 
 /** Capture the value the next settings change will replace, including after a wait. */
-export const lockChatThreadSettings = async (tx: Transaction, predicate: SQL) =>
-  (
+export const lockChatThreadSettings = async (
+  tx: Transaction,
+  predicate: SQL,
+) => {
+  const locked = (
     await tx
       .select({
         id: chatThreads.id,
@@ -5327,11 +5364,39 @@ export const lockChatThreadSettings = async (tx: Transaction, predicate: SQL) =>
         chatLocalRunTarget: chatThreads.chatLocalRunTarget,
         chatCloudApprovals: chatThreads.chatCloudApprovals,
         contextMatterIds: chatThreads.contextMatterIds,
+        activeSkill: chatThreads.activeSkill,
+        dataWorkspaceIds: chatThreads.dataWorkspaceIds,
+        subjectDecisionId: chatThreads.subjectDecisionId,
+        title: chatThreads.title,
       })
       .from(chatThreads)
       .where(predicate)
       .for("update")
   ).at(0);
+  if (locked !== undefined) {
+    lockHistory(tx).chatRows.add(locked.id);
+  }
+  return locked;
+};
+
+type RetainChatRowOptions = {
+  /** What the locking statement returned: the row, or none. */
+  rows: readonly unknown[];
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+};
+
+const retainChatRow = ({
+  rows,
+  threadId,
+  tx,
+}: RetainChatRowOptions): boolean => {
+  const locked = rows.length === 1;
+  if (locked) {
+    lockHistory(tx).chatRows.add(threadId);
+  }
+  return locked;
+};
 
 /**
  * Lock the chat thread every write of its turns and its queue serializes on:
@@ -5344,14 +5409,14 @@ export const lockChatThreadForTurnOnTx = async ({
 }: {
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<boolean> =>
-  (
-    await tx
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(eq(chatThreads.id, threadId))
-      .for("update")
-  ).length === 1;
+}): Promise<boolean> => {
+  const rows = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId))
+    .for("update");
+  return retainChatRow({ rows, threadId, tx });
+};
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
 export const lockMemberAccessRow = async ({
@@ -7022,12 +7087,14 @@ export const lockChatThreadWithLegalHoldFence = async ({
   tx: Transaction;
   organizationId: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
-}): Promise<boolean> =>
-  executedRows(
+}): Promise<boolean> => {
+  const rows = executedRows(
     await tx.execute(
       sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} FOR UPDATE OF ${chatThreads}`,
     ),
-  ).length === 1;
+  );
+  return retainChatRow({ rows, threadId, tx });
+};
 
 type FileChatThreadLinksLockOptions = {
   chatThreadId: SafeId<"chatThread">;

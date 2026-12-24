@@ -1878,6 +1878,7 @@ describe("durable chat turn persistence", () => {
       safeDb,
       threadId,
       threadSettings: {
+        adoption: null,
         matters: { type: "created" },
         runTarget: { requested: undefined, resumed: false },
       },
