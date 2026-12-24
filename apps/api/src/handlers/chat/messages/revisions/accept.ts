@@ -6,13 +6,15 @@ import { chatMessageAcceptedEditSchema } from "@stll/api-contract/chat-message-r
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import { writeChatMessageRevisionOnTx } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
 import { chatAnswerEditRefusal } from "@/api/handlers/chat/thread-shares/actor";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  flushChatThreadSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 
 export const revisionParams = v.object({
   threadId: resourceIdSchema("chatThread"),
@@ -148,17 +150,13 @@ const acceptMessageRevision = createSafeRootHandler(
       ),
     );
     if (result.type === "ok") {
-      detached(
-        async () =>
-          upsertChatThreadSearchDocument(threadId).catch(
-            createErrorCapture(
-              handlerErrorContext(
-                "acceptMessageRevision.upsertChatThreadSearchDocument",
-              ),
-            ),
-          ),
-        "message-revision-accept.index-thread",
-      );
+      flushSearchRepairsAfterCommit({
+        flush: flushChatThreadSearchRepairs,
+        ids: [threadId],
+        context: handlerErrorContext(
+          "acceptMessageRevision.flushChatThreadSearchRepairs",
+        ),
+      });
     }
     return revisionResult(result);
   },

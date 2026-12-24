@@ -117,7 +117,7 @@ const loadWebSearchProvidersForOrgMock = mock(async () => {
     webSearchProvider: null,
   };
 });
-const upsertChatThreadSearchDocumentMock = mock(async () => undefined);
+const flushSearchRepairsMock = mock(async () => undefined);
 let externalMcpToolsLoadHook: (() => void) | undefined;
 const loadExternalMcpToolsForUserMock = mock(async () => {
   const hook = externalMcpToolsLoadHook;
@@ -164,7 +164,7 @@ const compactMessagesForContextMock = mock(compactMessagesForContext);
 const sendMessage = createSendMessage({
   compactMessagesForContext: compactMessagesForContextMock,
   createRefRegistry: createChatRefRegistry,
-  indexThread: upsertChatThreadSearchDocumentMock,
+  flushSearchRepairs: flushSearchRepairsMock,
   loadExternalMcpTools: loadExternalMcpToolsForUserMock,
   loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
   rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -188,7 +188,7 @@ beforeEach(() => {
   uploadMessageFilesWithRollbackMock.mockImplementation(
     uploadMessageFilesWithRollbackDefault,
   );
-  upsertChatThreadSearchDocumentMock.mockClear();
+  flushSearchRepairsMock.mockClear();
   analytics = installRecordingAnalytics();
 });
 
@@ -452,7 +452,7 @@ test("unreadable settings reject a chat turn before provider work", async () => 
   const send = createSendMessage({
     compactMessagesForContext: compactMessagesForContextMock,
     createRefRegistry: createChatRefRegistry,
-    indexThread: upsertChatThreadSearchDocumentMock,
+    flushSearchRepairs: flushSearchRepairsMock,
     loadExternalMcpTools: loadExternalMcpToolsForUserMock,
     loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
     rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -506,7 +506,7 @@ describe("user messages with nothing to read", () => {
     const send = createSendMessage({
       compactMessagesForContext: compactMessagesForContextMock,
       createRefRegistry: createChatRefRegistry,
-      indexThread: upsertChatThreadSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       loadExternalMcpTools: loadExternalMcpToolsForUserMock,
       loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
       rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -728,7 +728,7 @@ describe("send message disconnect handling", () => {
         organizationId,
         ownership,
         mode: "raw",
-        indexThread: upsertChatThreadSearchDocumentMock,
+        flushSearchRepairs: flushSearchRepairsMock,
         externalMcpToolsLoader:
           externalMcpToolsModule.createLazyExternalMcpToolsLoader(async () => {
             throw new Error("Connector discovery was not expected");
@@ -1668,7 +1668,7 @@ describe("send message disconnect handling", () => {
         const refusedSend = createSendMessage({
           compactMessagesForContext: compactMessagesForContextMock,
           createRefRegistry: createChatRefRegistry,
-          indexThread: upsertChatThreadSearchDocumentMock,
+          flushSearchRepairs: flushSearchRepairsMock,
           loadExternalMcpTools: loadTools,
           loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
           rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -1816,7 +1816,7 @@ describe("send message disconnect handling", () => {
       }),
     });
     loadExternalMcpToolsForUserMock.mockClear();
-    upsertChatThreadSearchDocumentMock.mockClear();
+    flushSearchRepairsMock.mockClear();
 
     const result = await sendMessage.handler(
       createContext({
@@ -1885,7 +1885,7 @@ describe("send message disconnect handling", () => {
     // persist and the failure persist each touch the thread row once.
     expect(insertValues).toHaveBeenCalledTimes(3);
     expect(updateWhere).toHaveBeenCalledTimes(2);
-    expect(upsertChatThreadSearchDocumentMock).toHaveBeenCalledWith(threadId);
+    expect(flushSearchRepairsMock).toHaveBeenCalledWith([threadId]);
     expect(loadExternalMcpToolsForUserMock).toHaveBeenCalledTimes(1);
   });
 });
@@ -2176,7 +2176,7 @@ describe("assistant turn settlement", () => {
     const send = createSendMessage({
       compactMessagesForContext: compactMessagesForContextMock,
       createRefRegistry: createChatRefRegistry,
-      indexThread: upsertChatThreadSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       loadExternalMcpTools: loadExternalMcpToolsForUserMock,
       loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
       rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,

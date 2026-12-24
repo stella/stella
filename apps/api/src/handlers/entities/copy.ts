@@ -27,11 +27,7 @@ import {
   validateMoveSourceReadLimits,
 } from "@/api/handlers/entities/copy-utils";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -60,12 +56,10 @@ import {
   filterUnreferencedFieldFileRefs,
 } from "@/api/lib/files/field-file-refs";
 import { deleteS3Objects } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { DOCUMENT_TYPE_CLASSIFIER_ROLE } from "@/api/lib/properties/create-schema";
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
-import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import {
   requestNativeExtractionRuns,
   SEARCH_INDEX_OWNER,
@@ -73,8 +67,12 @@ import {
 import {
   flushEntitySearchRepairs,
   flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-flush";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -111,7 +109,7 @@ export type CopyToWorkspaceDependencies = CopyEntitiesDependencies & {
   enqueueImageThumbnailOrMarkFailed: typeof enqueueImageThumbnailOrMarkFailed;
   enqueuePdfDerivativeOrMarkFailed: typeof enqueuePdfDerivativeOrMarkFailed;
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
-  syncWorkspaceSearchActivity: typeof syncWorkspaceSearchActivity;
+  flushWorkspaceSearchRepairs: typeof flushWorkspaceSearchRepairs;
 };
 
 const defaultCopyToWorkspaceDependencies = {
@@ -120,9 +118,10 @@ const defaultCopyToWorkspaceDependencies = {
   enqueueEntitySearchRepairs,
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  enqueueWorkspaceSearchRepairs,
   flushEntitySearchRepairs,
+  flushWorkspaceSearchRepairs,
   requestNativeExtractionRuns,
-  syncWorkspaceSearchActivity,
 } satisfies CopyToWorkspaceDependencies;
 
 /**
@@ -837,6 +836,11 @@ const copyToWorkspaceHandler = async function* ({
 
   const txResult = copied.value;
 
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushWorkspaceSearchRepairs,
+    ids: txResult.markedWorkspaceIds,
+    context: handlerErrorContext("entityCopy.flushMatterSearch"),
+  });
   if (deleteSource) {
     await cleanupMovedSourceFiles({
       safeDb,
@@ -886,35 +890,6 @@ const copyToWorkspaceHandler = async function* ({
       context: handlerErrorContext("entityCopy.enqueueThumbnail"),
     });
   }
-
-  // Sync search indexes
-  afterCommit(() => {
-    // recovered-by: search.repairProjections
-    detached(
-      async () =>
-        dependencies
-          .syncWorkspaceSearchActivity(targetWorkspaceId)
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("entityCopy.syncTargetSearch"),
-            ),
-          ),
-      "entities-copy.sync-workspace-search-activity",
-    );
-    if (deleteSource) {
-      detached(
-        async () =>
-          dependencies
-            .syncWorkspaceSearchActivity(sourceWorkspaceId)
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.syncSourceSearch"),
-              ),
-            ),
-        "entities-copy.sync-workspace-search-activity",
-      );
-    }
-  });
 
   // The source workspace event comes from the `realtime` config. This explicit
   // event reaches clients connected to the distinct target workspace.

@@ -61,7 +61,10 @@ import {
 } from "@/api/lib/scheduler/tasks/search-projection-repair";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { requestNativeExtractionRuns } from "@/api/lib/search/process-extraction";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
@@ -193,7 +196,10 @@ test("the projection repair indexes a new document, contact and party", async ()
   expect(await owed()).toEqual([]);
 });
 
-test("the chat index repair indexes a new chat and its messages", async () => {
+test.each<[string, SchedulerTask]>([
+  [REPAIR_SEARCH_PROJECTIONS_TASK, repairSearchProjections],
+  [REPAIR_CHAT_SEARCH_INDEX_TASK, repairChatSearchIndex],
+])("%s indexes a new chat and its messages", async (name, task) => {
   const title = "Výpověď nájmu";
   const summary = "Tříměsíční výpovědní doba";
   const created = await withLostCommitEffects(
@@ -248,7 +254,7 @@ test("the chat index repair indexes a new chat and its messages", async () => {
   expect(await threadDocuments()).toEqual([]);
   expect(await messagesFound(summary)).toEqual([]);
 
-  await runTask(REPAIR_CHAT_SEARCH_INDEX_TASK, repairChatSearchIndex);
+  await runTask(name, task);
 
   expect(await threadDocuments()).toEqual([{ title }]);
   expect(await messagesFound("nájem")).toEqual(["user"]);
@@ -310,7 +316,10 @@ const duplicateDocument = async (mimeType: string) => {
         asTestRaw<NonNullable<DuplicateEntityDependencies["fileUsageDb"]>>(
           testDb,
         ),
+      enqueueWorkspaceSearchRepairs,
       flushEntitySearchRepairs: async () =>
+        await Promise.resolve({ failed: 0, repaired: 0 }),
+      flushWorkspaceSearchRepairs: async () =>
         await Promise.resolve({ failed: 0, repaired: 0 }),
       lockCopyPublicationIntentsInTransaction,
       requestNativeExtractionRuns,
