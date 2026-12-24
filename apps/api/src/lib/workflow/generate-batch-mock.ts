@@ -59,6 +59,21 @@ const randomElements = <T>(values: readonly T[]): T[] => {
   return selected;
 };
 
+const SCRIPTED_BATCH_ANSWERS = [
+  {
+    marker: "journey:table-review",
+    answer: "Thirty days written notice required.",
+  },
+] as const;
+
+const scriptedBatchAnswer = (
+  prompt: string | null | undefined,
+): string | null =>
+  prompt === null || prompt === undefined
+    ? null
+    : (SCRIPTED_BATCH_ANSWERS.find(({ marker }) => prompt.includes(marker))
+        ?.answer ?? null);
+
 const randomSentence = (): string =>
   `${Array.from({ length: 6 }, () => randomElement(MOCK_WORDS)).join(" ")}.`;
 
@@ -165,7 +180,10 @@ export const generateBatchMock = async ({
       // and file properties are never scheduled.
       switch (content.type) {
         case "text": {
-          const value = `${inputFieldValue} + ${randomElement(MOCK_WORDS)}`;
+          const value =
+            scriptedBatchAnswer(
+              property.tool.type === "ai-model" ? property.tool.prompt : null,
+            ) ?? `${inputFieldValue} + ${randomElement(MOCK_WORDS)}`;
           await onPartialAnswer?.({ propertyId: property.id, answer: value });
           aiResults.push({
             fieldId,
