@@ -914,12 +914,19 @@ if (!databaseUrl || !runPostgresTests) {
       const info = spyOn(logger, "info");
       try {
         for (const { asked, code, take } of Object.values(lost)) {
-          const giveBack = await take();
           const computer = titleComputer();
-          const seeded = await adoptWithServiceFollowUps({
-            asked: QUESTION,
-            completionDeps: computer.completionDeps,
-          }).finally(giveBack);
+          const adoptWithoutIt = async () => {
+            const giveBack = await take();
+            try {
+              return await adoptWithServiceFollowUps({
+                asked: QUESTION,
+                completionDeps: computer.completionDeps,
+              });
+            } finally {
+              await giveBack();
+            }
+          };
+          const seeded = await adoptWithoutIt();
           expect((await readTurn(seeded.execution.id)).status).toBe(
             "completed",
           );
