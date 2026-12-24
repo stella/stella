@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "@core-template-fill",
+    "file": "apps/api/src/lib/templates/template-fill-service.ts",
+    "search": "      bindingContext: drafting.bindingContext,",
+    "replace": "      bindingContext: null,",
+    "expect": "filled DOCX must contain the matter client's display name"
+  },
+  {
+    "tag": "@core-clause-to-template",
+    "file": "apps/api/src/lib/template-clause-links.ts",
+    "search": "      .update(templateClauses)\n      .set({ clauseVersionId: latestVersion.id })",
+    "replace": "      .update(templateClauses)\n      .set({ clauseVersionId: link.clauseVersionId })",
+    "expect": "synced template links must no longer be outdated"
+  },
+  {
+    "tag": "@core-playbook-review",
+    "file": "apps/api/src/lib/document-review/decision-carry-over.ts",
+    "search": "  const previousRun = previousCompletedRunQuery({",
+    "replace": "  if (runId.length >= 0) {\n    return { carriedOver: 0, outcomes: new Map() };\n  }\n  const previousRun = previousCompletedRunQuery({",
+    "expect": "rerun must carry over prior accept and dismiss decisions"
+  },
+  {
+    "tag": "@core-workflow-run",
+    "file": "apps/api/src/lib/flows/flow-executor.ts",
+    "search": "    if (resolution.kind === \"advance\") {\n      yield* Result.await(\n        Result.tryPromise({\n          try: async () =>\n            await enqueueStep({\n              runId,\n              stepIndex: resolution.nextStepIndex,\n            }),",
+    "replace": "    if (resolution.kind === \"advance\" && false) {\n      yield* Result.await(\n        Result.tryPromise({\n          try: async () =>\n            await enqueueStep({\n              runId,\n              stepIndex: resolution.nextStepIndex,\n            }),",
+    "expect": "an approved run completes"
+  },
+  {
+    "tag": "@core-table-review",
+    "file": "apps/api/src/lib/fields/write-field.ts",
+    "search": "    ...(existing?.flagProvenance && {\n      flagProvenance: existing.flagProvenance,\n    }),\n    locked: true,",
+    "replace": "    ...(existing?.flagProvenance && {\n      flagProvenance: existing.flagProvenance,\n    }),\n    locked: false,",
+    "expect": "a corrected cell is locked against a rerun"
+  }
+]
