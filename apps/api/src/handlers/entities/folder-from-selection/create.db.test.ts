@@ -160,6 +160,7 @@ const run = async (
         audit.push(...[event].flat());
       },
       body,
+      flushMatterSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
     }),
   );

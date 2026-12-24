@@ -192,7 +192,8 @@ type MoveEntitiesOptions = LockMovesOptions & {
 /**
  * Move entities under `parentId` (null: the matter root) inside the caller's
  * transaction. Takes the matter's tree lock, locks and checks every entity,
- * then reparents and audits them all and bumps the matter's activity; on an
+ * then reparents and audits them all, bumps the matter's activity and marks
+ * the matter for search, a mark the caller flushes after its commit; on an
  * `Err` nothing was written.
  */
 export const moveEntities = async ({
@@ -225,6 +226,7 @@ export const moveEntities = async ({
     .update(workspaces)
     .set({ lastActivityAt: new Date() })
     .where(eq(workspaces.id, workspaceId));
+  await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
   await recordAuditEvent(
     tx,
@@ -260,7 +262,6 @@ export const moveEntityHandler = async function* ({
     if (Result.isError(reparented)) {
       return reparented;
     }
-    await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
     return Result.ok();
   });

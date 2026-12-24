@@ -26,6 +26,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   flushEntitySearchRepairs,
   flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
@@ -52,6 +53,7 @@ export type CreateFolderFromSelectionHandlerProps = {
   userId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   body: CreateFolderFromSelectionBodySchema;
+  flushMatterSearchRepairs?: typeof flushWorkspaceSearchRepairs;
   flushSearchRepairs?: typeof flushEntitySearchRepairs;
 };
 
@@ -63,6 +65,7 @@ export const createFolderFromSelectionHandler = async function* ({
   userId,
   recordAuditEvent,
   body,
+  flushMatterSearchRepairs = flushWorkspaceSearchRepairs,
   flushSearchRepairs = flushEntitySearchRepairs,
 }: CreateFolderFromSelectionHandlerProps) {
   const requestedName = body.name.trim();
@@ -173,6 +176,13 @@ export const createFolderFromSelectionHandler = async function* ({
     ids: [entityId],
     context: handlerErrorContext(
       "detached.folder-from-selection.flush-search-repairs",
+    ),
+  });
+  flushSearchRepairsAfterCommit({
+    flush: flushMatterSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext(
+      "detached.folder-from-selection.flush-matter-search",
     ),
   });
 

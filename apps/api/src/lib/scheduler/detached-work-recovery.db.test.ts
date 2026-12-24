@@ -61,7 +61,10 @@ import {
 } from "@/api/lib/scheduler/tasks/search-projection-repair";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { requestNativeExtractionRuns } from "@/api/lib/search/process-extraction";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
@@ -310,7 +313,10 @@ const duplicateDocument = async (mimeType: string) => {
         asTestRaw<NonNullable<DuplicateEntityDependencies["fileUsageDb"]>>(
           testDb,
         ),
+      enqueueWorkspaceSearchRepairs,
       flushEntitySearchRepairs: async () =>
+        await Promise.resolve({ failed: 0, repaired: 0 }),
+      flushWorkspaceSearchRepairs: async () =>
         await Promise.resolve({ failed: 0, repaired: 0 }),
       lockCopyPublicationIntentsInTransaction,
       requestNativeExtractionRuns,

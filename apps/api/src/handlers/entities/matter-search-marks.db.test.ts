@@ -145,16 +145,16 @@ type WriteOptions = {
 /** A write by a member whose request is scoped to the first matter. */
 type WriteCase = {
   name: string;
+  /** The matters it is the last activity of. */
+  matters: () => SafeId<"workspace">[];
   write: (options: WriteOptions) => Promise<Result<unknown, unknown>>;
 };
 
 type FlushEntities = typeof flushEntitySearchRepairs;
 
-type CopyOptions = {
-  database: SafeDb;
+type CopyOptions = WriteOptions & {
   deleteSource: boolean;
-  entityId: SafeId<"entity">;
-  flushEntities: FlushEntities;
+  flushEntities?: FlushEntities;
 };
 
 /** Copies the document from the first matter into the second. */
@@ -162,7 +162,8 @@ const copyDocument = async ({
   database,
   deleteSource,
   entityId,
-  flushEntities,
+  flush,
+  flushEntities = flushNothing,
 }: CopyOptions) => {
   const { handler } = createCopyToWorkspace({
     copyFileObjects: async ({ sources }) =>
@@ -175,7 +176,7 @@ const copyDocument = async ({
     enqueuePdfDerivativeOrMarkFailed: async () => undefined,
     enqueueWorkspaceSearchRepairs,
     flushEntitySearchRepairs: flushEntities,
-    flushWorkspaceSearchRepairs: flushNothing,
+    flushWorkspaceSearchRepairs: flush,
     requestNativeExtractionRuns: async () => [],
   });
   const copied = await handler(
@@ -199,9 +200,30 @@ const copyDocument = async ({
   return "entityId" in copied ? Result.ok(copied) : Result.err(copied);
 };
 
-const flushingCases: readonly WriteCase[] = [
+type AddingOptions = WriteOptions & { flushEntities?: FlushEntities };
+
+const createFolder = async ({
+  database,
+  entityId,
+  flush,
+  flushEntities = flushNothing,
+}: AddingOptions) =>
+  await Result.gen(() =>
+    createFolderFromSelectionHandler({
+      body: { entityIds: [entityId], name: "Leases", parentId: null },
+      flushMatterSearchRepairs: flush,
+      flushSearchRepairs: flushEntities,
+      recordAuditEvent,
+      safeDb: database,
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+    }),
+  );
+
+const cases: readonly WriteCase[] = [
   {
     name: "a document moved within it",
+    matters: () => [ids.wsA1],
     write: async ({ database, entityId, flush }) =>
       await Result.gen(() =>
         moveEntityHandler({
@@ -215,6 +237,7 @@ const flushingCases: readonly WriteCase[] = [
   },
   {
     name: "a deleted document",
+    matters: () => [ids.wsA1],
     write: async ({ database, entityId, flush }) =>
       await Result.gen(() =>
         deleteEntitiesHandler({
@@ -228,19 +251,22 @@ const flushingCases: readonly WriteCase[] = [
         }),
       ),
   },
-];
-
-const cases: readonly WriteCase[] = [
-  ...flushingCases,
   {
     name: "a document moved to another matter",
-    write: async ({ database, entityId }) =>
-      await copyDocument({
-        database,
-        deleteSource: true,
-        entityId,
-        flushEntities: flushNothing,
-      }),
+    matters: () => [ids.wsA1, ids.wsA2],
+    write: async (options) =>
+      await copyDocument({ ...options, deleteSource: true }),
+  },
+  {
+    name: "a document copied into it",
+    matters: () => [ids.wsA2],
+    write: async (options) =>
+      await copyDocument({ ...options, deleteSource: false }),
+  },
+  {
+    name: "a folder made from its documents",
+    matters: () => [ids.wsA1],
+    write: createFolder,
   },
 ];
 
@@ -251,6 +277,23 @@ const owed = async () =>
       sourceId: searchProjectionRepairQueue.sourceId,
     })
     .from(searchProjectionRepairQueue);
+
+const owedMatters = async () =>
+  (await owed())
+    .filter(({ kind }) => kind === SEARCH_PROJECTION_KIND.workspace)
+    .map(({ sourceId }) => sourceId)
+    .toSorted();
+
+/** Which of the matters the search results date by their last activity. */
+const currentAmong = async (matters: readonly SafeId<"workspace">[]) => {
+  const current: SafeId<"workspace">[] = [];
+  for (const matter of matters) {
+    if (await isCurrent(matter)) {
+      current.push(matter);
+    }
+  }
+  return current;
+};
 
 /** The write as one step of a transaction its caller still holds open. */
 const writeInside = async (
@@ -267,10 +310,10 @@ const writeInside = async (
 
 test.each([...cases])(
   "the scheduled repair alone dates a matter by $name",
-  async ({ write }) => {
+  async ({ matters, write }) => {
     const entityId = await seedIndexedDocument();
-    expect(await isCurrent(ids.wsA1)).toBe(true);
-    expect(await isCurrent(ids.wsA2)).toBe(true);
+    const all = [ids.wsA1, ids.wsA2];
+    expect(await currentAmong(all)).toEqual(all);
 
     saved(
       await write({
@@ -280,19 +323,18 @@ test.each([...cases])(
       }),
     );
 
-    expect(await isCurrent(ids.wsA1)).toBe(false);
+    expect(await currentAmong(matters())).toEqual([]);
 
     await runScheduledSearchRepair(db);
 
-    expect(await isCurrent(ids.wsA1)).toBe(true);
-    expect(await isCurrent(ids.wsA2)).toBe(true);
+    expect(await currentAmong(all)).toEqual(all);
     expect(await owed()).toEqual([]);
   },
 );
 
-test.each([...flushingCases])(
+test.each([...cases])(
   "the matter of $name is flushed only once the write has committed",
-  async ({ write }) => {
+  async ({ matters, write }) => {
     const entityId = await seedIndexedDocument();
     const flush = mock<FlushSearchRepairs>(flushNothing);
 
@@ -310,13 +352,13 @@ test.each([...flushingCases])(
       ),
     );
 
-    expect(flush.mock.calls).toEqual([[[ids.wsA1]]]);
+    expect(flush.mock.calls).toEqual([[matters()]]);
   },
 );
 
-test.each([...flushingCases])(
+test.each([...cases])(
   "the matter of $name is neither marked nor flushed when the write rolls back",
-  async ({ write }) => {
+  async ({ matters, write }) => {
     const entityId = await seedIndexedDocument();
     const flush = mock<FlushSearchRepairs>(flushNothing);
 
@@ -337,16 +379,17 @@ test.each([...flushingCases])(
     expect(Result.isError(outcome)).toBe(true);
     expect(flush).not.toHaveBeenCalled();
     expect(await owed()).toEqual([]);
-    expect(await isCurrent(ids.wsA1)).toBe(true);
+    expect(await currentAmong(matters())).toEqual(matters());
   },
 );
 
-test.each([...flushingCases])(
+test.each([...cases])(
   "the flush after $name settles that matter's mark and no other",
-  async ({ write }) => {
+  async ({ matters, write }) => {
     const entityId = await seedIndexedDocument();
+    const others = [ids.wsA1, ids.wsA2].filter((id) => !matters().includes(id));
     await db.transaction(async (tx) => {
-      await enqueueWorkspaceSearchRepairs(tx, [ids.wsA2]);
+      await enqueueWorkspaceSearchRepairs(tx, others);
     });
     const flushes: ReturnType<FlushSearchRepairs>[] = [];
 
@@ -366,13 +409,15 @@ test.each([...flushingCases])(
       }),
     );
 
-    expect(await Promise.all(flushes)).toEqual([{ failed: 0, repaired: 1 }]);
-    expect(await isCurrent(ids.wsA1)).toBe(true);
-    expect(await owed()).toEqual([{ kind: "workspace", sourceId: ids.wsA2 }]);
+    expect(await Promise.all(flushes)).toEqual([
+      { failed: 0, repaired: matters().length },
+    ]);
+    expect(await currentAmong(matters())).toEqual(matters());
+    expect(await owedMatters()).toEqual(others);
   },
 );
 
-test.each([...flushingCases])(
+test.each([...cases])(
   "$name is refused, unmarked and unflushed for a document of another matter",
   async ({ write }) => {
     const flush = mock<FlushSearchRepairs>(flushNothing);
@@ -389,9 +434,9 @@ test.each([...flushingCases])(
   },
 );
 
-test.each([...flushingCases])(
+test.each([...cases])(
   "a failing flush after $name keeps the write and leaves the mark to the schedule",
-  async ({ write }) => {
+  async ({ matters, write }) => {
     const entityId = await seedIndexedDocument();
     const flush = mock(async () => {
       throw new DatabaseError({ message: "The flush lost its connection" });
@@ -400,27 +445,24 @@ test.each([...flushingCases])(
     saved(await write({ database: safeDb, entityId, flush }));
 
     expect(flush).toHaveBeenCalledTimes(1);
-    expect(await isCurrent(ids.wsA1)).toBe(false);
-    expect(await owed()).toEqual([{ kind: "workspace", sourceId: ids.wsA1 }]);
+    expect(await currentAmong(matters())).toEqual([]);
+    expect(await owedMatters()).toEqual(matters().toSorted());
 
     await runScheduledSearchRepair(db);
 
-    expect(await isCurrent(ids.wsA1)).toBe(true);
+    expect(await currentAmong(matters())).toEqual(matters());
     expect(await owed()).toEqual([]);
   },
 );
 
-type EntityMarkCase = {
+/** A write that also adds an entity, which has a mark of its own. */
+type AddingCase = {
   name: string;
-  /** The matter the write is the last activity of. */
   matter: () => SafeId<"workspace">;
-  write: (
-    options: Omit<CopyOptions, "deleteSource">,
-  ) => Promise<Result<unknown, unknown>>;
+  write: (options: AddingOptions) => Promise<Result<unknown, unknown>>;
 };
 
-/** Writes that mark the entities they add, not the matter around them. */
-const entityMarkCases: readonly EntityMarkCase[] = [
+const addingCases: readonly AddingCase[] = [
   {
     name: "a document copied into it",
     matter: () => ids.wsA2,
@@ -430,21 +472,11 @@ const entityMarkCases: readonly EntityMarkCase[] = [
   {
     name: "a folder made from its documents",
     matter: () => ids.wsA1,
-    write: async ({ database, entityId, flushEntities }) =>
-      await Result.gen(() =>
-        createFolderFromSelectionHandler({
-          body: { entityIds: [entityId], name: "Leases", parentId: null },
-          flushSearchRepairs: flushEntities,
-          recordAuditEvent,
-          safeDb: database,
-          userId: ids.userA1,
-          workspaceId: ids.wsA1,
-        }),
-      ),
+    write: createFolder,
   },
 ];
 
-test.each([...entityMarkCases])(
+test.each([...addingCases])(
   "the flush of the new entities alone dates a matter by $name",
   async ({ matter, write }) => {
     const entityId = await seedIndexedDocument();
@@ -454,6 +486,7 @@ test.each([...entityMarkCases])(
       await write({
         database: safeDb,
         entityId,
+        flush: flushNothing,
         flushEntities: async (sourceIds) => {
           const started = flushSearchRepairs({
             deps: createSearchProjectionRepairDeps(db),
@@ -468,22 +501,22 @@ test.each([...entityMarkCases])(
 
     expect(await Promise.all(flushes)).toEqual([{ failed: 0, repaired: 1 }]);
     expect(await isCurrent(matter())).toBe(true);
-    expect(await owed()).toEqual([]);
+    expect(await owed()).toEqual([
+      { kind: SEARCH_PROJECTION_KIND.workspace, sourceId: matter() },
+    ]);
   },
 );
 
-test.each([...entityMarkCases])(
-  "without that flush the scheduled repair dates a matter by $name",
+test.each([...addingCases])(
+  "the matter's own mark dates it by $name, whatever the new entities' repair does",
   async ({ matter, write }) => {
     const entityId = await seedIndexedDocument();
-
-    saved(
-      await write({
-        database: safeDb,
-        entityId,
-        flushEntities: flushNothing,
-      }),
-    );
+    saved(await write({ database: safeDb, entityId, flush: flushNothing }));
+    await testDb
+      .delete(searchProjectionRepairQueue)
+      .where(
+        eq(searchProjectionRepairQueue.kind, SEARCH_PROJECTION_KIND.entity),
+      );
     expect(await isCurrent(matter())).toBe(false);
 
     await runScheduledSearchRepair(db);

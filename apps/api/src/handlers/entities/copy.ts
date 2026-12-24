@@ -108,7 +108,6 @@ export type CopyToWorkspaceDependencies = CopyEntitiesDependencies & {
   enqueueDocumentProcessingRun: typeof enqueueDocumentProcessingRun;
   enqueueImageThumbnailOrMarkFailed: typeof enqueueImageThumbnailOrMarkFailed;
   enqueuePdfDerivativeOrMarkFailed: typeof enqueuePdfDerivativeOrMarkFailed;
-  enqueueWorkspaceSearchRepairs: typeof enqueueWorkspaceSearchRepairs;
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
   flushWorkspaceSearchRepairs: typeof flushWorkspaceSearchRepairs;
 };
@@ -795,9 +794,6 @@ const copyToWorkspaceHandler = async function* ({
           .update(workspaces)
           .set({ lastActivityAt: new Date() })
           .where(eq(workspaces.id, sourceWorkspaceId));
-        await dependencies.enqueueWorkspaceSearchRepairs(tx, [
-          sourceWorkspaceId,
-        ]);
 
         await recordSourceAuditEvent(
           tx,
@@ -840,14 +836,12 @@ const copyToWorkspaceHandler = async function* ({
 
   const txResult = copied.value;
 
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushWorkspaceSearchRepairs,
+    ids: txResult.markedWorkspaceIds,
+    context: handlerErrorContext("entityCopy.flushMatterSearch"),
+  });
   if (deleteSource) {
-    // The source matter lost entities; the copies' own flush below dates the
-    // target matter.
-    flushSearchRepairsAfterCommit({
-      flush: dependencies.flushWorkspaceSearchRepairs,
-      ids: [sourceWorkspaceId],
-      context: handlerErrorContext("entityCopy.flushSourceSearch"),
-    });
     await cleanupMovedSourceFiles({
       safeDb,
       organizationId,
