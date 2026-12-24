@@ -163,6 +163,8 @@ type EvidenceOwner = {
   sessions: Map<string, { workspaceId: string; entityId: string }>;
   targets: Map<string, string>;
   uploaded: UploadedDocument | undefined;
+  /** The uploads of a dropped folder's files, by upload id. */
+  folderUploads: Map<string, "reserved" | "stored">;
   chatTurns: Map<string, Set<string>>;
   chatRewriteRuns: Set<string>;
   observe: (response: BrowserResponse) => void;
@@ -250,8 +252,8 @@ const withIdentity = <T extends string | readonly string[]>(
   });
 };
 
-// One request finalizes a new document and a new version; its reply tells them
-// apart and names the document.
+// One request finalizes a new document, a new version and each file of a
+// dropped folder. Only its reply and the folder's reservation tell them apart.
 const storedUpload = v.pipe(
   v.object({
     finalizedResult: v.object({
@@ -262,6 +264,10 @@ const storedUpload = v.pipe(
   v.transform(
     ({ finalizedResult: { type, entityId } }) => [type, entityId] as const,
   ),
+);
+const reservedUploads = v.pipe(
+  v.object({ files: v.array(v.object({ uploadId: identifier })) }),
+  v.transform(({ files }) => files.map(({ uploadId }) => uploadId)),
 );
 const uploadedTree = v.object({
   items: v.array(v.object({ entityId: v.string() })),
@@ -590,6 +596,41 @@ const bindWrite = (
   }
 };
 
+type BindUploadOptions = {
+  owner: EvidenceOwner;
+  target: Record<string, string>;
+  uploadId: string | undefined;
+  stored: v.InferOutput<typeof storedUpload>;
+};
+
+const bindUpload = ({
+  owner,
+  target,
+  uploadId,
+  stored: [type, entityId],
+}: BindUploadOptions) => {
+  if (type === "entity_version") {
+    bindWrite(owner, "upload-version", { ...target, entityId });
+    return;
+  }
+  // A folder counts once every file it reserved is stored. None of its files
+  // becomes the target: the next write names the one the person works on.
+  const inFolder =
+    uploadId === undefined ? undefined : owner.folderUploads.get(uploadId);
+  if (uploadId !== undefined && inFolder !== undefined) {
+    owner.folderUploads.set(uploadId, "stored");
+    if (
+      inFolder === "reserved" &&
+      [...owner.folderUploads.values()].every((state) => state === "stored") &&
+      matchesTarget(owner, target)
+    ) {
+      record(owner, "upload");
+    }
+    return;
+  }
+  bindWrite(owner, "upload", { ...target, entityId });
+};
+
 const observeBrowserResponse = (
   owner: EvidenceOwner,
   response: BrowserResponse,
@@ -639,18 +680,20 @@ const observeBrowserResponse = (
       return kind;
     }
     if (kind === "upload") {
+      const uploadId = match.at(2);
+      withIdentity(owner, responseIdentity(response, storedUpload), (stored) =>
+        bindUpload({ owner, target, uploadId, stored }),
+      );
+    } else if (kind === "upload-folder") {
       withIdentity(
         owner,
-        responseIdentity(response, storedUpload),
-        ([type, entityId]) =>
-          bindWrite(
-            owner,
-            type === "entity_version" ? "upload-version" : kind,
-            {
-              ...target,
-              entityId,
-            },
-          ),
+        responseIdentity(response, reservedUploads),
+        (uploadIds) => {
+          for (const reserved of uploadIds) {
+            owner.folderUploads.set(reserved, "reserved");
+          }
+          bindWrite(owner, kind, target);
+        },
       );
     } else if (moves) {
       withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
@@ -703,6 +746,7 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     annotations: info.annotations,
     boundary: 0,
     targets: new Map<string, string>(),
+    folderUploads: new Map(),
     chatTurns: new Map<string, Set<string>>(),
     chatRewriteRuns: new Set<string>(),
     observe: (response) => {
