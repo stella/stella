@@ -47,6 +47,7 @@ import {
   AI_CONFIG_UNREADABLE_ERROR_CODE,
   AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
 } from "@/api/lib/ai-config-response";
+import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -438,6 +439,7 @@ describe("organization settings under the request scope", () => {
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
       managedAIResidency: "eu",
+      desktopAIActions: "preferred",
       promptCachingEnabled: true,
     });
   });
@@ -521,14 +523,22 @@ test("a jurisdiction-only settings row keeps the default chat provider available
     orgAIConfig: null,
     orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     managedAIResidency: "eu",
+    desktopAIActions: "preferred",
     promptCachingEnabled: true,
   });
   if (settings.orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {
     panic("Seeded settings must be readable");
   }
+  // What the request has read answers for a member who has not turned agents on
+  // their computer on: the handler has no database to ask.
   const availability = await readAIAvailability.handler(
     createTestHandlerContext<Parameters<typeof readAIAvailability.handler>[0]>({
       ...settings,
+      featureAccessSnapshot: await resolveFeatureAccessSnapshot({
+        tx: testDb,
+        organizationId: seededOrgId,
+        userId: ids.userA1,
+      }),
       audit: NO_AUDIT,
       safeDb: NO_DB,
       scopedDb: NO_DB,
@@ -543,6 +553,7 @@ test("a jurisdiction-only settings row keeps the default chat provider available
     orgConfigured: false,
     unavailableReason: null,
     providerConfiguration: "allowed",
+    computer: { status: "feature_off" },
   });
 });
 
@@ -575,6 +586,7 @@ describe("absent and unreadable settings", () => {
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       managedAIResidency: "eu",
+      desktopAIActions: "preferred",
       promptCachingEnabled: true,
     });
     expect(
@@ -612,6 +624,7 @@ describe("absent and unreadable settings", () => {
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
       managedAIResidency: null,
+      desktopAIActions: null,
       promptCachingEnabled: null,
     });
   });
@@ -657,6 +670,7 @@ describe("absent and unreadable settings", () => {
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
         managedAIResidency: null,
+        desktopAIActions: null,
         promptCachingEnabled: null,
       });
       expect(

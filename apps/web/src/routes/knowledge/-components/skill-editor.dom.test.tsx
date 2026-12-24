@@ -196,6 +196,8 @@ const AI_AVAILABLE: OrganizationAIAvailability = {
   providerConfiguration: "allowed",
   deferredServiceTierAvailable: false,
   mockAnswers: false,
+  computer: { status: "none" },
+  computerActionKinds: [],
 };
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -403,8 +405,10 @@ const mount = ({
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
   client.setQueryData(
-    aiAvailabilityOptions({ organizationId: user.activeOrganizationId })
-      .queryKey,
+    aiAvailabilityOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
     aiAvailability,
   );
   client.setQueryData(

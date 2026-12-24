@@ -357,6 +357,7 @@ const serveSavedBuilder = ({
       ) {
         return Response.json({
           prompts: [],
+          absence: { type: "not_for_this_chat" },
         } satisfies WebApiRoutes["chat"]["threads"][":threadId"]["suggested-prompts"]["post"]["response"][200]);
       }
       if (pathname.endsWith("/organization-settings/letterhead")) {
@@ -559,8 +560,10 @@ const openThreadPage = async (
   await testing.waitFor(() =>
     expect(
       client.getQueryState(
-        aiAvailabilityOptions({ organizationId: user.activeOrganizationId })
-          .queryKey,
+        aiAvailabilityOptions({
+          organizationId: user.activeOrganizationId,
+          userId: user.id,
+        }).queryKey,
       )?.status,
     ).toBe("success"),
   );
@@ -685,6 +688,7 @@ test("unavailable AI blocks sending and preserves the draft until availability r
     await client.invalidateQueries({
       queryKey: aiAvailabilityOptions({
         organizationId: user.activeOrganizationId,
+        userId: user.id,
       }).queryKey,
       exact: true,
     });
@@ -1689,6 +1693,7 @@ test("a send a thread refresh overtakes runs its turn in the chat the page shows
   await client.invalidateQueries({
     queryKey: aiAvailabilityOptions({
       organizationId: user.activeOrganizationId,
+      userId: user.id,
     }).queryKey,
     refetchType: "none",
   });

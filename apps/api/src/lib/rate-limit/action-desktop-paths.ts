@@ -113,6 +113,7 @@ export const ACTION_DESKTOP_PATHS = {
  * - `no_acting_member`: background work with no member who triggered it.
  * - `member_chose_cloud`: the member's Run-on choice is the cloud.
  * - `organization_disallows`: the organization does not allow desktop runs.
+ * - `member_disallows`: the member has agents on their computer turned off.
  * - `desktop_not_connected`: no desktop of the member is connected.
  * - `harness_unavailable`: no ready harness reported the needed capability.
  * - `desktop_busy`: every action slot on the desktop was taken.
@@ -125,6 +126,7 @@ const AI_EXECUTION_FALLBACK_REASONS = [
   "no_acting_member",
   "member_chose_cloud",
   "organization_disallows",
+  "member_disallows",
   "desktop_not_connected",
   "harness_unavailable",
   "desktop_busy",

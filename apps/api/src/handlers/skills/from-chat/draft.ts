@@ -22,8 +22,6 @@ import {
   buildSkillDraftPrompt,
 } from "@/api/lib/agent-skills/draft-prompt";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -31,6 +29,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -45,10 +44,10 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const INTENT_MAX_CHARS = 2000;
 /** Room for the method of a long chat; the recap reads far less. */
@@ -89,6 +88,13 @@ const config = {
       "Drafts a skill from a chat the caller owns and stores nothing; writes only its own usage rows, with no cross-row invariant.",
   },
 } satisfies HandlerConfig;
+
+const anonymizedChat = () =>
+  new HandlerError({
+    status: 409,
+    code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
+    message: "A skill cannot be drafted from an anonymized chat yet",
+  });
 
 const generationFailed = (cause: unknown) =>
   new HandlerError({
@@ -209,16 +215,7 @@ export const createDraftSkillFromChat = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
+      } = aiWorkSettings(await getOrgAISettings());
 
       const scope = yield* resolveChatScope({
         admitted: "active-or-archived",
@@ -266,13 +263,7 @@ export const createDraftSkillFromChat = (
         );
       }
       if (thread.usedAnonymization) {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
-            message: "A skill cannot be drafted from an anonymized chat yet",
-          }),
-        );
+        return Result.err(anonymizedChat());
       }
 
       const window = yield* Result.await(
@@ -283,13 +274,7 @@ export const createDraftSkillFromChat = (
         }),
       );
       if (window.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
-            message: "A skill cannot be drafted from an anonymized chat yet",
-          }),
-        );
+        return Result.err(anonymizedChat());
       }
       if (window.withdrawnMarker !== null) {
         return Result.err(
@@ -337,6 +322,7 @@ export const createDraftSkillFromChat = (
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig,
+              orgAIConfigStatus,
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
@@ -356,7 +342,9 @@ export const createDraftSkillFromChat = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
-          return generationFailed(cause);
+          return cause instanceof ActionUnavailableError
+            ? cause
+            : generationFailed(cause);
         },
       });
       if (Result.isError(generation)) {

@@ -298,6 +298,7 @@ const generateFrom = async (model: ResolvedTanStackTextModel) =>
       dataClass: "customer",
       managedAIResidency: "eu",
       orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       organizationId: SUGGESTIONS_ORGANIZATION,
       resolveTextModel: () => model,
       serviceTier: "standard",
@@ -506,7 +507,10 @@ test("a thread that runs on the member's computer gets no follow-ups from a clou
           user: { id: userId },
         }),
       );
-      expect(result).toEqual({ prompts: [] });
+      expect(result).toEqual({
+        prompts: [],
+        absence: { type: "not_for_this_chat" },
+      });
       // The transcript is never read, so nothing of it can reach a model.
       expect(messageReads).toBe(0);
       expect(generator).not.toHaveBeenCalled();

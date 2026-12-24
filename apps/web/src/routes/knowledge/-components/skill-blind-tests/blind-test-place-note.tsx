@@ -14,11 +14,15 @@ import { useQueryViewError } from "@/lib/use-query-view";
  */
 export const BlindTestPlaceNote = ({
   organizationId,
+  userId,
 }: {
   organizationId: string;
+  userId: string;
 }) => {
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
-  const view = queryView(useQuery(aiAvailabilityOptions({ organizationId })));
+  const view = queryView(
+    useQuery(aiAvailabilityOptions({ organizationId, userId })),
+  );
   useQueryViewError(view, "BlindTestPlaceNote:availability");
   if (view.type === "pending") {
     // Holds the sentence's place, so the buttons below stay where they are.

@@ -23,6 +23,7 @@ import {
 } from "@/components/ai-config-role-models.logic";
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
 import {
@@ -246,11 +247,12 @@ export const AIConfigForm = ({
   organizationId,
 }: AIConfigFormProps) => {
   const common = useTranslations("common");
-  const form = useAIConfigForm({ readState, organizationId });
+  const { id: userId } = useAuthenticatedUser();
+  const form = useAIConfigForm({ readState, organizationId, userId });
   const t = useTranslations("organization.aiConfig");
   // A failed read keeps the providers' generic line; nothing else needs it.
   const availabilityView = queryView(
-    useQuery(aiAvailabilityOptions({ organizationId })),
+    useQuery(aiAvailabilityOptions({ organizationId, userId })),
   );
   useQueryViewError(availabilityView, "AIConfigForm:availability");
   const settingsError = form.feedback.status === "error" ? form.feedback : null;

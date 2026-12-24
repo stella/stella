@@ -18,9 +18,9 @@ export const AIProviderSettingsBoundary = ({
    *  pending phase). */
   pending: ReactNode;
 }>): ReactNode => {
-  const { activeOrganizationId } = useAuthenticatedUser();
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const query = useChromeQuery(
-    aiAvailabilityOptions({ organizationId: activeOrganizationId }),
+    aiAvailabilityOptions({ organizationId: activeOrganizationId, userId }),
   );
   const view = queryView(query);
   useQueryViewError(view, "AIProviderSettingsBoundary:availability-query");

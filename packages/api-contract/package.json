@@ -25,6 +25,7 @@
     "./edge-request-limits": "./src/edge-request-limits.ts",
     "./destination-port": "./src/destination-port.ts",
     "./domain-schemas": "./src/domain-schemas.ts",
+    "./chat-background-absence": "./src/chat-background-absence.ts",
     "./chat-turn-replay": "./src/chat-turn-replay.ts",
     "./chat-tool-grant-coverage": "./src/chat-tool-grant-coverage.ts",
     "./read-contact": "./src/read-contact.ts",

@@ -17,6 +17,7 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
 import {
+  type CloudCheck,
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerTextDeps,
@@ -36,7 +37,7 @@ import {
   DEFAULT_MANAGED_AI_RESIDENCY,
   type ManagedAIResidency,
 } from "@/api/lib/chat/ai-data-policy";
-import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -95,7 +96,7 @@ type GenerateThreadTitleProps = {
 };
 
 export const generateAdmittedThreadTitle = async ({
-  cloudRefusal,
+  cloud,
   generateTextForTask = generateTanStackTextForTask,
   completionDeps = customerCompletionDeps,
   admissionSignal,
@@ -113,8 +114,8 @@ export const generateAdmittedThreadTitle = async ({
   threadWorkspaceId,
   userId,
 }: GenerateThreadTitleProps & {
-  /** Why stella's models may not write the title; no request reaches one. */
-  cloudRefusal?: HandlerError | undefined;
+  /** Whether stella's models may write a title no computer writes. */
+  cloud: CloudCheck;
   generateTextForTask?: typeof generateTanStackTextForTask;
   admissionSignal: AbortSignal;
   modelAdmission: ModelDispatchAdmission;
@@ -180,6 +181,7 @@ export const generateAdmittedThreadTitle = async ({
               task: "short-text",
               serviceTier: TITLE_SERVICE_TIER,
               orgAIConfig,
+              ...cloud,
               managedAIResidency,
               organizationId,
               admission: modelAdmission,
@@ -194,14 +196,9 @@ export const generateAdmittedThreadTitle = async ({
             },
             {
               // The focused tests' model stands in for the cloud.
-              generateText: async (cloud) => await generateTextForTask(cloud),
+              generateText: async (request) =>
+                await generateTextForTask(request),
               ...completionDeps(safeDb),
-              ...(cloudRefusal === undefined
-                ? {}
-                : {
-                    generateText: async () =>
-                      await Promise.reject(cloudRefusal),
-                  }),
             },
           );
           ran.execution = answered.execution;
@@ -212,9 +209,9 @@ export const generateAdmittedThreadTitle = async ({
   });
   const outcome = Result.flatten(generated);
   if (Result.isError(outcome)) {
-    if (cloudRefusal !== undefined && outcome.error === cloudRefusal) {
+    if (outcome.error instanceof ActionUnavailableError) {
       recordSkippedSideWork({
-        reason: cloudRefusal,
+        reason: cloud.cloudRefusal ?? outcome.error,
         threadId,
         work: "thread-title",
       });
@@ -292,21 +289,24 @@ export const generateAdmittedThreadTitle = async ({
 };
 
 /**
- * What the title's request to stella's models runs with. Where none may write
- * it, a title the member's own computer did not write is skipped for the
- * reason, before a request could reach a model.
+ * What the title's request to stella's models runs with, or why none may
+ * write it: a title no computer of the member's writes is then skipped.
  */
 const titleModels = (
   sideModels: ChatSideModels,
 ): Pick<
   Parameters<typeof generateAdmittedThreadTitle>[0],
-  "cloudRefusal" | "managedAIResidency" | "orgAIConfig" | "promptCachingEnabled"
+  "cloud" | "managedAIResidency" | "orgAIConfig" | "promptCachingEnabled"
 > => {
   if (sideModels.type === "available") {
-    return sideModels.models;
+    const { orgAIConfigStatus, ...models } = sideModels.models;
+    return { cloud: { orgAIConfigStatus }, ...models };
   }
   return {
-    cloudRefusal: sideModels.reason,
+    cloud: {
+      orgAIConfigStatus: sideModels.orgAIConfigStatus,
+      cloudRefusal: sideModels.reason,
+    },
     managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
     orgAIConfig: null,
     promptCachingEnabled: false,

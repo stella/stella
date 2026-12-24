@@ -6,6 +6,7 @@ import {
   type RecapMessage,
 } from "@/api/handlers/chat/thread-recap-transcript";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -63,6 +64,7 @@ type GenerateThreadRecapTextArgs = {
   messages: readonly RecapMessage[];
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   threadId: SafeId<"chatThread">;
@@ -90,6 +92,7 @@ export const generateThreadRecapText = async ({
   messages,
   organizationId,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   promptCachingEnabled,
   threadId,
@@ -121,6 +124,7 @@ export const generateThreadRecapText = async ({
         task: "short-text",
         serviceTier: "standard",
         orgAIConfig,
+        orgAIConfigStatus,
         managedAIResidency,
         organizationId,
         admission,

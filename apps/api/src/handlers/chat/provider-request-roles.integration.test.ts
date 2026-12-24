@@ -403,6 +403,7 @@ const TASK_REQUESTS = {
         organizationId: ids.orgA,
         admission: testModelAdmission(ids.orgA),
         orgAIConfig: run.orgAIConfig,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         managedAIResidency: "eu" as const,
         promptCachingEnabled: run.caching,
         threadId: await seedThread(),

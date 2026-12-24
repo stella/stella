@@ -28,7 +28,9 @@ import { createSseBroadcastPublisher } from "@/api/lib/sse-broadcast";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { flowReviewGateFixture } from "@/api/tests/helpers/flow-review-gate";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -120,12 +122,13 @@ const pausedWorker = async ({ db, f, phase }: PausedWorkerOptions) => {
     makeSafeDb: () => f.safeDb(db),
     broadcastUpdate: () => undefined,
     enqueueStep: async () => undefined,
+    completionDeps: cloudOnlyCompletionDeps,
     generateTextForTask: async () => {
       reached.resolve(undefined);
       await release.promise;
       return "A generated result";
     },
-    loadAIConfig: async () => Result.ok(null),
+    loadAISettings: createTestOrgAISettingsGetter(),
     taskFeatures: { governedWorkflow: true, legalLists: false },
   } satisfies Parameters<typeof executeFlowStep>[2];
   const job = { runId: f.runId, stepIndex: 0 };
@@ -370,12 +373,13 @@ if (!databaseUrl || !enabled) {
               makeSafeDb: () => f.safeDb(workerDb),
               broadcastUpdate: () => undefined,
               enqueueStep: async () => undefined,
+              completionDeps: cloudOnlyCompletionDeps,
               generateTextForTask: async () => {
                 targetReached.resolve(undefined);
                 await permitTarget.promise;
                 return "A generated result";
               },
-              loadAIConfig: async () => Result.ok(null),
+              loadAISettings: createTestOrgAISettingsGetter(),
               taskFeatures: { governedWorkflow: true, legalLists: false },
             } satisfies Parameters<typeof executeFlowStep>[2];
             const ordinaryCancelDb = f.safeDb(cancelClient.db);

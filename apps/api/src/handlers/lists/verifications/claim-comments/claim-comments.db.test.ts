@@ -348,6 +348,7 @@ const capabilityContext = async (
           orgAIConfigStatus: "ok",
           promptCachingEnabled: false,
           managedAIResidency: "eu",
+          desktopAIActions: "preferred",
         }),
     },
   };

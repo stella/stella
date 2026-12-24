@@ -20,8 +20,6 @@ import {
 } from "@/api/lib/agent-skills/revisions";
 import { checkSkillPackage } from "@/api/lib/agent-skills/skill-package-check";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -30,6 +28,7 @@ import {
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -44,11 +43,11 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
@@ -168,16 +167,7 @@ export const createSuggestSkillImprovements = (
       user,
       getOrgAISettings,
     }) {
-      const orgAISettings = await getOrgAISettings();
-      if (orgAISettings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAISettings.orgAIConfigStatus,
-        orgConfig: orgAISettings.orgAIConfig,
-        task: "short-text",
-      });
+      const orgAISettings = aiWorkSettings(await getOrgAISettings());
 
       const source = yield* Result.await(
         resultTx(safeDb, async (tx) => {
@@ -265,6 +255,7 @@ export const createSuggestSkillImprovements = (
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig: orgAISettings.orgAIConfig,
+              orgAIConfigStatus: orgAISettings.orgAIConfigStatus,
               managedAIResidency: orgAISettings.managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: [],
@@ -287,7 +278,9 @@ export const createSuggestSkillImprovements = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
-          return suggestionUnavailable(cause);
+          return cause instanceof ActionUnavailableError
+            ? cause
+            : suggestionUnavailable(cause);
         },
       });
       if (Result.isError(generation)) {

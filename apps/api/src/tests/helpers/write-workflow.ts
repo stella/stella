@@ -101,6 +101,8 @@ type Scenario<Input> = {
   before: unknown;
   refused: Input;
   refusal: Refusal;
+  /** What the refusal tells the person to do, done before the second attempt. */
+  recover?: () => Promise<void>;
 } & (
   | (Attempt<Input> & {
       success: unknown;
@@ -361,6 +363,7 @@ export const verifyWrite = async <Input>(
       before,
       refused,
       refusal,
+      recover,
       retry,
       replay,
       success,
@@ -447,6 +450,15 @@ export const verifyWrite = async <Input>(
         expected.before,
         "refusal changed saved state",
       );
+      if (recover) {
+        await recover();
+        // Otherwise the way out could make the change the retry must make.
+        deepStrictEqual(
+          await read(),
+          expected.before,
+          "recovery changed saved state",
+        );
+      }
       const first = replay === undefined ? retry : retry();
       const receipt = receipts ? prepareReceipt(first) : undefined;
       const result = unwrapStatus(await run(first));

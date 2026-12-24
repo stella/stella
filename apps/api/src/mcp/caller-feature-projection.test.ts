@@ -179,6 +179,7 @@ const contextFor = (granted: boolean, capability: string) => {
         orgAIConfig: null,
         orgAIConfigStatus: "ok",
         managedAIResidency: "eu",
+        desktopAIActions: "preferred",
         promptCachingEnabled: false,
       }),
     },
