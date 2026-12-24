@@ -373,7 +373,7 @@ describe("matter document citation occurrences", () => {
     expect(readings).toEqual(new Set(["EU:C:2022:97", docket]));
   });
 
-  test("a text longer than the context reads the same in windows of any size", () => {
+  test("document citations beyond the window context read the same in any window", () => {
     const snippetArb = fc.constantFrom(
       "§ 1, § 2, § 3 a 5 zákona č. 89/2012 Sb.",
       "sp. zn. 21 Cdo 1234/2020",
