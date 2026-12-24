@@ -429,7 +429,7 @@ describe("comparison sweep replay and runner capture", () => {
         }),
       );
       if (!outcome || Result.isOk(outcome)) {
-        return panic("Expected task failure");
+        panic("Expected task failure");
       }
       if (mode === "healthy") {
         expect(outcome.error.cause).toBe(auditCause);
