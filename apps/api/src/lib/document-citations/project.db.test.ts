@@ -48,10 +48,7 @@ import {
   type TestDatabase,
 } from "@/api/tests/security/test-utils";
 
-import {
-  backfillDocumentCitations,
-  readWaitingDocuments,
-} from "../../../scripts/backfill-document-citations";
+import { backfillDocumentCitations } from "../../../scripts/backfill-document-citations";
 
 const ids = createTestIds();
 let db: TestDatabase;
@@ -461,7 +458,7 @@ test("a flush publishes the text and leaves the lookup to the job", async () => 
 const catchUp = async (indexDirectly: () => Promise<unknown>) => {
   const taken: SafeId<"entity">[] = [];
   const { unfinished } = await backfillDocumentCitations(["--write"], {
-    read: async (after) => await readWaitingDocuments(db, after),
+    database: projectionDatabase(),
     readLoadVerdict: async () => ({ kind: "normal", signals: [] }),
     refresh: async (entityId) => {
       taken.push(entityId);

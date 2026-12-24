@@ -29,13 +29,18 @@ import { errorSystemFields } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import { createCursorPage } from "@/api/lib/pagination";
 import { pgErrorFields } from "@/api/lib/pg-error";
-import { upsertSearchDocument } from "@/api/lib/search/index-entity";
+import {
+  type IndexEntityDependencies,
+  upsertSearchDocument,
+} from "@/api/lib/search/index-entity";
 
 const PAGE_SIZE = 100;
 
+type BackfillDatabase = NonNullable<IndexEntityDependencies["database"]>;
+
 /** The next documents that wait for their citations. */
-export const readWaitingDocuments = async (
-  database: Pick<typeof rootDb, "select">,
+const readWaitingDocuments = async (
+  database: Pick<BackfillDatabase, "select">,
   after: SafeId<"entity"> | undefined,
 ) =>
   await database
@@ -61,18 +66,19 @@ export const readWaitingDocuments = async (
     .orderBy(extractedContent.entityId)
     .limit(PAGE_SIZE + 1);
 
-const readPage = async (after: SafeId<"entity"> | undefined) =>
-  await readWaitingDocuments(rootDb, after);
+const createLoadVerdictReader = (database: BackfillDatabase) =>
+  createDatabaseLoadVerdictReader({
+    db: {
+      transaction: async (work) =>
+        await withAggregateTransaction(database, work),
+    },
+    tableName: "document_citations",
+    warn: logger.warn,
+  });
 
-const defaultLoadVerdict = createDatabaseLoadVerdictReader({
-  db: {
-    transaction: async (work) => await withAggregateTransaction(rootDb, work),
-  },
-  tableName: "document_citations",
-  warn: logger.warn,
-});
-
-type ReadPage = typeof readPage;
+type ReadPage = (
+  after: SafeId<"entity"> | undefined,
+) => ReturnType<typeof readWaitingDocuments>;
 
 type ReadUnfinishedOptions = {
   after: SafeId<"entity"> | undefined;
@@ -97,6 +103,7 @@ const readUnfinished = async ({
     .filter((entityId) => entityId <= pageEnd);
 
 type BackfillDependencies = {
+  database?: BackfillDatabase;
   read?: ReadPage;
   refresh?: (id: SafeId<"entity">) => Promise<unknown>;
   readLoadVerdict?: () => Promise<Verdict>;
@@ -105,9 +112,10 @@ type BackfillDependencies = {
 export const backfillDocumentCitations = async (
   args: string[],
   {
-    read = readPage,
-    refresh = upsertSearchDocument,
-    readLoadVerdict = defaultLoadVerdict,
+    database = rootDb,
+    read = async (after) => await readWaitingDocuments(database, after),
+    refresh = async (id) => await upsertSearchDocument(id, { database }),
+    readLoadVerdict = createLoadVerdictReader(database),
   }: BackfillDependencies = {},
 ) => {
   const { values } = parseArgs({
