@@ -1,14 +1,40 @@
 import { Result } from "better-result";
 import { sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+
+/**
+ * A column an index begins with, and the one value of it a read stays under.
+ * The value carries its type: an array element takes none from the column.
+ */
+export type IndexLead = { column: SQLWrapper; value: SQL };
+
+/**
+ * The condition that keeps a read under a leading column's value. Begin the
+ * order with the same column.
+ *
+ * Neither `column = value` nor `column IN (value)`, which is the same: an
+ * equality makes the column a constant, a constant drops out of the order,
+ * and every index that ends in the rest of it then serves the read, also one
+ * that holds far more than this value's rows. Statistics that do not know the
+ * value yet cannot tell the two apart. The planner takes an array for several
+ * values, so only an index with this column in front gives the order, and the
+ * scan still starts at the value and at a cursor after it.
+ *
+ * Under row-level security the comparison must also be one the policy lets an
+ * index evaluate. A plain column's is; one of `coalesce` or of a `jsonb`
+ * operator is not, and the scan would walk the other values first.
+ */
+export const underIndexLead = ({ column, value }: IndexLead): SQL =>
+  sql`${column} = ANY(ARRAY[${value}])`;
 
 /**
  * Run one read whose order an index already gives, whatever the statistics
  * say. A planner that expects few rows prefers to gather them through another
  * index and sort: it then reads every match for a page of any size. With
- * sorts off, the index in the read's order is the cheapest plan left.
+ * sorts off, the index in the read's order is the cheapest plan left. Which
+ * index that is, the read says itself: see `underIndexLead`.
  *
  * Give it only that read. The settings go back to the session's own before
  * this returns or throws, so nothing else in the transaction plans without

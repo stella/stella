@@ -409,7 +409,13 @@ end`;
 
 type CategoryRows =
   | { type: "one-walk"; condition: SQL | undefined }
-  | { type: "two-walks"; stored: SQL | undefined; legacy: SQL | undefined };
+  | {
+      type: "two-walks";
+      category: ActivityCategory;
+      /** What the rows stored with the category meet besides. */
+      stored: SQL | undefined;
+      legacy: SQL | undefined;
+    };
 
 type CategoryRowsOptions = {
   legacyResourceKind: () => SQL<string>;
@@ -508,14 +514,12 @@ const createCategoryRows = ({
       case "documents":
         return {
           type: "two-walks",
-          stored: and(
-            eq(auditLogs.activityCategory, category),
-            or(
-              notInArray(auditLogs.resourceType, [
-                ...ENTITY_ACTIVITY_RESOURCE_TYPES,
-              ]),
-              sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
-            ),
+          category,
+          stored: or(
+            notInArray(auditLogs.resourceType, [
+              ...ENTITY_ACTIVITY_RESOURCE_TYPES,
+            ]),
+            sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
           ),
           legacy: and(
             isNull(auditLogs.activityCategory),
@@ -525,7 +529,8 @@ const createCategoryRows = ({
       case "automation":
         return {
           type: "two-walks",
-          stored: eq(auditLogs.activityCategory, category),
+          category,
+          stored: undefined,
           legacy: and(
             isNull(auditLogs.activityCategory),
             or(
@@ -540,7 +545,8 @@ const createCategoryRows = ({
       case "correspondence":
         return {
           type: "two-walks",
-          stored: eq(auditLogs.activityCategory, category),
+          category,
+          stored: undefined,
           legacy: and(
             isNull(auditLogs.activityCategory),
             legacyCategoryCondition(category),
@@ -883,7 +889,6 @@ const readOverviewActivity = async ({
 
     const conditions = [
       eq(auditLogs.organizationId, organizationId),
-      eq(auditLogs.workspaceId, workspaceId),
       visibleActivityCondition(),
     ];
 
@@ -924,12 +929,35 @@ const readOverviewActivity = async ({
       safeDb(async (tx) => {
         const category = categoryRows(filters.category);
         const inScope = allOf(conditions);
+        const matter = {
+          column: auditLogs.workspaceId,
+          value: sql`${workspaceId}::uuid`,
+        };
         const pageRows = newestAuditRows(tx, {
           limit: rowLimit,
           walks:
             category.type === "one-walk"
-              ? [and(inScope, category.condition)]
-              : [and(inScope, category.stored), and(inScope, category.legacy)],
+              ? [
+                  {
+                    leads: [matter],
+                    condition: and(inScope, category.condition),
+                  },
+                ]
+              : [
+                  {
+                    leads: [
+                      matter,
+                      {
+                        column: auditLogs.activityCategory,
+                        value: sql`${category.category}::text`,
+                      },
+                    ],
+                    condition: and(inScope, category.stored),
+                  },
+                  // An index of its own holds the matter's rows without a
+                  // category, and is never larger than the matter's.
+                  { leads: [matter], condition: and(inScope, category.legacy) },
+                ],
         });
         const query = tx
           .select({

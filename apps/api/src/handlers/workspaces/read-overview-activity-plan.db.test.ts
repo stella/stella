@@ -1,0 +1,66 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { drizzle } from "drizzle-orm/pglite";
+
+import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
+import { setScopedTransactionSettings } from "@/api/db/scoped";
+import { createSafeId } from "@/api/lib/branded-types";
+import {
+  measurePagesOfUnknownMatter,
+  pagesBeyondTheirItems,
+} from "@/api/tests/helpers/activity-page-reads";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+import { allRelations } from "@/api/tests/security/test-utils";
+
+const TEST_TIMEOUT_MS = 120_000;
+
+let client: PGlite;
+
+// timeout: boots a database of its own, so the table starts empty
+beforeEach(async () => {
+  client = await createTestPglite();
+  // The entries name users, matters and organizations that need no rows here.
+  await client.exec("SET session_replication_role = replica");
+}, TEST_TIMEOUT_MS);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const createMatter = () => ({
+  organizationId: mintAuthProviderId<"organization">(),
+  userId: mintAuthProviderId<"user">(),
+  workspaceId: createSafeId<"workspace">(),
+});
+
+// timeout: reads some two hundred pages while the table grows
+test(
+  "a page stays in the index of its own rows whatever the size of the table",
+  async () => {
+    const db = drizzle({ client, relations: allRelations });
+    const measured = await measurePagesOfUnknownMatter(
+      {
+        execute: async (query) => await db.execute(query),
+        inScope: async ({ organizationId, userId, workspaceId }, run) =>
+          await db.transaction(async (tx) => {
+            await setScopedTransactionSettings({
+              tx,
+              organizationId,
+              userId,
+              workspaceScope: {
+                type: WORKSPACE_ACCESS_MODE.membership,
+                serverValidatedWorkspaceIds: [workspaceId],
+              },
+              featureIds: [],
+            });
+            return await run(tx);
+          }),
+      },
+      { matter: createMatter(), other: createMatter() },
+    );
+    expect(measured.length).toBeGreaterThan(0);
+    expect(pagesBeyondTheirItems(measured)).toEqual([]);
+  },
+  TEST_TIMEOUT_MS,
+);

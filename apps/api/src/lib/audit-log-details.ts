@@ -1,16 +1,18 @@
 import { panic } from "better-result";
 import { and, desc, inArray, notInArray, sql } from "drizzle-orm";
-import type { SQL, SQLWrapper, Subquery } from "drizzle-orm";
+import type { Column, SQL, SQLWrapper, Subquery } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
-import { anyOf } from "@/api/db/predicates";
+import { allOf, anyOf } from "@/api/db/predicates";
 import { auditActivityActionSql, auditLogs } from "@/api/db/schema";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log.constants";
 import type { AuditResourceType } from "@/api/lib/audit-log.constants";
+import { underIndexLead } from "@/api/lib/db/index-order-read";
+import type { IndexLead } from "@/api/lib/db/index-order-read";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
@@ -585,12 +587,24 @@ export const projectAuditReadChanges = ({
   };
 };
 
+/** A column, not an expression: see `underIndexLead` on row-level security. */
+type AuditLead = IndexLead & { column: Column };
+
+type AuditWalk = {
+  /**
+   * The columns the walk's index begins with, after the organization. The
+   * walk reads this index and none that covers more.
+   */
+  leads: readonly [AuditLead, ...AuditLead[]];
+  condition: SQL | undefined;
+};
+
 type NewestAuditRowsOptions = {
   /**
-   * The condition of each walk. Where one index cannot order all the wanted
-   * rows, two walks that share no row each follow their own.
+   * Where one index cannot order all the wanted rows, two walks that share no
+   * row each follow their own.
    */
-  walks: readonly [SQL | undefined, (SQL | undefined)?];
+  walks: readonly [AuditWalk, AuditWalk?];
   limit: number;
 };
 
@@ -603,12 +617,21 @@ export const newestAuditRows = (
   tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
   { walks, limit }: NewestAuditRowsOptions,
 ): Subquery<"audit_logs"> => {
-  const walk = (condition: SQL | undefined) =>
+  const walk = ({ leads, condition }: AuditWalk) =>
     tx
       .select()
       .from(auditLogs)
-      .where(condition)
-      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+      .where(allOf([...leads.map(underIndexLead), condition]))
+      .orderBy(
+        sql.join(
+          [
+            ...leads.map(({ column }) => desc(column)),
+            desc(auditLogs.createdAt),
+            desc(auditLogs.id),
+          ],
+          sql`, `,
+        ),
+      )
       .limit(limit);
   const [first, second] = walks;
   return second === undefined
