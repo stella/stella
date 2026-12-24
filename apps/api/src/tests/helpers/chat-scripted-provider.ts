@@ -1,4 +1,4 @@
-import { EventType } from "@tanstack/ai";
+import { DISCOVERY_TOOL_NAME, EventType } from "@tanstack/ai";
 import type {
   AdapterYieldChunk,
   AnyTextAdapter,
@@ -9,6 +9,7 @@ import { stableStringify } from "@stll/stable-stringify";
 
 import { mockStructuredData } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
+import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { toJsonValue } from "@/api/lib/json-value";
 import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
@@ -51,8 +52,14 @@ type ScriptedProviderFindings = {
   unscriptedCalls: string[];
   /** Scripts no request consumed. */
   unconsumedScripts: string[];
-  /** Tools a request offered that its turn could not store a call of. */
-  unstorableOffers: string[];
+  /** Requests whose tools were not the ones their turn may store a call of. */
+  offerMismatches: OfferMismatch[];
+};
+
+/** How a request's tools differ from what its turn may store a call of. */
+type OfferMismatch = {
+  storableButNotOffered: string[];
+  offeredButNotStorable: string[];
 };
 
 const SIDE_CALL_TEXT = "Scripted side answer";
@@ -77,14 +84,14 @@ type ThreadScripts = {
   requests: ProviderRequest[];
   /** Resolves once a request on the thread reaches a stalling turn. */
   stalled: Promise<undefined>;
-  /** The calls the thread's running turn can store; null before its first. */
-  storableCalls: ReadonlySet<string> | null;
+  /** What the thread's running turn offers; null before its first. */
+  offer: ChatTurnOffer | null;
   /** Per tool call id: the result the first model call that held one was
    *  handed. */
   toolResults: Map<string, string>;
   unscriptedCalls: string[];
   /** See `ScriptedProviderFindings`. */
-  unstorableOffers: string[];
+  offerMismatches: OfferMismatch[];
 };
 
 const newThreadScripts = (): ThreadScripts => {
@@ -98,10 +105,10 @@ const newThreadScripts = (): ThreadScripts => {
     queue: [],
     requests: [],
     stalled: Promise.resolve(undefined),
-    storableCalls: null,
+    offer: null,
     toolResults: new Map(),
     unscriptedCalls: [],
-    unstorableOffers: [],
+    offerMismatches: [],
   };
   const arm = () => {
     const { promise, resolve } = Promise.withResolvers<undefined>();
@@ -206,14 +213,37 @@ async function* recordingProduced(
   }
 }
 
-/** The offered tools outside `storableCalls`; none until a turn states them. */
-const unstorableNames = (
-  offered: readonly { name: string }[],
-  storableCalls: ReadonlySet<string> | null,
-): string[] =>
-  storableCalls === null
-    ? []
-    : offered.flatMap(({ name }) => (storableCalls.has(name) ? [] : [name]));
+/** Compares both ways; no mismatch until a turn states its offer. */
+const offerMismatchesOf = (
+  requested: readonly { name: string }[],
+  offer: ChatTurnOffer | null,
+): OfferMismatch[] => {
+  if (offer === null) {
+    return [];
+  }
+  const offered = new Set(requested.map(({ name }) => name));
+  const storable = Object.keys(offer.callable());
+  // Two kinds of call are storable before or after a request offers them:
+  // a connector tool the model has still to find, and, once it has found
+  // each one, the tool it finds them with.
+  const unfound = Object.keys(offer.connectors?.tools ?? {}).filter(
+    (name) => !offered.has(name),
+  );
+  const mayBeMissing = new Set(
+    unfound.length === 0 ? [DISCOVERY_TOOL_NAME] : unfound,
+  );
+  const mismatch = {
+    offeredButNotStorable: [...offered].filter(
+      (name) => !storable.includes(name),
+    ),
+    storableButNotOffered: storable.filter(
+      (name) => !offered.has(name) && !mayBeMissing.has(name),
+    ),
+  };
+  return Object.values(mismatch).some((names) => names.length > 0)
+    ? [mismatch]
+    : [];
+};
 
 const adapter: AnyTextAdapter = {
   ...scriptedAdapterBase,
@@ -238,8 +268,8 @@ const adapter: AnyTextAdapter = {
     if (scripts !== undefined) {
       recordToolResults(scripts, messages);
       scripts.prompts.push(promptOf(messages));
-      scripts.unstorableOffers.push(
-        ...unstorableNames(arrayOrEmpty(tools), scripts.storableCalls),
+      scripts.offerMismatches.push(
+        ...offerMismatchesOf(arrayOrEmpty(tools), scripts.offer),
       );
     }
     if (runId === undefined || scripts === undefined) {
@@ -361,11 +391,11 @@ export const installScriptedProvider = ({
   };
 
   return {
-    /** What `threadId`'s turn can store a call of, before it asks a model. */
-    startTurn: (threadId: string, storableCalls: ReadonlySet<string>) => {
+    /** What `threadId`'s turn offers its model, before it asks one. */
+    startTurn: (threadId: string, offer: ChatTurnOffer) => {
       const scripts = threads.get(threadId);
       if (scripts !== undefined) {
-        scripts.storableCalls = storableCalls;
+        scripts.offer = offer;
       }
     },
     /** Queues the runs `threadId`'s next requests answer, one per request. */
@@ -402,7 +432,7 @@ export const installScriptedProvider = ({
         changedToolResults: scripts.changedToolResults.splice(0),
         unconsumedScripts,
         unscriptedCalls: scripts.unscriptedCalls.splice(0),
-        unstorableOffers: scripts.unstorableOffers.splice(0),
+        offerMismatches: scripts.offerMismatches.splice(0),
       };
     },
     restore: () => {

@@ -132,7 +132,7 @@ export const replayedHarnessModel = ({
         changedToolResults: [],
         unconsumedScripts: unconsumed,
         unscriptedCalls: unexpected,
-        unstorableOffers: [],
+        offerMismatches: [],
       };
     },
     // The bodies the adapter sent, in its provider's wire format.

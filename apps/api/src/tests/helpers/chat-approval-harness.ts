@@ -637,10 +637,7 @@ export const createApprovalHarness = ({
       }
       const turnBudget = turnBudgets.get(props.threadId);
       const localRun = localRunOf?.(props.threadId);
-      provider.startTurn(
-        props.threadId,
-        new Set(Object.keys(props.offer.callable())),
-      );
+      provider.startTurn(props.threadId, props.offer);
       return await streamChat({
         ...props,
         ...(turnBudget === undefined ? {} : { turnBudget }),
@@ -1846,7 +1843,7 @@ export const createApprovalHarness = ({
         changedToolResults,
         unconsumedScripts,
         unscriptedCalls,
-        unstorableOffers,
+        offerMismatches,
       } = provider.takeFindings(threadId);
       const browsing = provider.takeFindings(browsingThreadIdOf(threadId));
       const requests = clientFindings.splice(0);
@@ -1890,7 +1887,7 @@ export const createApprovalHarness = ({
             unscripted: call,
           })),
         ]),
-        ...violationsOf(CHAT_ORACLE.providerCallsStorable, unstorableOffers),
+        ...violationsOf(CHAT_ORACLE.providerOfferStorable, offerMismatches),
         ...violationsOf(
           CHAT_ORACLE.providerPrefixStable,
           provider.promptLedgerOf(threadId).takeBreaks(),

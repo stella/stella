@@ -321,12 +321,7 @@ describe("a turn settled from its stored rows", () => {
         ...context,
         toolCalls: {
           ownership: "cloud",
-          offer: ChatTurnOffer.of({
-            connectorTools: undefined,
-            place: "cloud",
-            sandboxRun: undefined,
-            tools: {},
-          }),
+          offer: ChatTurnOffer.none(),
         },
       },
       event: {

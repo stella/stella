@@ -245,10 +245,7 @@ import {
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
 import { retainToolResultsForModel } from "@/api/handlers/chat/tool-result-retention";
 import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
-import {
-  partitionConnectorTools,
-  type StellaMcpToolSource,
-} from "@/api/handlers/chat/tools/external-mcp-tools";
+import type { StellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type { ChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type { ChatCloudModels } from "@/api/handlers/chat/turn-place";
@@ -1075,6 +1072,7 @@ export const streamChat = async ({
       messages,
       resume,
       offer.tools,
+      offer.connectors?.tools,
       browserTool,
     ],
   });
@@ -1154,7 +1152,7 @@ export const streamChat = async ({
     browseTurn.value.history,
   );
 
-  const turnToolCount = chatToolMapToArray(offer.tools).length;
+  const turnToolCount = Object.keys(offer.callable()).length;
   // Provider adapters accept different document formats: the Mistral adapter
   // takes a PDF `document` part (via `document_url`) but throws on a textual
   // one, and no adapter accepts a raw docx. A document attachment reaches the
@@ -1213,10 +1211,6 @@ export const streamChat = async ({
   }
   const { source: answerSource } = resolvedSource;
 
-  const partition = await partitionConnectorTools(
-    offer.tools,
-    offer.connectorTools,
-  );
   // Tool schemas are mostly server-built but may include org-configured
   // external MCP tool descriptions, so a hit here is telemetry, not a
   // turn-killing panic (the guard only panics for the system prompt).
@@ -1224,16 +1218,15 @@ export const streamChat = async ({
     tools: chatToolMapToArray(
       prepareToolsForThirdParty({
         boundary: thirdPartyBoundary,
-        tools: partition.direct,
+        tools: offer.tools,
       }),
     ),
     workspaceIds: tenantWorkspaceIds,
   });
 
   const connectorToolSource = await prepareConnectorToolSource({
-    answerSource,
     boundary: thirdPartyBoundary,
-    source: partition.source,
+    source: offer.connectors?.source,
   });
   if (Result.isError(connectorToolSource)) {
     return {
@@ -2090,26 +2083,18 @@ const projectServerToolsForProvider = ({
 };
 
 type PrepareConnectorToolSourceOptions = {
-  answerSource: ChatAnswerSource;
   boundary: ChatThirdPartyBoundary;
   source: StellaMcpToolSource | undefined;
 };
 
-/**
- * The connectors' tools a turn offers, prepared for its boundary. A consult,
- * a sandbox run and a run on the member's computer offer none, so a tool they
- * never use cannot refuse them.
- */
+/** The connectors' tools a turn offers, prepared for its boundary. */
 const prepareConnectorToolSource = async ({
-  answerSource,
   boundary,
   source,
 }: PrepareConnectorToolSourceOptions): Promise<
   Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
 > =>
-  source === undefined ||
-  answerSource.type !== "model" ||
-  answerSource.sandboxRun !== undefined
+  source === undefined
     ? Result.ok(undefined)
     : await prepareMcpToolSourceForThirdParty({ boundary, source });
 

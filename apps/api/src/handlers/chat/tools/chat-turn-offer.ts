@@ -7,7 +7,11 @@ import {
   CHAT_SUBAGENTS,
   type ChatSubagentName,
 } from "@/api/handlers/chat/tools/chat-subagents";
-import type { StellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
+import {
+  type FoundConnectorTools,
+  partitionConnectorTools,
+  type StellaMcpToolSource,
+} from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ChatTurnPlace } from "@/api/handlers/chat/turn-place";
 import {
   type ChatTool,
@@ -43,46 +47,63 @@ type ChatTurnOfferOptions = {
  * call the model was offered is one the thread can hold.
  */
 export class ChatTurnOffer {
-  readonly connectorTools: StellaMcpToolSource | undefined;
+  /** The connector tools its model may find; none without one to find. */
+  readonly connectors: FoundConnectorTools | undefined;
   /**
    * The sub-agents the model may call, with the turn's own tools each child
    * gets. stella's models call them; a run on the member's computer or in a
    * sandbox has none, and keeps those tools itself.
    */
   readonly subagents: OfferedSubagents;
-  /** What the model calls itself, the connectors' tools included. */
+  /** The tools the model is handed from the start. */
   readonly tools: ChatToolMap;
 
   private constructor({
-    connectorTools,
+    connectors,
     subagents,
     tools,
-  }: Pick<ChatTurnOfferOptions, "connectorTools" | "tools"> & {
+  }: {
+    connectors: FoundConnectorTools | undefined;
     subagents: OfferedSubagents;
+    tools: ChatToolMap;
   }) {
-    this.connectorTools = connectorTools;
+    this.connectors = connectors;
     this.subagents = subagents;
     this.tools = tools;
   }
 
-  static of({
+  /** What a consult offers: its models answer without calling anything. */
+  static none(): ChatTurnOffer {
+    return new ChatTurnOffer({
+      connectors: undefined,
+      subagents: new Map(),
+      tools: {},
+    });
+  }
+
+  static async of({
     connectorTools,
     place,
     sandboxRun,
     tools,
-  }: ChatTurnOfferOptions): ChatTurnOffer {
-    const subagents =
-      place === "cloud" && sandboxRun === undefined
-        ? offeredSubagents(tools)
-        : new Map<ChatSubagentName, ChatToolMap>();
+  }: ChatTurnOfferOptions): Promise<ChatTurnOffer> {
+    const { connectors, direct } = await partitionConnectorTools(
+      tools,
+      connectorTools,
+    );
+    // Only stella's own runtime finds connector tools and runs sub-agents.
+    const answeredByStella = place === "cloud" && sandboxRun === undefined;
+    const subagents = answeredByStella
+      ? offeredSubagents(tools)
+      : new Map<ChatSubagentName, ChatToolMap>();
     const childNames = new Set(
       [...subagents.values()].flatMap((childTools) => Object.keys(childTools)),
     );
     return new ChatTurnOffer({
-      connectorTools,
+      connectors: answeredByStella ? connectors : undefined,
       subagents,
       tools: Object.fromEntries(
-        Object.entries(tools).filter(([name]) => !childNames.has(name)),
+        Object.entries(direct).filter(([name]) => !childNames.has(name)),
       ),
     });
   }
@@ -91,9 +112,12 @@ export class ChatTurnOffer {
   callable(): ChatToolMap {
     return {
       ...this.tools,
-      ...(this.connectorTools === undefined
+      ...(this.connectors === undefined
         ? {}
-        : { [DISCOVERY_TOOL_NAME]: CONNECTOR_DISCOVERY_TOOL }),
+        : {
+            ...this.connectors.tools,
+            [DISCOVERY_TOOL_NAME]: CONNECTOR_DISCOVERY_TOOL,
+          }),
       ...Object.fromEntries(
         Object.values(CHAT_SUBAGENTS).flatMap(({ call }) =>
           this.subagents.has(call.name) ? [[call.name, call]] : [],

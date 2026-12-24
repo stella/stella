@@ -122,6 +122,9 @@ const withChat = async (
   }
 };
 
+const consulted = (modelId: string) =>
+  ({ kind: "cloud", modelId, provider: "openai" }) as const;
+
 const BROWSE_CALL = "call-browse";
 const STEP_CALL = "call-browser-step";
 const FEE = "The filing fee is 2 000 CZK.";
@@ -356,6 +359,38 @@ describe("a turn that browses", () => {
       expect(JSON.stringify(call?.output)).toContain(FEE);
       client.dispose();
     });
+  });
+});
+
+// Its models answer without calling anything, so what a consult offers is
+// empty although the chat's other turns browse.
+test("a consult is offered no tool, and the next turn is", async () => {
+  await withChat(async ({ harness, threadId }) => {
+    harness.script(threadId, [answerOf("Both read the fee the same way.")]);
+    expect(
+      await harness.send(
+        harness.sendContext({
+          consult: {
+            workers: [consulted("gpt-6-luna"), consulted("gpt-5.4-mini")],
+          },
+          message: {
+            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+            parts: [{ content: "What is the fee?", type: "text" }],
+            role: "user",
+          },
+          runId: `run-${Bun.randomUUIDv7()}`,
+          threadId,
+        }),
+      ),
+    ).toEqual({ status: "streamed" });
+
+    const client = await harness.openWebClient(threadId);
+    await expectSoundWithOtherRequests(harness, { client, threadId });
+    harness.scriptBrowsing(threadId, [answerOf(FEE)]);
+    harness.script(threadId, [BROWSE, answerOf("It is 2 000 CZK.")]);
+    await client.sendUserMessage(Bun.randomUUIDv7(), "Look it up");
+    await expectSoundWithOtherRequests(harness, { client, threadId });
+    client.dispose();
   });
 });
 
