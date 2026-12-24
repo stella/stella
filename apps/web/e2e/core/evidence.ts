@@ -1,5 +1,7 @@
 import type {
   APIResponse,
+  BrowserContext,
+  Frame,
   Page,
   Request,
   Response,
@@ -8,95 +10,112 @@ import type {
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  AUDIT_ACTION,
-  AUDIT_RESOURCE_TYPE,
-} from "@stll/api-contract/audit-log";
-
 import type { ApiOk } from "../helpers/route-mock";
+import { accessArea } from "./areas/access";
+import { identifier, responseId } from "./areas/area";
+import type { AskKinds, ReadKinds, WriteKinds } from "./areas/area";
+import { chatArea } from "./areas/chat";
+import { contactsArea } from "./areas/contacts";
+import { documentsArea } from "./areas/documents";
+import { emailArea } from "./areas/email";
+import { legalArea } from "./areas/legal";
+import { mattersArea } from "./areas/matters";
+import { moneyArea } from "./areas/money";
+import { screenResolver } from "./screens";
 
 // Only the product's browser traffic can supply writes. Only direct test
 // reads can supply readback, so a query the UI was already making never counts.
 // Named captures bind the first successful write to its resource across
 // reloads and peer tabs. Setup reads never choose a target for the test.
-const writes = [
-  ["update-skill", /^PATCH \/v1\/skills\/(?<skillId>[^/]+)$/u],
-  ["create-list", /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
-  [
-    "propose",
-    /^PUT \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
-  ],
-  [
-    "resolve-proposal",
-    /^PATCH \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/suggestion\/[^/]+\/resolve$/u,
-  ],
-  [
-    "checkpoint",
-    /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/checkpoint$/u,
-  ],
-  [
-    "finalize",
-    /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/finalize$/u,
-  ],
-  ["send", /^POST \/v1\/chat$/u],
-  ["rename-chat", /^PATCH \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
-  ["upload", /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/[^/]+\/finalize$/u],
-  [
-    "restore",
-    /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/restore$/u,
-  ],
-  ["rename-file", /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/rename$/u],
-  ["update-matter", /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
-  ["save-template", /^POST \/v1\/templates\/(?<templateId>[^/]+)\/document$/u],
-  ["create-task", /^PUT \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
-  ["update-task", /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
-  ["activate", /^POST \/api\/auth\/organization\/set-active$/u],
-  ["accept", /^POST \/v1\/me\/professional-use$/u],
-] as const;
+// Each area registers its own kinds in `areas/`.
+const writes = {
+  ...accessArea.writes,
+  ...chatArea.writes,
+  ...contactsArea.writes,
+  ...documentsArea.writes,
+  ...emailArea.writes,
+  ...legalArea.writes,
+  ...mattersArea.writes,
+  ...moneyArea.writes,
+} as const satisfies WriteKinds;
 
-const reads = [
-  ["skill", /^GET \/v1\/skills\/(?<skillId>[^/]+)$/u],
-  ["skill-access", /^GET \/v1\/audit-logs$/u],
-  ["tasks", /^GET \/v1\/tasks$/u],
-  ["lists", /^GET \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
-  [
-    "list-items",
-    /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)\/items$/u,
-  ],
-  ["template", /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u],
-  [
-    "versions",
-    /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions$/u,
-  ],
-  [
-    "entity",
-    /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
-  ],
-  ["tree", /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u],
-  ["matter", /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
-  ["title", /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
-  ["messages", /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u],
-  ["task", /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u],
-  ["acceptance", /^GET \/v1\/me\/professional-use$/u],
-] as const;
+const asks = {
+  ...accessArea.asks,
+  ...chatArea.asks,
+  ...contactsArea.asks,
+  ...documentsArea.asks,
+  ...emailArea.asks,
+  ...legalArea.asks,
+  ...mattersArea.asks,
+  ...moneyArea.asks,
+} as const satisfies AskKinds;
 
-type BrowserWriteKind = (typeof writes)[number][0] | "send-second-thread";
+const reads = {
+  ...accessArea.reads,
+  ...chatArea.reads,
+  ...contactsArea.reads,
+  ...documentsArea.reads,
+  ...emailArea.reads,
+  ...legalArea.reads,
+  ...mattersArea.reads,
+  ...moneyArea.reads,
+} as const satisfies ReadKinds;
+
+type RouteWriteKind = keyof typeof writes;
+type AskKind = keyof typeof asks;
+type RouteReadKind = keyof typeof reads;
+type BrowserWriteKind =
+  RouteWriteKind | "send-second-thread" | "upload-version";
+
+/** Every registered write, for checks that read the registry as data. */
+export const WRITE_KINDS: WriteKinds = writes;
+
+const isRouteWrite = (kind: string): kind is RouteWriteKind =>
+  Object.hasOwn(writes, kind);
+const isAsk = (kind: string): kind is AskKind => Object.hasOwn(asks, kind);
+const isRouteRead = (kind: string): kind is RouteReadKind =>
+  Object.hasOwn(reads, kind);
+
+const routeWrites = Object.keys(writes).filter(isRouteWrite);
+const routeAsks = Object.keys(asks).filter(isAsk);
+const routeReads = Object.keys(reads).filter(isRouteRead);
+
+export const isBrowserWrite = (kind: string): kind is BrowserWriteKind =>
+  kind === "send-second-thread" ||
+  kind === "upload-version" ||
+  isRouteWrite(kind);
+
+/** The kinds that share a request with a registered one, by that kind. */
+const routeWriteOf = (kind: BrowserWriteKind): RouteWriteKind => {
+  if (kind === "send-second-thread") {
+    return "send";
+  }
+  return kind === "upload-version" ? "upload" : kind;
+};
+
+/** The capability domain a write saves in, or null when it has none. */
+export const writeDomain = (kind: BrowserWriteKind) =>
+  writes[routeWriteOf(kind)].domain;
+
 type IndependentRead =
-  | (typeof reads)[number][0]
+  | RouteReadKind
   | "second-thread-messages"
   | "pending-suggestions"
   | "rejected-suggestions"
   | "session"
   | "download";
 type PageEvent = "navigation" | "matter-list";
-type WorkflowEvidence = BrowserWriteKind | IndependentRead | PageEvent;
+// One `keyof`, so an area map without a kind adds no `never` to the union.
+type BrowserActionKind =
+  keyof (typeof writes & typeof asks) | "send-second-thread" | "upload-version";
+type WorkflowEvidence = BrowserActionKind | IndependentRead | PageEvent;
 
 // Every registered sequence must end in an independent read after the last
-// browser write, optionally followed by a page transition.
+// browser action, optionally followed by a page transition.
 export type WorkflowSequence =
-  | readonly [BrowserWriteKind, ...WorkflowEvidence[], IndependentRead]
+  | readonly [BrowserActionKind, ...WorkflowEvidence[], IndependentRead]
   | readonly [
-      BrowserWriteKind,
+      BrowserActionKind,
       ...WorkflowEvidence[],
       IndependentRead,
       PageEvent,
@@ -105,6 +124,8 @@ export type WorkflowSequence =
 export const EVIDENCE_ANNOTATION = "core-evidence";
 export const OVERLAPPING_READ_ANNOTATION = "core-overlapping-read";
 export const MOCK_ANNOTATION = "core-mocked-response";
+/** Names a screen the journey opened, never the address it was opened at. */
+export const SCREEN_ANNOTATION = "core-screen";
 
 // A Playwright worker runs one test at a time. A test may have several
 // independently authenticated API contexts, including one created inside
@@ -117,6 +138,8 @@ type EvidenceOwner = {
   targets: Map<string, string>;
   uploadFields?: Set<string>;
   chatTurns: Map<string, Set<string>>;
+  observe: (response: BrowserResponse) => void;
+  open: (url: string) => void;
 };
 
 let current: EvidenceOwner | undefined;
@@ -181,47 +204,32 @@ const inOrder = (owner: EvidenceOwner, apply: () => void) => {
   }
 };
 
-const withIdentity = (
+const withIdentity = <T extends string | readonly string[]>(
   owner: EvidenceOwner,
-  identity: Promise<string | undefined>,
-  bind: (id: string) => void,
+  identity: Promise<T | undefined>,
+  bind: (id: T) => void,
 ) => {
   owner.pending = Promise.all([owner.pending, identity]).then(([, id]) => {
-    if (id) {
+    if (id !== undefined && id.length > 0) {
       bind(id);
     }
     return undefined;
   });
 };
 
-const storedTeamSkill = v.object({
-  id: v.string(),
-  scope: v.literal("team"),
-  enabled: v.literal(true),
-});
-
-const skillAccess = v.object({
-  nextCursor: v.null(),
-  items: v.strictTuple([
-    v.object({
-      action: v.literal(AUDIT_ACTION.ACCESS),
-      resourceType: v.literal(AUDIT_RESOURCE_TYPE.AGENT_SKILL),
-      resourceId: v.string(),
+// One request finalizes a new document and a new version; its reply tells them
+// apart and names the document.
+const storedUpload = v.pipe(
+  v.object({
+    finalizedResult: v.object({
+      type: v.picklist(["entity_create", "entity_version"]),
+      entityId: identifier,
     }),
-  ]),
-});
-
-const storedTasks = v.object({
-  nextCursor: v.null(),
-  items: v.strictTuple([v.object({ id: v.string() })]),
-});
-
-const createdUpload = v.object({
-  finalizedResult: v.object({
-    type: v.literal("entity_create"),
-    entityId: v.pipe(v.string(), v.nonEmpty()),
   }),
-});
+  v.transform(
+    ({ finalizedResult: { type, entityId } }) => [type, entityId] as const,
+  ),
+);
 const uploadedTree = v.object({
   items: v.array(v.object({ entityId: v.string() })),
 });
@@ -267,27 +275,18 @@ const classifyRead = (
     }
     return status === "rejected" ? "rejected-suggestions" : undefined;
   }
-  for (const [kind, pattern] of reads) {
-    const match = pattern.exec(`${method} ${path}`);
+  for (const kind of routeReads) {
+    const read: ReadKinds[string] = reads[kind];
+    const match = read.pattern.exec(`${method} ${path}`);
     if (match && matchesTarget(owner, match.groups)) {
-      if (kind === "skill") {
-        const skill = v.safeParse(storedTeamSkill, value);
-        return skill.success && skill.output.id === owner.targets.get("skillId")
-          ? kind
-          : undefined;
-      }
-      if (kind === "skill-access") {
-        const skillId = owner.targets.get("skillId");
-        const query = url.searchParams;
-        const audit = v.safeParse(skillAccess, value);
-        return query.size === 3 &&
-          query.get("action") === AUDIT_ACTION.ACCESS &&
-          query.get("resourceType") === AUDIT_RESOURCE_TYPE.AGENT_SKILL &&
-          query.get("resourceId") === skillId &&
-          audit.success &&
-          audit.output.items[0].resourceId === skillId
-          ? kind
-          : undefined;
+      if (
+        read.accepts?.({
+          value,
+          query: url.searchParams,
+          targets: owner.targets,
+        }) === false
+      ) {
+        return undefined;
       }
       if (owner.uploadFields && kind === "tree") {
         const tree = v.safeParse(uploadedTree, value);
@@ -313,29 +312,6 @@ const classifyRead = (
         if (!owner.uploadFields.size) {
           return undefined;
         }
-      }
-      if (kind === "tasks" || kind === "list-items") {
-        const page = v.safeParse(storedTasks, value);
-        if (
-          !page.success ||
-          page.output.items[0].id !== owner.targets.get("taskId")
-        ) {
-          return undefined;
-        }
-      }
-      if (kind === "tasks") {
-        // A filtered agenda can hide a duplicate task. Require the whole
-        // matter, including completed tasks and other assignees.
-        const query = url.searchParams;
-        return query.size === 3 &&
-          query.get("matterId") === owner.targets.get("workspaceId") &&
-          query.get("assignee") === "any" &&
-          query.get("openOnly") === "false"
-          ? kind
-          : undefined;
-      }
-      if (kind === "list-items" && !owner.targets.has("listId")) {
-        return undefined;
       }
       if (kind === "messages") {
         const id = match.at(1);
@@ -410,17 +386,6 @@ export const observeFulfillment = (request: RequestIdentity | undefined) => {
   current.annotations.push({ type: MOCK_ANNOTATION });
 };
 
-// These routes name only the matter in the URL. Project just identifiers,
-// so no task text or filenames are retained by the observer.
-const entityTarget = v.object({ entityId: v.pipe(v.string(), v.nonEmpty()) });
-const bodyTargets = {
-  "create-task": v.object({
-    listId: v.optional(v.pipe(v.string(), v.nonEmpty())),
-  }),
-  "update-task": v.object({ taskId: v.pipe(v.string(), v.nonEmpty()) }),
-  "rename-file": entityTarget,
-} as const;
-
 type BrowserWrite = RequestIdentity & Partial<Pick<Request, "postDataJSON">>;
 
 const chatSend = v.object({
@@ -459,23 +424,21 @@ const observeSend = (owner: EvidenceOwner, request: BrowserWrite) => {
   }
 };
 
+// Some routes name only the matter in the URL. Project just identifiers, so
+// no task text or filenames are retained by the observer.
 const writeTarget = (
-  kind: BrowserWriteKind,
+  body: WriteKinds[string]["body"],
   request: BrowserWrite,
   match: RegExpExecArray,
 ) => {
-  if (
-    kind !== "create-task" &&
-    kind !== "update-task" &&
-    kind !== "rename-file"
-  ) {
+  if (!body) {
     return { ...match.groups };
   }
   const parsed = Result.try((): unknown => request.postDataJSON?.());
   if (Result.isError(parsed)) {
     return undefined;
   }
-  const target = v.safeParse(bodyTargets[kind], parsed.value);
+  const target = v.safeParse(body, parsed.value);
   if (!target.success) {
     return undefined;
   }
@@ -493,38 +456,41 @@ type BrowserResponse = Pick<Response, "ok" | "serverAddr"> & {
   json?: () => Promise<unknown>;
 };
 
-const identityKeys = {
-  open: "sessionId",
-  "create-list": "id",
-  "create-task": "entityId",
-} as const satisfies {
-  open: keyof ApiOk<
+const openedEntity = v.object({ entityId: identifier });
+const openedSession = responseId(
+  "sessionId" satisfies keyof ApiOk<
     "v1/entities/:workspaceId/desktop-edit-sessions/open",
     "post"
-  >;
-  "create-list": keyof ApiOk<"v1/lists/:workspaceId", "put">;
-  "create-task": keyof ApiOk<"v1/tasks/:workspaceId", "put">;
-};
+  >,
+);
 
-const responseIdentity = async (response: BrowserResponse, key: string) => {
+const batchOutcome = v.object({
+  results: v.array(v.object({ id: v.string(), status: v.string() })),
+});
+
+const batchIdentities = async (response: BrowserResponse, status: string) => {
   const decoded = await Result.tryPromise(async () => await response.json?.());
   if (Result.isError(decoded)) {
     return undefined;
   }
-  const parsed = v.safeParse(
-    v.object({ [key]: v.pipe(v.string(), v.nonEmpty()) }),
-    decoded.value,
-  );
-  return parsed.success ? parsed.output[key] : undefined;
+  const parsed = v.safeParse(batchOutcome, decoded.value);
+  return parsed.success
+    ? parsed.output.results
+        .filter((result) => result.status === status)
+        .map(({ id }) => id)
+    : undefined;
 };
 
-const uploadIdentity = async (response: BrowserResponse) => {
+const responseIdentity = async <T>(
+  response: BrowserResponse,
+  id: v.GenericSchema<unknown, T>,
+) => {
   const decoded = await Result.tryPromise(async () => await response.json?.());
   if (Result.isError(decoded)) {
     return undefined;
   }
-  const parsed = v.safeParse(createdUpload, decoded.value);
-  return parsed.success ? parsed.output.finalizedResult.entityId : undefined;
+  const parsed = v.safeParse(id, decoded.value);
+  return parsed.success ? parsed.output : undefined;
 };
 
 const bindWrite = (
@@ -574,12 +540,12 @@ const observeBrowserResponse = (
     owner.boundary += 1;
     const body = Result.try((): unknown => request.postDataJSON?.());
     if (Result.isOk(body)) {
-      const parsed = v.safeParse(entityTarget, body.value);
+      const parsed = v.safeParse(openedEntity, body.value);
       if (parsed.success) {
         const { entityId } = parsed.output;
         withIdentity(
           owner,
-          responseIdentity(response, identityKeys.open),
+          responseIdentity(response, openedSession),
           (sessionId) => {
             owner.sessions.set(sessionId, { workspaceId, entityId });
           },
@@ -588,8 +554,9 @@ const observeBrowserResponse = (
     }
     return "open";
   }
-  for (const [kind, pattern] of writes) {
-    const match = pattern.exec(key);
+  for (const kind of routeWrites) {
+    const write: WriteKinds[string] = writes[kind];
+    const match = write.pattern.exec(key);
     if (!match) {
       continue;
     }
@@ -599,24 +566,48 @@ const observeBrowserResponse = (
       observeSend(owner, request);
       return kind;
     }
-    const target = writeTarget(kind, request, match);
-    if (target && kind === "upload") {
-      withIdentity(owner, uploadIdentity(response), (entityId) => {
-        bindWrite(owner, kind, { ...target, entityId });
-      });
-    } else if (target && (kind === "create-task" || kind === "create-list")) {
+    const { creates, moves } = write;
+    const target = writeTarget(write.body, request, match);
+    if (!target) {
+      return kind;
+    }
+    if (kind === "upload") {
       withIdentity(
         owner,
-        responseIdentity(response, identityKeys[kind]),
-        (id) => {
-          const field = kind === "create-task" ? "taskId" : "listId";
-          bindWrite(owner, kind, { ...target, [field]: id });
-        },
+        responseIdentity(response, storedUpload),
+        ([type, entityId]) =>
+          bindWrite(
+            owner,
+            type === "entity_version" ? "upload-version" : kind,
+            {
+              ...target,
+              entityId,
+            },
+          ),
       );
-    } else if (target) {
+    } else if (moves) {
+      withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
+        const id = owner.targets.get(moves.target);
+        if (id !== undefined && moved.includes(id)) {
+          bindWrite(owner, kind, { ...target, [moves.target]: id });
+        }
+      });
+    } else if (creates) {
+      withIdentity(owner, responseIdentity(response, creates.id), (id) => {
+        bindWrite(owner, kind, { ...target, [creates.target]: id });
+      });
+    } else {
       inOrder(owner, () => bindWrite(owner, kind, target));
     }
     return kind;
+  }
+  for (const kind of routeAsks) {
+    const ask: AskKinds[string] = asks[kind];
+    if (ask.pattern.test(key)) {
+      owner.boundary += 1;
+      inOrder(owner, () => record(owner, kind));
+      return kind;
+    }
   }
   return undefined;
 };
@@ -635,6 +626,9 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   if (current) {
     return panic("Overlapping core workflow observers");
   }
+  const checks: Promise<boolean>[] = [];
+  const screenAt = screenResolver();
+  const screens = new Set<string>();
   const owner: EvidenceOwner = {
     pending: undefined,
     sessions: new Map(),
@@ -642,17 +636,28 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     boundary: 0,
     targets: new Map<string, string>(),
     chatTurns: new Map<string, Set<string>>(),
-  };
-  current = owner;
-  const checks: Promise<boolean>[] = [];
-  return {
-    response: (response: BrowserResponse) => {
+    observe: (response) => {
       if (current === owner && observeBrowserResponse(owner, response)) {
         // Chromium has no network peer for a synthetic response (including
         // HAR replay). Check asynchronously without reordering evidence.
         checks.push(hasNetworkPeer(response));
       }
     },
+    open: (url) => {
+      if (current !== owner || !/^https?:/u.test(url)) {
+        return;
+      }
+      const screen = screenAt(new URL(url).pathname);
+      if (screen !== undefined && !screens.has(screen)) {
+        screens.add(screen);
+        info.annotations.push({ type: SCREEN_ANNOTATION, description: screen });
+      }
+    },
+  };
+  current = owner;
+  return {
+    response: owner.observe,
+    open: owner.open,
     navigation: (response: Pick<Response, "ok" | "url">) => {
       if (
         current === owner &&
@@ -681,6 +686,30 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   };
 };
 
+/** Follows the address bar of every tab, including moves without a reload. */
+const watchScreens = (context: BrowserContext, open: (url: string) => void) => {
+  const watched = new Map<Page, (frame: Frame) => void>();
+  const watch = (page: Page) => {
+    const moved = (frame: Frame) => {
+      if (frame === page.mainFrame()) {
+        open(frame.url());
+      }
+    };
+    watched.set(page, moved);
+    page.on("framenavigated", moved);
+  };
+  for (const page of context.pages()) {
+    watch(page);
+  }
+  context.on("page", watch);
+  return () => {
+    context.off("page", watch);
+    for (const [page, moved] of watched) {
+      page.off("framenavigated", moved);
+    }
+  };
+};
+
 export const watchWorkflow = (page: Page, info: TestInfo) => {
   const workflow = startWorkflow(info);
   if (!workflow) {
@@ -699,9 +728,23 @@ export const watchWorkflow = (page: Page, info: TestInfo) => {
   };
   context.on("response", workflow.response);
   page.on("response", navigation);
+  const stopScreens = watchScreens(context, workflow.open);
   return async () => {
     context.off("response", workflow.response);
     page.off("response", navigation);
+    stopScreens();
     await workflow.stop();
+  };
+};
+
+/** Counts what a second person writes and opens in a browser of their own. */
+export const watchColleague = (context: BrowserContext) => {
+  const { observe, open } =
+    current ?? panic("No core workflow is being observed");
+  context.on("response", observe);
+  const stopScreens = watchScreens(context, open);
+  return () => {
+    context.off("response", observe);
+    stopScreens();
   };
 };

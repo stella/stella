@@ -1,4 +1,5 @@
 import {
+  SKILL_BLIND_TEST_ANSWER_DECISIONS,
   SKILL_BLIND_TEST_DECISIONS,
   SKILL_BLIND_TEST_VERDICTS,
 } from "@stll/api-contract/skill-blind-test";
@@ -6,6 +7,7 @@ import type {
   SkillBlindTestCause,
   SkillBlindTestContamination,
   SkillBlindTestDecision,
+  SkillBlindTestDecisionChange,
   SkillBlindTestDocumentProblem,
   SkillBlindTestErrorCode,
   SkillBlindTestPoint,
@@ -17,7 +19,7 @@ import type {
   SkillBlindTestVerdict,
 } from "@stll/api-contract/skill-blind-test";
 import {
-  blindTestDecisionOn,
+  blindTestDecisionsOn,
   blindTestStandings,
 } from "@stll/api-contract/skill-blind-test-score";
 import type {
@@ -160,11 +162,20 @@ export const DECISION_KEY = {
   only_this_case: "knowledge.agentSkills.blindTests.decisionOnlyThisCase",
 } as const satisfies Record<SkillBlindTestDecision, TranslationKey>;
 
+/** The views on each answer; a view of the point is taken once, on the first. */
+export const ANSWER_VIEWS = {
+  withSkill: SKILL_BLIND_TEST_DECISIONS,
+  withoutSkill: SKILL_BLIND_TEST_ANSWER_DECISIONS,
+} as const satisfies Record<
+  SkillBlindTestDecisionChange["answer"],
+  readonly SkillBlindTestDecision[]
+>;
+
 /** The views an author can take: every one but what stella already says. */
-export const viewsAgainst = (
+export const viewsAgainst = <TView extends SkillBlindTestDecision>(
   verdict: SkillBlindTestVerdict,
-): SkillBlindTestDecision[] =>
-  SKILL_BLIND_TEST_DECISIONS.filter((view) => view !== verdict);
+  views: readonly TView[],
+): TView[] => views.filter((view) => view !== verdict);
 
 /** What needs the author's eye first; the outcome's own order within each. */
 export const resultsByUrgency = (
@@ -184,7 +195,7 @@ export const splitByDocuments = (
 ) => {
   const isOutsideDocuments = (result: SkillBlindTestResult) =>
     result.cause?.type === "fact_not_in_documents" &&
-    blindTestStandings(result, blindTestDecisionOn(result, decisions))
+    blindTestStandings(result, blindTestDecisionsOn(result, decisions))
       .withSkill === "not_counted";
   return {
     inDocuments: results.filter((result) => !isOutsideDocuments(result)),

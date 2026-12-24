@@ -110,8 +110,9 @@ const TurnSchema = v.object({
 export const TurnStartResponseSchema = v.object({ turn: TurnSchema });
 
 /**
- * `turn/steer` adds input to the turn `expectedTurnId` names while it runs;
- * the server refuses it when that turn is not the active one.
+ * `turn/steer` queues input for the turn `expectedTurnId` names while it runs;
+ * the server refuses it when that turn is not the active one. The turn reads
+ * it at its next step, as a `userMessage` item.
  */
 export const TurnSteerResponseSchema = v.object({ turnId: v.string() });
 
@@ -173,6 +174,12 @@ const FileChangeSchema = v.object({
 });
 
 export const CodexItemSchema = v.variant("type", [
+  v.object({
+    type: v.literal("userMessage"),
+    id: v.string(),
+    /** The `clientUserMessageId` the message was sent with, if any. */
+    clientId: v.nullish(v.string()),
+  }),
   v.object({
     type: v.literal("agentMessage"),
     id: v.string(),

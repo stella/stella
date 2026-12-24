@@ -53,7 +53,8 @@ import {
 } from "@/routes/knowledge/-components/template-studio-search.logic";
 import {
   type StudioField,
-  useTemplateStudioStore,
+  useTemplateStudio,
+  useTemplateStudioState,
 } from "@/routes/knowledge/-components/template-studio-store";
 import { useLinkTemplateClause } from "@/routes/knowledge/-components/use-link-template-clause";
 
@@ -238,6 +239,7 @@ export const useTemplateStudioSlashMenu = ({
 }: UseTemplateStudioSlashMenuOptions) => {
   const linkClause = useLinkTemplateClause(templateId);
   const t = useTranslations();
+  const studio = useTemplateStudio();
   const [slash, setSlashState] = useState<SlashMenu | null>(null);
   const [slashView, setSlashViewState] = useState<SlashView>("root");
   const [slashHighlight, setSlashHighlightState] = useState(0);
@@ -253,7 +255,7 @@ export const useTemplateStudioSlashMenu = ({
     slashHighlightRef.current = index;
     setSlashHighlightState(index);
   };
-  const studioFields = useTemplateStudioStore((state) => state.fields);
+  const studioFields = useTemplateStudioState((state) => state.fields);
 
   const slashClausesEnabled = slash !== null && slashView === "clauses";
   const debouncedClauseSearch = useDebouncedValue(
@@ -476,7 +478,7 @@ export const useTemplateStudioSlashMenu = ({
             directive.kind === "clause" ? [directive.expr] : [],
           )
         : []),
-      ...useTemplateStudioStore
+      ...studio
         .getState()
         .pendingSlotRenames.flatMap((step) => [step.fromSlot, step.slotName]),
     ]);
@@ -547,7 +549,7 @@ export const useTemplateStudioSlashMenu = ({
     const rowCount = slashRowCount(
       currentView,
       live.query,
-      useTemplateStudioStore.getState().fields,
+      studio.getState().fields,
       slashClausesRef.current.length,
     );
     if (rowCount === 0) {
@@ -563,10 +565,7 @@ export const useTemplateStudioSlashMenu = ({
     }
     const index = Math.min(slashHighlightRef.current, rowCount - 1);
     if (currentView === "root") {
-      const items = buildSlashRootItems(
-        live.query,
-        useTemplateStudioStore.getState().fields,
-      );
+      const items = buildSlashRootItems(live.query, studio.getState().fields);
       const item = items.at(index);
       if (item === undefined) {
         return false;
@@ -587,7 +586,7 @@ export const useTemplateStudioSlashMenu = ({
     if (currentView === "fields") {
       const field = matchingSlashFields(
         live.query,
-        useTemplateStudioStore.getState().fields,
+        studio.getState().fields,
       ).at(index);
       if (field === undefined) {
         return false;

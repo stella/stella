@@ -18,9 +18,12 @@ import {
 export const DictationSystemKeyNote = ({ shortcut }: { shortcut: string }) => {
   const t = useTranslations("dictation.holdKey");
   return (
-    <div className="flex flex-col items-start gap-2">
-      <p className="text-muted-foreground text-xs" role="status">
-        {t("systemResponds", { shortcut })}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p
+        className="text-muted-foreground min-w-0 flex-1 basis-64 text-xs"
+        role="status"
+      >
+        {t("systemRespondsMac", { shortcut })}
       </p>
       <Button
         onClick={() => {

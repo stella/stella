@@ -4,6 +4,8 @@
  * rules that accept or refuse a shortcut live in `clipboard_shortcut.rs`.
  */
 
+import keyNames from "./key-names.json" with { type: "json" };
+
 export const SHORTCUT_MODIFIERS = ["control", "alt", "shift", "super"] as const;
 
 export type ShortcutModifier = (typeof SHORTCUT_MODIFIERS)[number];
@@ -92,16 +94,20 @@ const MODIFIER_LABELS = {
   windows: { alt: "Alt", control: "Ctrl", shift: "Shift", super: "Win" },
 } as const satisfies Record<DesktopPlatform, Record<ShortcutModifier, string>>;
 
-/** Keyboards outside macOS print some modifier names in the local language
- *  (German keyboards say Strg, French Maj); macOS symbols are universal. */
-const LOCAL_MODIFIER_LABELS = new Map<
-  string,
-  Partial<Record<ShortcutModifier, string>>
->([
-  ["de", { control: "Strg", shift: "Umschalt" }],
-  ["es", { shift: "Mayús" }],
-  ["fr", { shift: "Maj" }],
-]);
+type LocalKeyNames = Partial<Record<ShortcutModifier, string>> & {
+  space: string;
+};
+
+/** What each language calls its keys; `dictation_hold_key.rs` reads the same
+ *  file. Keyboards outside macOS print some modifier names in the local
+ *  language (German keyboards say Strg, French Maj); macOS symbols are
+ *  universal. The space bar has a name of its own on every system. */
+const LOCAL_KEY_NAMES = new Map<string, LocalKeyNames>(
+  Object.entries(keyNames),
+);
+
+const localKeyNames = (locale: string) =>
+  LOCAL_KEY_NAMES.get(locale.split("-").at(0) ?? locale);
 
 /** Modifiers that keep a shortcut from typing text, as the native rules
  *  require one of them. */
@@ -128,11 +134,8 @@ export const modifierLabel = ({
   modifier,
   platform,
 }: ModifierLabelOptions) => {
-  const language = locale.split("-").at(0) ?? locale;
   const local =
-    platform === "mac"
-      ? undefined
-      : LOCAL_MODIFIER_LABELS.get(language)?.[modifier];
+    platform === "mac" ? undefined : localKeyNames(locale)?.[modifier];
   return local ?? MODIFIER_LABELS[platform][modifier];
 };
 
@@ -160,7 +163,6 @@ const NAMED_KEY_LABELS = new Map<string, string>([
   ["Quote", "'"],
   ["Semicolon", ";"],
   ["Slash", "/"],
-  ["Space", "Space"],
   ["Tab", "Tab"],
 ]);
 
@@ -168,7 +170,16 @@ const NAMED_KEY_LABELS = new Map<string, string>([
  *  webview exposes it (`navigator.keyboard.getLayoutMap`). */
 export type KeyboardLayout = { get: (code: string) => string | undefined };
 
-export const keyLabel = (code: string, layout: KeyboardLayout | null) => {
+type KeyLabelOptions = {
+  code: string;
+  layout: KeyboardLayout | null;
+  locale: string;
+};
+
+export const keyLabel = ({ code, layout, locale }: KeyLabelOptions) => {
+  if (code === "Space") {
+    return localKeyNames(locale)?.space ?? keyNames.en.space;
+  }
   const typed = layout?.get(code);
   if (/^(?:Key[A-Z]|Digit\d)$/u.test(code)) {
     return typed ? typed.toUpperCase() : code.replace(/^(?:Key|Digit)/u, "");
@@ -194,7 +205,7 @@ export const shortcutKeycaps = ({
     id: modifier,
     label: modifierLabel({ locale, modifier, platform }),
   })),
-  { id: "key", label: keyLabel(keys.code, layout) },
+  { id: "key", label: keyLabel({ code: keys.code, layout, locale }) },
 ];
 
 /** One string for a shortcut inside a sentence: `⇧⌘V`, `Ctrl+Shift+V`. */

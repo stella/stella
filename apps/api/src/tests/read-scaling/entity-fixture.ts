@@ -15,6 +15,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillResources,
   agentSkills,
+  aiMemories,
   auditLogs,
   billingDraftUserSettings,
   billingGuidelineFiles,
@@ -118,6 +119,7 @@ export const prepareEntityReadScalingTables = async (db: GatedTestDb) =>
     billingDraftUserSettings,
     // The member's website notes, which read_site_notes scaling seeds.
     chatBrowserSiteNotes,
+    aiMemories,
     featureEnrolments,
     desktopDeviceProofReplays,
     contacts,

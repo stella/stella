@@ -212,6 +212,7 @@ export const InviteStep = ({
         )}
 
         <Input
+          aria-label={t("common.email")}
           autoFocus
           disabled={isSubmitting}
           onChange={(e) => {

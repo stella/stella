@@ -837,6 +837,7 @@
     "warmTitle": "Mikrofon készenlétben tartása"
   },
   "law": {
+    "courtSentencesReadFailed": "A bíróság jogi tételeit nem sikerült betölteni",
     "headnote": "Jogi tétel",
     "loadFailed": "Az ítélkezési gyakorlatot nem sikerült betölteni.",
     "newest": "Legújabb határozatok",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Diktálás ezen az eszközön",
     "dictationEnabledHint": "Megjeleníti a mikrofon gombot az üzenetmezőben ezen az eszközön.",
     "dictationLearnedDelete": "A stella által tanultak törlése",
+    "dictationLearnedDeleteMessage": "A javításaiból tanult összes javítás törlődik, a még tanulás alatt lévők is. Ez nem vonható vissza.",
     "dictationLearnedEmpty": "Még nincs tanult javítás.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Ha egy diktált szó vagy név írásmódját kétszer ugyanúgy javítja, a stella a későbbi diktálásokban úgy írja. Szinkronizálódik a többi eszközével; csak Ön láthatja.",
@@ -1258,7 +1260,6 @@
       "failed": "A bejelentkezés nem fejeződött be. Próbálja újra.",
       "unreachable": "Ezen a címen nem válaszolt stella szerver."
     },
-    "headline": "Tisztán látás minden ügyben.",
     "options": "Bejelentkezési beállítások",
     "serverDescription": "Az alkalmazás a stella szolgáltatásba jelentkezik be. Másik szervert csak akkor adjon meg, ha a szervezete sajátot üzemeltet.",
     "serverLabel": "Szervercím",
@@ -1388,6 +1389,8 @@
     "changeFailed": "Az időzítőt nem sikerült módosítani. Próbálja újra.",
     "description": "Min dolgozik?",
     "discard": "Elvetés",
+    "discardMessage": "Ez eltávolítja az időzítőt és a rögzített időt időbejegyzés mentése nélkül.",
+    "discardTitle": "Elveti ezt az időzítőt?",
     "emptyDescription": "Indítson időzítőt a + gombbal, és a végén mentse időbejegyzésként.",
     "emptyTitle": "Nincsenek időzítők",
     "loadFailed": "Az időzítőit nem sikerült betölteni.",

@@ -15,7 +15,7 @@ import {
   isMcpDescriptorFeatureEnabled,
   projectMcpFeatureInput,
 } from "@/api/mcp/feature-access";
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import { listServedMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import type { McpToolDefinition, ToolScope } from "@/api/mcp/tool-types";
@@ -31,8 +31,8 @@ import {
  * confirmation. Discriminator tools stay listed: their other actions run
  * without it, and dispatch refuses only the confirmation-gated ones.
  */
-const isStaticToolAvailableToConfirmation = (
-  context: McpRequestResources,
+export const isStaticToolAvailableToConfirmation = (
+  context: Pick<McpRequestResources, "toolConfirmation">,
   definition: McpToolDefinition,
 ): boolean => {
   if (context.toolConfirmation !== TOOL_CONFIRMATION.unavailable) {
@@ -204,7 +204,10 @@ export const listOfferedStaticMcpToolDefinitions = ({
   /** The reachable registries; absent leaves the registry tool un-narrowed. */
   enabledRegistrySlugs?: readonly BusinessRegistrySlug[] | undefined;
 }): readonly McpToolDefinition[] => {
-  const staticDefinitions = listStaticMcpToolDefinitions(mode)
+  const staticDefinitions = listServedMcpToolDefinitions({
+    mode,
+    session: context,
+  })
     .map((definition) => projectMcpFeatureInput(context, definition))
     .filter(
       (definition) =>

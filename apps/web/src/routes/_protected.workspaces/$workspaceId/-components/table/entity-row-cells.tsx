@@ -802,6 +802,7 @@ const FolderCell = ({
   onRename,
 }: FolderCellProps) => {
   const t = useTranslations("workspaces.table");
+  const tCommon = useTranslations("common");
   const name = getEntityName(entity);
   const [editValue, setEditValue] = useState(name);
   const rowToggleLabel = isExpanded ? t("collapseRow") : t("expandRow");
@@ -846,6 +847,7 @@ const FolderCell = ({
       />
       {isEditing ? (
         <InlineEdit
+          inputAriaLabel={tCommon("name")}
           onCancel={() => {
             onStopEditing();
             setEditValue(name);

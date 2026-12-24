@@ -1,0 +1,37 @@
+{
+  "name": "@stll/spreadsheet",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Write tables as XLSX workbooks and CSV files, and read CSV",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./csv": "./src/csv.ts",
+    "./limits": "./src/limits.ts",
+    "./table": "./src/table.ts",
+    "./xlsx": "./src/xlsx.ts",
+    "./xml-text": "./src/xml-text.ts"
+  },
+  "scripts": {
+    "clean": "git clean -xdf .cache .turbo node_modules",
+    "test": "bun test",
+    "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
+    "lint": "cd ../.. && bun scripts/lint.ts packages/spreadsheet",
+    "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/spreadsheet"
+  },
+  "devDependencies": {
+    "@silurus/ooxml": "catalog:",
+    "@stll/property-testing": "workspace:*",
+    "@stll/typescript-config": "workspace:*",
+    "bun-types": "catalog:",
+    "fast-check": "catalog:",
+    "ssf": "catalog:"
+  },
+  "dependencies": {
+    "@stll/docx-core": "catalog:",
+    "@stll/time": "0.5.2",
+    "better-result": "catalog:"
+  }
+}

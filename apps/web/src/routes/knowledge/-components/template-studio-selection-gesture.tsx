@@ -30,6 +30,7 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { isPageEscape } from "@/components/page-escape";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
 import type { TranslationKey } from "@/i18n/types";
@@ -41,7 +42,8 @@ import { inputTypeValueKind, VALUE_TYPE_META } from "@/lib/value-types";
 import { reusableConditions } from "@/routes/knowledge/-components/template-studio-condition-source";
 import {
   type StudioField,
-  useTemplateStudioStore,
+  useTemplateStudio,
+  useTemplateStudioState,
 } from "@/routes/knowledge/-components/template-studio-store";
 import type { TemplateEditableField } from "@/routes/knowledge/-components/template-value-source";
 import { useTemplateFieldSuggestions } from "@/routes/knowledge/-components/use-template-field-suggestions";
@@ -72,7 +74,7 @@ export const TemplateStudioSelectionGesture = ({
   onMakeClause,
 }: SelectionGesturePopoverProps) => {
   const t = useTranslations();
-  const fields = useTemplateStudioStore((state) => state.fields);
+  const fields = useTemplateStudioState((state) => state.fields);
   const [preview, setPreview] = useState<GestureInsertKind | null>(null);
   return (
     <div
@@ -282,6 +284,7 @@ export const useTemplateStudioSelectionGesture = ({
   upsertField,
 }: UseTemplateStudioSelectionGestureOptions) => {
   const t = useTranslations();
+  const studio = useTemplateStudio();
   const suggestFields = useTemplateFieldSuggestions();
   const [gesture, setGestureState] = useState<SelectionGesture | null>(null);
   const gestureRef = useRef<SelectionGesture | null>(null);
@@ -378,9 +381,7 @@ export const useTemplateStudioSelectionGesture = ({
       return;
     }
     const contextText = paragraphsAroundSelection(view.state, selection.from);
-    const knownPaths = enrichmentKnownPaths(
-      useTemplateStudioStore.getState().fields,
-    );
+    const knownPaths = enrichmentKnownPaths(studio.getState().fields);
     if (!suggestFields) {
       return;
     }
@@ -522,7 +523,7 @@ export const useTemplateStudioSelectionGesture = ({
     const existing =
       enrichment.fieldPath === undefined
         ? undefined
-        : useTemplateStudioStore
+        : studio
             .getState()
             .fields.find((field) => field.path === enrichment.fieldPath);
     if (existing !== undefined) {
@@ -569,7 +570,7 @@ export const useTemplateStudioSelectionGesture = ({
     }
     const host = overlayHostRef.current;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event)) {
         hideGesture();
       }
     };

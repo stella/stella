@@ -1,0 +1,24 @@
+{
+  "id": "e2e-proven-presence",
+  "rules": [
+    "e2e-proven-presence/no-absence-before-render",
+    "e2e-proven-presence/no-assertion-behind-visibility"
+  ],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "e2e-proven-presence/no-absence-before-render",
+    "--deny",
+    "e2e-proven-presence/no-assertion-behind-visibility",
+    "apps/web/e2e"
+  ]
+}

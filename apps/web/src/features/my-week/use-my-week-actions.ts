@@ -9,6 +9,8 @@ import { useTranslations } from "use-intl";
 
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
 import { changedTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
+import { useMissingRateMessage } from "@/components/billing/use-time-entry-rate";
+import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import type {
   MySuggestion,
   MySuggestionMatter,
@@ -21,7 +23,7 @@ import {
   queryResultWithExpectedRefusal,
   readQueryResult,
 } from "@/lib/errors/query-result";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -32,6 +34,7 @@ import {
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 export type SuggestionTarget = {
   matter: MySuggestionMatter["matter"];
@@ -66,7 +69,8 @@ export const useMyWeekActions = ({
   editedEntryId: string | null;
   timezoneId: string;
 }) => {
-  const tErrors = useTranslations("errors");
+  const t = useTranslations();
+  const missingRateMessage = useMissingRateMessage();
   const queryClient = useQueryClient();
   const decideSuggestion = useDecideTimeSuggestion();
   const updateEntry = useUpdateTimeEntry(editedEntryId);
@@ -214,7 +218,11 @@ export const useMyWeekActions = ({
   };
 
   const reportFailure = (error: unknown) => {
-    notifyUserError(error, tErrors("actionFailed"));
+    if (isTimeEntryRateRequired(error)) {
+      notifyUserProblem("expected", missingRateMessage);
+      return;
+    }
+    notifyUserError(error, t(quickEntryRefusalKey(error)));
   };
 
   /** Runs a write from a row and tells the person when it fails. */

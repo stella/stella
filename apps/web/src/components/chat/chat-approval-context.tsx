@@ -72,16 +72,13 @@ type ChatApprovalContextValue = {
   handleAllowInConversation: (
     id: string,
     toolName: ApprovalToolName,
-  ) => void | PromiseLike<void>;
-  handleAlwaysAllow: (
-    id: string,
-    toolName: ApprovalToolName,
-  ) => void | PromiseLike<void>;
+  ) => unknown;
+  handleAlwaysAllow: (id: string, toolName: ApprovalToolName) => unknown;
   handleApprove: (
     id: string,
     toolName: ApprovalToolName,
     options?: ChatSendMessageOptions,
-  ) => void | PromiseLike<void>;
+  ) => unknown;
   handleDeny: (id: string) => void | PromiseLike<void>;
   /** Approves a step on the member's computer for the rest of its run. */
   handleApproveForRun: (id: string) => void | PromiseLike<void>;

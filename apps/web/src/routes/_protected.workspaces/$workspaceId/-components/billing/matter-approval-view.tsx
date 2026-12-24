@@ -19,6 +19,7 @@ import {
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 import { useUpdateExpense } from "@/lib/workspaces/mutations/expenses";
 import type { expensesOptions } from "@/lib/workspaces/queries/expenses";
@@ -34,17 +35,27 @@ import {
   MatterTimeApprovalLayout,
   MatterTimeApprovalRows,
 } from "./matter-approval-view.pending";
+import { useMatterExpensesReviewGrant } from "./matter-expense-review-access";
 
 type Props = { workspaceId: string };
 
 /**
  * The matter's submitted time and draft expenses from every timekeeper, for
- * someone who may approve them; invoices bill only approved work. Nothing
- * renders for anyone else, mirroring the API's `timeEntry:approve` check.
+ * someone who may approve them; invoices bill only approved work. A matter
+ * lead without the approve grant gets the expenses alone, as the API lists
+ * them only their own time here. Nothing renders for anyone else.
  */
 export const MatterApprovalView = ({ workspaceId }: Props) => {
-  const canApprove = usePermissions({ timeEntry: ["approve"] });
-  return canApprove ? <ApprovalLists workspaceId={workspaceId} /> : null;
+  const canApproveTime = usePermissions({ timeEntry: ["approve"] });
+  const expensesGrant = useMatterExpensesReviewGrant(workspaceId);
+  if (canApproveTime) {
+    return (
+      <ApprovalLists expensesGrant={expensesGrant} workspaceId={workspaceId} />
+    );
+  }
+  return expensesGrant === null ? null : (
+    <LeadExpenses grant={expensesGrant} workspaceId={workspaceId} />
+  );
 };
 
 const useWorkDate = () => {
@@ -64,40 +75,67 @@ const ItemError = ({ message }: { message: string | undefined }) =>
     </p>
   );
 
-const ApprovalLists = ({ workspaceId }: Props) => {
+const NothingToApprove = () => {
   const t = useTranslations();
-  const canApproveExpenses = usePermissions({ expense: ["update"] });
+  return (
+    <p className="text-muted-foreground text-sm">
+      {t("billing.approval.empty")}
+    </p>
+  );
+};
+
+const LeadExpenses = ({
+  grant,
+  workspaceId,
+}: Props & { grant: BillingReadGrant }) => {
+  const [{ data: draft }, { data: approved }] = useSuspenseQueries({
+    queries: [
+      draftMatterExpensesOptions({ grant, workspaceId }),
+      approvedMatterExpensesOptions({ grant, workspaceId }),
+    ],
+  });
+  const expenses = [...draft, ...approved];
+  return expenses.length === 0 ? (
+    <NothingToApprove />
+  ) : (
+    <ExpenseApprovals expenses={expenses} workspaceId={workspaceId} />
+  );
+};
+
+const ApprovalLists = ({
+  expensesGrant,
+  workspaceId,
+}: Props & {
+  /** Null for a time approver who may not list the expenses. */
+  expensesGrant: BillingReadGrant | null;
+}) => {
   const userId = useRouteContext({
     from: "/_protected",
     select: (context) => context.user.id,
   });
-  const [
-    { data: submittedEntries },
-    { data: approvedEntries },
-    { data: draftExpenses },
-    { data: approvedExpenses },
-  ] = useSuspenseQueries({
-    queries: [
-      submittedMatterTimeOptions(workspaceId, userId),
-      approvedMatterTimeOptions(workspaceId, userId),
-      draftMatterExpensesOptions(workspaceId),
-      approvedMatterExpensesOptions(workspaceId),
-    ],
-  });
-  const expenses = canApproveExpenses
-    ? [...draftExpenses, ...approvedExpenses]
-    : [];
+  const [{ data: submittedEntries }, { data: approvedEntries }] =
+    useSuspenseQueries({
+      queries: [
+        submittedMatterTimeOptions(workspaceId, userId),
+        approvedMatterTimeOptions(workspaceId, userId),
+      ],
+    });
+  // The route loader starts these beside the time above.
+  const expenses = useSuspenseQueries({
+    queries: (expensesGrant === null ? [] : [expensesGrant]).flatMap(
+      (grant) => [
+        draftMatterExpensesOptions({ grant, workspaceId }),
+        approvedMatterExpensesOptions({ grant, workspaceId }),
+      ],
+    ),
+  }).flatMap(({ data }) => data);
 
   if (
     submittedEntries.length === 0 &&
     approvedEntries.length === 0 &&
     expenses.length === 0
   ) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        {t("billing.approval.empty")}
-      </p>
-    );
+    return <NothingToApprove />;
   }
   return (
     <div className="flex flex-col gap-6">

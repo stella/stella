@@ -837,6 +837,7 @@
     "warmTitle": "Laikyti mikrofoną parengtą"
   },
   "law": {
+    "courtSentencesReadFailed": "Nepavyko įkelti teismo santraukų",
     "headnote": "Santrauka",
     "loadFailed": "Nepavyko įkelti teismų praktikos.",
     "newest": "Naujausi sprendimai",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Diktavimas šiame įrenginyje",
     "dictationEnabledHint": "Rodo mikrofono mygtuką pranešimo lauke šiame įrenginyje.",
     "dictationLearnedDelete": "Ištrinti, ką išmoko stella",
+    "dictationLearnedDeleteMessage": "Ištrinami visi iš jūsų pataisymų išmokti pataisymai, įskaitant dar mokomus. Šio veiksmo atšaukti negalima.",
     "dictationLearnedEmpty": "Kol kas nieko neišmokta.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Kai padiktuoto žodžio ar vardo rašybą du kartus pataisote vienodai, stella kituose diktavimuose jį rašys taip. Sinchronizuojama su kitais jūsų įrenginiais; matote tik jūs.",
@@ -1258,7 +1260,6 @@
       "failed": "Prisijungimas nebuvo baigtas. Bandykite dar kartą.",
       "unreachable": "Šiuo adresu neatsakė joks stella serveris."
     },
-    "headline": "Aiškumas kiekvienai bylai.",
     "options": "Prisijungimo parinktys",
     "serverDescription": "Programa jungiasi prie stella. Kitą serverį nurodykite tik tada, jei jūsų organizacija turi savo.",
     "serverLabel": "Serverio adresas",
@@ -1388,6 +1389,8 @@
     "changeFailed": "Nepavyko pakeisti laikmačio. Bandykite dar kartą.",
     "description": "Prie ko dirbate?",
     "discard": "Atmesti",
+    "discardMessage": "Tai pašalins laikmatį ir įrašytą laiką neišsaugant laiko įrašo.",
+    "discardTitle": "Atsisakyti šio laikmačio?",
     "emptyDescription": "Paleiskite laikmatį mygtuku + ir baigę išsaugokite jį kaip laiko įrašą.",
     "emptyTitle": "Laikmačių nėra",
     "loadFailed": "Nepavyko įkelti jūsų laikmačių.",

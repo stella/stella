@@ -12,12 +12,12 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   const errorBoundary = page.getByRole("heading", {
     name: ROUTE_ERROR_HEADING,
   });
-  await expect(errorBoundary).toHaveCount(0);
 
   const composer = page.getByRole("textbox", { name: /type your question/iu });
   await expect(composer).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
+  await expect(errorBoundary).toHaveCount(0);
 
   const modelChip = page.locator('[data-composer-chip="model"]');
   await modelChip.click();

@@ -13,6 +13,7 @@ import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   BROWSER_EXTENSION_STATUS,
   type BrowserExtensionCapability,
+  CHAT_ANSWER_AGAIN_ERROR_CODE,
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_EDIT_APPLY_MODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
@@ -26,6 +27,7 @@ import {
   parseResourceRef,
   RESOURCE_TYPE,
   resourceRef,
+  SKILL_STATES,
 } from "@stll/api-contract";
 import {
   isBrowserResolvedChatToolCall,
@@ -270,6 +272,8 @@ export const activeSkillSchema = activeContextSchema({
   // A built-in skill has no row: `skillName` alone names it.
   skillId: v.exactOptional(resourceIdSchema("agentSkill")),
   skillName: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  // `draft` reads the skill's unpublished changes, for those who may edit it.
+  state: v.exactOptional(v.picklist(SKILL_STATES)),
 });
 
 const agUiRunIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
@@ -319,8 +323,17 @@ const sendMessageCommonProperties = {
     v.pipe(v.array(resourceIdSchema("workspace")), v.maxLength(256)),
   ),
   truncateAfterMessageId: v.exactOptional(resourceIdSchema("chatMessage")),
+  /** The question an `answer-again` request answers, with its new answer. */
+  answerAgain: v.exactOptional(
+    v.strictObject({
+      messageId: resourceIdSchema("chatMessage"),
+      output: askUserOutputSchema,
+      toolCallId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+    }),
+  ),
   turnIntent: v.exactOptional(
     v.union([
+      v.literal(CHAT_TURN_INTENT.answerAgain),
       v.literal(CHAT_TURN_INTENT.edit),
       v.literal(CHAT_TURN_INTENT.regenerate),
     ]),
@@ -339,7 +352,8 @@ const sendMessageCommonProperties = {
   runMode: v.exactOptional(v.literal(CHAT_RUN_MODE.agent)),
   /**
    * Where this turn runs. Absent runs it where its thread runs (the thread's
-   * stored target; stella's own models for a new thread). `cloud` keeps
+   * stored target; stella's own models for a new thread), and a consult on
+   * stella's own models at no more than the thread's level. `cloud` keeps
    * stella's own model path; `local` hands the turn to a harness on one of the
    * member's computers and is refused, never rerouted, when no computer can
    * take it.
@@ -405,12 +419,14 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
 /**
  * A send as the member queues it: a new user message with everything the send
  * carries except its thread, its run (minted when it is sent) and the
- * history changes a queued message never makes (edit, regenerate).
+ * history changes a queued message never makes (edit, regenerate, answering
+ * a question again).
  */
 export const queuedChatSendSchema = v.strictObject({
   ...v.omit(noResumeBodySchema, [
     "threadId",
     "runId",
+    "answerAgain",
     "truncateAfterMessageId",
     "turnIntent",
   ]).entries,
@@ -468,6 +484,45 @@ export const resolveEditedUserMessageId = (
     );
   }
   return Result.ok(null);
+};
+
+/**
+ * The question a request answers again, or null for any other request. The
+ * incoming message names only the id the answered message is stored under;
+ * content sent with it is refused, never ignored, since the server rebuilds
+ * the message from its own copy.
+ */
+export const resolveAnswerAgain = (
+  body: ChatSendRequest,
+): Result<
+  NonNullable<ChatSendRequest["answerAgain"]> | null,
+  HandlerError<400>
+> => {
+  const { answerAgain, message, turnIntent } = body;
+  if (
+    answerAgain === undefined &&
+    turnIntent !== CHAT_TURN_INTENT.answerAgain
+  ) {
+    return Result.ok(null);
+  }
+  if (
+    answerAgain === undefined ||
+    turnIntent !== CHAT_TURN_INTENT.answerAgain ||
+    message.role !== "assistant" ||
+    message.parts.length > 0 ||
+    body.truncateAfterMessageId !== undefined ||
+    "resume" in body
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: CHAT_ANSWER_AGAIN_ERROR_CODE.answerInvalid,
+        message:
+          "Answering a question again takes the question, its new answer and an empty assistant message",
+      }),
+    );
+  }
+  return Result.ok(answerAgain);
 };
 
 const agUiMessageEnvelopeSchema = v.looseObject({
@@ -672,7 +727,7 @@ class AnsweredInterrupts {
 }
 
 /** What a message that continues nothing answers: no interrupt. */
-const NO_ANSWERED_INTERRUPTS = new AnsweredInterrupts([]);
+export const NO_ANSWERED_INTERRUPTS = new AnsweredInterrupts([]);
 
 export type { AnsweredInterrupts };
 

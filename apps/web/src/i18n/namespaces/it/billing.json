@@ -84,6 +84,7 @@
       "codeLabelField": "Etichetta",
       "codePlaceholder": "L110",
       "createCode": "Crea codice",
+      "deleteCode": "Elimina codice",
       "inactive": "Inattivo",
       "labelPlaceholder": "Ricerca",
       "manageCodes": "Gestisci codici",
@@ -111,6 +112,8 @@
         "travel": "Trasferta"
       },
       "dateIncurred": "Data della spesa",
+      "deleteConsequence": "La spesa di {amount} verrà eliminata. Questa azione non può essere annullata.",
+      "deleteExpense": "Elimina spesa",
       "descriptionPlaceholder": "Descrivi la spesa…",
       "invoiceDescription": "Descrizione in fattura",
       "markup": "Maggiorazione (%)",
@@ -159,6 +162,7 @@
       "issueFailed": "La bozza è stata salvata ma non è stato possibile emetterla.",
       "issueInvoice": "Emetti fattura",
       "issuedTitle": "Fattura {number} emessa",
+      "issuedWithoutNumberTitle": "Fattura emessa",
       "lines": "Righe della fattura",
       "loggedHours": "{hours} h registrate",
       "noCharge": "Nessun addebito",
@@ -252,6 +256,7 @@
         "title": "Detrai acconti pagati",
         "tooMany": "Esistono più acconti pagati di quelli elencati in questa finestra."
       },
+      "deleteDraftTitle": "Eliminare questa bozza di fattura?",
       "dueDate": "Data di scadenza",
       "editInvoice": "Modifica fattura",
       "export": {
@@ -305,6 +310,7 @@
         "title": "Pagamenti",
         "unconfirmed": "Il pagamento potrebbe essere già stato registrato. Controlla i pagamenti di questa fattura prima di riprovare.",
         "void": "Annulla pagamento",
+        "voidTitle": "Annullare il pagamento di {amount}?",
         "voided": "Annullato"
       },
       "removal": {
@@ -328,6 +334,10 @@
         "sentAcknowledge": "Sono consapevole che il cliente ha già ricevuto questa fattura"
       },
       "removeEntries": "Rimuovi voci",
+      "removeEntryConsequence": "Il tempo o la spesa registrati restano e possono essere fatturati di nuovo.",
+      "removeLine": "Rimuovi riga",
+      "removeLineTitle": "Rimuovere «{description}» dalla fattura?",
+      "removeRecordedLineConsequence": "Il tempo o la spesa registrati restano e possono essere fatturati di nuovo. Le modifiche apportate a questa riga andranno perse.",
       "send": "Invia",
       "sendByEmail": "Invia per email",
       "sending": {
@@ -366,6 +376,8 @@
         "sentPartial": "Fattura inviata, ma non è stato possibile raggiungere questi indirizzi: {addresses}",
         "title": "Invia fattura {number}"
       },
+      "statusOutOfDate": "La modifica è stata applicata, ma questa pagina non è aggiornata",
+      "statusUnconfirmed": "Impossibile confermare lo stato della fattura",
       "statuses": {
         "draft": "Bozza",
         "finalized": "Finalizzata",
@@ -376,7 +388,9 @@
       "totalAmount": "Importo totale",
       "totalEntries": "{count, plural, one {# voce} many {# voci} other {# voci}}",
       "unsavedLineEdits": "Salva o ripristina le modifiche alle righe non salvate prima di finalizzare.",
-      "void": "Annulla fattura"
+      "void": "Annulla fattura",
+      "voidInvoice": "Annulla fattura",
+      "voidTitle": "Annullare questa fattura?"
     },
     "loading": "Caricamento…",
     "markBillableSelected": "Segna come fatturabili",
@@ -417,27 +431,36 @@
       "title": "Serie di numerazione"
     },
     "quickEntry": {
+      "editWindowLimit": "Puoi registrare il tempo fino a {days, plural, one {# giorno} many {# giorni} other {# giorni}} indietro (prima data disponibile: {date}). Per date precedenti, chiedi a un amministratore.",
       "entrySaved": "Registrazione del tempo salvata",
       "expenseSaved": "Spesa salvata",
       "expenseTitle": "Aggiungi spesa",
       "futureDate": "Scegli la data di oggi o una precedente.",
       "invalidDate": "Scegli una data di lavoro valida.",
+      "lockedThroughLimit": "Il tempo è bloccato (ultimo giorno bloccato: {date}). Scegli una data successiva.",
       "minimumUnit": "Il tempo viene arrotondato per eccesso all’unità minima di fatturazione.",
       "narrativeRequired": "Aggiungi una descrizione prima di salvare il tempo.",
-      "outsideEditWindow": "Questa data è fuori dalla finestra di modifica.",
+      "outsideEditWindow": "Questa data è fuori dalla finestra di modifica. Chiedi a un amministratore di apportare la modifica.",
       "periodLocked": "Questo mese è bloccato.",
       "positiveDurationRequired": "Inserisci una durata maggiore di zero.",
       "rateReadFailed": "Riprova a caricare la tariffa di fatturazione prima di salvare.",
+      "recordedInLockedPeriod": "Questo mese è bloccato. Chiedi a un amministratore di sbloccarlo.",
+      "recordedOutsideWindow": "Questa registrazione risale a più di {days, plural, one {# giorno} many {# giorni} other {# giorni}} fa, quindi non puoi modificarla né spostarla a un altro giorno. Chiedi a un amministratore di farlo.",
       "saveAndAddExpense": "Salva e aggiungi spesa",
       "saveAndNew": "Salva e aggiungi un’altra",
       "viewDay": "Vedi giornata"
     },
     "rates": {
       "addRate": "Aggiungi tariffa",
+      "askForRate": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o registra questo tempo come non fatturabile.",
       "createRateCard": "Crea listino tariffe",
       "createRateTable": "Crea tabella tariffe",
       "defaultRate": "Tariffa predefinita",
+      "deleteRate": "Elimina tariffa",
+      "deleteRateCard": "Elimina listino tariffe",
+      "deleteRateConsequence": "Tariffa: {rate}, valida dal {date}. Questa azione non può essere annullata.",
       "deleteRateTable": "Elimina tabella tariffe",
+      "deleteRateTableConsequence": "{count, plural, =0 {Non contiene tariffe.} one {Verrà eliminata anche # tariffa.} many {Verranno eliminate anche # tariffe.} other {Verranno eliminate anche # tariffe.}} Questa azione non può essere annullata.",
       "editRateTable": "Modifica tabella tariffe",
       "effectiveFrom": "Valida dal",
       "effectiveRateRequired": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o registra questo tempo come non fatturabile.",
@@ -478,7 +501,7 @@
       "tableNamePlaceholder": "es. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Annullare questa registrazione? Il rimborso sarà nuovamente dovuto.",
+      "confirmVoid": "Il rimborso sarà nuovamente dovuto.",
       "date": "Data del rimborso",
       "empty": "Nessun rimborso registrato",
       "record": "Registra rimborso",
@@ -487,7 +510,8 @@
       "unavailable": "Verifica che la data del rimborso non preceda quella di emissione della nota di credito e che l’importo non superi il saldo rimborsabile.",
       "unconfirmed": "Controlla la cronologia prima di riprovare. Il rimborso potrebbe essere già registrato.",
       "void": "Annulla rimborso",
-      "voidFirst": "Annulla le registrazioni dei rimborsi collegati prima di annullare questo pagamento."
+      "voidFirst": "Annulla le registrazioni dei rimborsi collegati prima di annullare questo pagamento.",
+      "voidTitle": "Annullare il rimborso di {amount}?"
     },
     "revertToDraft": "Riporta in bozza",
     "savedNarratives": {
@@ -532,6 +556,9 @@
       "logoSet": "Logo impostato. Compare in alto nelle fatture di questo profilo.",
       "registerEntry": "Iscrizione al registro",
       "registrationId": "Numero di registrazione",
+      "removeLogo": "Rimuovi logo",
+      "removeLogoConsequence": "Il file verrà eliminato. Per usare di nuovo un logo, caricalo nuovamente.",
+      "removeLogoTitle": "Rimuovere il logo delle fatture?",
       "replaceLogo": "Sostituisci logo",
       "replyEmail": "Email per le risposte",
       "setDefault": "Imposta come predefinito",
@@ -567,9 +594,6 @@
       "privacyNote": "Solo tu puoi vederli. Nulla viene registrato finché non lo accetti.",
       "title": "Suggeriti in base alla tua attività",
       "unnamedRecord": "Elemento della pratica"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Scegli una data di lavoro che consenta nuove registrazioni del tempo."
     },
     "timeEntry": {
       "checkRate": "Controlla la tariffa oraria e la valuta."

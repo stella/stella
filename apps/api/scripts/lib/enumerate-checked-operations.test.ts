@@ -78,3 +78,29 @@ const createHandler = ({ authorizeUsage = ${importedName} } = {}) =>
     ]);
   });
 }
+
+test("a lane-routed check is read with its flag, from either branch it is written in", () => {
+  const text = `import { authorizeHandlerUsageLane } from "@/api/lib/api-handlers";
+authorizeHandlerUsageLane({ metering: routed ? { actionType: "chat", laneRouting: true } : { actionType: "chat" } });`;
+  expect(enumerateConditionalOperations({ file, text })).toEqual([
+    {
+      file,
+      line: 2,
+      checker: "authorizeHandlerUsageLane",
+      metering: { actionType: "chat", laneRouting: true },
+    },
+  ]);
+});
+
+test("a metering value bound to its owner's constant is read as written", () => {
+  const text = `import { authorizeHandlerRunSize } from "@/api/lib/api-handlers";
+authorizeHandlerRunSize({ metering: { actionType: "chat" satisfies typeof ACTION } });`;
+  expect(enumerateConditionalOperations({ file, text })).toEqual([
+    {
+      file,
+      line: 2,
+      checker: "authorizeHandlerRunSize",
+      metering: { actionType: "chat" },
+    },
+  ]);
+});

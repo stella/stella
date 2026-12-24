@@ -4,8 +4,10 @@ import {
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
 } from "@stll/api-contract";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { contactsKeys } from "@/lib/contacts/queries";
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 import { sellerProfilesKeys } from "@/lib/organization/seller-profiles";
 import { billingCodesOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
@@ -52,12 +54,15 @@ describe("organizationEventQueryKeys", () => {
         ORGANIZATION,
       );
       for (const workspaceId of ["matter-one", "matter-two"]) {
-        const resolved = resolvedRateOptions({
-          workspaceId,
-          userId: "user-one",
-          date: "2026-11-02",
-          activityCode: "",
-        }).queryKey;
+        const resolved = resolvedRateOptions(
+          ownerGrant(BILLING_MATTER_READ_PERMISSION),
+          {
+            workspaceId,
+            userId: "user-one",
+            date: "2026-11-02",
+            activityCode: "",
+          },
+        ).queryKey;
         expect(refreshed.some((key) => startsWith(resolved, key))).toBe(true);
       }
     }

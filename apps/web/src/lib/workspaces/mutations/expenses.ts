@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 
 import type { ExpenseCategory } from "@stll/api-contract";
 
@@ -30,7 +31,8 @@ type CreateExpenseVars = {
   markup?: number;
 };
 
-export const useCreateExpense = () => {
+/** `sharedSubmission` is the key of the shared flight the write runs in. */
+export const useCreateExpense = (sharedSubmission?: QueryKey) => {
   const analytics = useAnalytics();
 
   const queryClient = useQueryClient();
@@ -55,6 +57,7 @@ export const useCreateExpense = () => {
     },
   });
   return useIdempotentMutation({
+    sharedSubmission,
     mutationFn: async (variables: CreateExpenseVars, request) =>
       await create(variables, request),
     onError: (error) => {
@@ -136,7 +139,6 @@ export const useDeleteExpense = () => {
         fingerprintKey: "useDeleteExpense:failure",
         scope: { type: "handler", handlerId: "useDeleteExpense:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };

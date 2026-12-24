@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Lietotnes, kurām ieraksta tikai nosaukumu",
     "batchCreated": "{count, plural, zero {Izveidots # melnrakstu} one {Izveidots # melnraksts} other {Izveidoti # melnraksti}}",
     "batchFailed": "Neizdevās izveidot melnrakstus. Mēģiniet vēlreiz.",
+    "batchMissingRate": "Šai lietai, personai un datumam nav noteikta spēkā esoša likme. Pievienojiet likmi vai reģistrējiet laiku kā neapmaksājamu.",
+    "batchMissingRateAskAdministrator": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai reģistrējiet laiku kā neapmaksājamu.",
     "billingDraftsForgetPreference": "Aizmirst preferenci",
     "billingDraftsGranted": "Sagatavo jūsu laika ierakstu aprakstus.",
     "billingDraftsManaged": "Jūsu organizācija šajā datorā ir izslēgusi stella AI melnrakstus.",
@@ -122,10 +124,11 @@
       "billed": "Apmaksājams {duration}",
       "entered": "Ievadīts {duration}",
       "label": "Diena salīdzinājumā ar darba laika uzskaiti",
+      "left": "vēl jāievada",
       "missing": "Ieraksta pārtraukumi {duration}",
+      "nothingLeft": "Viss ir ievadīts",
       "recorded": "Ierakstīts {duration}",
-      "unassigned": "Vēl neievadīts {duration}",
-      "unassignedWithSkipped": "Vēl neievadīts {duration} (izlaists {skipped})",
+      "skipped": "Izlaists {duration}",
       "unknown": "nezināms"
     },
     "dayNavigation": "Diena",
@@ -157,7 +160,6 @@
       },
       "aiDraftProvider": "jūsu biroja izmantotajam AI pakalpojumu sniedzējam vai stella AI pakalpojumu sniedzējam",
       "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu. Jebkurā laikā varat pauzēt, izslēgt lietotnes vai dzēst jebkuru dienu.",
-      "detailsStay": "Logu nosaukumi, dokumentu nosaukumi un vietņu domēni paliek šajā datorā, ja vien tie nav jūsu izveidotā laika ierakstā un jūs nelūdzat stella AI sagatavot melnrakstu",
       "never": {
         "audio": "Skaņa no mikrofona",
         "keystrokes": "Taustiņu nospiešana vai ievadītais teksts",
@@ -170,7 +172,8 @@
         "app": "Kura lietotne ir priekšplānā, ik pēc dažām sekundēm",
         "browserTitles": "Ciļņu nosaukumi un domēni tikai atļautajās pārlūkprogrammās",
         "calls": "Zvanos pavadītais laiks, ja vien to neizslēdzat",
-        "details": "Logu virsraksti un Mac datorā katra atvērtā dokumenta pilns ceļš ar mapēm, tikai ja tos izvēlaties"
+        "detailsMac": "Logu virsraksti un katra atvērtā dokumenta pilns ceļš ar mapēm, tikai ja tos izvēlaties",
+        "detailsPc": "Logu virsraksti, tikai ja tos izvēlaties"
       },
       "recordedTitle": "Kas tiek ierakstīts",
       "sent": {
@@ -245,6 +248,8 @@
     "matterLearningSaveFailed": "Neizdevās saglabāt jūsu lietu noteikumus.",
     "matterNamesFailed": "Neizdevās ielādēt lietu nosaukumus.",
     "matterRuleDelete": "Dzēst noteikumu",
+    "matterRuleDeleteConsequence": "{rule}. Jaunas darbības pēc šī noteikuma vairs netiks piesaistītas. Šo darbību nevar atsaukt.",
+    "matterRuleDeleteTitle": "Vai dzēst šo noteikumu?",
     "matterRuleFiles": "Piesaista lietai {matter}",
     "matterRuleInvalidSite": "Ievadiet vietnes domēnu ar ne vairāk kā 253 rakstzīmēm.",
     "matterRulePreviewConflict": "Vienāda garuma meklēšanas tekstu konflikti",
@@ -330,7 +335,6 @@
       "emptyPastDay": "Šajā dienā darbība netika ierakstīta.",
       "entryBilled": "{worked} · rēķinā {billed}",
       "entryNotBilled": "{worked} · netiek iekļauts rēķinā",
-      "job": "Pārvērtiet ierakstīto darbu laika ierakstos.",
       "makeEntry": "Izveidot laika ierakstu",
       "mattersUnavailable": "Lietas nav pieejamas",
       "noMatches": "Meklēšanai neatbilst neviens darbs.",
@@ -390,7 +394,8 @@
     "sliversNote": "Šajā posmā arī: {apps}, bez lietas",
     "stopReason": {
       "blockedByPolicy": "Izslēdza jūsu organizācija",
-      "keychainNotAnswering": "Atslēgu saišķis neatbild",
+      "keychainNotAnsweringMac": "Atslēgu saišķis neatbild",
+      "keychainNotAnsweringPc": "Paroļu krātuve neatbild",
       "notAvailable": "Šim kontam nav pieejama",
       "notConfirmed": "stella vēl nav sasniedzama",
       "reconnectNeeded": "Nepieciešams atkārtots savienojums",
@@ -466,7 +471,7 @@
       "codeExpired": "Pierakstīšanās derīgums beidzās, pirms tā tika pabeigta. Mēģiniet vēlreiz.",
       "declined": "Pierakstīšanās pārlūkprogrammā tika noraidīta.",
       "differentAccount": "Jūs pierakstījāties ar citu ChatGPT kontu. Saglabātais savienojums nav mainīts.",
-      "planUsageNotGranted": "Stella nesaņēma atļauju izmantot jūsu ChatGPT plānu. Pierakstieties vēlreiz un atļaujiet to.",
+      "planUsageNotGranted": "stella nesaņēma atļauju izmantot jūsu ChatGPT plānu. Pierakstieties vēlreiz un atļaujiet to.",
       "registrationIncomplete": "ChatGPT nepabeidza lietotnes stella savienošanu. Mēģiniet vēlreiz.",
       "stateMismatch": "Pierakstīšanos neizdevās pārbaudīt. Mēģiniet vēlreiz.",
       "storage": "Savienojumu šajā datorā neizdevās nolasīt vai saglabāt.",
@@ -576,8 +581,8 @@
     "imageTextCopy": "Kopēt tekstu",
     "imageTextFailed": "Tekstu neizdevās nokopēt. Mēģiniet vēlreiz.",
     "imageTextNotFound": "Šajā attēlā teksts netika atrasts.",
-    "imageTextOpenSettings": "Atvērt Windows iestatījumus",
-    "imageTextPackMissing": "Sistēmā Windows trūkst teksta atpazīšanas šai valodai: {language}.",
+    "imageTextOpenSettingsWindows": "Atvērt Windows iestatījumus",
+    "imageTextPackMissingWindows": "Sistēmā Windows trūkst teksta atpazīšanas šai valodai: {language}.",
     "imageTextReading": "Notiek attēla lasīšana…",
     "imageTextReadingSlow": "Lasīšana vēl notiek. Pirmajā reizē tas var ilgt līdz minūtei.",
     "italic": "Slīpraksts",
@@ -649,7 +654,8 @@
     "registryErrorCopy": "Rezultātu neizdevās nokopēt. Mēģiniet vēlreiz.",
     "registryErrorDisconnect": "Jūsu kontu neizdevās atvienot. Mēģiniet vēlreiz.",
     "registryErrorFormat": "Rezultāta formātu neizdevās mainīt. Mēģiniet vēlreiz.",
-    "registryErrorKeychain": "stella desktop neizdevās noņemt atvienoto kontu no atslēgu saišķa. Mēģiniet vēlreiz.",
+    "registryErrorKeychainMac": "stella desktop neizdevās noņemt atvienoto kontu no atslēgu saišķa. Mēģiniet vēlreiz.",
+    "registryErrorKeychainPc": "stella desktop neizdevās noņemt atvienoto kontu no šī datora paroļu krātuves. Mēģiniet vēlreiz.",
     "registryErrorRole": "Jūsu lomā meklēšana reģistros nav iekļauta. Lai saņemtu piekļuvi, vērsieties pie savas organizācijas administratora.",
     "registryErrorSearch": "Meklēšana reģistrā neizdevās. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
     "registryErrorSetDefaultFormat": "Noklusējuma formātu neizdevās saglabāt. Mēģiniet vēlreiz.",
@@ -710,7 +716,7 @@
     "welcomeCaptureDescription": "Jebkurā lietotnē kopētais teksts un attēli šeit parādās automātiski.",
     "welcomeCaptureDescriptionTextOnly": "Jebkurā lietotnē kopētais teksts šeit parādās automātiski.",
     "welcomeCaptureTitle": "Kopējiet kā ierasts.",
-    "welcomeDescription": "Stella glabā kopēto saturu pa rokai, netraucējot darbam.",
+    "welcomeDescription": "stella glabā kopēto saturu pa rokai, netraucējot darbam.",
     "welcomeHelp": "Kā darbojas starpliktuve",
     "welcomeLocalDescription": "Starpliktuves vēsture paliek šajā datorā.",
     "welcomeLocalTitle": "Glabājas šajā ierīcē.",
@@ -763,10 +769,10 @@
     "organizationName": "Organizācija",
     "pdfSignAppearance": "Paraksts",
     "pdfSignCertificate": "Parakstīšanas sertifikāts",
-    "pdfSignDocument": "Dokuments",
+    "pdfSignDetails": "Detaļas",
     "pdfSignDownloadDriver": "Lejupielādēt draiveri",
     "pdfSignDriverMissing": "Lasītājā esošajai kartei vajag {vendor} draiveri, kas nav instalēts. Lai parakstītu ar šo karti, instalējiet to.",
-    "pdfSignDriverNeedsUpdate": "Instalētais {vendor} draiveris nedarbojas šī Mac procesorā. Lai parakstītu ar šo karti, instalējiet tā jaunāko versiju.",
+    "pdfSignDriverNeedsUpdate": "Instalētais {vendor} draiveris nedarbojas šī datora procesorā. Lai parakstītu ar šo karti, instalējiet tā jaunāko versiju.",
     "pdfSignErrorCode": "Kļūdas kods: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Jūsu atslēgu saišķim vajadzīga atļauja piekļūt šim sertifikātam. Mēģiniet vēlreiz un atļaujiet piekļuvi, kad tiek prasīts.",
@@ -813,7 +819,6 @@
     "pdfSignExpires": "Derīgs līdz",
     "pdfSignInvisible": "Neredzams",
     "pdfSignIssuer": "Izdevējs",
-    "pdfSignMatter": "Lieta",
     "pdfSignNoIdentities": "Atslēgu saišķī nav pieejams neviens parakstīšanas sertifikāts. Pievienojiet viedkarti vai marķieri, vai arī pievienojiet savu sertifikātu atslēgu saišķim.",
     "pdfSignNoIdentitiesCertificateStore": "Sertifikātu krātuvē nav pieejams neviens parakstīšanas sertifikāts. Pievienojiet viedkarti vai marķieri, vai arī pievienojiet savu sertifikātu krātuvei.",
     "pdfSignOnToken": "Glabājas: {tokenLabel}",
@@ -861,7 +866,8 @@
     "cleanup": {
       "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "descriptionCloud": "stella AI arī izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
-      "title": "Labot ar AI"
+      "title": "Labot ar AI",
+      "toldAppKind": "Tai tiek pateikts lietotnes veids, piemēram, e-pasts, tērzēšana vai dokuments, nevis lietotnes nosaukums."
     },
     "cleanupInstructions": {
       "description": "Kā vēlaties, lai jūsu teksts būtu uzrakstīts, piemēram, pareizrakstības variants vai vārdi, no kuriem izvairīties. Labošana tiem seko, kur to atļauj tās noteikumi, un nekad nemaina to, ko teicāt.",
@@ -1002,7 +1008,8 @@
       "cloudTranscription": "stella AI neizdevās pārvērst šo diktātu tekstā, un runas modeļa šajā datorā nav. Mēģiniet vēlreiz vai pie “Pārvērst ar” izvēlieties “Šo datoru” un lejupielādējiet modeli.",
       "focusChanged": "Jūs pārslēdzāties uz citu lietotni, pirms teksts bija gatavs, tāpēc nekas netika ievadīts. Mēģiniet vēlreiz.",
       "focusUnconfirmed": "stella nevarēja pārliecināties, kurā lietotnē ir fokuss, tāpēc nekas netika ievadīts. Mēģiniet vēlreiz.",
-      "microphone": "stella nedzird jūsu mikrofonu. Pārbaudiet piekļuvi mikrofonam sistēmas iestatījumos.",
+      "microphoneMac": "stella nedzird jūsu mikrofonu. Pārbaudiet piekļuvi mikrofonam sistēmas iestatījumos.",
+      "microphonePc": "stella nedzird jūsu mikrofonu. Pārbaudiet piekļuvi mikrofonam Windows iestatījumos.",
       "modelMissing": "Vispirms lejupielādējiet runas modeli.",
       "nothingHeard": "stella nedzirdēja runu. Pārbaudiet ievades ierīci skaņas iestatījumos.",
       "passwordField": "Ir atlasīts paroles lauks, tāpēc diktētais netika saglabāts vai ievadīts.",
@@ -1011,7 +1018,7 @@
     },
     "failureKeptInHistory": "Teksts ir starpliktuves vēsturē.",
     "fix": {
-      "description": "Jebkurā lietotnē atlasiet vārdus, ko diktāts uzrakstīja nepareizi, un nospiediet {shortcut}, lai ierakstītu pareizo rakstību. stella nolasa atlasi tikai tad, kad nospiežat īsinājumtaustiņu.",
+      "description": "Jebkurā lietotnē atlasiet nepareizos vārdus un nospiediet {shortcut}, lai tos izlabotu.",
       "taken": "Cita lietotne izmanto {shortcut}. stella ikonas izvēlne Diktēšana piedāvā to pašu.",
       "title": "Īsinājumtaustiņš diktāta labošanai"
     },
@@ -1041,10 +1048,10 @@
       "transcription": "Transkripcija"
     },
     "holdKey": {
-      "description": "Turiet tikai to, lai diktētu. Īss pieskāriens vai īsinājumtaustiņš, kas to izmanto, neko nedara.",
+      "description": "Citi īsinājumtaustiņi ar šo taustiņu joprojām darbojas.",
       "openKeyboardSettings": "Atvērt tastatūras iestatījumus",
       "right": "Labais {key}",
-      "systemResponds": "Arī macOS reaģē uz {shortcut}, piemēram, atver emocijzīmju atlasītāju. Tastatūras iestatījumos (Keyboard) šim taustiņam izvēlieties “Do Nothing”.",
+      "systemRespondsMac": "Arī macOS izmanto {shortcut}, piemēram, emocijzīmēm. Tastatūras iestatījumos izvēlieties „Do Nothing”.",
       "title": "Turamais taustiņš",
       "unavailable": "stella šajā datorā nevar sekot {shortcut}. Izvēlieties citu taustiņu.",
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
@@ -1060,8 +1067,8 @@
         "hold": "Izslēgts",
         "holdOrLock": "Nospiežot divreiz"
       },
-      "description": "Ātri divreiz nospiediet {shortcut}, lai diktētu, to neturot. Lai pabeigtu, vēlreiz nospiediet {shortcut}; lai atceltu, nospiediet Esc.",
-      "descriptionSpace": "Ātri divreiz nospiediet {shortcut} vai turiet to un nospiediet atstarpes taustiņu, lai diktētu, to neturot. Lai pabeigtu, vēlreiz nospiediet {shortcut}; lai atceltu, nospiediet Esc.",
+      "description": "Divreiz nospiediet {shortcut} un runājiet. Lai pabeigtu, nospiediet to vēlreiz; lai atceltu, nospiediet Esc.",
+      "descriptionSpace": "Divreiz nospiediet {shortcut} vai turiet to un nospiediet atstarpes taustiņu, tad runājiet. Lai pabeigtu, nospiediet to vēlreiz; lai atceltu, nospiediet Esc.",
       "title": "Bez turēšanas"
     },
     "language": {
@@ -1101,6 +1108,7 @@
       "systemDefault": "Sistēmas noklusējums",
       "systemDefaultNamed": "Sistēmas noklusējums ({name})",
       "test": "Pārbaudīt mikrofonu",
+      "testShort": "Pārbaudīt",
       "title": "Mikrofons"
     },
     "modelAttribution": "Speech model: Parakeet Ultra by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, converted to GGUF by handy-computer. CC BY 4.0.",
@@ -1172,14 +1180,14 @@
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
     "removeModel": "Noņemt",
     "retype": {
-      "description": "Nospiediet {shortcut}, lai pēdējo diktātu vēlreiz ievadītu kursora vietā. Tas tiek glabāts tikai atmiņā, kamēr tas ir starpliktuves vēsturē.",
+      "description": "{shortcut} to vēlreiz ievada kursora vietā.",
       "taken": "Cita lietotne izmanto {shortcut}. stella ikonas izvēlne Diktēšana piedāvā to pašu.",
       "title": "Pēdējā diktāta īsinājumtaustiņš"
     },
     "settingsUnread": "Jūsu iestatījumus neizdevās ielādēt.",
     "shortcutTaken": "{shortcut} izmanto cita lietotne.",
     "sounds": {
-      "description": "Atskaņot īsu, klusu skaņu, kad ieraksts sākas un kad tas beidzas.",
+      "description": "Īsa, klusa skaņa, kad ieraksts sākas un beidzas.",
       "title": "Skaņas"
     },
     "speechBackend": {
@@ -1191,13 +1199,13 @@
     },
     "speechModel": "Runas modelis",
     "stopPhrases": {
-      "description": "Diktējot bez taustiņa turēšanas, sakiet vienu no šīm frāzēm un ieturiet pauzi, lai pabeigtu. Frāze netiek ierakstīta.",
+      "description": "Lai pabeigtu, sakiet kādu no šīm frāzēm. Frāze netiek ierakstīta.",
       "phrases": "Frāzes, kas pabeidz diktēšanu",
       "title": "Pabeigt ar balsi"
     },
     "title": "Diktēšana",
     "transcribeRecording": {
-      "description": "Līdz 4 stundām garu diktofona failu, balss piezīmi vai sanāksmes ierakstu pārvērš tekstā.",
+      "description": "Pārvērš tekstā balss piezīmi vai līdz 4 stundām garu sanāksmi.",
       "failed": "Neizdevās atvērt logu. Mēģiniet vēlreiz.",
       "open": "Atvērt",
       "title": "Ieraksta transkribēšana"
@@ -1227,7 +1235,7 @@
     }
   },
   "keepAwake": {
-    "description": "Kamēr šajā datorā strādā aģents, dators dīkstāvē neiemieg, tāpēc ilgi uzdevumi turpinās. Displejs joprojām var izslēgties. Mac klēpjdators tomēr iemieg, kad aizverat tā vāku.",
+    "description": "Kamēr šajā datorā strādā aģents, dators dīkstāvē neiemieg, tāpēc ilgi uzdevumi turpinās. Displejs joprojām var izslēgties. Klēpjdators tomēr var iemigt, kad aizverat tā vāku.",
     "enabled": "Neļaut šim datoram iemigt, kamēr strādā aģenti",
     "errorSave": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
     "onBattery": "Arī no akumulatora",
@@ -1299,14 +1307,16 @@
     "unusable": "Nav izmantojama"
   },
   "notification": {
-    "activityStoppedKeychainBody": "Atslēgu saišķis neatbildēja laikus. Darbība atsāks ierakstīšanu, tiklīdz tas atbildēs.",
+    "activityStoppedKeychainBodyMac": "Atslēgu saišķis neatbildēja laikus. Darbība atsāks ierakstīšanu, tiklīdz tas atbildēs.",
+    "activityStoppedKeychainBodyPc": "Šī datora paroļu krātuve neatbildēja laikus. Darbība atsāks ierakstīšanu, tiklīdz tā atbildēs.",
     "activityStoppedNotAvailableBody": "Darbība šim kontam nav ieslēgta. Ieslēdziet to lietotnē stella: Iestatījumi › Konts › Beta funkcijas; tai nepieciešama funkcija Laiks un norēķini. Ierakstītais paliek šajā datorā.",
     "activityStoppedNotConfirmedBody": "Kopš lietotnes palaišanas stella nav bijusi sasniedzama. Darbība atsāks ierakstīšanu, tiklīdz tas būs iespējams.",
     "activityStoppedPolicyBody": "Jūsu organizācija izslēdza Darbību šajā datorā. Ierakstītais paliek šajā datorā.",
     "activityStoppedReconnectBody": "Atkārtoti pieslēdzieties savam stella kontam, lai turpinātu ierakstīšanu.",
     "activityStoppedSamplerStalledBody": "Darbību reģistrēšana ir pārtraukta. Lai to atsāktu, restartējiet lietotni stella.",
     "activityStoppedSignedOutBody": "Vēlreiz pierakstieties savā stella kontā, lai turpinātu ierakstīšanu.",
-    "activityStoppedStoreKeyBody": "Atslēgu saišķis nenodeva lietotnei stella saglabātās darbības atslēgu. Atveriet Darbību, lai redzētu, ko varat darīt.",
+    "activityStoppedStoreKeyBodyMac": "Atslēgu saišķis nenodeva lietotnei stella saglabātās darbības atslēgu. Atveriet Darbību, lai redzētu, ko varat darīt.",
+    "activityStoppedStoreKeyBodyPc": "Šī datora paroļu krātuve nenodeva lietotnei stella saglabātās darbības atslēgu. Atveriet Darbību, lai redzētu, ko varat darīt.",
     "activityStoppedStoreUnreadableBody": "Saglabāto darbību šajā datorā nevar nolasīt. Atveriet Darbību, lai redzētu, ko varat darīt.",
     "activityStoppedTitle": "Darbība pārtrauca ierakstīšanu",
     "checkpointDelayedBody": "{fileName}: jūsu izmaiņas ir saglabātas šajā datorā. stella mēģinās tās sinhronizēt vēlreiz",
@@ -1336,136 +1346,90 @@
     "takenOverTitle": "Rediģēšana pārvietota uz citu ierīci"
   },
   "onboarding": {
-    "activityBody": "Redziet, kur pagāja jūsu darba diena, un pārvērtiet to laika ierakstu melnrakstos. Jūs izlemjat, kas tiek ierakstīts un kas tiek nosūtīts.",
+    "activityBody": "Pārvērtiet darba dienu laika ierakstu melnrakstos.",
+    "activityDisclosureTitle": "Kas tiek ierakstīts un nosūtīts",
+    "activityEssentials": "Ieraksta, kuru lietotni izmantojat, šifrētā veidā šajā datorā. Nekad neieraksta ekrānuzņēmumus vai taustiņsitienus.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Sagatavot aprakstus ar stella AI",
-        "body": "stella AI var sagatavot katra laika ieraksta apraksta melnrakstu. Atļaujiet to tagad vai tad, kad pirmo reizi pārskatīsiet dienu.",
-        "withdraw": "Piekrišanu varat jebkurā laikā atsaukt iestatījumos."
-      },
-      "calls": {
-        "body": "Uzskaitiet zvanos pavadīto laiku.",
-        "title": "Zvani"
-      },
       "details": {
-        "body": "Izvēlieties, ko Aktivitāte ieraksta. Logu virsraksti un dokumentu nosaukumi palīdz atšķirt lietas, kad pārskatāt dienu.",
-        "browsers": "Pārlūkprogrammas ieraksta cilņu nosaukumus tikai pēc jūsu atļaujas. Aktivitāte jautā par katru pārlūkprogrammu, kad to redz pirmo reizi.",
+        "accessibility": "Lai nolasītu logu virsrakstus",
+        "body": "Ar tiem vieglāk atšķirt lietas. Tie paliek šajā datorā, līdz tos izmantojat laika ierakstā vai AI melnrakstā.",
+        "browsers": "Aktivitāte par katru pārlūkprogrammu jautā atsevišķi.",
+        "choiceNotes": {
+          "appNamesOnly": "Piemēram, Microsoft Word",
+          "withDetailsMac": "Piemēram, Nomas pagarinājums.docx un dokumenta mape",
+          "withDetailsPc": "Piemēram, Nomas pagarinājums.docx"
+        },
         "choices": {
-          "appNamesOnly": "Ierakstīt tikai lietotņu nosaukumus",
-          "withDetails": "Ierakstīt arī logu virsrakstus un dokumentu nosaukumus"
+          "appNamesOnly": "Tikai lietotņu nosaukumi",
+          "withDetails": "Lietotņu nosaukumi un logu virsraksti"
         },
         "choose": "Lai turpinātu, izvēlieties vienu iespēju.",
-        "title": "Logu virsraksti un dokumenti"
+        "title": "Vai ierakstīt arī logu virsrakstus?"
       },
       "screens": {
-        "aiDrafts": "AI melnraksti",
-        "calls": "Zvani",
         "details": "Detaļas",
         "recording": "Pārskats"
       },
       "starting": "Sāk ierakstīšanu…"
     },
     "activityStoryDraft": "Melnraksts",
-    "activityStoryRecordTitle": "Ierakstīts",
-    "activityStoryReviewCaption": "Jūs pārskatāt dienu un izvēlaties lietu",
-    "activityStoryReviewTitle": "Jūs pārskatāt",
-    "activityStorySendCaption": "Jūs izvēlaties, kas atstāj šo datoru",
-    "activityStorySendTitle": "Jūs nosūtāt",
-    "activityTitle": "Kā darbojas Aktivitāte",
     "back": "Atpakaļ",
-    "connectBody": "Pierakstīšanās tiks atvērta pārlūkā. stella desktop šajā datorā glabā tikai ierīces atslēgu.",
+    "connectAccountUnread": "Neizdevās ielādēt jūsu vārdu un organizāciju.",
+    "connectBody": "Pierakstīšanās tiks atvērta pārlūkā.",
     "connectConnected": "Pievienots",
     "connectFailed": "stella desktop nevarēja atvērt pārlūku. Mēģiniet vēlreiz.",
     "connectNotConnected": "Nav pievienots",
     "connectSignIn": "Pierakstīties",
     "connectTitle": "Pievienojiet savu stella kontu",
     "connectWaiting": "Pabeidziet pierakstīšanos pārlūkā. Šis logs atjaunināsies pats.",
+    "connectWhy": "Skatiet šeit savas lietas un saglabājiet dokumentus tieši tajās.",
     "continue": "Turpināt",
-    "dictationAccessibility": "Tā stella ieraksta teikto lietotnē, kuru pašlaik izmantojat.",
-    "dictationDownloadContinues": "Varat turpināt. Lejupielāde turpinās fonā.",
+    "dictationAccessibility": "Lai ierakstītu teikto",
     "dictationFailed": "stella desktop neizdevās ieslēgt diktēšanu. Mēģiniet vēlreiz.",
-    "dictationMicrophone": "Tā stella jūs dzird, kamēr turat īsinājumtaustiņu.",
+    "dictationMicrophone": "Lai jūs dzirdētu",
     "dictationSetup": {
-      "app": {
-        "body": "Labošana ar AI var rakstīt lietotnei, kurā diktējat: e-pasts izklausās pēc e-pasta, bet tērzēšanas ziņa pēc tērzēšanas ziņas.",
-        "instruction": "Lai mainītu, kā tiek uzrakstīta viena diktēšana, tās beigās sakiet “{phrase}” un pēc tam, kā, piemēram, “formālāk”.",
-        "notStored": "stella neko no tā neglabā.",
-        "off": "Bez labošanas teksts tiek ierakstīts tā, kā tas tika transkribēts, un nekas netiek nosūtīts labošanai ar AI.",
-        "sentAppKind": "Tai tiek pateikts lietotnes veids, piemēram, e-pasts, tērzēšana vai dokuments, nevis lietotnes nosaukums.",
-        "title": "Lietotnei piemērots teksts"
-      },
-      "context": {
-        "body": "Neobligāti un izslēgts, līdz to ieslēdzat. Tiek nolasīts tikai, sākot diktēšanu, un nonāk tikai labošanai ar AI. stella neko no tā neglabā.",
-        "title": "Vairāk konteksta labošanai"
-      },
-      "learning": {
-        "body": "Ja diktētu vārdu divreiz izlabojat vienādi, stella turpmāk var to rakstīt jūsu veidā. Šī funkcija paliek izslēgta, līdz to šeit ieslēdzat, un jebkurā laikā to varat izslēgt iestatījumos.",
-        "title": "Mācīšanās no tā, kā labojat"
+      "cleanup": {
+        "body": "Izlabo kļūdas un formatējumu un izlaiž to, ko atsaucat.",
+        "cloud": "Jūsu teksts tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam.",
+        "computer": "Izmanto jūsu Claude kontu vai, ja Claude nav pieejams, jūsu organizācijas AI pakalpojumu sniedzēju.",
+        "title": "Labojiet nodiktēto tekstu"
       },
       "microphone": {
-        "body": "Turiet {shortcut} un runājiet, un teksts parādīsies tur, kur rakstāt. Vispirms atļaujiet mikrofonu, lai stella jūs dzirdētu.",
-        "bodyMac": "Turiet {shortcut} un runājiet, un teksts parādīsies tur, kur rakstāt. Vispirms atļaujiet mikrofonu, lai stella jūs dzirdētu, un Pieejamību, lai tā varētu ierakstīt tekstu.",
-        "choose": "Mikrofons diktēšanai",
-        "handsFree": "Garai diktēšanai ātri divreiz nospiediet {shortcut} un runājiet, to neturot. Lai pabeigtu, nospiediet to vēlreiz.",
-        "stopPhrase": "Vai sakiet “{phrase}” un ieturiet pauzi.",
-        "title": "Ļaujiet stella jūs dzirdēt"
+        "body": "Turiet {shortcut}, runājiet un atlaidiet. Teksts parādās tur, kur rakstāt.",
+        "title": "Runājiet, nevis rakstiet"
       },
       "screens": {
-        "app": "Labošana",
-        "context": "Konteksts",
-        "learning": "Rediģējumi",
+        "cleanup": "Labošana",
         "microphone": "Mikrofons",
-        "transcription": "Transkripcija",
-        "words": "Vārdi"
+        "transcription": "Transkripcija"
       },
       "transcription": {
         "body": "To varēsiet vēlāk mainīt iestatījumos.",
         "bodyLocal": "Runas modelis darbojas šeit, tāpēc diktēšana darbojas arī bezsaistē.",
-        "cloudBody": "Nekas nav jālejupielādē. Jūsu audio tiek nosūtīts stella un ar stella AI pakalpojumu sniedzēja starpniecību izvēlētā modeļa sniedzējam. stella to neglabā.",
+        "cloudBody": "Augstāka kvalitāte. Audio tiek nosūtīts AI pakalpojumu sniedzējam; stella to neglabā.",
         "cloudTitle": "stella AI",
-        "localBody": "Darbojas bezsaistē. Jūsu audio nekad neatstāj šo datoru.",
-        "localModel": "Nepieciešams runas modelis ({size} MB), ko lejupielādē vienreiz.",
+        "downloadModel": "Lejupielādēt runas modeli ({size} MB)",
+        "downloading": "Lejupielāde: {percent}%. Tikmēr varat turpināt.",
+        "localBody": "Darbojas bezsaistē. Audio nekad neatstāj šo datoru.",
         "localTitle": "Šajā datorā",
-        "title": "Kur transkribēt jūsu runu?",
+        "title": "Kur jūsu runa tiek pārvērsta tekstā?",
         "titleLocal": "Jūsu runa tiek transkribēta šajā datorā"
-      },
-      "words": {
-        "body": "Pievienojiet vārdus un terminus, kas stella jāraksta tā, kā jūs, piemēram, jūsu biroja, klientu nosaukumus vai citas valodas terminus. Saraksts sākumā ir tukšs.",
-        "examples": {
-          "client": "Klienta vārds",
-          "firm": "Jūsu biroja nosaukums",
-          "term": "Termins, ko lietojat"
-        },
-        "examplesLabel": "Idejas:",
-        "title": "Iemāciet stella savus vārdus"
       }
     },
     "done": "Gatavs",
     "doneBodyMac": "stella desktop atrodas izvēļņu joslā.",
     "doneBodyOther": "stella desktop atrodas paziņojumu apgabalā.",
-    "doneBodyWindows": "stella desktop atrodas paziņojumu apgabalā. Windows var paslēpt jaunas ikonas zem ^; velciet stella desktop uz uzdevumjoslu, lai tā paliktu redzama.",
+    "doneBodyWindows": "stella desktop atrodas paziņojumu apgabalā. Ja ikona ir paslēpta zem ^, velciet to uz uzdevumjoslu.",
     "doneTitle": "Viss gatavs",
     "enablingDictation": "Notiek diktēšanas ieslēgšana…",
     "errorLoad": "stella desktop nevarēja ielādēt iestatīšanu.",
     "fixBody": "stella desktop tā ir vajadzīga kaut kam, ko iestatījāt. Ieslēdziet to atkal vai izvēlieties Ne tagad, lai vairs nejautātu.",
     "fixTitle": "Atļauja tika izslēgta",
-    "getStarted": "Sākt",
     "guideAllowed": "stella desktop ir atļauts",
     "guideWaiting": "Ieslēdziet stella desktop sarakstā augstāk, lai atļautu pieejamību.",
     "howActivity": "Aktivitāte",
-    "howActivityBody": "Skatiet, kur pazuda jūsu diena, un pārvērtiet to laika ierakstu melnrakstos. Izslēgta, līdz to palaižat.",
-    "howBody": "Nekas netiek ierakstīts vai augšupielādēts, kamēr neizmantojat kādu funkciju.",
     "howClipboard": "Starpliktuve",
-    "howClipboardBody": "Kopējiet kā parasti, tad nospiediet {shortcut}, lai izvēlētos no nokopētā.",
     "howDictation": "Diktēšana",
-    "howDictationBody": "Turiet īsinājumtaustiņu un runājiet, un teksts parādās lietotnē, kuru izmantojat. To var ieslēgt kādā no nākamajiem soļiem.",
-    "howDocuments": "Atvērt dokumentu lietotnē",
-    "howDocumentsBody": "Pie dokumenta stella izvēlieties Atvērt. Saglabājot labojums atgriežas stella kā jauna versija.",
-    "howDocumentsNamed": "Atvērt lietotnē {app}",
-    "howSigning": "PDF parakstīšana",
-    "howSigningBodyMac": "Pie PDF stella izvēlieties “Parakstīt ar stella desktop”. Sertifikāts paliek jūsu atslēgu saišķī vai viedkartē, un parakstītais PDF atgriežas stella kā jauna versija.",
-    "howSigningBodyPc": "Pie PDF stella izvēlieties “Parakstīt ar stella desktop”. Sertifikāts paliek jūsu sertifikātu krātuvē vai viedkartē, un parakstītais PDF atgriežas stella kā jauna versija.",
-    "howTitle": "Kā darbojas stella desktop",
     "introduceActivityBody": "Aktivitāte tagad ir pieejama jūsu kontā: redziet, kur pagāja jūsu darba diena, un pārvērtiet to laika ierakstu melnrakstos.",
     "introduceActivityTitle": "Jaunums: aktivitāšu laika josla",
     "introduceDictationTitle": "Jaunums: diktēšana",
@@ -1482,27 +1446,47 @@
     "notNow": "Ne tagad",
     "openActivity": "Atvērt aktivitāti",
     "openSettings": "Atvērt iestatījumus",
-    "permissionsBody": "Katra atļauja ir jūsu izvēle. Vēlāk tās varat mainīt iestatījumos.",
-    "permissionsTitleMac": "Iestatiet šo Mac datoru",
-    "permissionsTitlePc": "Iestatiet šo datoru",
     "progress": "{current}. darbība no {total}",
+    "ready": {
+      "activity": "Skatiet savu dienu un tās ierakstu melnrakstus.",
+      "clipboard": "Izmantojiet nokopēto atkārtoti.",
+      "dictation": "Turiet, runājiet un atlaidiet.",
+      "notifications": "Kad dokuments ir gatavs",
+      "openAtLogin": "Lai īsinājumtaustiņi vienmēr darbotos"
+    },
+    "scenes": {
+      "clauseRepairs": "Nomnieks par jebkuru bojājumu nekavējoties paziņo iznomātājam.",
+      "clauseTerm": "Nomas līguma termiņš ir pieci gadi no nodošanas dienas.",
+      "clip": "Iznomātājs atmaksā drošības naudu 30 dienu laikā.",
+      "draftReady": "Laika ieraksts gatavs pārskatīšanai",
+      "entry": "Pārskatīts nomas līguma projekts un ierosināti grozījumi drošības naudas punktā.",
+      "heard": "lūdzu atsūtiet man parakstīto nomas līgumu līdz ceturtdienai pareizāk sakot līdz piektdienai",
+      "matterEmployment": "Darba strīds",
+      "matterShares": "Akciju iegāde",
+      "matterTrademark": "Preču zīmes reģistrācija",
+      "sidebar": {
+        "chat": "Tērzēšana",
+        "library": "Bibliotēka",
+        "matters": "Lietas",
+        "organization": "Jūsu organizācija",
+        "search": "Meklēt"
+      },
+      "typed": "Lūdzu, atsūtiet man parakstīto nomas līgumu līdz piektdienai.",
+      "versionSaved": "4. versija saglabāta"
+    },
+    "setByOrganization": "Iestatījusi jūsu organizācija",
     "skip": "Izlaist",
     "skipRest": "Izlaist pārējo",
-    "staysLocalMac": "Paliek šajā Mac datorā",
-    "staysLocalPc": "Paliek šajā datorā",
     "tryAgain": "Mēģināt vēlreiz",
-    "tryBody": "Nokopējiet jebkādu tekstu, tad nospiediet {shortcut}, lai atvērtu starpliktuves vēsturi.",
+    "tryBody": "Nokopējiet kādu tekstu un nospiediet {shortcut}. Tur varēsiet atkal ielīmēt arī iepriekš nokopēto.",
     "tryChange": "Mainīt īsinājumtaustiņu",
     "tryExtraModifier": "Tas ir {pressed}. Izmantojiet {shortcut}.",
     "tryKeepGoing": "Turpiniet…",
     "tryMissingModifiers": "Vispirms turiet {modifiers}, tad nospiediet {key}.",
-    "tryTitle": "Izmēģiniet starpliktuves vēsturi",
+    "tryTitle": "Viss nokopētais pa rokai",
     "tryUnfocused": "Vispirms noklikšķiniet šeit. stella desktop redz taustiņus tikai tad, kad šis logs ir priekšplānā.",
     "tryWaiting": "Gaida īsinājumtaustiņu",
-    "tryWrongKey": "Tas ir {pressed}. Turiet {modifiers} un nospiediet {key}.",
-    "welcomeBodyMac": "Rediģējiet dokumentus savās lietotnēs un turiet nokopēto pa rokai. Viss sākas izvēļņu joslā.",
-    "welcomeBodyOther": "Rediģējiet dokumentus savās lietotnēs un turiet nokopēto pa rokai. Viss sākas paziņojumu apgabalā.",
-    "welcomeTitle": "Laipni lūdzam stella desktop"
+    "tryWrongKey": "Tas ir {pressed}. Turiet {modifiers} un nospiediet {key}."
   },
   "settings": {
     "account": "Konts",
@@ -1525,6 +1509,8 @@
     "copyDiagnostics": "Kopēt diagnostiku",
     "desktopBenefit": "Office faili un vietējā starpliktuves vēsture",
     "developmentBuild": "Izstrādes versija",
+    "diagnostics": "Kaut kas nedarbojas?",
+    "diagnosticsDescription": "Ielīmējiet diagnostikas datus savā ziņojumā atbalsta dienestam.",
     "disconnect": "Atvienot",
     "disconnectConfirmation": "Šajā datorā šim kontam glabātās transkripcijas un apgūtie diktēšanas labojumi tiek dzēsti. No tīmekļa lietotnes stella nekas netiek dzēsts.",
     "disconnectTitle": "Vai atvienot šo datoru?",
@@ -1658,6 +1644,7 @@
     "managed": "Jūsu organizācija ir izslēgusi starpliktuves vēsturi.",
     "needsModifier": "Pievienojiet {modifiers}, lai īsinājumtaustiņš neievadītu tikai burtu.",
     "recording": "Nospiediet jauno īsinājumtaustiņu. Esc atceļ.",
+    "reservedByWindows": "Windows rezervē sev īsinājumtaustiņus ar Windows taustiņu. Izmantojiet Ctrl vai Alt.",
     "reset": "Atiestatīt uz {shortcut}",
     "same": "Tas jau ir jūsu īsinājumtaustiņš.",
     "saving": "Notiek īsinājumtaustiņa saglabāšana…",
@@ -1667,20 +1654,29 @@
     "unavailable": "Cita lietotne izmanto {shortcut}, tāpēc tas neatver starpliktuvi. Izvēlieties citu īsinājumtaustiņu.",
     "unsupportedKey": "Šis taustiņš nevar būt īsinājumtaustiņa daļa. Mēģiniet burtu, ciparu vai funkciju taustiņu.",
     "use": "Izmantot {shortcut}",
-    "waiting": "Gaida taustiņus…",
-    "windowsKeyReserved": "Windows rezervē sev īsinājumtaustiņus ar Windows taustiņu. Izmantojiet Ctrl vai Alt."
+    "waiting": "Gaida taustiņus…"
+  },
+  "signingCertificates": {
+    "expired": "Beidzies termiņš",
+    "issuedBy": "Izdevējs: {issuer}, derīgs līdz {date}",
+    "lookAgain": "Meklēt vēlreiz",
+    "looking": "Meklē sertifikātus…",
+    "title": "Jūsu sertifikāti",
+    "unreadable": "Jūsu sertifikātus neizdevās nolasīt. Meklējiet vēlreiz.",
+    "validUntil": "Derīgs līdz {date}"
   },
   "signingDriver": {
     "choose": "Izvēlēties draivera failu",
-    "description": "Ja stella desktop pati neatrod jūsu viedkartes vai marķiera draiveri, izvēlieties draivera failu (PKCS #11), ko nodrošina kartes izsniedzējs. Tas tiek izmantots tikai PDF parakstīšanai.",
+    "chosenTitle": "Kartes draiveris",
+    "description": "Izvēlieties draivera failu, ko nodrošina kartes izsniedzējs.",
     "notice": {
       "action_failed": "Neizdevās. Mēģiniet vēlreiz.",
       "missing": "Šī faila vairs nav. Izvēlieties draivera failu vēlreiz.",
-      "needs_update": "Šis draiveris nedarbojas šī Mac procesorā. Instalējiet tā jaunāko versiju.",
+      "needs_update": "Šis draiveris nedarbojas šī datora procesorā. Instalējiet tā jaunāko versiju.",
       "not_a_library": "Šis fails nav kartes draiveris. Izvēlieties PKCS #11 failu, ko nodrošina kartes izsniedzējs."
     },
     "remove": "Noņemt",
-    "title": "Viedkartes draiveris"
+    "title": "Vai jūsu kartes vai marķiera nav sarakstā?"
   },
   "transcribe": {
     "cleaned": {
@@ -1726,8 +1722,9 @@
     },
     "drop": {
       "choose": "Izvēlēties failu",
-      "description": "Diktofona faili, balss piezīmes, balss ziņas, sanāksmju ieraksti vai video skaņa.",
+      "description": "Diktāts, balss piezīme, sanāksme vai video. Iegūstat tīru tekstu, ko kopēt vai saglabāt.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR un MP4 vai MOV video. Līdz 4 stundām.",
+      "formatsLabel": "Kādi faili der?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR un MP4 vai MOV video. Līdz 4 stundām.",
       "record": "Ierakstīt",
       "release": "Atlaidiet, lai transkribētu",
@@ -1752,7 +1749,6 @@
       "deleteDescription": "{name} un tās sakārtotais teksts tiek dzēsts no šī datora. Citur saglabātās kopijas paliek.",
       "deleteFailed": "Transkripciju neizdevās izdzēst. Mēģiniet vēlreiz.",
       "deleteTitle": "Vai dzēst šo transkripciju?",
-      "deleting": "Notiek dzēšana…",
       "discardChanges": "Atmest izmaiņas",
       "empty": "Izvēlieties ierakstu, lai izveidotu pirmo transkripciju.",
       "gone": "Šis atšifrējums vairs netiek glabāts. Nokopējiet tekstu, lai saglabātu izmaiņas.",
@@ -1855,7 +1851,8 @@
     "activityRecording": "Darbība: Ierakstīšana · šodien {hours} st.",
     "activityRestart": "Restartēt lietotni stella",
     "activityResume": "Atsākt ierakstīšanu",
-    "activityStoppedKeychain": "Darbība: Pārtraukta · Atslēgu saišķis neatbild",
+    "activityStoppedKeychainMac": "Darbība: Pārtraukta · Atslēgu saišķis neatbild",
+    "activityStoppedKeychainPc": "Darbība: Pārtraukta · Paroļu krātuve neatbild",
     "activityStoppedNotAvailable": "Darbība: Pārtraukta · Ieslēdziet lietotnes stella Beta funkcijās",
     "activityStoppedNotConfirmed": "Darbība: Pārtraukta · stella vēl nav sasniedzama",
     "activityStoppedPolicy": "Darbība: Pārtraukta · Izslēdza jūsu organizācija",

@@ -1,23 +1,37 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { createTestState } from "@stll/test-state";
+
 import type { CachedMcpToolDefinition } from "@/api/db/schema";
+import { env } from "@/api/env";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { BusinessRegistrySlug } from "@/api/lib/business-registries/dispatch";
 import { readPresent } from "@/api/lib/errors/read-outcome";
+import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
 import { isSkillToolName } from "@/api/lib/mcp-upstream/namespace";
 import type { McpCredentialType } from "@/api/mcp/auth";
+import { MCP_ALL_RESOURCE_SCOPES, MCP_MODES } from "@/api/mcp/constants";
 import type { ExternalGatewayDependencies } from "@/api/mcp/gateway/external-tools";
 import {
   getGatewayMcpToolDefinition,
   listGatewayMcpToolDefinitions,
   toMcpTools,
 } from "@/api/mcp/gateway/list-tools";
-import { DOCUMENTS_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
+import {
+  DEFAULT_MCP_TOOL_DEFINITIONS,
+  DOCUMENTS_MCP_TOOL_DEFINITIONS,
+  getServedMcpToolDefinition,
+} from "@/api/mcp/static-tool-definitions";
 import type { McpToolDefinition } from "@/api/mcp/tool-types";
 import {
+  getMcpToolDefinition,
   getMcpToolRequiredScopesHint,
   handleMcpToolCall,
 } from "@/api/mcp/tools";
@@ -27,6 +41,31 @@ import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
+
+const state = createTestState({ file: import.meta.path, config: env });
+
+/** A member every registered feature is on for. */
+const everyFeatureSnapshot = createFeatureAccessSnapshot({
+  organizationId: "org_test",
+  userId: "user_test",
+  decisions: new Map(
+    Object.keys(FEATURE_REGISTRY).map((featureId) => [
+      featureId,
+      decideFeatureAccess({
+        registry: FEATURE_REGISTRY,
+        featureId,
+        organizationId: "org_test",
+        userId: "user_test",
+        membership: true,
+        deploymentEnabled: true,
+        user: { email: "member@example.test", emailVerified: true },
+        grants: {
+          [featureId]: [{ type: "organization", organizationId: "org_test" }],
+        },
+      }),
+    ]),
+  ),
+});
 
 // Only the registry loader and `memberRole` drive static visibility here.
 // `scopes: ["stella:read"]` grants the read-scoped lookup tool while
@@ -419,6 +458,88 @@ describe("skill gateway mode boundary", () => {
         sessionCredentialType: "agent_run",
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("a tool served to agent runs beyond the published surface", () => {
+  const SESSIONS = [
+    undefined,
+    "agent_run",
+    "delegated_user",
+    "machine_api_key",
+    "oauth_client",
+    "personal_api_key",
+  ] as const satisfies readonly (McpCredentialType | undefined)[];
+
+  // Every scope but the two that load dynamic families from the database.
+  const STATIC_SCOPES = MCP_ALL_RESOURCE_SCOPES.filter(
+    (scope) => scope !== "stella:skills" && scope !== "stella:external_mcps",
+  );
+
+  test("listing, lookup, scope hint and call agree for every tool, surface and credential", async () => {
+    state.setConfig("FEATURE_AI_MEMORY", true);
+    const runOnly = new Set<string>();
+    for (const mode of MCP_MODES) {
+      for (const sessionCredentialType of SESSIONS) {
+        const context = asTestRaw<AuthorizedMcpRequestContext>({
+          ...contextWith(["ares"]),
+          featureAccessSnapshot: everyFeatureSnapshot,
+          grantedScopes: STATIC_SCOPES,
+          sessionCredentialType,
+        });
+        const listed = new Set(
+          (
+            await listGatewayMcpToolDefinitions({
+              context,
+              mode,
+              scopes: STATIC_SCOPES,
+            })
+          ).map(({ name }) => name),
+        );
+        for (const { name } of DEFAULT_MCP_TOOL_DEFINITIONS) {
+          const label = `${name} on ${mode} for ${String(sessionCredentialType)}`;
+          const served = getServedMcpToolDefinition(name, {
+            mode,
+            session: context,
+          });
+          const published = getServedMcpToolDefinition(name, {
+            mode,
+            session: {},
+          });
+          expect(
+            getMcpToolRequiredScopesHint(name, mode, context) !== undefined,
+            label,
+          ).toBe(served !== undefined);
+          const offered = await getMcpToolDefinition(name, context, mode);
+          // A lookup answers what a listing offers, scopes aside.
+          if (listed.has(name)) {
+            expect(offered, label).toBeDefined();
+            expect(served, label).toBeDefined();
+          }
+          if (served === undefined) {
+            expect(listed.has(name), label).toBe(false);
+            expect(offered, label).toBeUndefined();
+            const refused = await handleMcpToolCall({
+              args: {},
+              context,
+              mode,
+              toolName: uncheckedMcpToolName(
+                name,
+                "the call is refused before its input is read",
+              ),
+            });
+            expect(refused.isError, label).toBe(true);
+          }
+          if (served !== undefined && published === undefined) {
+            expect(sessionCredentialType, label).toBe("agent_run");
+            expect(mode, label).toBe(served.agentRunSurface ?? "law");
+            expect(listed.has(name), label).toBe(true);
+            runOnly.add(name);
+          }
+        }
+      }
+    }
+    expect([...runOnly].toSorted()).toEqual(["remember", "search_memory"]);
   });
 });
 

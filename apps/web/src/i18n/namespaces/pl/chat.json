@@ -197,6 +197,12 @@
       "externalMcpDescription": "Wysłane zostaną tylko informacje niezbędne do tego wywołania narzędzia.",
       "externalMcpQuestion": "Czy stella może wysłać to żądanie do {provider}?",
       "externalMcpToolQuestion": "Czy stella może uruchomić narzędzie „{tool}” w {provider}?",
+      "memory": {
+        "noMatter": "Bez zapisu: ten czat nie ma sprawy",
+        "onlyYou": "Moje notatki, widoczne tylko dla Ciebie",
+        "replaces": "Zastępuje",
+        "savedIn": "Zapis w"
+      },
       "searchAllPastChatsDescription": "Przeszukane zostaną także Twoje czaty dotyczące innych spraw.",
       "searchAllPastChatsQuestion": "Przeszukać wszystkie Twoje czaty?",
       "uploadedDocumentPlaceholder": "(przesłany dokument)"
@@ -212,6 +218,10 @@
       "placeholder": "Twoja odpowiedź",
       "replyPlaceholder": "Odpowiedz lub wybierz opcję powyżej",
       "rerun": "Uruchom ponownie od tego miejsca",
+      "rerunRefused": "Nowa odpowiedź nie została przyjęta. Czat pokazuje teraz zapisany stan; spróbuj ponownie.",
+      "rerunRefusedHistoryChanged": "Czat zmienił się podczas wysyłania nowej odpowiedzi. Pokazuje teraz zapisany stan; wyślij odpowiedź ponownie.",
+      "rerunRefusedTargetMissing": "Tego pytania nie ma już w czacie, więc nie można odpowiedzieć na nie ponownie.",
+      "rerunRefusedTurnRunning": "Nie można wysłać nowej odpowiedzi, dopóki trwa generowanie innej. Spróbuj ponownie, gdy się zakończy.",
       "submit": "Wyślij odpowiedzi",
       "waitsForOthers": "Czeka na pozostałe odpowiedzi"
     },
@@ -622,7 +632,7 @@
     },
     "makeSkill": {
       "command": "Utwórz umiejętność z tej rozmowy",
-      "drafted": "Szkic umiejętności jest gotowy. Przejrzyj go, a potem go włącz.",
+      "drafted": "Szkic umiejętności jest gotowy. Przejrzyj go, a potem go opublikuj.",
       "drafting": "Przygotowuję szkic umiejętności z tej rozmowy…",
       "emptyThread": "Najpierw wyślij wiadomość, potem będzie można utworzyć umiejętność z rozmowy.",
       "failed": "Nie udało się utworzyć umiejętności z tej rozmowy",
@@ -1323,6 +1333,10 @@
     "commentFromEarlierRevision": "Napisany do wcześniejszej wersji",
     "comments": "Komentarze",
     "commentsEmpty": "Zaznacz tekst, aby go skomentować.",
+    "deleteProposal": "Usuń propozycję",
+    "deleteProposalConsequence": "Wraz z nią zostaną usunięte jej komentarze. Tej operacji nie można cofnąć.",
+    "deleteProposalTitle": "Usunąć tę propozycję?",
+    "exitFullScreen": "Zamknij pełny ekran",
     "namesFound": "Znalezione nazwy i nazwiska: {names}",
     "noNames": "Sprawdzono tekst. Nie znaleziono nazw ani nazwisk.",
     "noRevisions": "Brak wersji",

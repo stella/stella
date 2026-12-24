@@ -59,7 +59,9 @@ await runScriptWithErrorOutput(async () => {
   const apply = readApplyFlag(USAGE);
   const { rootDb } = apply
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession();
+    : await openCaseLawReadOnlySession({
+        reads: { listedFor: "src/scripts/repair-legacy-usa-court-ids.ts" },
+      });
   const limit = flagInteger({
     fallback: DEFAULT_LIMIT,
     name: "limit",

@@ -29,7 +29,7 @@ export const statements = {
   libraryWork: ["create", "update", "delete"],
   entity: ["create", "update", "delete"],
   timeEntry: ["read", "create", "update", "delete", "approve"],
-  expense: ["create", "update", "delete"],
+  expense: ["create", "update", "delete", "approve"],
   view: ["create", "update", "delete"],
   property: ["create", "update", "delete"],
   playbook: ["create", "update", "delete", "apply", "approve"],
@@ -194,6 +194,7 @@ const managementStellaGrants = {
   ...memberStellaGrants,
   legalHold: ["place", "release"],
   timeEntry: ["read", "create", "update", "delete", "approve"],
+  expense: ["create", "update", "delete", "approve"],
   playbook: ["create", "update", "delete", "apply", "approve"],
   rate: ["read", "create", "update", "delete"],
   billing: ["read"],
@@ -222,6 +223,25 @@ true satisfies [
   TaskEditWithoutFlowReview<typeof internStellaGrants>,
   TaskEditWithoutFlowReview<typeof memberStellaGrants>,
   TaskEditWithoutFlowReview<typeof managementStellaGrants>,
+] extends [never, never, never, never]
+  ? true
+  : never;
+
+/** Whoever approves time approves expenses, and nobody else does. */
+type ApprovesOnlyOneOfTimeAndExpenses<G extends StellaPermissionMap> =
+  "approve" extends G["timeEntry"][number]
+    ? "approve" extends G["expense"][number]
+      ? never
+      : G
+    : "approve" extends G["expense"][number]
+      ? G
+      : never;
+
+true satisfies [
+  ApprovesOnlyOneOfTimeAndExpenses<typeof externalStellaGrants>,
+  ApprovesOnlyOneOfTimeAndExpenses<typeof internStellaGrants>,
+  ApprovesOnlyOneOfTimeAndExpenses<typeof memberStellaGrants>,
+  ApprovesOnlyOneOfTimeAndExpenses<typeof managementStellaGrants>,
 ] extends [never, never, never, never]
   ? true
   : never;

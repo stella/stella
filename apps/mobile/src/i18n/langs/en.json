@@ -837,6 +837,7 @@
     "warmTitle": "Keep microphone warm"
   },
   "law": {
+    "courtSentencesReadFailed": "The court’s legal sentences could not be loaded",
     "headnote": "Headnote",
     "loadFailed": "Case law could not be loaded.",
     "newest": "Newest decisions",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Dictation on this device",
     "dictationEnabledHint": "Shows the microphone button in the message box on this device.",
     "dictationLearnedDelete": "Delete what stella learned",
+    "dictationLearnedDeleteMessage": "Every fix learned from your corrections is deleted, including ones still being learned. This cannot be undone.",
     "dictationLearnedEmpty": "No fixes learned yet.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "When you correct the spelling of a dictated word or name the same way twice, stella spells it that way in later dictations. Synced to your other devices; only you can see them.",
@@ -1258,7 +1260,6 @@
       "failed": "The sign-in did not finish. Try again.",
       "unreachable": "No stella server answered at this address."
     },
-    "headline": "Clarity for every case.",
     "options": "Sign-in options",
     "serverDescription": "The app signs in to stella. Name another server only if your organisation runs its own.",
     "serverLabel": "Server address",
@@ -1388,6 +1389,8 @@
     "changeFailed": "The timer could not be changed. Try again.",
     "description": "What are you working on?",
     "discard": "Discard",
+    "discardMessage": "This removes the timer and its recorded time without saving a time entry.",
+    "discardTitle": "Discard this timer?",
     "emptyDescription": "Start a timer with + and save it as a time entry when you're done.",
     "emptyTitle": "No timers",
     "loadFailed": "Your timers could not be loaded.",

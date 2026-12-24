@@ -1180,8 +1180,8 @@ process.exit(childExitStatus(result));
     ).toThrow("full code-check skips root checks");
   });
 
-  // A typecheck that generates declarations before compiling (`wxt prepare`,
-  // `astro check`) leaves a type environment the type-checking lint must see:
+  // A typecheck that generates declarations before compiling (`astro check`)
+  // leaves a type environment the type-checking lint must see:
   // lint runs after it, and the generated directory survives a cache hit.
   test("lint type-checks after any workspace typecheck that generates types", () => {
     const tasks = turboTasks();
@@ -1195,9 +1195,9 @@ process.exit(childExitStatus(result));
       );
     });
 
-    // Non-vacuity: both known generators are detected.
+    // Non-vacuity: the known generator is detected.
     expect(generating.map(({ workspace }) => workspace)).toEqual(
-      expect.arrayContaining(["apps/extension", "apps/landing"]),
+      expect.arrayContaining(["apps/landing"]),
     );
     for (const { name } of generating) {
       const compilerTasks = taskField(

@@ -30,8 +30,10 @@ import {
   storeSkillResourceOriginals,
 } from "@/api/lib/agent-skills/resource-originals";
 import type { SkillResourceOriginalFile } from "@/api/lib/agent-skills/resource-originals";
+import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockSkillCapacity,
@@ -74,9 +76,8 @@ type InstallSkillProps = InstallSkillSource & {
    * the caller (`authorizeSkillBinding`). Absent installs an unbound skill.
    */
   binding?: SkillBinding;
-  // Install as a draft (hidden until the user finishes). Defaults to true so
-  // existing upload/import callers keep installing enabled skills.
-  enabled?: boolean;
+  /** How the skill enters use: each caller says whether an author made it. */
+  use: SkillUse;
   memberRole: AuthorizedMemberRole;
   /**
    * What a slug the scope already holds does. `copy` installs the skill
@@ -161,7 +162,6 @@ type InstallSkillTransactionResult =
   | { id: SafeId<"agentSkill">; type: "installed" }
   | { id: SafeId<"agentSkill">; type: "unchanged" }
   | { type: "conflict" }
-  | { type: "insert-failed" }
   | SkillCapacityRefusal;
 
 type PreflightSkillInstallProps = {
@@ -324,7 +324,6 @@ export const installSkill = async (props: InstallSkillProps) => {
   const {
     binaryFiles = [],
     binding = UNBOUND,
-    enabled = true,
     memberRole,
     onInstalled,
     onSlugTaken = "refuse",
@@ -335,6 +334,7 @@ export const installSkill = async (props: InstallSkillProps) => {
     scope,
     session,
     slug: requestedSlug,
+    use,
     user,
     writeObject,
   } = props;
@@ -479,7 +479,11 @@ export const installSkill = async (props: InstallSkillProps) => {
               and(scopeRows, eq(agentSkills.command, command)),
             )) > 0;
 
-          const insert = innerTx.insert(agentSkills).values({
+          // Read nothing back from the insert: the default grants that let
+          // the author see the skill are written after its row.
+          const id = createSafeId<"agentSkill">();
+          const newSkill = {
+            id,
             organizationId: session.activeOrganizationId,
             userId: user.id,
             scope,
@@ -495,31 +499,33 @@ export const installSkill = async (props: InstallSkillProps) => {
             sourceUrl: parsed.sourceUrl,
             contentHash,
             body: parsed.body,
-            enabled,
+            ...use,
             invocation: parsed.invocation,
             ...binding,
             updatedBy: user.id,
-          });
-          const rows = urlReplayIdentity
-            ? await insert
-                .onConflictDoNothing()
-                .returning({ id: agentSkills.id })
-            : await insert.returning({ id: agentSkills.id });
-
-          const row = rows.at(0);
-          if (!row) {
-            if (urlReplayIdentity) {
+          };
+          if (urlReplayIdentity) {
+            await innerTx
+              .insert(agentSkills)
+              .values(newSkill)
+              .onConflictDoNothing();
+            const inserted = await innerTx.$count(
+              agentSkills,
+              eq(agentSkills.id, id),
+            );
+            if (inserted === 0) {
               const unchangedAfterConflict = await unchangedSkill();
               return unchangedAfterConflict
                 ? { id: unchangedAfterConflict.id, type: "unchanged" }
                 : { type: "conflict" };
             }
-            return { type: "insert-failed" };
+          } else {
+            await innerTx.insert(agentSkills).values(newSkill);
           }
 
           await rewriteSkillCitations(innerTx, {
             organizationId: session.activeOrganizationId,
-            skillId: row.id,
+            skillId: id,
             prepared,
             operation: "create",
           });
@@ -544,7 +550,7 @@ export const installSkill = async (props: InstallSkillProps) => {
             await innerTx.insert(agentSkillResources).values(
               resourceRows.map((resource) => ({
                 organizationId: session.activeOrganizationId,
-                skillId: row.id,
+                skillId: id,
                 ...resource,
               })),
             );
@@ -553,7 +559,7 @@ export const installSkill = async (props: InstallSkillProps) => {
           await recordAuditEvent(innerTx, {
             action: AUDIT_ACTION.CREATE,
             resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-            resourceId: row.id,
+            resourceId: id,
             changes: {
               created: {
                 old: null,
@@ -567,9 +573,9 @@ export const installSkill = async (props: InstallSkillProps) => {
               },
             },
           });
-          await onInstalled?.(innerTx, { id: row.id });
+          await onInstalled?.(innerTx, { id });
 
-          return { id: row.id, type: "installed" };
+          return { id, type: "installed" };
         },
       ),
   );
@@ -618,16 +624,6 @@ export const installSkill = async (props: InstallSkillProps) => {
         code: SKILL_INSTALL_ERROR_CODE.TEAM_LIMIT_REACHED,
         status: 400,
         message: "Team skill limit reached for this organization",
-      }),
-    );
-  }
-
-  if (insertResult.value.type === "insert-failed") {
-    return Result.err(
-      new HandlerError({
-        code: SKILL_INSTALL_ERROR_CODE.INSTALL_FAILED,
-        status: 500,
-        message: "Failed to install skill",
       }),
     );
   }

@@ -11,13 +11,17 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
-import { sitemapShardChangePendingSql } from "@/api/lib/case-law/sitemap-shard-file";
+import {
+  SITEMAP_SHARD_BUILDS,
+  sitemapShardChangePendingSql,
+} from "@/api/lib/case-law/sitemap-shard-file";
 import {
   readSitemapShardFileBody,
   sitemapShardKeyText,
   writeSitemapShardFile,
 } from "@/api/lib/case-law/sitemap-shard-files";
 import type { SitemapShardFileCandidate } from "@/api/lib/case-law/sitemap-shard-files";
+import { renderSitemapShardBody } from "@/api/lib/case-law/sitemap-shard-render";
 import {
   SITEMAP_ALL_BUCKET,
   SITEMAP_WHOLE_COUNTRY,
@@ -26,6 +30,10 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import {
+  observeSitemapShardRenders,
+  sitemapShardBuildOf,
+} from "@/api/tests/helpers/sitemap-shard-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -250,6 +258,26 @@ describe.skipIf(!enabled)("sitemap file render locking (postgres)", () => {
         expect(await write()).toBe(true);
         expect(await fileCount(db)).toBe(1);
       });
+    });
+  });
+});
+
+describe.skipIf(!enabled)("sitemap shard build evidence (postgres)", () => {
+  // The guard that asks for the record runs on the embedded database
+  // (`sitemap-shard-builds.db.test.ts`); the migrated one agrees with it.
+  test("the recorded build is what the render lists and answers on a migrated database", async () => {
+    const databaseUrl =
+      process.env["DATABASE_URL"] ?? panic("PostgreSQL URL required");
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const [observations] = await observeSitemapShardRenders(
+        (logger) => openClient({ logger }).db,
+        [{ render: renderSitemapShardBody }],
+      );
+      expect(
+        await sitemapShardBuildOf(
+          observations ?? panic("The render was observed"),
+        ),
+      ).toEqual(SITEMAP_SHARD_BUILDS.recorded);
     });
   });
 });

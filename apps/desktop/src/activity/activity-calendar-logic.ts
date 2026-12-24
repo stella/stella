@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { TIME_ENTRY_BILLABLE_DEFAULT } from "@stll/api-contract/billing";
 import type { DesktopTimeEntryMatterCandidate } from "@stll/api-contract/desktop-time-entries";
 import { maxOf, minOf } from "@stll/collections";
 import { Temporal } from "@stll/time";
@@ -1190,7 +1191,7 @@ export const entryBillable = (
       choice satisfies never;
       return panic("Unknown billable choice");
   }
-  return matterId === null ? true : defaultOf(matterId);
+  return matterId === null ? TIME_ENTRY_BILLABLE_DEFAULT : defaultOf(matterId);
 };
 
 /** A draft's billable proposal for `matterId` over `choice`: a member's own

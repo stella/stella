@@ -4,10 +4,10 @@ import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
 import {
@@ -63,8 +63,10 @@ const listedAdvances = (listing: BoundedRows<DeductibleAdvance>) => {
 /** Opens the advance deductions of a draft final invoice that was never issued. */
 export const DeductAdvanceAction = ({
   detail,
+  grant,
   workspaceId,
 }: {
+  grant: BillingReadGrant;
   detail: DeductionDetail<DeductingInvoice>;
   workspaceId: string;
 }) => {
@@ -84,12 +86,17 @@ export const DeductAdvanceAction = ({
   }
   return (
     <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+      <InvoiceActionButton
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="outline"
+      >
         {t("billing.invoices.deduction.deductAdvance")}
-      </Button>
+      </InvoiceActionButton>
       <AdvanceDeductionDialog
         advances={advances}
         detail={detail}
+        grant={grant}
         onOpenChange={setOpen}
         open={open}
         workspaceId={workspaceId}

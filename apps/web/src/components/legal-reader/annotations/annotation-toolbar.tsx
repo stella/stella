@@ -1,11 +1,11 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { inlineCitationText } from "@stll/citations/quoted-copy";
 import { READER_ANSWER_SELECTOR } from "@stll/decision-reader/annotation-anchors";
-import { isCitableDecisionIdentifier } from "@stll/legal-ast/decision-identifier";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -13,9 +13,10 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
-import { SparklesIcon, Trash2Icon } from "@stll/ui/icons";
+import { Trash2Icon } from "@stll/ui/icons";
 
 import { useSelectionCopyControl } from "@/components/copy-control";
+import { usePassagePrompts } from "@/components/document-passage-chat";
 import type {
   AnnotationColor,
   AnnotationStyle,
@@ -24,14 +25,14 @@ import type {
 import {
   readerSelectionLocator,
   readerSpansLocator,
-  useAskAboutReaderPassage,
+  useReaderPassageChat,
   writeReaderPassage,
 } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotations-query";
+import { ReaderCopyMenu } from "@/components/legal-reader/annotations/reader-copy-menu";
 import {
   cleanSelectionText,
-  copyTextFor,
   readerTargetCitation,
 } from "@/components/legal-reader/annotations/reader-copy-text.logic";
 import {
@@ -44,23 +45,16 @@ import type { ReaderAnnotationController } from "@/components/legal-reader/annot
 import { useReaderAnnotationShortcuts } from "@/components/legal-reader/annotations/use-reader-annotation-shortcuts";
 import { SelectionCommentAction } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
-import {
-  SelectionAIActions,
-  SelectionCopyMenu,
-} from "@/components/selection-toolbar-actions";
-import type { SelectionExplainMenu } from "@/components/selection-toolbar-actions";
+import { SelectionAIActions } from "@/components/selection-toolbar-actions";
 import {
   MarkColorSwatches,
   MarkStyleButtons,
   MarkVisibilityToggle,
 } from "@/components/selection-toolbar-marks";
-import {
-  scrollMovesSelection,
-  selectionToolbarAnchor,
-} from "@/components/selection-toolbar.logic";
+import { selectionToolbarAnchor } from "@/components/selection-toolbar.logic";
 import Tooltip from "@/components/tooltip";
+import { useSelectionToolbarSurfaces } from "@/components/use-selection-toolbar-surfaces";
 import { detached } from "@/lib/detached";
-import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 
 type AnnotationToolbarProps = {
   /** A mark the reader clicked; the bar edits it instead of the selection. */
@@ -76,12 +70,14 @@ type AnnotationToolbarProps = {
    * no notes margin, where the bar offers no comment at all rather than an
    * affordance that leads nowhere. */
   onCompose?: ((spans: SelectionAnchor[]) => void) | undefined;
-  /** A choice Explain takes before asking (the answer's language). */
-  explainMenu?: SelectionExplainMenu | undefined;
-  onExplain?: ((spans: SelectionAnchor[]) => void) | undefined;
+  /** What Explain takes before asking (the answer's language). */
+  explainOptions?: ReactNode;
+  /** Explains the passage beside the text. Absent on a reader that has no
+   * place for it, where the document's chat answers instead. */
+  onExplain?: ((spans: readonly SelectionAnchor[]) => void) | undefined;
   /** Why Explain cannot take these spans, or `undefined` when it can. */
   explainRefusal?:
-    ((spans: SelectionAnchor[]) => string | undefined) | undefined;
+    ((spans: readonly SelectionAnchor[]) => string | undefined) | undefined;
   /** The paragraphs the settled selection covers, on the same frame the bar
    * reads them; empty once nothing is selected. Called again on scroll and
    * resize with the same spans, so a consumer compares before it stores. */
@@ -142,19 +138,15 @@ export const AnnotationToolbar = ({
   onClearActive,
   onCompose,
   onExplain,
-  explainMenu,
+  explainOptions,
   explainRefusal,
   onSelectedSpansChange,
   scrollContainerRef,
   target,
 }: AnnotationToolbarProps) => {
   const t = useTranslations();
-  const askAboutReaderPassage = useAskAboutReaderPassage();
-  const barRef = useRef<HTMLDivElement | null>(null);
-  const copyMenuRef = useRef<HTMLDivElement | null>(null);
-  const attachBar = (node: HTMLDivElement | null) => {
-    barRef.current = node;
-  };
+  const passageChat = useReaderPassageChat();
+  const passagePrompts = usePassagePrompts();
   const [selected, setSelected] = useState<Selected | null>(null);
   // A mark's geometry belongs to that mark: it starts over (none) when the
   // active mark changes, until the effect below measures the new one.
@@ -169,6 +161,10 @@ export const AnnotationToolbar = ({
     () => scrollContainerRef.current?.ownerDocument ?? null,
     noDocument,
   );
+  const surfaces = useSelectionToolbarSurfaces(doc);
+  const { attachBar, barRef } = surfaces;
+  const ownsEvent = useLatestCallback(surfaces.owns);
+  const isDismissedBy = useLatestCallback(surfaces.isDismissedBy);
   const [style, setStyle] = useState<AnnotationStyle>("highlight");
   const [copyOpen, setCopyOpen] = useState(false);
   // The bar copies the words selected in the reader while it is showing.
@@ -205,7 +201,7 @@ export const AnnotationToolbar = ({
     onRedo: controller.redo,
     onUndo: controller.undo,
     scrollContainerRef,
-    surfaceRefs: [barRef, copyMenuRef],
+    ownsEvent: surfaces.owns,
   });
 
   useMountEffect(() => {
@@ -353,8 +349,10 @@ export const AnnotationToolbar = ({
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        clearActive();
-        ownerDoc.getSelection()?.removeAllRanges();
+        if (isDismissedBy(event, root)) {
+          clearActive();
+          ownerDoc.getSelection()?.removeAllRanges();
+        }
         return;
       }
       if (event.key !== "Enter" && event.key !== " ") {
@@ -383,14 +381,9 @@ export const AnnotationToolbar = ({
       readerDragActive =
         event.button === 0 && pressed instanceof Node && root.contains(pressed);
       readerSelectionSnapshot = null;
-      if (
-        !(pressed instanceof Node) ||
-        barRef.current?.contains(pressed) ||
-        copyMenuRef.current?.contains(pressed)
-      ) {
-        return;
+      if (!ownsEvent(event)) {
+        clearActive();
       }
-      clearActive();
     };
     const onClick = (event: MouseEvent) => {
       const clicked = event.target;
@@ -432,19 +425,15 @@ export const AnnotationToolbar = ({
     };
     const onPointerEnd = (event: PointerEvent) => {
       onPointerCancel();
-      if (
-        event.target instanceof Node &&
-        (barRef.current?.contains(event.target) ||
-          copyMenuRef.current?.contains(event.target))
-      ) {
-        return;
+      if (!ownsEvent(event)) {
+        readSelection();
       }
-      readSelection();
     };
     const onSelectionChange = () => readSelection();
     const onViewportChange = () => readSelection();
     const onScroll = (event: Event) => {
-      if (scrollMovesSelection(event, [barRef.current, copyMenuRef.current])) {
+      // A menu's own scroll (a copy preview) moves none of the words.
+      if (!ownsEvent(event)) {
         readSelection();
       }
     };
@@ -533,25 +522,53 @@ export const AnnotationToolbar = ({
   // the passage's own locator, which for a statute is the provision: a
   // question about "the act" and a question about "§ 2079 of the act" are not
   // the same question, and the tools look the provision up by it.
-  const askAboutPassage = (
+  const citedPassage = (
     spans: readonly SelectionAnchor[],
     locator: string | null,
   ) => {
-    const quote = spans.map((span) => span.quote).join(" ");
-    askAboutReaderPassage({
-      locator,
-      prompt: t("legalReader.annotations.askPassagePrompt", {
-        citation:
-          readerTargetCitation({ locator, spans, target })?.inline ??
-          (target.type === "decision"
-            ? (target.name ?? target.court)
-            : target.title),
-        quote,
-      }),
-      quote,
-      target,
-    });
+    const cited = readerTargetCitation({ locator, spans, target });
+    const uncitedName =
+      target.type === "decision" ? (target.name ?? target.court) : target.title;
+    return {
+      citation: cited === null ? uncitedName : inlineCitationText(cited),
+      quote: spans.map((span) => span.quote).join(" "),
+    };
   };
+  const passageAIActions = ({
+    locator,
+    onDone,
+    spans,
+  }: {
+    locator: string | null;
+    onDone: () => void;
+    spans: readonly SelectionAnchor[];
+  }) => (
+    <SelectionAIActions
+      explainOptions={explainOptions}
+      explainRefusal={explainRefusal?.(spans)}
+      onAsk={() => {
+        const passage = citedPassage(spans, locator);
+        passageChat.ask({
+          locator,
+          prompt: passagePrompts.ask(passage),
+          quote: passage.quote,
+          target,
+        });
+        onDone();
+      }}
+      onExplain={() => {
+        if (onExplain === undefined) {
+          passageChat.explain({
+            prompt: passagePrompts.explain(citedPassage(spans, locator)),
+            target,
+          });
+        } else {
+          onExplain(spans);
+        }
+        onDone();
+      }}
+    />
+  );
 
   const createHighlight = (
     spans: SelectionAnchor[],
@@ -580,25 +597,11 @@ export const AnnotationToolbar = ({
     if (!activeAnnotation.mine) {
       content = (
         <div className="flex flex-wrap items-center gap-1">
-          <CapabilityAction action={{ capability: "ai" }} surface="control">
-            {(capabilityProps) => (
-              <Button
-                onClick={() => {
-                  askAboutPassage(
-                    activeSpans,
-                    readerSpansLocator({ spans: activeSpans, target }),
-                  );
-                  onClearActive();
-                }}
-                size="sm"
-                variant="ghost"
-                {...capabilityProps}
-              >
-                <SparklesIcon className="size-3.5" />
-                {t("common.askAI")}
-              </Button>
-            )}
-          </CapabilityAction>
+          {passageAIActions({
+            locator: readerSpansLocator({ spans: activeSpans, target }),
+            onDone: onClearActive,
+            spans: activeSpans,
+          })}
         </div>
       );
     } else {
@@ -704,52 +707,31 @@ export const AnnotationToolbar = ({
     const spans = selected.spans;
     content = (
       <div className="flex flex-wrap items-center gap-1">
-        <SelectionCopyMenu
-          {...(target.type === "decision" &&
-          !isCitableDecisionIdentifier(target.caseNumberType)
-            ? { modes: ["textOnly"] as const }
-            : {})}
+        <ReaderCopyMenu
           barRef={barRef}
           copy={selectionCopy}
           doc={doc}
-          menuRef={copyMenuRef}
           onOpenChange={setCopyOpen}
           open={copyOpen}
-          quote={selected.cleanText}
-          textFor={(copyMode, quote) =>
-            copyTextFor({
-              mode: copyMode,
-              selected: {
-                cleanText: quote,
-                locator: selected.locator,
-                spans,
-              },
-              target,
-            })
-          }
+          selected={{
+            cleanText: selected.cleanText,
+            locator: selected.locator,
+            spans,
+          }}
+          surfaceRef={scrollContainerRef}
+          target={target}
         />
         {/* AI actions take the document's own words only: a selection with no
             anchored text (AI notes, reader chrome) is not offered to them,
             and the passage sent is the anchored words, never the chrome or
             generated text a drag also crossed. */}
-        {mode === "authenticated" && spans.length > 0 && (
-          <SelectionAIActions
-            explainRefusal={explainRefusal?.(spans)}
-            explainMenu={explainMenu}
-            onAsk={() => {
-              askAboutPassage(spans, selected.locator);
-              clearSelection();
-            }}
-            onExplain={
-              onExplain === undefined
-                ? undefined
-                : () => {
-                    onExplain(spans);
-                    clearSelection();
-                  }
-            }
-          />
-        )}
+        {mode === "authenticated" &&
+          spans.length > 0 &&
+          passageAIActions({
+            locator: selected.locator,
+            onDone: clearSelection,
+            spans,
+          })}
         {spans.length > 0 && (
           <>
             <span className="bg-border mx-1 h-4 w-px" />

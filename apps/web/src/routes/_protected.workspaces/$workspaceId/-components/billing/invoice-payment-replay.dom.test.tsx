@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { cents } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -21,6 +22,8 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { formatCurrencyAmount } =
@@ -226,6 +229,46 @@ test.each([
   },
 );
 
+test("a payment still being recorded cannot be recorded again from a reopened dialog", async () => {
+  const reply = Promise.withResolvers<Response>();
+  let writes = 0;
+  globalThis.fetch = Object.assign(
+    async () => {
+      writes += 1;
+      return await reply.promise;
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { changes, reopen } = openDialog("payment");
+  const record = () =>
+    screen.getByRole("button", {
+      name: messages.billing.invoices.payments.record,
+    });
+  await screen.findByRole("textbox", { name: messages.common.reference });
+  fireEvent.click(record());
+  await waitFor(() => expect(writes).toBe(1));
+
+  reopen();
+  const reference = await screen.findByRole("textbox", {
+    name: messages.common.reference,
+  });
+  expect(reference.closest("fieldset")?.disabled).toBe(true);
+  fireEvent.click(record());
+  const form = reference.closest("form");
+  if (!form) {
+    throw new TypeError("Payment form is missing");
+  }
+  fireEvent.submit(form);
+  await act(async () => reply.resolve(Response.json({ id: "payment-1" })));
+
+  await waitFor(() =>
+    expect(reference.closest("fieldset")?.disabled).toBe(false),
+  );
+  expect(writes).toBe(1);
+  // The reply belongs to the closed dialog, so the open one stays.
+  expect(changes).toEqual([]);
+});
+
 const checkPaymentCorrection = async (reply: "received" | "lost") => {
   type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
   const deposit = {
@@ -305,7 +348,12 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
   });
   clients.push(client);
   const Payments = () => {
-    const { data } = useQuery(invoiceByIdOptions(WORKSPACE, INVOICE));
+    const { data } = useQuery(
+      invoiceByIdOptions(ownerGrant(BILLING_MATTER_READ_PERMISSION), {
+        workspaceId: WORKSPACE,
+        invoiceId: INVOICE,
+      }),
+    );
     return data ? (
       <InvoicePaymentsSection
         workspaceId={WORKSPACE}
@@ -326,11 +374,8 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
         formatCurrencyAmount(detail.outstandingAmount, detail.currency),
       );
   const confirmSettlement = async () => {
-    const row = screen.getByRole("row", { name: /Settlement/u });
-    fireEvent.click(within(row).getByRole("button", { name: labels.void }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: messages.common.confirm }),
-    );
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: labels.void }));
   };
   const expected = {
     method: "POST",
@@ -349,20 +394,23 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
       </QueryClientProvider>,
     );
     await screen.findByText(balance(paid));
+    const row = screen.getByRole("row", { name: /Settlement/u });
+    fireEvent.click(within(row).getByRole("button", { name: labels.void }));
     await confirmSettlement();
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "error",
-          title: messages.common.somethingWentWrong,
-        }),
-      ),
+    // The question stays open with the refusal, for the same payment.
+    const refused = await screen.findByRole("alertdialog");
+    expect((await within(refused).findByRole("alert")).textContent).toBe(
+      messages.common.somethingWentWrong,
     );
+    expect(toast).not.toHaveBeenCalled();
     expect(writes).toEqual([expected]);
     await waitFor(() => expect(reads).toEqual([path, path]));
     expect(screen.getByText(balance(paid))).toBeTruthy();
     await confirmSettlement();
     await screen.findByText(balance(reopened));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
     expect(writes).toEqual([expected, expected]);
     expect(reads).toEqual([path, path, path]);
     expect(screen.getByRole("button", { name: labels.record })).toBeTruthy();

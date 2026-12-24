@@ -197,6 +197,12 @@
       "externalMcpDescription": "Odešlou se jen informace potřebné pro tento dotaz.",
       "externalMcpQuestion": "Může stella odeslat tento dotaz do {provider}?",
       "externalMcpToolQuestion": "Může stella spustit nástroj „{tool}“ v {provider}?",
+      "memory": {
+        "noMatter": "Neuloží se: tento chat nemá spis",
+        "onlyYou": "Moje poznámky, vidíte je jen vy",
+        "replaces": "Nahrazuje",
+        "savedIn": "Uloží se do"
+      },
       "searchAllPastChatsDescription": "Prohledají se i vaše chaty k jiným spisům.",
       "searchAllPastChatsQuestion": "Prohledat všechny vaše chaty?",
       "uploadedDocumentPlaceholder": "(nahraný dokument)"
@@ -212,6 +218,10 @@
       "placeholder": "Vaše odpověď",
       "replyPlaceholder": "Odpovězte, nebo vyberte možnost výše",
       "rerun": "Spustit znovu odsud",
+      "rerunRefused": "Nová odpověď nebyla přijata. Chat teď ukazuje uložený stav, zkuste to znovu.",
+      "rerunRefusedHistoryChanged": "Chat se během odesílání nové odpovědi změnil. Teď ukazuje uložený stav, odešlete odpověď znovu.",
+      "rerunRefusedTargetMissing": "Tato otázka už v chatu není, takže na ni nelze znovu odpovědět.",
+      "rerunRefusedTurnRunning": "Novou odpověď nelze odeslat, dokud v chatu běží jiná odpověď. Zkuste to znovu, až skončí.",
       "submit": "Odeslat odpovědi",
       "waitsForOthers": "Čeká na vaše další odpovědi"
     },
@@ -622,7 +632,7 @@
     },
     "makeSkill": {
       "command": "Vytvořit dovednost z této konverzace",
-      "drafted": "Návrh dovednosti je připraven. Zkontrolujte ho a pak ho zapněte.",
+      "drafted": "Návrh dovednosti je připraven. Zkontrolujte ho a pak ho zveřejněte.",
       "drafting": "Připravuje se návrh dovednosti z této konverzace…",
       "emptyThread": "Nejprve odešlete zprávu, poté bude možné z konverzace vytvořit dovednost.",
       "failed": "Z této konverzace se nepodařilo vytvořit dovednost",
@@ -1323,6 +1333,10 @@
     "commentFromEarlierRevision": "Napsáno ke starší revizi",
     "comments": "Komentáře",
     "commentsEmpty": "Komentář přidáte označením textu.",
+    "deleteProposal": "Smazat návrh",
+    "deleteProposalConsequence": "Smažou se s ním i jeho komentáře. Tuto akci nelze vrátit zpět.",
+    "deleteProposalTitle": "Smazat tento návrh?",
+    "exitFullScreen": "Ukončit zobrazení na celou obrazovku",
     "namesFound": "Nalezená jména a názvy: {names}",
     "noNames": "Kontrola jmen a názvů nic nenašla",
     "noRevisions": "Zatím žádné revize",

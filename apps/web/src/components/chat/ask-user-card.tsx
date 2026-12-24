@@ -367,8 +367,11 @@ const AskUserAnswerView = ({
   );
 };
 
-/** Whether the card shows its answers, or takes new ones over them. */
-type AskUserCardMode = "showing" | "editing";
+/**
+ * Whether the card shows its answers, takes new ones over them, or waits to
+ * hear whether the new ones were taken.
+ */
+type AskUserCardMode = "showing" | "editing" | "rerunning";
 
 type UseAskUserEntryOptions = {
   toolCallId: string;
@@ -431,7 +434,12 @@ const useAskUserEntry = ({
   const openedDrafts =
     storedDrafts ?? (input ? initialAskUserDrafts(input.questions) : {});
   const { discard, markSent, reopen } = useKeepUnsentWords({
-    open: hasInput && !isWithdrawn && (isEditing || isOnItsWay || !isAnswered),
+    // A refused re-run shows the stored answers again before the card hears of
+    // it, and must not close the card over the new ones.
+    open:
+      hasInput &&
+      !isWithdrawn &&
+      (mode !== "showing" || isOnItsWay || !isAnswered),
     words: [
       input ? unsentAskUserWords(input.questions, drafts, openedDrafts) : "",
       reply === storedReply ? "" : reply.trim(),
@@ -464,13 +472,15 @@ const useAskUserEntry = ({
     }
     const sentFrom = mode;
     const notTaken = markSent();
-    setMode("showing");
+    setMode(sentFrom === "editing" ? "rerunning" : "showing");
     detached(
       (async () => {
         if ((await deliver(toolCallId, output)) !== "sent") {
           notTaken();
           setMode(sentFrom);
+          return;
         }
+        setMode((current) => (current === "rerunning" ? "showing" : current));
       })(),
       "ask-user-card.send",
     );
@@ -792,6 +802,7 @@ export const AskUserCard = ({
                       {!isDone && ownWords && (
                         <div className="flex gap-1.5">
                           <Input
+                            aria-label={q.question}
                             className="flex-1"
                             dir={contentDir(draft.text)}
                             onChange={(e) => {

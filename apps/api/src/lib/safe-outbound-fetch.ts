@@ -68,13 +68,20 @@ export type SafeOutboundHeaders = Headers | Record<string, string>;
  */
 export const OUTBOUND_USER_AGENT = `stella-api/${APP_VERSION}`;
 
-/** The headers a request goes out with: the caller's, and a `User-Agent`. */
+/**
+ * The headers a request goes out with: the caller's, a `User-Agent`, and the
+ * request for an uncompressed answer, since bodies are handed on as they
+ * arrive. A caller that decodes them itself names what it takes.
+ */
 const outboundRequestHeaders = (
   headers: SafeOutboundHeaders | undefined,
 ): Headers => {
   const requestHeaders = new Headers(headers);
   if (!requestHeaders.has("User-Agent")) {
     requestHeaders.set("User-Agent", OUTBOUND_USER_AGENT);
+  }
+  if (!requestHeaders.has("Accept-Encoding")) {
+    requestHeaders.set("Accept-Encoding", "identity");
   }
   return requestHeaders;
 };
@@ -306,16 +313,11 @@ const executeResolvedAddressRequest = async (
             });
 
             if (status >= 300 && status < 400 && redirect === "error") {
-              const refusal = new SafeOutboundFetchError({
-                message: "Redirects are not allowed",
-              });
-              if (options.transfer !== undefined) {
-                response.destroy(refusal);
-              } else {
-                response.resume();
-                guards?.cleanup();
-                reject(refusal);
-              }
+              response.destroy(
+                new SafeOutboundFetchError({
+                  message: "Redirects are not allowed",
+                }),
+              );
               return;
             }
 
@@ -433,12 +435,13 @@ const executeResolvedAddressStreamRequest = async ({
             const responseHeaders = headersFromIncoming(response.headers);
 
             if (status >= 300 && status < 400 && redirect === "error") {
-              response.resume();
               reject(
                 new SafeOutboundFetchError({
                   message: "Redirects are not allowed",
                 }),
               );
+              response.destroy();
+              request.destroy();
               return;
             }
 

@@ -546,6 +546,39 @@ export const rankedMatch = (hit: {
 }): "all_terms" | "some_terms" =>
   hit.missingTerms.length === 0 ? "all_terms" : "some_terms";
 
+type RankedPageHoldingEveryWordOptions = {
+  plan: RankedSearchPlan;
+  words: RankedPageWords;
+  /** The page's hits the words selected, each with the copy the scan read. */
+  scanned: readonly {
+    id: string;
+    revision: CorpusProjectionRevision | undefined;
+  }[];
+};
+
+/**
+ * How many decisions on a ranked page are proven to be among those
+ * `allWordsQuery` counts: the scan found the copy in the search's scope, and
+ * the page's words, read off that same copy, found every word on its
+ * decision field. A decision whose words were read off a newer copy, or found
+ * only in its passages, is not proven, so this is a lower bound of the count.
+ */
+export const rankedPageHoldingEveryWord = ({
+  plan,
+  words,
+  scanned,
+}: RankedPageHoldingEveryWordOptions): number =>
+  new Set(
+    scanned.flatMap(({ id, revision }) => {
+      const read = words.decisionField.get(id);
+      return read !== undefined &&
+        read.revision === revision &&
+        plan.words.every((_, index) => read.held.has(index))
+        ? [id]
+        : [];
+    }),
+  ).size;
+
 type ReadRankedTermDecisionCountsOptions = Omit<
   Parameters<typeof readTermDecisionCounts>[0],
   "queries"

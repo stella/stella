@@ -897,6 +897,7 @@ const AiEditBar = ({
       <div className="flex items-start gap-2">
         <AiActionIcon className="text-muted-foreground mt-2 size-3.5 shrink-0" />
         <Textarea
+          aria-label={t("ai.refinePlaceholder")}
           autoFocus
           className="min-h-9 flex-1 resize-none text-sm"
           disabled={generating}

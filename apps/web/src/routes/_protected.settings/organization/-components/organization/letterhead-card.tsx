@@ -19,7 +19,11 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
@@ -83,13 +87,7 @@ export const OrganizationLetterheadCard = () => {
       if (!isUnconfirmedWriteError(error)) {
         detached(retry(), "organization-letterhead.reread-after-refusal");
       }
-      if (
-        change.type === "remove" &&
-        APIError.is(error) &&
-        error.status === 409 &&
-        error.code === "conflict"
-      ) {
-        notifyUserProblem("expected", t("styleSets.compose.inUse"));
+      if (change.type === "remove") {
         return;
       }
       notifyUserError(error, t("errors.actionFailed"), {
@@ -135,12 +133,23 @@ export const OrganizationLetterheadCard = () => {
         confirmation={title}
         confirmLabel={t("common.remove")}
         description={t("common.letterhead.remove")}
+        describeFailure={(error) =>
+          APIError.is(error) &&
+          error.status === 409 &&
+          error.code === "conflict"
+            ? t("styleSets.compose.inUse")
+            : describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
         loading={mutation.isPending}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (removeRevision !== null) {
-            mutation.mutate({ type: "remove", revision: removeRevision });
+            await mutation.mutateAsync({
+              type: "remove",
+              revision: removeRevision,
+            });
           }
+          return "done";
         }}
         onOpenChange={(open) => {
           if (!open) {

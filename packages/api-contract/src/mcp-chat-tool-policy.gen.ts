@@ -23,11 +23,13 @@ export const MCP_CHAT_TOOL_POLICY_KINDS = {
   "create_reader_annotation": "mutation",
   "update_reader_annotation": "mutation",
   "delete_reader_annotation": "mutation",
+  "remember": "mutation",
   "save_time_entry": "mutation",
   "delete_time_entry": "mutation",
   "add_matter_member": "mutation",
   "remove_matter_member": "mutation",
-  "update_organization_settings": "mutation"
+  "update_organization_settings": "mutation",
+  "search_memory": "internal"
 } as const;
 
 export const MCP_CHAT_TOOL_GRANT_POLICIES = {
@@ -53,6 +55,7 @@ export const MCP_CHAT_TOOL_GRANT_POLICIES = {
   "create_reader_annotation": "grantable",
   "update_reader_annotation": "approve-once",
   "delete_reader_annotation": "approve-once",
+  "remember": "approve-once",
   "save_time_entry": "approve-once",
   "delete_time_entry": "approve-once",
   "add_matter_member": "grantable",

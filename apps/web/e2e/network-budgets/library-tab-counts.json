@@ -1,6 +1,6 @@
 {
   "route": "/knowledge/library",
-  "reason": "The Books tab shares the Knowledge toolbar with Skills, Templates, Style Sets, Clauses, and Playbooks, so it reads the same bounded collection counts alongside the organization's books and collections to keep tab counts consistent across tabs.",
+  "reason": "The Books tab shares the Knowledge toolbar with Skills, Templates, Style Sets, Clauses, and Playbooks, so it reads the same bounded collection counts alongside the first page of the organization's books, their collections and one read of the book counts to keep tab counts consistent across tabs.",
   "budget": {
     "depth": 6,
     "requests": [
@@ -12,6 +12,7 @@
       "GET /v1/chat/threads",
       "GET /v1/clauses",
       "GET /v1/library/collections",
+      "GET /v1/library/counts",
       "GET /v1/library/works",
       "GET /v1/me/professional-use",
       "GET /v1/me/two-factor-requirement",

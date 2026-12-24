@@ -226,6 +226,14 @@ RUN bun build --compile --aot --no-compile-runtime \
 #      "--pairs-key", "<key>", "--pairs-sha256", "<sha256>",
 #      "--source-id", "<uuid>"]
 #
+# The Slovak court index runs as three one-off tasks on a task definition of
+# its own. The walk is kept under one prefix of the legal-corpus bucket, so it
+# outlives its task; the load and the linking write only with `--apply`, record
+# by record as the database's load allows, and go on when run again:
+#     ["bun", "/app/sk-court-index-report.js", "--prefix", "<prefix/>", "--walk"]
+#     ["bun", "/app/sk-court-index-load.js", "--prefix", "<prefix/>"]
+#     ["bun", "/app/link-superseded-index-decisions.js"]
+#
 # The image smoke probes run in the verification stage below, on the runner
 # filesystem, so their native addons and WASM load from the same sidecar
 # layout as the scripts: image-smoke.js initializes the anonymize and QuickJS
@@ -262,6 +270,9 @@ RUN bun build \
     apps/api/src/scripts/complete-sk-us-raw.ts \
     apps/api/src/scripts/load-bulk-case-law-part.ts \
     apps/api/src/scripts/link-source-twins.ts \
+    apps/api/src/scripts/sk-court-index-report.ts \
+    apps/api/src/scripts/sk-court-index-load.ts \
+    apps/api/src/scripts/link-superseded-index-decisions.ts \
     apps/api/src/scripts/decision-analysis-candidates.ts \
     apps/api/src/scripts/decision-analysis-input.ts \
     apps/api/src/scripts/decision-analysis-save.ts \

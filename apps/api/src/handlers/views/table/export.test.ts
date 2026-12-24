@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -6,8 +7,12 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import type { JustificationContent } from "@/api/db/schema";
 import type { PropertyTool } from "@/api/db/schema-validators";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { QueryEntityResult } from "@/api/lib/entities/query-entities";
+import * as entityQuery from "@/api/lib/entities/query-entities";
+import { LIMITS } from "@/api/lib/limits";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { ViewLayout } from "@/api/lib/views-schema";
 import { buildExportColumns } from "@/api/lib/views/export-columns";
 import {
@@ -20,9 +25,16 @@ import {
   buildExportTable,
   buildXlsxExport,
   sanitizeSpreadsheetText,
-  sanitizeWorksheetName,
   SPREADSHEET_EXPORT_LIMITS,
 } from "@/api/lib/views/table-export";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createScopedDbMock,
+  createSelectQueryMock,
+} from "@/api/tests/scoped-db-mock";
+
+import handler from "./export";
 
 const manualTool: PropertyTool = { version: 1, type: "manual-input" };
 const aiTool: PropertyTool = {
@@ -40,14 +52,6 @@ const exportLink = {
 const exportOptions = (
   justificationByFieldId = new Map<string, JustificationContent>(),
 ) => ({ link: exportLink, justificationByFieldId });
-
-const flagStyleIds = {
-  "needs-review": 3,
-  important: 4,
-  "follow-up": 5,
-  contradiction: 6,
-  verified: 7,
-} as const;
 
 const flagFillColors = {
   "needs-review": "FFFEF3E2",
@@ -160,7 +164,109 @@ const entity = (
   ...partial,
 });
 
+const downloadTable = async (
+  format: "csv" | "docx" | "xlsx",
+  total: number,
+  missing = false,
+) => {
+  const workspaceId = toSafeId<"workspace">("workspace-1");
+  const viewId = toSafeId<"workspaceView">("leases");
+  const { safeDb, scopedDb } = createScopedDbMock({
+    select: () => createSelectQueryMock([{ layout: tableLayout() }]),
+    query: {
+      workspaceViews: {
+        findFirst: async () => ({
+          id: viewId,
+          name: "Lease review",
+          layout: tableLayout(),
+        }),
+      },
+      workspaces: { findFirst: async () => ({ name: "Lease review" }) },
+      properties: { findMany: async () => [] },
+    },
+  });
+  const query = spyOn(entityQuery, "queryEntities").mockImplementation(
+    async ({ limit }) => {
+      const windowRows = Array.from(
+        { length: Math.min(total, limit) },
+        (_, index) => ({
+          id: toSafeId<"entity">(`lease-${String(index + 1)}`),
+          kind: "entity" as const,
+          cursorValues: [],
+        }),
+      );
+      return Result.ok({
+        windowRows,
+        cursorValuesByEntityId: new Map(),
+        entities: windowRows
+          .slice(missing ? 1 : 0)
+          .map(({ id }) =>
+            entity([], { entityId: id, createdBy: id, name: id }),
+          ),
+      });
+    },
+  );
+  try {
+    const audit = mock(() => {});
+    const response = await handler.handler(
+      asTestRaw<Parameters<typeof handler.handler>[0]>({
+        workspaceId,
+        params: { workspaceId, viewId },
+        query: { format },
+        safeDb,
+        scopedDb,
+        recordAuditEvent: auditRecorderDouble(audit),
+        user: { id: toSafeId<"user">("reviewer") },
+        session: { activeOrganizationId: toSafeId<"organization">("firm") },
+        memberRole: sessionMemberRole("owner"),
+        request: new Request(
+          `https://app.example.test/v1/views/workspace-1/view/leases/export?format=${
+            format
+          }`,
+        ),
+        route:
+          "/v1/views/:workspaceId/view/:viewId/export" satisfies ApiRoutePath,
+        set: { headers: {} },
+      }),
+    );
+    return { response, audit };
+  } finally {
+    query.mockRestore();
+  }
+};
+
 describe("table export", () => {
+  test("downloads every row at the exact limit and records one download", async () => {
+    const { response, audit } = await downloadTable(
+      "csv",
+      LIMITS.exportRowLimit,
+    );
+    if (!(response instanceof Response)) {
+      panic("Expected a complete CSV download");
+    }
+    const csv = await response.text();
+    expect(csv.trimEnd().split("\n")).toHaveLength(LIMITS.exportRowLimit + 1);
+    expect(csv).toContain(`lease-${String(LIMITS.exportRowLimit)}`);
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  for (const format of ["csv", "xlsx", "docx"] as const) {
+    test(`refuses an incomplete ${format} without recording a download`, async () => {
+      const { response, audit } = await downloadTable(
+        format,
+        LIMITS.exportRowLimit + 1,
+      );
+      expect(response).toMatchObject({ code: 413 });
+      expect(audit).not.toHaveBeenCalled();
+    });
+  }
+
+  test("does not export a partial review when a document disappears during the read", async () => {
+    const { response, audit } = await downloadTable("csv", 2, true);
+    expect(response).toMatchObject({ code: 409 });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   test("adds List columns and values for task-scoped tables", () => {
     const columns = buildExportColumns(
       tableLayout({
@@ -441,12 +547,25 @@ describe("table export", () => {
     expect(sanitized.endsWith("\n[truncated]")).toBe(true);
   });
 
-  test("worksheet names obey Excel's name limit and forbidden characters", () => {
-    const name = sanitizeWorksheetName("[]:*?/\\");
-    expect(name).toBe("Table");
-    expect(
-      sanitizeWorksheetName("Matter export with a very long legal matter name"),
-    ).toHaveLength(SPREADSHEET_EXPORT_LIMITS.worksheetNameChars);
+  test("xlsx cuts a cell and its note to the same limit", async () => {
+    const over = "x".repeat(SPREADSHEET_EXPORT_LIMITS.cellTextChars + 1);
+    const bytes = await buildXlsxExport({
+      columns: [{ header: "Name" }],
+      rows: [[{ type: "text", value: over, style: "default", comment: over }]],
+    });
+    const zip = await ZipArchive.read(bytes);
+    const cut = sanitizeSpreadsheetText(
+      over,
+      SPREADSHEET_EXPORT_LIMITS.cellTextChars,
+    );
+
+    expect(cut).toHaveLength(SPREADSHEET_EXPORT_LIMITS.cellTextChars);
+    expect(await zip.entry("xl/worksheets/sheet1.xml")?.text()).toContain(
+      `>${cut}</t>`,
+    );
+    expect(await zip.entry("xl/comments1.xml")?.text()).toContain(
+      `>${cut}</t>`,
+    );
   });
 
   test("xlsx worksheet name comes from the matter name", async () => {
@@ -671,10 +790,15 @@ describe("table export", () => {
           const sheet = await zip.entry("xl/worksheets/sheet1.xml")?.text();
           const styles = await zip.entry("xl/styles.xml")?.text();
 
-          expect(sheet).toContain(
-            `<c r="A2" s="${flagStyleIds[flagId]}" t="inlineStr">`,
-          );
-          expect(styles).toContain(`fgColor rgb="${flagFillColors[flagId]}"`);
+          const styleId = /<c r="A2" s="(\d+)"/u.exec(sheet ?? "")?.[1];
+          const cellFormats = /<cellXfs.*<\/cellXfs>/su.exec(styles ?? "")?.[0];
+          const fillId = [
+            ...(cellFormats ?? "").matchAll(/<xf [^>]*fillId="(\d+)"/gu),
+          ][Number(styleId)]?.[1];
+          const fill = [...(styles ?? "").matchAll(/<fill>.*?<\/fill>/gu)][
+            Number(fillId)
+          ]?.[0];
+          expect(fill).toContain(`fgColor rgb="${flagFillColors[flagId]}"`);
         }),
         { numRuns: cellFlagIds.length },
       );

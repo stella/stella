@@ -9,6 +9,7 @@ import {
   withSkillOriginals,
   writeSkillArchive,
 } from "@/api/lib/agent-skills/skill-export";
+import { skillStateQuery } from "@/api/lib/agent-skills/skill-folder";
 import {
   ACCOUNT_ACCESS,
   createSafeRootHandler,
@@ -50,6 +51,7 @@ const config = {
     },
   },
   params: v.strictObject({ skillId: resourceIdSchema("agentSkill") }),
+  query: v.strictObject({ state: skillStateQuery() }),
   body: v.union([
     v.strictObject({
       folder: v.pipe(
@@ -74,6 +76,7 @@ export const createResourceArchive = (readObject = readStoredSkillOriginal) =>
     async function* ({
       params: { skillId },
       body,
+      query,
       session,
       user,
       safeDb,
@@ -88,6 +91,7 @@ export const createResourceArchive = (readObject = readStoredSkillOriginal) =>
               skillId,
               userId: user.id,
               selection: body,
+              state: query.state,
             }),
         ),
       );

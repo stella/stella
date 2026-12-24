@@ -25,6 +25,7 @@ const {
   DICTATION_OFF,
   DICTATION_STEP,
   installNativeSide,
+  MICROPHONE_ALLOWED,
   nativeSide,
   sentCommands,
 } = await import("./onboarding-dictation-native");
@@ -63,7 +64,7 @@ type View = Awaited<ReturnType<typeof renderSetup>>;
 
 /** Clicks Continue until `title` heads the step. */
 const continueTo = async (view: View, title: string) => {
-  for (let screen = 0; screen < 5; screen += 1) {
+  for (let screen = 0; screen < 3; screen += 1) {
     if (view.queryByRole("heading", { level: 1, name: title }) !== null) {
       return;
     }
@@ -76,11 +77,36 @@ const continueTo = async (view: View, title: string) => {
 };
 
 const DICTATION_ON = { ...DICTATION_OFF, enabled: true } as const;
+/** Dictation on, for an account that can use stella AI and has not picked. */
+const DICTATION_WITH_CLOUD = {
+  ...DICTATION_ON,
+  cloudAccess: "available",
+} as const;
+
+const radio = (view: View, destination: "cloud" | "local") => {
+  const found = view
+    .getAllByRole("radio")
+    .find((candidate) => candidate.getAttribute("value") === destination);
+  if (!(found instanceof HTMLInputElement)) {
+    throw new TypeError(`No ${destination} radio`);
+  }
+  return found;
+};
+
+const screenNames = (view: View) =>
+  [...view.container.querySelectorAll("[data-slot=step]")].map(
+    (step) => step.textContent,
+  );
+
+const advanced = (input: "back" | "continue") => ({
+  args: { from: "dictation", input },
+  command: "onboarding_advance",
+});
 
 test("the first screen names the macOS shortcut and asks for the microphone, then Accessibility", async () => {
   const { container, findByText, getByRole } = await renderSetup(nativeSide());
 
-  await findByText(setup.microphone.bodyMac.replace("{shortcut}", "⌃⌥Space"));
+  await findByText(setup.microphone.body.replace("{shortcut}", "⌃⌥Space"));
   expect(getByRole("heading", { level: 1 }).textContent).toBe(
     setup.microphone.title,
   );
@@ -95,20 +121,20 @@ test("the first screen names the macOS shortcut and asks for the microphone, the
   expect(steps.map((step) => step.textContent)).toEqual([
     setup.screens.microphone,
     setup.screens.transcription,
-    setup.screens.app,
-    setup.screens.context,
-    setup.screens.words,
-    setup.screens.learning,
+    setup.screens.cleanup,
   ]);
   expect(steps[0]?.getAttribute("aria-current")).toBe("step");
 });
 
 test("the first screen picks the microphone and tests it with its level", async () => {
-  const native = nativeSide({ dictation: DICTATION_ON });
+  const native = nativeSide({
+    dictation: DICTATION_ON,
+    permissions: MICROPHONE_ALLOWED,
+  });
   const view = await renderSetup(native);
 
   const select = await view.findByRole("combobox", {
-    name: setup.microphone.choose,
+    name: defaultMessages.dictation.microphone.title,
   });
   expect(select.textContent).toContain(
     dictation.microphone.systemDefaultNamed.replace("{name}", "AirPods Pro 3"),
@@ -170,21 +196,24 @@ test("Continue on the first screen turns dictation on without downloading the mo
   expect(sentCommands(native)).not.toContain("dictation_download_model");
 });
 
-test("without stella AI the transcription screen is a fact, not a choice, with the model's download and progress", async () => {
+test("without stella AI the transcription screen offers this computer alone, with the model's download and progress", async () => {
   const native = nativeSide({ dictation: DICTATION_ON });
   const view = await renderSetup(native);
   await continueTo(view, setup.transcription.titleLocal);
 
-  expect(view.queryByRole("radio")).toBeNull();
-  expect(view.queryByText(setup.transcription.cloudTitle)).toBeNull();
+  expect(view.getAllByRole("radio")).toHaveLength(1);
+  expect(radio(view, "local").checked).toBe(true);
+  // The picture beside the step names stella AI, so ask for the card's line.
+  expect(view.queryByText(setup.transcription.cloudBody)).toBeNull();
   await view.findByText(setup.transcription.localBody);
   fireEvent.click(
     await view.findByRole("button", {
-      name: dictation.download.replace("{size}", "740"),
+      name: setup.transcription.downloadModel.replace("{size}", "740"),
     }),
   );
 
-  await view.findByText(dictation.downloading.replace("{percent}", "0"));
+  const progress = setup.transcription.downloading;
+  await view.findByText(progress.replace("{percent}", "0"));
   native.dictation = {
     ...DICTATION_ON,
     model: { received: 370_181_584, status: "downloading", total: 740_363_168 },
@@ -192,82 +221,212 @@ test("without stella AI the transcription screen is a fact, not a choice, with t
   await act(async () => {
     await emit("dictation-changed");
   });
-  await view.findByText(dictation.downloading.replace("{percent}", "50"));
-  await view.findByText(onboarding.dictationDownloadContinues);
+  await view.findByText(progress.replace("{percent}", "50"));
 });
 
-test("a model already in place is said so and not downloaded again", async () => {
+test("a model already in place is not offered for download again", async () => {
   const native = nativeSide({
     dictation: { ...DICTATION_ON, model: { status: "ready" } },
   });
   const view = await renderSetup(native);
   await continueTo(view, setup.transcription.titleLocal);
 
-  await view.findByText(dictation.modelInstalled.replace("{size}", "740"));
   expect(
     view.queryByRole("button", {
-      name: dictation.download.replace("{size}", "740"),
+      name: setup.transcription.downloadModel.replace("{size}", "740"),
     }),
   ).toBeNull();
+  expect(sentCommands(native)).not.toContain("dictation_download_model");
 });
 
-test("with stella AI the screen is a choice of two, and stella AI shows its model, labels and warning", async () => {
+test("stella AI is suggested where the account can use it, and nothing is saved until Continue", async () => {
+  const native = nativeSide({ dictation: DICTATION_WITH_CLOUD });
+  const view = await renderSetup(native);
+  await continueTo(view, setup.transcription.title);
+
+  expect(view.getAllByRole("radio")).toHaveLength(2);
+  await waitFor(() => {
+    expect(radio(view, "cloud").checked).toBe(true);
+  });
+  expect(sentCommands(native)).not.toContain("dictation_set_destination");
+
+  fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
+  await view.findByRole("heading", { level: 1, name: setup.cleanup.title });
+  expect(native.calls).toContainEqual({
+    args: { destination: "cloud" },
+    command: "dictation_set_destination",
+  });
+});
+
+test("a suggestion that cannot be saved keeps the screen, says so and can be skipped", async () => {
+  const native = nativeSide({ dictation: DICTATION_WITH_CLOUD });
+  const view = await renderSetup(native);
+  await continueTo(view, setup.transcription.title);
+  await waitFor(() => {
+    expect(radio(view, "cloud").checked).toBe(true);
+  });
+
+  // The native side refuses stella AI although the window has not heard.
+  native.dictation = DICTATION_ON;
+  fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
+
+  await view.findByText(onboarding.dictationFailed);
+  expect(sentCommands(native)).not.toContain("onboarding_advance");
+
+  fireEvent.click(view.getByRole("button", { name: onboarding.skip }));
+  await waitFor(() => {
+    expect(native.calls).toContainEqual(advanced("continue"));
+  });
+});
+
+test("a microphone test started again is not stopped by the one before", async () => {
+  const started = Promise.withResolvers<null>();
   const native = nativeSide({
-    dictation: { ...DICTATION_ON, cloudAccess: "available" },
+    dictation: DICTATION_ON,
+    microphoneTestStarted: started.promise,
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+  const testCommands = () =>
+    sentCommands(native).filter((command) =>
+      command.startsWith("dictation_test_microphone"),
+    );
+  const start = { name: dictation.microphone.test };
+  fireEvent.click(await view.findByRole("button", start));
+  await waitFor(() => {
+    expect(testCommands()).toEqual(["dictation_test_microphone_start"]);
+  });
+  fireEvent.click(
+    view.getByRole("button", { name: dictation.microphone.stopTest }),
+  );
+  fireEvent.click(await view.findByRole("button", start));
+  await act(nextMacrotask);
+
+  started.resolve(null);
+  await waitFor(() => {
+    expect(testCommands()).toEqual([
+      "dictation_test_microphone_start",
+      "dictation_test_microphone_stop",
+      "dictation_test_microphone_start",
+    ]);
+  });
+});
+
+test("leaving while the microphone test is starting still stops it", async () => {
+  const started = Promise.withResolvers<null>();
+  const native = nativeSide({
+    dictation: DICTATION_ON,
+    microphoneTestStarted: started.promise,
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+  fireEvent.click(
+    await view.findByRole("button", { name: dictation.microphone.test }),
+  );
+  await waitFor(() => {
+    expect(sentCommands(native)).toContain("dictation_test_microphone_start");
+  });
+
+  view.unmount();
+  await nextMacrotask();
+  expect(sentCommands(native)).not.toContain("dictation_test_microphone_stop");
+
+  started.resolve(null);
+  await waitFor(() => {
+    expect(sentCommands(native).at(-1)).toBe("dictation_test_microphone_stop");
+  });
+});
+
+test("a destination the user picked is shown, not the suggestion, and not saved again", async () => {
+  const native = nativeSide({
+    dictation: { ...DICTATION_WITH_CLOUD, destinationChosen: true },
   });
   const view = await renderSetup(native);
   await continueTo(view, setup.transcription.title);
 
-  const radios = view.getAllByRole("radio");
-  expect(radios).toHaveLength(2);
-  const [local, cloud] = radios;
-  expect(local?.getAttribute("value")).toBe("local");
-  expect(local instanceof HTMLInputElement && local.checked).toBe(true);
-  expect(view.queryByText(dictation.destination.model)).toBeNull();
+  expect(radio(view, "local").checked).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
+  await view.findByRole("heading", { level: 1, name: setup.cleanup.title });
+  expect(sentCommands(native)).not.toContain("dictation_set_destination");
+});
 
-  if (cloud) {
-    fireEvent.click(cloud);
-  }
+test("choosing this computer over the suggestion saves it at once", async () => {
+  const native = nativeSide({ dictation: DICTATION_WITH_CLOUD });
+  const view = await renderSetup(native);
+  await continueTo(view, setup.transcription.title);
   await waitFor(() => {
-    expect(native.calls).toContainEqual({
-      args: { destination: "cloud" },
-      command: "dictation_set_destination",
-    });
+    expect(radio(view, "cloud").checked).toBe(true);
   });
-  await view.findByText(dictation.destination.model);
+  // The speech model is offered only for transcription on this computer.
+  const download = {
+    name: setup.transcription.downloadModel.replace("{size}", "740"),
+  } as const;
+  expect(view.queryByRole("button", download)).toBeNull();
+
+  const local = radio(view, "local");
+  fireEvent.click(local);
+
+  await view.findByRole("button", download);
+  expect(native.calls).toContainEqual({
+    args: { destination: "local" },
+    command: "dictation_set_destination",
+  });
   // The model appearing under the card keeps the chosen radio in place.
-  expect(cloud?.isConnected).toBe(true);
-  await view.findByText("Mistral AI");
+  expect(local.isConnected).toBe(true);
+  expect(local.checked).toBe(true);
+});
+
+test("a chosen stella AI model whose provider keeps the audio warns", async () => {
+  const native = nativeSide({ dictation: DICTATION_WITH_CLOUD });
+  const view = await renderSetup(native);
+  await continueTo(view, setup.transcription.title);
+  await waitFor(() => {
+    expect(radio(view, "cloud").checked).toBe(true);
+  });
   expect(view.queryByRole("alert")).toBeNull();
 
-  // A model whose provider keeps the audio warns once it is chosen.
   native.dictation = {
-    ...DICTATION_ON,
-    cloudAccess: "available",
+    ...DICTATION_WITH_CLOUD,
     cloudModel: "elevenlabs-direct/scribe-v3",
     destination: "cloud",
+    destinationChosen: true,
   };
   await act(async () => {
     await emit("dictation-changed");
   });
+
   await view.findByText(
     dictation.destination.retainsDataTitle.replace("{provider}", "ElevenLabs"),
   );
-  await view.findByText(dictation.destination.outsideRegion);
-  await view.findByText(dictation.destination.retainsData);
 });
 
-test("the app screen shows AI cleanup, on by default, and what it is told about the app", async () => {
+test("stella AI turned off by the organization shows who decided and cannot be chosen", async () => {
+  const native = nativeSide({
+    dictation: { ...DICTATION_ON, cloudAccess: "managed" },
+  });
+  const view = await renderSetup(native);
+  await continueTo(view, setup.transcription.title);
+
+  await view.findByText(onboarding.setByOrganization);
+  // Why it is not offered stands in place of what it would do.
+  expect(view.queryByText(setup.transcription.cloudBody)).toBeNull();
+  expect(radio(view, "cloud").disabled).toBe(true);
+  expect(radio(view, "cloud").checked).toBe(false);
+  expect(radio(view, "local").checked).toBe(true);
+});
+
+test("the cleanup screen shows AI cleanup, on by default, and turns it off", async () => {
   const native = nativeSide({ dictation: DICTATION_ON });
   const view = await renderSetup(native);
-  await continueTo(view, setup.app.title);
+  await continueTo(view, setup.transcription.titleLocal);
+  expect(view.queryByRole("switch")).toBeNull();
+  await continueTo(view, setup.cleanup.title);
 
   const toggle = await view.findByRole("switch", {
     name: dictation.cleanup.title,
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
-  await view.findByText(setup.app.sentAppKind);
-  await view.findByText(setup.app.notStored);
+  await view.findByText(setup.cleanup.cloud);
 
   fireEvent.click(toggle);
   await waitFor(() => {
@@ -277,143 +436,34 @@ test("the app screen shows AI cleanup, on by default, and what it is told about 
     args: { enabled: false },
     command: "dictation_set_cleanup",
   });
-  // Nothing is left for more context or custom words: learning from edits
-  // comes next.
-  await view.findByText(setup.app.off);
-  const steps = [...view.container.querySelectorAll("[data-slot=step]")];
-  expect(steps.map((step) => step.textContent)).toEqual([
-    setup.screens.microphone,
-    setup.screens.transcription,
-    setup.screens.app,
-    setup.screens.learning,
-  ]);
-  fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
-  await view.findByRole("heading", { level: 1, name: setup.learning.title });
 });
 
-test("learning from edits is offered off, says what is read, and turns on only when asked", async () => {
-  const native = nativeSide({ dictation: DICTATION_ON });
+test("a role that may not use AI is not asked about cleanup", async () => {
+  const native = nativeSide({
+    dictation: { ...DICTATION_ON, cleanupComputerMiss: "notPermitted" },
+  });
   const view = await renderSetup(native);
-  await continueTo(view, setup.learning.title);
+  await continueTo(view, setup.transcription.titleLocal);
 
-  const toggle = await view.findByRole("switch", {
-    name: dictation.learnFromEdits.title,
-  });
-  expect(toggle.getAttribute("aria-checked")).toBe("false");
-  expect(sentCommands(native)).not.toContain("dictation_set_learn_from_edits");
-  await view.findByText(
-    dictation.learnFromEdits.description.replace("{seconds, number}", "30"),
-  );
-
-  fireEvent.click(toggle);
-  await waitFor(() => {
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-  });
-  expect(native.calls).toContainEqual({
-    args: { choice: "on" },
-    command: "dictation_set_learn_from_edits",
-  });
+  expect(view.queryByText(setup.screens.cleanup)).toBeNull();
   fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
   await waitFor(() => {
-    expect(native.calls).toContainEqual({
-      args: { from: "dictation", input: "continue" },
-      command: "onboarding_advance",
-    });
+    expect(native.calls).toContainEqual(advanced("continue"));
   });
 });
 
-test("learning from edits is not offered where the organization turned it off", async () => {
-  const view = await renderSetup(
-    nativeSide({
-      dictation: { ...DICTATION_ON, learnFromEdits: "turnedOffByOrganization" },
-    }),
-  );
-  await view.findByRole("heading", { level: 1, name: setup.microphone.title });
-  const steps = [...view.container.querySelectorAll("[data-slot=step]")];
-  expect(steps.map((step) => step.textContent)).not.toContain(
-    setup.screens.learning,
-  );
-});
-
-test("more context starts off and turns on one piece at a time", async () => {
+test("past the microphone a choice is on view, and only Continue saves it: there is nothing to skip", async () => {
   const native = nativeSide({ dictation: DICTATION_ON });
   const view = await renderSetup(native);
-  await continueTo(view, setup.context.title);
-
-  const title = await view.findByRole("switch", {
-    name: dictation.context.windowTitle.title,
-  });
-  const before = await view.findByRole("switch", {
-    name: dictation.context.textBeforeCursor.title,
-  });
-  expect(title.getAttribute("aria-checked")).toBe("false");
-  expect(before.getAttribute("aria-checked")).toBe("false");
-  await view.findByText(dictation.context.windowTitle.description);
-
-  fireEvent.click(title);
-  await waitFor(() => {
-    expect(title.getAttribute("aria-checked")).toBe("true");
-  });
-  expect(native.calls).toContainEqual({
-    args: { enabled: true },
-    command: "dictation_set_share_window_title",
-  });
-  expect(sentCommands(native)).not.toContain(
-    "dictation_set_share_text_before_cursor",
-  );
-});
-
-test("a computer that cannot read the text before the cursor does not offer it", async () => {
-  const view = await renderSetup(
-    nativeSide({
-      dictation: { ...DICTATION_ON, textBeforeCursorAvailable: false },
-    }),
-  );
-  await continueTo(view, setup.context.title);
-
-  await view.findByRole("switch", {
-    name: dictation.context.windowTitle.title,
-  });
-  expect(
-    view.queryByRole("switch", {
-      name: dictation.context.textBeforeCursor.title,
-    }),
-  ).toBeNull();
-});
-
-test("custom words start empty; an idea asks for the word and adding it stores the list", async () => {
-  const native = nativeSide({ dictation: DICTATION_ON });
-  const view = await renderSetup(native);
-  await continueTo(view, setup.words.title);
-
-  const field = await view.findByRole("textbox", {
-    name: dictation.customWords.input,
-  });
-  expect(
-    view.queryByRole("list", { name: dictation.customWords.group }),
-  ).toBeNull();
-
-  fireEvent.click(
-    view.getByRole("button", { name: setup.words.examples.firm }),
-  );
-  expect(field.getAttribute("placeholder")).toBe(setup.words.examples.firm);
-  expect(sentCommands(native)).not.toContain("dictation_set_custom_words");
-
-  fireEvent.change(field, { target: { value: "Nájem & služby" } });
-  fireEvent.submit(field.closest("form") ?? field);
-  await waitFor(() => {
-    expect(native.calls).toContainEqual({
-      args: { words: [{ word: "Nájem & služby", misheard: [] }] },
-      command: "dictation_set_custom_words",
-    });
-  });
-  await view.findByText("Nájem & služby");
-});
-
-test("the last screen ends the step with Continue; there is nothing to skip", async () => {
-  const view = await renderSetup(nativeSide({ dictation: DICTATION_ON }));
-  await continueTo(view, setup.learning.title);
+  await continueTo(view, setup.transcription.titleLocal);
   expect(view.queryByRole("button", { name: onboarding.skipRest })).toBeNull();
+
+  await continueTo(view, setup.cleanup.title);
+  expect(view.queryByRole("button", { name: onboarding.skipRest })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
+  await waitFor(() => {
+    expect(native.calls).toContainEqual(advanced("continue"));
+  });
 });
 
 test("Skip on the first screen moves the tour on without turning dictation on", async () => {
@@ -434,9 +484,10 @@ test("Skip on the first screen moves the tour on without turning dictation on", 
 test("Skip the rest leaves the step and keeps what was chosen", async () => {
   const native = nativeSide({ dictation: DICTATION_ON });
   const view = await renderSetup(native);
-  await continueTo(view, setup.transcription.titleLocal);
 
-  fireEvent.click(view.getByRole("button", { name: onboarding.skipRest }));
+  fireEvent.click(
+    await view.findByRole("button", { name: onboarding.skipRest }),
+  );
 
   await waitFor(() => {
     expect(native.calls).toContainEqual({
@@ -450,13 +501,8 @@ test("Skip the rest leaves the step and keeps what was chosen", async () => {
 test("Back walks the screens back, then leaves for the step before", async () => {
   const native = nativeSide({ dictation: DICTATION_ON });
   const view = await renderSetup(native);
-  await continueTo(view, setup.app.title);
+  await continueTo(view, setup.transcription.titleLocal);
 
-  fireEvent.click(view.getByRole("button", { name: onboarding.back }));
-  await view.findByRole("heading", {
-    level: 1,
-    name: setup.transcription.titleLocal,
-  });
   fireEvent.click(view.getByRole("button", { name: onboarding.back }));
   await view.findByRole("heading", { level: 1, name: setup.microphone.title });
   expect(sentCommands(native)).not.toContain("onboarding_advance");
@@ -537,7 +583,7 @@ test("dictation that arrives after setup walks the same screens and closes once"
 
   await findByRole("heading", { level: 1, name: setup.microphone.title });
   await findByText(onboarding.introduceDictationTitle);
-  expect(container.querySelectorAll("[data-slot=step]")).toHaveLength(6);
+  expect(container.querySelectorAll("[data-slot=step]")).toHaveLength(3);
   // Nothing comes before it in this window.
   expect(queryByRole("button", { name: onboarding.back })).toBeNull();
   fireEvent.click(await findByRole("button", { name: onboarding.later }));
@@ -547,4 +593,39 @@ test("dictation that arrives after setup walks the same screens and closes once"
   });
   expect(sentCommands(native)).not.toContain("onboarding_advance");
   expect(sentCommands(native)).not.toContain("dictation_set_enabled");
+});
+
+test("the introduction ends in Done on the same screens, with Settings one click away", async () => {
+  const native = nativeSide({
+    dictation: DICTATION_ON,
+    onboarding: {
+      ...DICTATION_STEP,
+      mode: { feature: "dictation", type: "introduce" },
+      step: "done",
+    },
+  });
+  const view = await renderSetup(native);
+  await view.findByRole("heading", { level: 1, name: setup.microphone.title });
+  expect(screenNames(view)).toEqual([
+    setup.screens.microphone,
+    setup.screens.transcription,
+    setup.screens.cleanup,
+  ]);
+  fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
+  await view.findByRole("heading", {
+    level: 1,
+    name: setup.transcription.titleLocal,
+  });
+  // Leaving for Settings here would skip the screen that follows.
+  expect(
+    view.queryByRole("button", { name: onboarding.openSettings }),
+  ).toBeNull();
+  await continueTo(view, setup.cleanup.title);
+
+  view.getByRole("button", { name: onboarding.openSettings });
+  fireEvent.click(view.getByRole("button", { name: onboarding.done }));
+  await waitFor(() => {
+    expect(sentCommands(native)).toContain("onboarding_dismiss");
+  });
+  expect(sentCommands(native)).not.toContain("onboarding_advance");
 });

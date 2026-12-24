@@ -837,6 +837,7 @@
     "warmTitle": "Nechat mikrofon zapnutý"
   },
   "law": {
+    "courtSentencesReadFailed": "Právní věty soudu se nepodařilo načíst",
     "headnote": "Právní věta",
     "loadFailed": "Judikaturu se nepodařilo načíst.",
     "newest": "Nejnovější rozhodnutí",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Diktování na tomto zařízení",
     "dictationEnabledHint": "Zobrazí tlačítko mikrofonu v poli pro zprávu na tomto zařízení.",
     "dictationLearnedDelete": "Smazat, co se aplikace stella naučila",
+    "dictationLearnedDeleteMessage": "Smažou se všechny opravy naučené z vašich úprav, i ty, které se teprve učí. Tuto akci nelze vrátit zpět.",
     "dictationLearnedEmpty": "Zatím žádné naučené opravy.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Když pravopis nadiktovaného slova nebo jména dvakrát opravíte stejně, stella ho v dalších diktátech už napíše opravené. Synchronizuje se s vašimi dalšími zařízeními; vidíte to jen vy.",
@@ -1258,7 +1260,6 @@
       "failed": "Přihlášení se nedokončilo. Zkuste to znovu.",
       "unreachable": "Na této adrese neodpověděl žádný server stella."
     },
-    "headline": "Jasno v každém případě.",
     "options": "Možnosti přihlášení",
     "serverDescription": "Aplikace se přihlašuje ke službě stella. Jiný server zadejte, jen pokud vaše organizace provozuje vlastní.",
     "serverLabel": "Adresa serveru",
@@ -1388,6 +1389,8 @@
     "changeFailed": "Časovač se nepodařilo změnit. Zkuste to znovu.",
     "description": "Na čem pracujete?",
     "discard": "Zahodit",
+    "discardMessage": "Tím odstraníte časovač i zaznamenaný čas bez uložení časového záznamu.",
+    "discardTitle": "Zahodit tento časovač?",
     "emptyDescription": "Spusťte časovač tlačítkem + a po dokončení ho uložte jako výkaz času.",
     "emptyTitle": "Žádné časovače",
     "loadFailed": "Vaše časovače se nepodařilo načíst.",

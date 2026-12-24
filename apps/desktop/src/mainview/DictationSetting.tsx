@@ -53,6 +53,8 @@ import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { isDictationAccess } from "../shared/dictation-access";
 import type { DictationAccess } from "../shared/dictation-access";
+import { dictationFailureText } from "../shared/dictation-failure";
+import type { DictationFailure } from "../shared/dictation-failure";
 import { formatHoldKey, holdKeyCaps, isHoldKey } from "../shared/hold-key";
 import type { HoldKey, KeyMode, LockGestures } from "../shared/hold-key";
 import { Keycaps } from "../shared/Keycaps";
@@ -179,18 +181,7 @@ export type DictationSnapshot = DictationCleanupPlaceState & {
    *  the speaker's edits, and for how many seconds at most. */
   learnFromEdits: LearnFromEditsState;
   learnFromEditsSeconds: number;
-  failure:
-    | "accessibility"
-    | "cloudTranscription"
-    | "focusChanged"
-    | "focusUnconfirmed"
-    | "microphone"
-    | "modelMissing"
-    | "nothingHeard"
-    | "passwordField"
-    | "shortcutHeld"
-    | "transcription"
-    | null;
+  failure: DictationFailure | null;
   /** Whether the failed dictation's text is in clipboard history. */
   failureKeptInHistory: boolean;
   /** Whether a shortcut opens the panel that fixes a dictation's words,
@@ -491,7 +482,7 @@ const DictationPage = ({
       )}
       {snapshot.failure !== null && (
         <p className="text-destructive-foreground text-sm" role="status">
-          {t(`failure.${snapshot.failure}`)}
+          {t(dictationFailureText(snapshot.failure))}
           {/* Two sentences, each translated whole. */}
           {snapshot.failureKeptInHistory && ` ${t("failureKeptInHistory")}`}
         </p>
@@ -997,11 +988,11 @@ const DictationCleanupSection = ({
   const placed = offersCleanupPlace(snapshot);
   const description = () => {
     if (placed) {
-      return t("cleanup.description");
+      return `${t("cleanup.description")} ${t("cleanup.toldAppKind")}`;
     }
     return snapshot.destination === "cloud"
-      ? t("cleanup.descriptionCloud")
-      : `${t("cleanup.description")} ${t("cleanupPlace.cloudDescription")}`;
+      ? `${t("cleanup.descriptionCloud")} ${t("cleanup.toldAppKind")}`
+      : `${t("cleanup.description")} ${t("cleanup.toldAppKind")} ${t("cleanupPlace.cloudDescription")}`;
   };
 
   return (

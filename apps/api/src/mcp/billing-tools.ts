@@ -8,7 +8,10 @@ import {
   NUMBER_SERIES_DOCUMENT_TYPES,
   TIME_ENTRY_STATUSES,
 } from "@stll/api-contract";
-import { BILLING_CODE_MAX_LENGTH } from "@stll/api-contract/billing";
+import {
+  BILLING_CODE_MAX_LENGTH,
+  TIME_ENTRY_BILLABLE_DEFAULT,
+} from "@stll/api-contract/billing";
 import {
   billingCodeInputSchema,
   boundedApiDateSchema,
@@ -972,7 +975,9 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       billable: v.optional(
         v.pipe(
           v.boolean(),
-          v.description("Whether the entry is billable to the client"),
+          v.description(
+            `Billable to the client; new entries: ${TIME_ENTRY_BILLABLE_DEFAULT}`,
+          ),
         ),
       ),
       no_charge: v.optional(

@@ -837,6 +837,7 @@
     "warmTitle": "Hoia mikrofon valmis"
   },
   "law": {
+    "courtSentencesReadFailed": "Kohtu lühikokkuvõtteid ei õnnestunud laadida",
     "headnote": "Lühikokkuvõte",
     "loadFailed": "Kohtupraktikat ei õnnestunud laadida.",
     "newest": "Uusimad lahendid",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Dikteerimine selles seadmes",
     "dictationEnabledHint": "Näitab selles seadmes sõnumiväljal mikrofoni nuppu.",
     "dictationLearnedDelete": "Kustuta, mida stella õppis",
+    "dictationLearnedDeleteMessage": "Kustutatakse kõik teie parandustest õpitu, ka see, mida alles õpitakse. Seda ei saa tagasi võtta.",
     "dictationLearnedEmpty": "Veel pole midagi õpitud.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Kui parandate dikteeritud sõna või nime kirjapilti kaks korda ühtmoodi, kirjutab stella selle järgmistes dikteerimistes nii. Sünkroonitakse teie teiste seadmetega; seda näete ainult teie.",
@@ -1258,7 +1260,6 @@
       "failed": "Sisselogimine jäi pooleli. Proovige uuesti.",
       "unreachable": "Sellel aadressil ei vastanud ükski stella server."
     },
-    "headline": "Selgus igas asjas.",
     "options": "Sisselogimise valikud",
     "serverDescription": "Rakendus logib sisse stella teenusesse. Sisestage muu server ainult siis, kui teie organisatsioonil on oma.",
     "serverLabel": "Serveri aadress",
@@ -1388,6 +1389,8 @@
     "changeFailed": "Taimerit ei õnnestunud muuta. Proovige uuesti.",
     "description": "Mille kallal töötate?",
     "discard": "Loobu",
+    "discardMessage": "See eemaldab taimeri ja selle salvestatud aja ilma ajakannet loomata.",
+    "discardTitle": "Kas loobuda sellest taimerist?",
     "emptyDescription": "Käivitage taimer nupuga + ja salvestage see lõpus ajakandena.",
     "emptyTitle": "Taimereid pole",
     "loadFailed": "Teie taimereid ei õnnestunud laadida.",

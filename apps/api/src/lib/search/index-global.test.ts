@@ -415,7 +415,7 @@ describe("global search SQL scope", () => {
         const compiled = dialect.sqlToQuery(query);
         if (
           compiled.sql.includes("FROM search_documents sd") &&
-          compiled.sql.includes("JOIN workspaces w")
+          compiled.sql.includes("AS file_field_id")
         ) {
           return [
             {
@@ -605,7 +605,6 @@ describe("global search SQL scope", () => {
       expect(compiled.sql).toContain("ec.source_field_id = f.id");
       expect(compiled.sql).toContain("f.property_id");
       expect(compiled.sql).toContain("files.mime_type = ANY");
-      expect(compiled.sql).toContain("array_agg(DISTINCT available.mime_type");
       expect(compiled.sql).toContain("files.is_extracted_source DESC");
       expect(compiled.sql).toContain("files.field_id ASC");
       expect(compiled.params).toContain("application/pdf");
@@ -656,7 +655,8 @@ describe("global search SQL scope", () => {
     const aggregationStatements = rootDbExecuteMock.mock.calls.map(
       ([query]) => dialect.sqlToQuery(query).sql,
     );
-    expect(aggregationStatements).toHaveLength(8);
+    // The entity total and every facet share one statement.
+    expect(aggregationStatements).toHaveLength(4);
     expect(
       aggregationStatements.every((sqlText) => /\bcount\s*\(/iu.test(sqlText)),
     ).toBeTrue();

@@ -20,6 +20,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -168,7 +169,10 @@ test("Slovak seeded documents pass actual finalize, send and partial-payment ope
     );
     expect(repeated).toEqual({
       code: 409,
-      response: { message: "Cannot finalize invoice from its current status" },
+      response: {
+        code: "invoice_transition_unavailable",
+        message: "Cannot finalize invoice from its current status",
+      },
     });
     if (invoice.id !== fixture.payment.invoiceId) {
       continue;
@@ -398,4 +402,12 @@ test("Slovak persistence converges when the seed is replayed", async () => {
   expect(storedLines.map(({ vatTreatment }) => vatTreatment)).toEqual([
     "reverse_charge",
   ]);
+  // Both tests use the seed's fixed ids, in either order.
+  await deleteOrganizationsForTest(testDb, [fixture.organizationId]);
+  await testDb.delete(user).where(
+    inArray(
+      user.id,
+      SLOVAK_SEED_PEOPLE.map(({ id }) => id),
+    ),
+  );
 }, 120_000); // timeout: measured PGlite schema setup and billing transitions take up to 9 seconds per test.

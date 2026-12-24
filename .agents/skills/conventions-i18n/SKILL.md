@@ -28,6 +28,11 @@ Add keys to `apps/web/src/i18n/namespaces/en/`; `bun run i18n:check` (from
   branches. Passing key parity is not proof that a translation is natural or
   that placeholders remain grammatically valid. [review]
 
+- Titles, slogans and sample sentences are written anew in each language,
+  never word for word: German says "Alles Kopierte griffbereit" where English
+  says "Get back anything you copied". A sample that is spoken has the
+  language's own fillers, in its own word order. [review]
+
 ### Changing existing English
 
 `i18n-source-lock.json` beside each catalog records the English every key's

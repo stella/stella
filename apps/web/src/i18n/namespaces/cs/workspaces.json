@@ -3,6 +3,7 @@
     "addressNotConfigured": "Před vytvořením adresy nastavte příchozí korespondenci.",
     "addressTitle": "E-mailová adresa spisu",
     "assertedOriginal": "Původní hlavičky (podle přeposílajícího)",
+    "attachmentCountMismatch": "Přílohy v původní zprávě: {expected, number}. Zde uloženo: {linked, number}. Zkontrolujte původní zprávu.",
     "authResults": {
       "fail": "Neúspěšné",
       "pass": "Úspěšné",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Původní podpis ověřen (<identifier>d={domain}</identifier>)",
     "receivedAt": "Přijato",
     "revokeAddress": "Zrušit adresu",
+    "revokeConsequence": "E-maily zaslané na tuto adresu už se do spisu nedostanou. Tuto akci nelze vrátit zpět.",
+    "revokeTitle": "Zrušit adresu {address}?",
     "rotateAddress": "Změnit adresu",
+    "rotateConsequence": "Spis dostane novou adresu. E-maily zaslané na původní adresu už se do spisu nedostanou. Tuto akci nelze vrátit zpět.",
+    "rotateTitle": "Změnit adresu {address}?",
     "sentAt": "Odesláno dne",
     "sharedMailboxFiler": "Sdílená schránka {address}, schválil(a) {approver}",
     "statedInFile": "Hlavičky (jak jsou uvedeny v souboru)",
@@ -142,6 +147,10 @@
     "bcc": "Skrytá kopie",
     "bodyTitle": "Tělo e-mailu",
     "cc": "Kopie",
+    "filingInvalid": "E-mail se nepodařilo přečíst, proto nebyl přidán do korespondence.",
+    "filingLimit": "E-mail překračuje limit velikosti nebo počtu příjemců pro korespondenci.",
+    "filingNoSender": "E-mail nemá odesílatele, proto nebyl přidán do korespondence.",
+    "filingUnauthorized": "E-mail nebyl přidán do korespondence, protože se nepodařilo ověřit oprávnění osoby, která ho nahrála.",
     "from": "Odesílatel",
     "hideQuotedHistory": "Skrýt předchozí zprávy",
     "hideSignature": "Skrýt podpis",
@@ -1213,6 +1222,8 @@
       "recentClients": "Nedávní klienti",
       "removeClient": "Odebrat klienta",
       "removeParty": "Odebrat stranu",
+      "removePartyConsequence": "Kontakt zůstane ve vašich kontaktech.",
+      "removePartyTitle": "Odebrat {name} z účastníků spisu?",
       "searchContacts": "Hledat kontakty…"
     },
     "pdf": {
@@ -1336,7 +1347,6 @@
       "placeSignatureFirst": "Nejprve umístěte podpis na stránku.",
       "previousPage": "Předchozí strana",
       "selection": {
-        "explainPassagePrompt": "Vysvětli tuto pasáž z {citation}:\n\n„{quote}“",
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"
       },
@@ -1505,6 +1515,7 @@
       "exportDocxPlain": "Uložit DOCX (prostá tabulka)",
       "exportDocxTemplate": "Uložit DOCX ze vzoru…",
       "exportFailed": "Uložení se nezdařilo",
+      "exportRowsChanged": "Během exportu se změnily řádky. Obnovte zobrazení a zkuste to znovu.",
       "exportTable": "Uložit tabulku",
       "exportXlsx": "Uložit XLSX",
       "filter": "Filtrovat",

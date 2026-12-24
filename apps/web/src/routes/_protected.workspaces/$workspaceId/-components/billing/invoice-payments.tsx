@@ -13,7 +13,13 @@ import {
 } from "@stll/api-contract";
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
-import { Dialog, DialogFooter, DialogPopup } from "@stll/ui/dialog";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import {
+  Dialog,
+  DialogFooter,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
 import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -47,19 +53,21 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { ConfirmAction } from "@/features/billing/confirm-action";
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { localISODate } from "@/lib/local-iso-date";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
+import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
 import {
   checkPaymentAmount,
@@ -136,7 +144,6 @@ export const InvoicePaymentsSection = ({
       ),
     // A void can commit even if the response never reaches the browser.
     onSettled: invalidate,
-    onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
   });
 
   return (
@@ -170,14 +177,14 @@ export const InvoicePaymentsSection = ({
                 })}
           </span>
           {canUpdate && canRecordInvoicePayment(invoice) && (
-            <Button onClick={onRecord} size="sm" variant="outline">
+            <InvoiceActionButton onClick={onRecord} size="sm" variant="outline">
               <PlusIcon className="size-3.5" />
               {t(
                 refund
                   ? "billing.refunds.record"
                   : "billing.invoices.payments.record",
               )}
-            </Button>
+            </InvoiceActionButton>
           )}
         </div>
       </div>
@@ -247,27 +254,54 @@ export const InvoicePaymentsSection = ({
                     {canUpdate && (
                       <TableCell>
                         {!voided && (
-                          <ConfirmAction
+                          <DestructiveConfirm
+                            cancelLabel={t("common.cancel")}
+                            confirmLabel={t(
+                              refund
+                                ? "billing.refunds.void"
+                                : "billing.invoices.payments.void",
+                            )}
                             description={t(
                               refund
                                 ? "billing.refunds.confirmVoid"
                                 : "billing.invoices.payments.confirmVoid",
                             )}
-                            onConfirm={() => voidMutation.mutate(payment.id)}
-                          >
-                            <Button
-                              aria-label={t(
-                                refund
-                                  ? "billing.refunds.void"
-                                  : "billing.invoices.payments.void",
-                              )}
-                              className="size-6"
-                              size="icon"
-                              variant="ghost"
-                            >
-                              <XCircleIcon className="text-muted-foreground size-3.5" />
-                            </Button>
-                          </ConfirmAction>
+                            describeFailure={(error) =>
+                              describeUserError(
+                                error,
+                                t("common.somethingWentWrong"),
+                              )
+                            }
+                            onConfirm={async () => {
+                              await voidMutation.mutateAsync(payment.id);
+                              return "done";
+                            }}
+                            title={t(
+                              refund
+                                ? "billing.refunds.voidTitle"
+                                : "billing.invoices.payments.voidTitle",
+                              {
+                                amount: formatCurrencyAmount(
+                                  payment.amount,
+                                  invoice.currency,
+                                ),
+                              },
+                            )}
+                            trigger={
+                              <InvoiceActionButton
+                                aria-label={t(
+                                  refund
+                                    ? "billing.refunds.void"
+                                    : "billing.invoices.payments.void",
+                                )}
+                                className="size-6"
+                                size="icon"
+                                variant="ghost"
+                              >
+                                <XCircleIcon className="text-muted-foreground size-3.5" />
+                              </InvoiceActionButton>
+                            }
+                          />
                         )}
                       </TableCell>
                     )}
@@ -292,13 +326,17 @@ type RecordPaymentDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+const recordPaymentKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "recordPayment",
+];
+
 export const RecordPaymentDialog = ({
   open,
   onOpenChange,
   ...form
 }: RecordPaymentDialogProps) => {
   const { id, activeOrganizationId } = useAuthenticatedUser();
-  const submit = useIdempotentSubmit();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
@@ -311,7 +349,6 @@ export const RecordPaymentDialog = ({
               form.invoiceId,
             ])}
             invoice={form}
-            submit={submit}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -322,13 +359,14 @@ export const RecordPaymentDialog = ({
 
 const RecordPaymentForm = ({
   invoice: { workspaceId, invoiceId, currency, outstandingAmount, kind },
-  submit,
   onClose,
 }: {
   invoice: Omit<RecordPaymentDialogProps, "open" | "onOpenChange">;
-  submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
+  const paymentKey = recordPaymentKey(workspaceId, invoiceId);
+  const flight = useSharedFlight(paymentKey);
+  const submit = useIdempotentSubmit(paymentKey);
   const t = useTranslations();
   const locale = useFormattingLocale();
   const invalidate = useInvalidateInvoices();
@@ -463,6 +501,7 @@ const RecordPaymentForm = ({
   };
 
   const submission = useBlockingSubmission({
+    sharedFlight: flight,
     onSubmit: submitPayment,
     busy: isSubmitting,
   });
@@ -475,13 +514,13 @@ const RecordPaymentForm = ({
         aria-busy={submission.pending}
         onSubmit={submission.submit}
       >
-        <h2 className="text-sm font-semibold">
+        <DialogTitle size="sm">
           {t(
             refund
               ? "billing.refunds.record"
               : "billing.invoices.payments.record",
           )}
-        </h2>
+        </DialogTitle>
         <BlockingFields pending={submission.pending}>
           <div className="flex gap-3">
             <form.Field name="amountInputValue">

@@ -256,6 +256,41 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
+  test("asks for an uncompressed answer unless the caller names a coding", async () => {
+    await withHttpServer(
+      (request, response) => {
+        response.end(request.headers["accept-encoding"] ?? "(none)");
+      },
+      async (port) => {
+        const options = {
+          permit: grantThirdPartyOutboundPermit(),
+          addresses: [{ address: "127.0.0.1", family: 4 }],
+          maxBytes: 1024,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          url: new URL(`http://example.test:${port}/probe`),
+        } as const;
+        const codings = async (headers?: Record<string, string>) => {
+          const request =
+            headers === undefined ? options : { ...options, headers };
+          const bytes = (await fetchWithResolvedAddress(request)).unwrap();
+          const stream = (
+            await fetchStreamWithResolvedAddress(request)
+          ).unwrap();
+          return [
+            new TextDecoder().decode(bytes.body),
+            await new Response(stream.body).text(),
+          ];
+        };
+
+        expect(await codings()).toEqual(["identity", "identity"]);
+        expect(await codings({ "accept-encoding": "gzip" })).toEqual([
+          "gzip",
+          "gzip",
+        ]);
+      },
+    );
+  });
+
   test("streams name stella as the User-Agent too", async () => {
     await withHttpServer(
       (request, response) => {
@@ -325,25 +360,44 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
-  test("rejects redirects by default", async () => {
-    await withHttpServer(
-      (_request, response) => {
-        response.writeHead(302, { Location: "/target" });
-        response.end();
-      },
-      async (port) => {
-        const result = await fetchWithResolvedAddress({
-          permit: grantThirdPartyOutboundPermit(),
-          addresses: [{ address: "127.0.0.1", family: 4 }],
-          maxBytes: 1024,
-          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-          url: new URL(`http://example.test:${port}/redirect`),
-        });
+  test.each([
+    { body: "bytes", send: fetchWithResolvedAddress },
+    { body: "a stream", send: fetchStreamWithResolvedAddress },
+  ] as const)(
+    "a request for $body refuses a redirect by default and closes its connection",
+    async ({ send }) => {
+      const closed = Promise.withResolvers<boolean>();
+      await withHttpServer(
+        (_request, response) => {
+          response.writeHead(302, { Location: "/target" });
+          // The body stays open, so only the client can end the connection.
+          response.write("redirect body");
+          response.on("close", () => {
+            closed.resolve(true);
+          });
+        },
+        async (port) => {
+          const result = await send({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            maxBytes: 1024,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/redirect`),
+          });
 
-        expect(Result.isError(result)).toBe(true);
-      },
-    );
-  });
+          expect(result.isErr() && result.error.message).toBe(
+            "Redirects are not allowed",
+          );
+          expect(
+            await settledWithin(closed.promise, {
+              description: "the refused redirect's connection to close",
+              timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            }),
+          ).toBe(true);
+        },
+      );
+    },
+  );
 
   test("can return redirects for callers that revalidate each hop", async () => {
     await withHttpServer(

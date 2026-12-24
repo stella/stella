@@ -23,6 +23,7 @@ import {
   BILLING_CODE_SCOPES,
   BILLING_CODE_TYPES,
   RATE_TABLE_SCOPES,
+  TIME_ENTRY_BILLABLE_DEFAULT,
 } from "@stll/api-contract/billing";
 import {
   DESKTOP_TIME_ENTRY_BATCH_STATUSES,
@@ -40,6 +41,7 @@ import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
 import {
   completeInvoiceVisibilityPolicy,
+  invoiceAdvanceDeductionOwnerReadPolicy,
   invoiceLineOwnerReadPolicy,
   invoicePaymentNoDeletePolicy,
   invoicePaymentOwnerBackfillPolicies,
@@ -48,6 +50,7 @@ import {
   organizationCheck,
   organizationOwnedRowPolicies,
   rateTableOwnedEntryPolicies,
+  sellerProfileOwnerReadPolicy,
   timeEntryPolicies,
   timeTimerOwnerReadPolicy,
 } from "@/api/db/rls";
@@ -209,7 +212,7 @@ export const timeEntries = p.pgTable(
     narrative: p.text().notNull(),
     narrativeLanguage: p.varchar("narrative_language", { length: 64 }),
     invoiceNarrative: p.text("invoice_narrative"),
-    billable: p.boolean().notNull().default(true),
+    billable: p.boolean().notNull().default(TIME_ENTRY_BILLABLE_DEFAULT),
     noCharge: p.boolean("no_charge").notNull().default(false),
     status: p
       .text("status", { enum: TIME_ENTRY_STATUSES })
@@ -783,6 +786,7 @@ export const sellerProfiles = p.pgTable(
       "seller_profiles_invoice_layout_check",
       sql`${table.invoiceLayout} IN (${sql.join(INVOICE_LAYOUT_SQL_VALUES, sql`, `)})`,
     ),
+    sellerProfileOwnerReadPolicy(),
     ...reviewResetOwnerPolicies("seller_profiles"),
     ...orgPolicies(),
   ],
@@ -1849,6 +1853,7 @@ export const invoiceAdvanceDeductions = p.pgTable(
     // Part of the final invoice's content: visible with that invoice, as its
     // lines are. Writers lock the advance through the caller's own access.
     completeInvoiceVisibilityPolicy("invoice_advance_deductions", table),
+    invoiceAdvanceDeductionOwnerReadPolicy(),
     ...reviewResetOwnerPolicies("invoice_advance_deductions"),
     ...orgPolicies(),
   ],

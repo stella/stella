@@ -12,6 +12,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
   billingGuidelineFileCap,
   loadBillingGuidelines,
+  loadUnpublishedGuidelineFiles,
 } from "@/api/lib/billing/billing-guidelines";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -50,6 +51,21 @@ const responseSchema = v.strictObject({
     ),
     v.maxLength(billingGuidelineFileCap(1)),
   ),
+  unpublishedFiles: v.pipe(
+    v.array(
+      v.strictObject({
+        fileId: resourceIdSchema("agentSkillResource"),
+        fileName: v.pipe(
+          v.string(),
+          v.maxLength(LIMITS.agentSkillResourcePathMaxChars),
+        ),
+        skillId: resourceIdSchema("agentSkill"),
+        skillName: v.pipe(v.string(), v.maxLength(64)),
+        clientId: v.nullable(resourceIdSchema("contact")),
+      }),
+    ),
+    v.maxLength(billingGuidelineFileCap(1)),
+  ),
   timeBillingFormat: v.picklist(["categories", "ledes"]),
 });
 
@@ -58,7 +74,8 @@ const config = {
   contract: "patch",
   description:
     "Read the organization's AI billing draft mode and guideline files, plus " +
-    "a client's billing format when clientId is supplied. Pass updatedAt " +
+    "a client's billing format when clientId is supplied. No draft uses " +
+    "unpublishedFiles until skills.publish publishes their skill. Pass updatedAt " +
     "unchanged as expectedUpdatedAt to organization-settings.billing-drafts.update.",
   permissions,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -79,7 +96,8 @@ const readBillingDraftConfiguration = createSafeRootHandler(
   async function* ({ safeDb, session, query }) {
     const organizationId = session.activeOrganizationId;
     const clientId = query.clientId;
-    const [orgResult, filesResult] = await Promise.all([
+    const clientIds = clientId ? [clientId] : [];
+    const [orgResult, filesResult, unpublishedResult] = await Promise.all([
       safeDb(async (tx) => {
         const settings = await tx.query.organizationSettings.findFirst({
           where: { organizationId: { eq: organizationId } },
@@ -99,11 +117,13 @@ const readBillingDraftConfiguration = createSafeRootHandler(
       loadBillingGuidelines({
         safeDb,
         organizationId,
-        clientIds: clientId ? [clientId] : [],
+        clientIds,
       }),
+      loadUnpublishedGuidelineFiles({ safeDb, organizationId, clientIds }),
     ]);
     const { settings, client } = yield* orgResult;
     const files = yield* filesResult;
+    const unpublishedFiles = yield* unpublishedResult;
     if (query.clientId !== undefined && client === undefined) {
       return Result.err(
         new HandlerError({ status: 404, message: "Client not found" }),
@@ -114,6 +134,7 @@ const readBillingDraftConfiguration = createSafeRootHandler(
         mode: settings?.aiBillingDraftsMode ?? DEFAULT_AI_BILLING_DRAFTS_MODE,
         updatedAt: (settings?.updatedAt ?? new Date(0)).toISOString(),
         files,
+        unpublishedFiles,
         timeBillingFormat: client?.timeBillingFormat ?? "categories",
       }),
     );

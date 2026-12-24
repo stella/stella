@@ -1,5 +1,42 @@
 # @stll/chat
 
+## 0.6.71
+
+### Patch Changes
+
+- Updated dependencies [[`71c028c`](https://github.com/stella/stella/commit/71c028cce1e51449b40362455972b3134b5e5d2b), [`3d920f8`](https://github.com/stella/stella/commit/3d920f84cad3f20db088111deafe0db98f6580e8)]:
+  - @stll/ui@0.131.0
+
+## 0.6.70
+
+### Patch Changes
+
+- Updated dependencies [[`c332cb9`](https://github.com/stella/stella/commit/c332cb947aa4cf87b115c91d54d1e12d221e4c04)]:
+  - @stll/ui@0.130.0
+
+## 0.6.69
+
+### Patch Changes
+
+- Updated dependencies [[`114a08c`](https://github.com/stella/stella/commit/114a08c3f2f11c4bf59ae68da0dcdd8bc0481206), [`2f85b53`](https://github.com/stella/stella/commit/2f85b5313c86ea7ab9756bc6ce20b3b45e91a2da), [`a89bc45`](https://github.com/stella/stella/commit/a89bc454da9af2a899e5d85a6a89c2f8730cfeb3), [`640b441`](https://github.com/stella/stella/commit/640b441f062b46d26ea93c81b82d68047e9a6f3d), [`b5f3b0c`](https://github.com/stella/stella/commit/b5f3b0cee24231249ccac67cff93dc62c63c373d)]:
+  - @stll/ui@0.129.0
+
+## 0.6.68
+
+### Patch Changes
+
+- Updated dependencies [[`64dc56b`](https://github.com/stella/stella/commit/64dc56b7b60edffc5f915024190ba3120cdd949e)]:
+  - @stll/ui@0.128.0
+
+## 0.6.67
+
+### Patch Changes
+
+- [#12245](https://github.com/stella/stella/pull/12245) [`a6d34ef`](https://github.com/stella/stella/commit/a6d34efbc4bf63897e02ced913d7210c93c18462) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `readMessageHtml` to `html-to-markdown`: a message as it is read from the composer's HTML.
+- Updated dependencies [[`076afb8`](https://github.com/stella/stella/commit/076afb8e3e8a1e9794cc760f7fb2f0afb4f6e5c8), [`bd8d142`](https://github.com/stella/stella/commit/bd8d14230014c493bda889e1cc14e64ca302fdb1), [`52d036a`](https://github.com/stella/stella/commit/52d036a09d300a1ba37ead58343f24fa71af5a90), [`1a00bd9`](https://github.com/stella/stella/commit/1a00bd9f963a2ecb489b656e6c3a796d82a14654), [`1a00bd9`](https://github.com/stella/stella/commit/1a00bd9f963a2ecb489b656e6c3a796d82a14654), [`474b01e`](https://github.com/stella/stella/commit/474b01e8dd799867159130df20699b2590d204c3), [`e43b8d5`](https://github.com/stella/stella/commit/e43b8d5f4b20419b1158a9e954d037015c9b5d5b), [`573b39a`](https://github.com/stella/stella/commit/573b39adc551d873c7d1f1e003736bd165d7b50a), [`0d72184`](https://github.com/stella/stella/commit/0d7218489cd404e6399923203bbecc5bed27071d)]:
+  - @stll/ai-catalog@0.31.0
+  - @stll/ui@0.127.0
+
 ## 0.6.66
 
 ### Patch Changes

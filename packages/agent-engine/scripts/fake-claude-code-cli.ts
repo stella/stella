@@ -322,6 +322,37 @@ const stream = (event: object): FakeStep => ({
   },
 });
 
+/** A response's text blocks as written, up to where each stops; an empty one has no delta. */
+const streamedText = (
+  messageId: string,
+  ...blocks: readonly string[]
+): FakeStep[] => [
+  stream({ type: "message_start", message: { id: messageId } }),
+  ...blocks.flatMap((text, index) => [
+    stream({
+      type: "content_block_start",
+      index,
+      content_block: { type: "text", text: "" },
+    }),
+    ...(text === ""
+      ? []
+      : [
+          stream({
+            type: "content_block_delta",
+            index,
+            delta: { type: "text_delta", text },
+          }),
+        ]),
+  ]),
+];
+
+const strayAnswer = (requestId: string): FakeStep => ({
+  emit: {
+    type: "control_response",
+    response: { subtype: "success", request_id: requestId, response: {} },
+  },
+});
+
 const canUseTool = (
   toolUseId: string,
   toolName: string,
@@ -1468,6 +1499,48 @@ export const FAKE_SCENARIOS = {
     { sleep: 50 },
     result(),
   ],
+  /**
+   * A reply that streams in part, then starts over as a new response: the
+   * CLI never completes the first one.
+   */
+  reply_started_over: [
+    ...freshTurn(),
+    ...streamedText("msg-1", "Reading every lea"),
+    {
+      emit: {
+        type: "system",
+        subtype: "api_retry",
+        attempt: 1,
+        max_retries: 10,
+        retry_delay_ms: 500,
+        error_status: null,
+        error: "unknown",
+      },
+    },
+    ...streamedText("msg-2", "Only the"),
+    assistant("msg-2", [{ type: "text", text: "Only the garage." }]),
+    result(),
+  ],
+  /** A response of two text blocks, reported once both are written. */
+  two_text_blocks: [
+    ...freshTurn(),
+    ...streamedText("msg-1", "The first lease ends.", "The second"),
+    assistant("msg-1", [
+      { type: "text", text: "The first lease ends." },
+      { type: "text", text: "The second goes on." },
+    ]),
+    result(),
+  ],
+  /** The same, the first block empty. */
+  empty_text_block: [
+    ...freshTurn(),
+    ...streamedText("msg-1", "", "The second"),
+    assistant("msg-1", [
+      { type: "text", text: "" },
+      { type: "text", text: "The second goes on." },
+    ]),
+    result(),
+  ],
   /** A message written mid-turn joins the turn after the running tool. */
   steered: [
     ...freshTurn(),
@@ -1835,6 +1908,18 @@ export const FAKE_SCENARIOS = {
     result(),
   ],
   malformed: [...freshTurn(), { raw: "{this is not json" }, { sleep: 5000 }],
+  /** An answer repeated once more than the CLI repeats it. */
+  answer_repeated_twice: [
+    ...freshTurn(),
+    { control: { subtype: "future_request" } },
+    strayAnswer("cli-1"),
+    { sleep: 5000 },
+  ],
+  answer_to_nothing: [
+    ...freshTurn(),
+    strayAnswer("never-asked"),
+    { sleep: 5000 },
+  ],
   /** Alive but silent: `initialize` is never answered. */
   unresponsive: [{ sleep: 60_000 }],
   /** A first launch too slow to answer `initialize`; the next one is not. */
@@ -2691,6 +2776,10 @@ export const run = async (
         case "control_request":
           return "requests";
         case "control_response":
+          // As the CLI does: every answer it reads comes back as written.
+          if (hasClaudeFlag(process.argv, "--replay-user-messages")) {
+            write(message);
+          }
           return "responses";
         case "user": {
           if (

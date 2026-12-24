@@ -837,6 +837,7 @@
     "warmTitle": "Turēt mikrofonu gatavu"
   },
   "law": {
+    "courtSentencesReadFailed": "Tiesas kopsavilkumus neizdevās ielādēt",
     "headnote": "Kopsavilkums",
     "loadFailed": "Tiesu praksi neizdevās ielādēt.",
     "newest": "Jaunākie nolēmumi",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Diktēšana šajā ierīcē",
     "dictationEnabledHint": "Parāda mikrofona pogu ziņojuma laukā šajā ierīcē.",
     "dictationLearnedDelete": "Dzēst stella apgūto",
+    "dictationLearnedDeleteMessage": "Tiek dzēsti visi no jūsu labojumiem apgūtie labojumi, arī tie, kas vēl tiek apgūti. Šo darbību nevar atsaukt.",
     "dictationLearnedEmpty": "Vēl nekas nav apgūts.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Ja diktēta vārda vai nosaukuma rakstību divreiz izlabojat vienādi, stella turpmākajos diktējumos to rakstīs tā. Tiek sinhronizēts ar jūsu citām ierīcēm; to redzat tikai jūs.",
@@ -1258,7 +1260,6 @@
       "failed": "Pieslēgšanās netika pabeigta. Mēģiniet vēlreiz.",
       "unreachable": "Šajā adresē neatbildēja neviens stella serveris."
     },
-    "headline": "Skaidrība ikvienā lietā.",
     "options": "Pierakstīšanās iespējas",
     "serverDescription": "Lietotne pierakstās stella. Norādiet citu serveri tikai tad, ja jūsu organizācijai ir savs.",
     "serverLabel": "Servera adrese",
@@ -1388,6 +1389,8 @@
     "changeFailed": "Taimeri neizdevās mainīt. Mēģiniet vēlreiz.",
     "description": "Pie kā strādājat?",
     "discard": "Atmest",
+    "discardMessage": "Tas noņems taimeri un tā reģistrēto laiku, nesaglabājot laika ierakstu.",
+    "discardTitle": "Atmest šo taimeri?",
     "emptyDescription": "Sāciet taimeri ar + un beigās saglabājiet to kā laika ierakstu.",
     "emptyTitle": "Nav taimeru",
     "loadFailed": "Jūsu taimerus neizdevās ielādēt.",

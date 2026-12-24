@@ -118,6 +118,7 @@ export const TeamFilterPopover = ({
           {t("common.members")}
         </p>
         <Input
+          aria-label={t("common.searchMembers")}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t("common.searchMembers")}
           size="sm"

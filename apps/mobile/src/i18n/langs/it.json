@@ -837,6 +837,7 @@
     "warmTitle": "Mantieni il microfono pronto"
   },
   "law": {
+    "courtSentencesReadFailed": "Non è stato possibile caricare le massime della corte",
     "headnote": "Massima",
     "loadFailed": "Non è stato possibile caricare la giurisprudenza.",
     "newest": "Decisioni più recenti",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Dettatura su questo dispositivo",
     "dictationEnabledHint": "Mostra il pulsante del microfono nella casella dei messaggi su questo dispositivo.",
     "dictationLearnedDelete": "Elimina ciò che stella ha imparato",
+    "dictationLearnedDeleteMessage": "Tutte le correzioni apprese dalle tue modifiche vengono eliminate, comprese quelle ancora in apprendimento. L’operazione non può essere annullata.",
     "dictationLearnedEmpty": "Nessuna correzione appresa finora.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Quando correggi due volte nello stesso modo la grafia di una parola o di un nome dettato, stella lo scrive così nelle dettature successive. Sincronizzato con i tuoi altri dispositivi; solo tu puoi vederle.",
@@ -1258,7 +1260,6 @@
       "failed": "L’accesso non si è concluso. Riprova.",
       "unreachable": "Nessun server stella ha risposto a questo indirizzo."
     },
-    "headline": "Chiarezza per ogni caso.",
     "options": "Opzioni di accesso",
     "serverDescription": "L’app accede a stella. Indica un altro server solo se la tua organizzazione ne gestisce uno proprio.",
     "serverLabel": "Indirizzo del server",
@@ -1388,6 +1389,8 @@
     "changeFailed": "Non è stato possibile modificare il timer. Riprova.",
     "description": "A che cosa stai lavorando?",
     "discard": "Scarta",
+    "discardMessage": "Questo rimuove il timer e il tempo registrato senza salvare una registrazione del tempo.",
+    "discardTitle": "Eliminare questo timer?",
     "emptyDescription": "Avvia un timer con + e salvalo come registrazione del tempo quando hai finito.",
     "emptyTitle": "Nessun timer",
     "loadFailed": "Non è stato possibile caricare i tuoi timer.",

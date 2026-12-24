@@ -253,3 +253,19 @@ export const readBulkLedger = (claim: BulkPartClaim, bytes: Uint8Array) => {
   }
   return parseLedger({ claim, shardsSha256: pin.shardsSha256, bytes });
 };
+
+/**
+ * The decisions a part does not store because their payload could not be
+ * proven, by the planner or by a later read-back, for a person to read before
+ * the part loads. One line each, in the ledger's order: `[id, message,
+ * SHA-256 of the raw]` as JSON. A record refused at any other stage is not
+ * among them.
+ */
+export const bulkLeftOutDecisions = ({
+  rows,
+}: Pick<v.InferOutput<typeof BULK_LEFT_OUT_LEDGER>, "rows">): string[] =>
+  rows.flatMap(({ stage, sourceDocumentId, message, raw }) =>
+    stage === "payload"
+      ? [`${JSON.stringify([sourceDocumentId, message, raw.sha256])}\n`]
+      : [],
+  );

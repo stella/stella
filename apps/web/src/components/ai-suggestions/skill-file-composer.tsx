@@ -4,8 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
-import { MarkdownHybridEditor } from "@stll/markdown-editor";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  type SkillState,
+} from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
@@ -17,20 +19,20 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { ScrollArea } from "@stll/ui/scroll-area";
+import { AiActionIcon } from "@stll/ui/icons";
+import { Loader } from "@stll/ui/loader";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
+import { publishPageComposerHeight } from "@/components/ai-suggestions/composer-geometry";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
 import { DockedComposer } from "@/components/chat/docked-composer";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import {
-  adoptReviewedBody,
-  matchesSkillBuffers,
-} from "@/components/inspector/skill-history/skill-file-buffers";
+import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
-import { acknowledgeSkillFile } from "@/components/inspector/skill-history/use-skill-writes";
-import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
+import {
+  hasTextConflict,
+  useSkillText,
+} from "@/components/inspector/skill-history/use-skill-text";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
 import { api } from "@/lib/api";
@@ -41,103 +43,38 @@ import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
-import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
+import { createUuid } from "@/lib/uuid";
+
+import {
+  type ProposedFile,
+  proposedFiles,
+  SkillFileChanges,
+} from "./skill-file-changes";
 
 export type SkillFileContext = {
   skillId: string;
   path: string;
   content: string;
-  expectedUpdatedAt?: string | undefined;
+  /** The copy of the skill `content` comes from. */
+  state: SkillState;
+  /** A change the box offers to propose by itself, while nothing is typed. */
+  suggestion?:
+    | {
+        label: string;
+        pending: boolean;
+        pendingLabel: string;
+        run: () => void;
+      }
+    | undefined;
 };
 type Preview =
   WebApiRoutes["skills"][":skillId"]["resources"]["rewrite"]["post"]["response"][200];
-type Change = Preview["changes"][number];
-type Review = { preview: Preview; before: Map<string, string> };
-
-const describeChange = (change: Change, exists: boolean) => {
-  if (change.to === null) {
-    return "common.delete";
-  }
-  if (change.to !== change.path) {
-    return "common.rename";
-  }
-  return exists ? "common.edit" : "common.add";
-};
-
-const FileDiff = ({
-  change,
-  before,
-}: {
-  change: Change;
-  before: string | undefined;
-}) => {
-  const t = useTranslations();
-  const { path, to, content } = change;
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">
-        {t(describeChange(change, before !== undefined))} <bdi>{path}</bdi>
-        {to && to !== path && (
-          <>
-            {" "}
-            → <bdi>{to}</bdi>
-          </>
-        )}
-      </h3>
-      <ScrollArea className="max-h-80 min-h-24">
-        <MarkdownHybridEditor
-          label={path}
-          allowsImageSource={isSafeMarkdownPreviewImageSrc}
-          onOpenLink={openIsolatedWindow}
-          baseline={before ?? ""}
-          markdown={content ?? ""}
-          onMarkdownChange={() => undefined}
-          readOnly
-        />
-      </ScrollArea>
-    </section>
-  );
-};
-
-const refreshTabs = (
-  file: SkillFileContext,
-  preview: Preview,
-  updatedAt: string,
-) => {
-  const store = useInspectorTabsStore.getState();
-  for (const tab of store.tabs) {
-    if (tab.type !== "skill-resource" || tab.skillId !== file.skillId) {
-      continue;
-    }
-    const path = tab.target === "body" ? SKILL_FILE_NAME : tab.resourcePath;
-    const change = preview.changes.find((entry) => entry.path === path);
-    if (!change) {
-      if (tab.updatedAt === preview.updatedAt) {
-        store.updateSkillResourceTabContent(tab.id, tab.content, updatedAt);
-      }
-      continue;
-    }
-    if (change.to !== path || change.content === null) {
-      store.closeTab(tab.id);
-    } else {
-      store.updateSkillResourceTabContent(tab.id, change.content, updatedAt, {
-        skillId: file.skillId,
-      });
-    }
-  }
-  const body = preview.changes.find(
-    (change) => change.path === SKILL_FILE_NAME,
-  );
-  if (body?.content !== undefined && body.content !== null) {
-    adoptReviewedBody(file.skillId, body.content, updatedAt);
-  } else {
-    acknowledgeSkillFile({
-      skillId: file.skillId,
-      expectedUpdatedAt: preview.updatedAt,
-      updatedAt,
-    });
-  }
+type Review = {
+  files: ProposedFile[];
+  /** Tells this answer's texts from those of any other. */
+  id: string;
+  preview: Preview;
 };
 
 const runBusy = async (
@@ -152,20 +89,44 @@ const runBusy = async (
   }
 };
 
+const SuggestionButton = ({
+  suggestion: { label, pending, pendingLabel, run },
+}: {
+  suggestion: NonNullable<SkillFileContext["suggestion"]>;
+}) => (
+  <Button
+    disabled={pending}
+    disabledReason={pendingLabel}
+    onClick={run}
+    size="xs"
+    variant="ghost"
+  >
+    {pending ? (
+      <Loader size="sm" variant="decorative" />
+    ) : (
+      <AiActionIcon className="size-3.5" />
+    )}
+    {pending ? pendingLabel : label}
+  </Button>
+);
+
 export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const t = useTranslations();
   const label = t("knowledge.agentSkills.fileInstruction", { name: file.path });
   const { ensureAIAvailable } = useAIKeyGate();
   const user = useAuthenticatedUser();
-  const { skillId, path } = file;
+  const { skillId, path, state } = file;
   const detailOptions = skillDetailOptions(
     user.activeOrganizationId,
     user.id,
     skillId,
+    state,
   );
   const detail = useQuery(detailOptions);
   const data = detail.isSuccess ? detail.data : undefined;
   const client = useQueryClient();
+  const { owner } = useSkillText(skillId);
+  const readAgain = useReadSkillAgain(skillId);
   const editable = useSkillEditAccess(skillId) === "content";
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -190,20 +151,28 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
       if (!(await ensureAIAvailable())) {
         return;
       }
-      const before = new Map(
-        data.resources.map((entry) => [entry.path, entry.content]),
+      // The assistant reads the saved text, so what was typed goes first.
+      if (!(await owner.settle())) {
+        setConflict(hasTextConflict({ unsaved: owner.getSnapshot() }));
+        return;
+      }
+      const read = await Result.tryPromise(
+        async () => await client.query({ ...detailOptions, staleTime: 0 }),
       );
-      before.set(SKILL_FILE_NAME, data.body);
+      if (Result.isError(read)) {
+        report(read.error.cause);
+        return;
+      }
+      const skill = read.value;
+      const before = new Map(
+        skill.resources.map((entry) => [entry.path, entry.content]),
+      );
+      before.set(SKILL_FILE_NAME, skill.body);
       const original =
         path === SKILL_FILE_NAME
-          ? toEditorMarkdown(data.body)
+          ? toEditorMarkdown(skill.body)
           : before.get(path);
-      if (
-        (file.expectedUpdatedAt !== undefined &&
-          file.expectedUpdatedAt !== data.updatedAt) ||
-        original !== file.content ||
-        !matchesSkillBuffers(skillId, before, new Set([path]))
-      ) {
+      if (original !== file.content) {
         setConflict(true);
         return;
       }
@@ -215,7 +184,8 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
                 path,
                 prompt: prompt.trim(),
                 preview: {
-                  expectedUpdatedAt: data.updatedAt,
+                  expectedCopyVersion: skill.copyVersion,
+                  state,
                 },
               },
               options,
@@ -227,7 +197,11 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         report(result.error.cause);
         return;
       }
-      setReview({ before, preview: result.value });
+      setReview({
+        files: proposedFiles(result.value.changes, before),
+        id: createUuid(),
+        preview: result.value,
+      });
     });
   };
   const accept = async () => {
@@ -235,35 +209,37 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
       return;
     }
     const { preview } = review;
-    if (
-      !matchesSkillBuffers(
-        skillId,
-        review.before,
-        new Set(preview.changes.map((change) => change.path)),
-      )
-    ) {
-      setConflict(true);
-      return;
-    }
     await runBusy(setBusy, async () => {
-      const result = await Result.tryPromise(async () =>
-        invokeCapability("skills.resources.changes.create", async (options) =>
-          unwrapApiResponse(
-            await resources.changes.post(
-              {
-                expectedUpdatedAt: preview.updatedAt,
-                changes: preview.changes,
-              },
-              options,
-            ),
+      // The proposal starts from one copy; text typed here since makes another.
+      await owner.settle();
+      const result = await Result.tryPromise(
+        async () =>
+          await owner.write(
+            async (expectedCopyVersion) =>
+              await invokeCapability(
+                "skills.resources.changes.create",
+                async (options) =>
+                  unwrapApiResponse(
+                    await resources.changes.post(
+                      { changes: preview.changes, expectedCopyVersion },
+                      options,
+                    ),
+                  ),
+              ),
+            {
+              base: preview.copyVersion,
+              exact: true,
+              replaced: preview.changes.flatMap(({ path: from, to }) =>
+                to === null ? [from] : [from, to],
+              ),
+            },
           ),
-        ),
       );
       if (Result.isError(result)) {
         report(result.error.cause);
         return;
       }
-      refreshTabs(file, preview, result.value.updatedAt);
+      await readAgain();
       setReview(null);
       setPrompt("");
       await Promise.all(
@@ -302,11 +278,13 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         bar={
           <ComposerFrame
             empty={!prompt}
+            ref={publishPageComposerHeight}
             ring="focus"
             stature="compact"
             surface="document"
             text={
               <Textarea
+                appearance="composer"
                 aria-label={label}
                 placeholder={label}
                 value={prompt}
@@ -326,14 +304,20 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
               />
             }
             trailing={
-              <ChatComposerActionButton
-                canSend={canSend}
-                isGenerating={false}
-                onSend={send}
-                disabledReason={
-                  busy ? t("common.preparing") : t("chat.sendPromptEmpty")
-                }
-              />
+              <>
+                {file.suggestion !== undefined &&
+                  (!prompt || file.suggestion.pending) && (
+                    <SuggestionButton suggestion={file.suggestion} />
+                  )}
+                <ChatComposerActionButton
+                  canSend={canSend}
+                  isGenerating={false}
+                  onSend={send}
+                  disabledReason={
+                    busy ? t("common.preparing") : t("chat.sendPromptEmpty")
+                  }
+                />
+              </>
             }
           />
         }
@@ -347,7 +331,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
             }
           }}
         >
-          <DialogPopup className="sm:max-w-3xl" showCloseButton={!busy}>
+          <DialogPopup className="sm:max-w-5xl" showCloseButton={!busy}>
             <DialogHeader>
               <DialogTitle>
                 {t("knowledge.agentSkills.reviewFiles")}
@@ -355,13 +339,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
               <p className="text-muted-foreground text-sm">{prompt}</p>
             </DialogHeader>
             <DialogPanel className="flex flex-col gap-4">
-              {review.preview.changes.map((change) => (
-                <FileDiff
-                  key={change.path}
-                  change={change}
-                  before={review.before.get(change.path)}
-                />
-              ))}
+              <SkillFileChanges files={review.files} reviewId={review.id} />
               {warning}
               {!editable && (
                 <p className="text-muted-foreground text-sm">

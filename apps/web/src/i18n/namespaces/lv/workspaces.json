@@ -3,6 +3,7 @@
     "addressNotConfigured": "Pirms adreses izveides konfigurējiet ienākošo korespondenci.",
     "addressTitle": "Lietas e-pasta adrese",
     "assertedOriginal": "Sākotnējās galvenes (pēc pārsūtītāja norādītā)",
+    "attachmentCountMismatch": "Pielikumi sākotnējā ziņojumā: {expected, number}. Šeit saglabāti: {linked, number}. Pārbaudiet sākotnējo ziņojumu.",
     "authResults": {
       "fail": "Neizdevās",
       "pass": "Izdevās",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Sākotnējais paraksts pārbaudīts (<identifier>d={domain}</identifier>)",
     "receivedAt": "Saņemts",
     "revokeAddress": "Atsaukt adresi",
+    "revokeConsequence": "Uz šo adresi nosūtītie e-pasti vairs nenonāks lietā. Šo darbību nevar atsaukt.",
+    "revokeTitle": "Vai atsaukt {address}?",
     "rotateAddress": "Mainīt adresi",
+    "rotateConsequence": "Lieta saņem jaunu adresi. Uz veco adresi nosūtītie e-pasti vairs nenonāks lietā. Šo darbību nevar atsaukt.",
+    "rotateTitle": "Vai mainīt {address}?",
     "sentAt": "Nosūtīts",
     "sharedMailboxFiler": "Koplietota pastkaste {address}, apstiprināja {approver}",
     "statedInFile": "Galvenes (pēc faila norādītā)",
@@ -142,6 +147,10 @@
     "bcc": "Diskrētā kopija",
     "bodyTitle": "E-pasta pamatteksts",
     "cc": "Kopija",
+    "filingInvalid": "E-pasta ziņojums netika pievienots sarakstei, jo to nevarēja nolasīt.",
+    "filingLimit": "E-pasta ziņojums pārsniedz sarakstei atļauto lielumu vai adresātu skaitu.",
+    "filingNoSender": "E-pasta ziņojums netika pievienots sarakstei, jo nav norādīts sūtītājs.",
+    "filingUnauthorized": "E-pasta ziņojums netika pievienots sarakstei, jo neizdevās apstiprināt augšupielādētāja tiesības.",
     "from": "Sūtītājs",
     "hideQuotedHistory": "Paslēpt iepriekšējos ziņojumus",
     "hideSignature": "Paslēpt parakstu",
@@ -1213,6 +1222,8 @@
       "recentClients": "Nesenie klienti",
       "removeClient": "Noņemt klientu",
       "removeParty": "Noņemt pusi",
+      "removePartyConsequence": "Kontakts paliek jūsu kontaktos.",
+      "removePartyTitle": "Noņemt {name} no lietas pusēm?",
       "searchContacts": "Meklēt kontaktus…"
     },
     "pdf": {
@@ -1336,7 +1347,6 @@
       "placeSignatureFirst": "Vispirms novietojiet parakstu lapā.",
       "previousPage": "Iepriekšējā lappuse",
       "selection": {
-        "explainPassagePrompt": "Izskaidro šo {citation} fragmentu:\n\n„{quote}”",
         "pageLocator": "{page}. lpp.",
         "pageRangeLocator": "{start}.–{end}. lpp."
       },
@@ -1505,6 +1515,7 @@
       "exportDocxPlain": "Eksportēt DOCX (vienkārša tabula)",
       "exportDocxTemplate": "Eksportēt DOCX no veidnes…",
       "exportFailed": "Eksportēšana neizdevās",
+      "exportRowsChanged": "Eksportēšanas laikā rindas mainījās. Atsvaidziniet skatu un mēģiniet vēlreiz.",
       "exportTable": "Eksportēt tabulu",
       "exportXlsx": "Eksportēt XLSX",
       "filter": "Filtrēt",

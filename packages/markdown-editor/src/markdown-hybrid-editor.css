@@ -73,6 +73,14 @@
   padding-block: 0.75rem;
 }
 
+/* A host that sets both insets under this class keeps the text in line with
+   what stands around it. Everywhere else the engine's own rules apply, which
+   also make room for its insert actions. */
+.markdown-host-inset .md-editor.md-theme-stella > .md-editor-content {
+  padding-block-start: var(--markdown-inset-block-start);
+  padding-inline: var(--markdown-inset-inline);
+}
+
 .dark .md-editor.md-theme-stella {
   --vscode-editor-findMatchBackground: color-mix(
     in oklab,
@@ -84,6 +92,16 @@
     var(--warning) 20%,
     transparent
   );
+}
+
+/* The engine draws a list with the browser's own markers, which the app's
+   reset takes away. */
+.md-theme-stella ul {
+  list-style-type: disc;
+}
+
+.md-theme-stella ol {
+  list-style-type: decimal;
 }
 
 /*

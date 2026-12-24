@@ -27,11 +27,8 @@ import {
   staticPropertyName,
   walk,
 } from "../packages/scripts/src/syntax-tree";
-import {
-  registeredWorkflow,
-  workflowTest,
-  writeCapabilities,
-} from "./workflow-evidence";
+import { writeCapabilities } from "./capability-document";
+import { registeredWorkflow, workflowTest } from "./workflow-evidence";
 
 const root = nodePath.resolve(import.meta.dir, "..");
 const read = (file: string) =>
@@ -224,7 +221,7 @@ export const workflowInventory = (details: boolean) => {
       REQUIRED_EVIDENCE[tag].join(" → "),
     ].join(" | ");
   });
-  section("Browser outcomes · apps/web/e2e/core/workflows.ts", core);
+  section("Browser outcomes · apps/web/e2e/core/areas", core);
   lines.push(
     `${String(
       specs.length,

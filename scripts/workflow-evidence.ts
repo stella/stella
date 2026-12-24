@@ -3,10 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import apiPackage from "../apps/api/package.json" with { type: "json" };
-import {
-  deriveCapabilityId,
-  isWellFormedCapabilityId,
-} from "../apps/api/scripts/lib/capability-catalog";
+import { deriveCapabilityId } from "../apps/api/scripts/lib/capability-catalog";
 import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
 import {
   missingMutationOutcomes,
@@ -27,7 +24,9 @@ import {
 } from "../packages/scripts/src/syntax-tree";
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
 import { buildImportGraph } from "./api-test-impact";
+import { catalogWrites } from "./capability-document";
 import { guardEnforcesFile } from "./guard-rollouts";
+import { journeyCoverageFailures } from "./journey-coverage";
 import { relocateLedgerEntries } from "./ledger-membership";
 
 const catalog = "docs/capability-coverage.md";
@@ -37,51 +36,6 @@ const handlerPrefix = "@/api/handlers/";
 
 export const workflowTest = (id: string, postgres = false) =>
   `${folder}/${id}${postgres ? ".postgres" : ""}.test.ts`;
-
-// The checked-in projection is generated and independently checked against
-// the mounted handlers. Reject format drift instead of silently losing rows.
-const catalogWrites = (markdown: string) => {
-  const ids = new Set<string>();
-  const writes = new Map<string, "write" | "write, destructive">();
-  for (const row of markdown.split("\n")) {
-    if (row === "## Waived internal handlers") {
-      break;
-    }
-    if (
-      !row.startsWith("|") ||
-      row.startsWith("| ---") ||
-      row.startsWith("| Capability |")
-    ) {
-      continue;
-    }
-    const [, name, access] = row.split("|").map((cell) => cell.trim());
-    const id = /^`([^`]+)`$/u.exec(name ?? "")?.at(1);
-    if (!id || !isWellFormedCapabilityId(id) || ids.has(id)) {
-      panic(`Unexpected capability row: ${row}`);
-    }
-    ids.add(id);
-    switch (access) {
-      case undefined:
-        return panic("Missing capability access");
-      case "read":
-        break;
-      case "write":
-      case "write, destructive":
-        writes.set(id, access);
-        break;
-      default:
-        panic(`Unknown capability access: ${access}`);
-    }
-  }
-  if (!writes.size) {
-    panic("No write capabilities found");
-  }
-  return writes;
-};
-
-export const writeCapabilities = (markdown: string) => [
-  ...catalogWrites(markdown).keys(),
-];
 
 const handlerRoot = "apps/api/src/handlers";
 const libraryRoot = "apps/api/src/lib";
@@ -487,25 +441,21 @@ export const missingEvidence = ({
 // Compare with the previous contract even when a change removes both
 // a scenario and its required evidence. Renaming a title keeps the stable tag.
 export const missingBrowserOutcomes = (
-  baseSource: string,
+  baseSources: readonly string[],
   current: readonly string[],
 ) => {
   const prior = new Set<string>();
-  walk(parseSource("workflows.ts", baseSource).program, (node, ancestors) => {
-    if (
-      node.type !== "Literal" ||
-      typeof node.value !== "string" ||
-      !ancestors.some(
-        (parent) =>
-          parent.type === "VariableDeclarator" &&
-          parent.id.type === "Identifier" &&
-          parent.id.name === "CORE_WORKFLOW",
-      )
-    ) {
-      return;
-    }
-    prior.add(node.value);
-  });
+  for (const baseSource of baseSources) {
+    walk(parseSource("workflows.ts", baseSource).program, (node) => {
+      if (
+        node.type === "Literal" &&
+        typeof node.value === "string" &&
+        /^@core-./u.test(node.value)
+      ) {
+        prior.add(node.value);
+      }
+    });
+  }
   if (!prior.size) {
     panic("No core browser outcomes in the base revision");
   }
@@ -521,13 +471,14 @@ if (import.meta.main) {
     process.env["RATCHET_BASE_REF"];
   const base = treeBaseRevision({ repoRoot: process.cwd(), baseRef });
   const browser = "apps/web/e2e/core/workflows.ts";
+  const browserAreas = "apps/web/e2e/core/areas";
   const repository = process.cwd();
   // Discover the base matrices independently of the current runner. Removing
   // a matrix and its registration together must not lower the floor.
   const registrations = listCommitBlobs({
     repository,
     revision: base,
-    paths: [folder, "apps/api/scripts"],
+    paths: [folder, "apps/api/scripts", browserAreas],
   });
   if (registrations.type === "failed") {
     panic(registrations.detail);
@@ -537,10 +488,13 @@ if (import.meta.main) {
     .filter((file) =>
       /^apps\/api\/scripts\/[^/]+-mutation-matrix\.json$/u.test(file),
     );
+  const areas = registrations.blobs
+    .map(({ file }) => file)
+    .filter((file) => file.startsWith(`${browserAreas}/`));
   const prior = readRevisionFiles({
     repository,
     revision: base,
-    files: [catalog, browser, ...matrices],
+    files: [catalog, browser, ...areas, ...matrices],
     missingObjects: "fetch",
   });
   if (prior.type === "failed") {
@@ -580,7 +534,10 @@ if (import.meta.main) {
       guardEnforcesFile({ guard: "workflow-evidence", file, changedLines }),
   });
   for (const item of [
-    ...missingBrowserOutcomes(readBase(browser), Object.values(CORE_WORKFLOW)),
+    ...missingBrowserOutcomes(
+      [browser, ...areas].map(readBase),
+      Object.values(CORE_WORKFLOW),
+    ),
     ...missingMutationOutcomes(
       matrices.flatMap((file) => parseMutationMatrix(file, readBase(file))),
       readMutationMatrix(),
@@ -600,6 +557,9 @@ if (import.meta.main) {
       },
     ),
   ]) {
+    failures.push(item);
+  }
+  for (const item of journeyCoverageFailures(repository, base)) {
     failures.push(item);
   }
   if (failures.length) {

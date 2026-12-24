@@ -1,0 +1,5 @@
+{
+  "metric": "require-query-limit-suppressions",
+  "delta": 1,
+  "reason": "Matching a decision to its stored row compares every earlier row of one docket of one source: three narrow columns, read from one index range. No write path caps a docket, so no bounded read states its size, and a limit could leave out the match and store the decision twice."
+}

@@ -8,6 +8,8 @@ import { panic } from "better-result";
 
 import type { APIError } from "@/lib/errors/api";
 
+import type { UnsavedPart } from "./editor-snapshot";
+
 /** Only the final locked snapshot may ask to discard the local copy. */
 type RecoverLocalDraft = { type: "recover"; recover: () => Promise<boolean> };
 
@@ -44,21 +46,26 @@ export type CheckpointLeaveAction =
 
 /**
  * `close` leaves without a word, and only when no session means nothing was
- * lost: the user typed nothing here. A session can also vanish because a
- * concurrent checkpoint was taken over while this one serialized; the user's
- * edits then live only on screen, so the document `stay`s behind the released
- * banner, which already explains itself. Only a checkpoint with a cause is
- * reported.
+ * lost: the user typed nothing here, and nothing is unsaved. A session can
+ * also vanish because a concurrent checkpoint was taken over while this one
+ * serialized; the user's edits then live only on screen, so the document
+ * `stay`s behind the released banner, which already explains itself. Only a
+ * checkpoint with a cause is reported.
  */
 export const checkpointLeaveAction = (
-  outcome: CheckpointOutcome,
+  {
+    checkpoint: outcome,
+    unsaved,
+  }: { checkpoint: CheckpointOutcome; unsaved: UnsavedPart },
   { userEdited }: { userEdited: boolean },
 ): CheckpointLeaveAction => {
   switch (outcome.type) {
     case "saved":
       return { type: "finalize" };
     case "noSession":
-      return userEdited ? { type: "stay" } : { type: "close" };
+      return userEdited || unsaved !== "nothing"
+        ? { type: "stay" }
+        : { type: "close" };
     case "recover":
       return outcome;
     case "refused":

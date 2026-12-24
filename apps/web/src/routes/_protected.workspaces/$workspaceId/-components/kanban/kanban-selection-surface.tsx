@@ -6,6 +6,7 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
+import { isPageEscape } from "@/components/page-escape";
 import type { KanbanSelection } from "@/components/workspaces/kanban/kanban-selection";
 import {
   getMarqueeRect,
@@ -88,7 +89,15 @@ export const KanbanSelectionSurface = ({
   const gestureRef = useRef<AbortController | null>(null);
   const [overlay, setOverlay] = useState<ViewportRect | null>(null);
 
-  useHotkey("Escape", selection.clear, { ignoreInputs: true });
+  useHotkey(
+    "Escape",
+    (event) => {
+      if (isPageEscape(event)) {
+        selection.clear();
+      }
+    },
+    { ignoreInputs: true },
+  );
 
   useMountEffect(() => () => gestureRef.current?.abort());
 

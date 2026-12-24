@@ -197,6 +197,12 @@
       "externalMcpDescription": "Es werden nur die für diesen Tool-Aufruf erforderlichen Informationen gesendet.",
       "externalMcpQuestion": "Darf stella diese Anfrage an {provider} senden?",
       "externalMcpToolQuestion": "Darf stella das Tool „{tool}“ in {provider} ausführen?",
+      "memory": {
+        "noMatter": "Wird nicht gespeichert: Dieser Chat gehört zu keiner Akte",
+        "onlyYou": "Meine Notizen, nur für Sie sichtbar",
+        "replaces": "Ersetzt",
+        "savedIn": "Gespeichert unter"
+      },
       "searchAllPastChatsDescription": "Es werden auch Ihre Chats zu anderen Akten durchsucht.",
       "searchAllPastChatsQuestion": "Alle Ihre Chats durchsuchen?",
       "uploadedDocumentPlaceholder": "(hochgeladenes Dokument)"
@@ -212,6 +218,10 @@
       "placeholder": "Ihre Antwort",
       "replyPlaceholder": "Antworten Sie oder wählen Sie oben eine Option",
       "rerun": "Ab hier neu ausführen",
+      "rerunRefused": "Ihre neue Antwort wurde nicht angenommen. Der Chat zeigt jetzt den gespeicherten Stand. Versuchen Sie es erneut.",
+      "rerunRefusedHistoryChanged": "Der Chat hat sich geändert, während Ihre neue Antwort gesendet wurde. Er zeigt jetzt den gespeicherten Stand. Senden Sie die Antwort erneut.",
+      "rerunRefusedTargetMissing": "Diese Frage ist nicht mehr im Chat und kann daher nicht erneut beantwortet werden.",
+      "rerunRefusedTurnRunning": "Ihre neue Antwort kann nicht gesendet werden, solange eine Antwort läuft. Versuchen Sie es danach erneut.",
       "submit": "Antworten absenden",
       "waitsForOthers": "Wartet auf Ihre weiteren Antworten"
     },
@@ -622,7 +632,7 @@
     },
     "makeSkill": {
       "command": "Skill aus dieser Konversation erstellen",
-      "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und schalten Sie ihn dann ein.",
+      "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und veröffentlichen Sie ihn dann.",
       "drafting": "Skill-Entwurf aus dieser Konversation wird erstellt…",
       "emptyThread": "Zuerst eine Nachricht senden, dann kann aus der Konversation ein Skill erstellt werden.",
       "failed": "Aus dieser Konversation konnte kein Skill erstellt werden",
@@ -1323,6 +1333,10 @@
     "commentFromEarlierRevision": "Zu einer früheren Fassung verfasst",
     "comments": "Kommentare",
     "commentsEmpty": "Text markieren, um ihn zu kommentieren.",
+    "deleteProposal": "Vorschlag löschen",
+    "deleteProposalConsequence": "Die zugehörigen Kommentare werden mitgelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+    "deleteProposalTitle": "Diesen Vorschlag löschen?",
+    "exitFullScreen": "Vollbild beenden",
     "namesFound": "Gefundene Namen: {names}",
     "noNames": "Namensprüfung abgeschlossen. Keine Namen gefunden.",
     "noRevisions": "Noch keine Fassungen",

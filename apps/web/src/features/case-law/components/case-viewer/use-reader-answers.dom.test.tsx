@@ -190,6 +190,13 @@ const fakeServer = (
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const request = new Request(input, init);
       const path = new URL(request.url).pathname;
+      // The reader works without the organization's settings.
+      if (path.endsWith("/organization-settings")) {
+        return Response.json(
+          { code: "UNAVAILABLE", message: "Settings unavailable" },
+          { status: 503 },
+        );
+      }
       if (request.method === "GET") {
         return Response.json({ items: rows, nextCursor: null, limit: 50 });
       }
@@ -736,7 +743,7 @@ test.each(["create", "follow-up", "regenerate"])(
             onOpen={() => undefined}
             onFollowUp={() => undefined}
             onRegenerate={() => undefined}
-            onDelete={() => undefined}
+            onDelete={async () => "done"}
             onVisibility={() => undefined}
             onCitation={() => undefined}
             citationTarget={() => ({ type: "unresolved" })}
@@ -795,7 +802,9 @@ test.each(["follow-up", "regenerate", "share", "delete"])(
           await hook.result.current.setVisibility("answer-1", "shared");
           break;
         case "delete":
-          await hook.result.current.remove("answer-1");
+          expect(await hook.result.current.remove("answer-1")).toMatchObject({
+            type: "failed",
+          });
           break;
       }
       await client.invalidateQueries({ queryKey: ["reader-answers"] });
@@ -805,7 +814,8 @@ test.each(["follow-up", "regenerate", "share", "delete"])(
     );
     expect(
       readerAnswerFailureKind(hook.result.current.errors.get("answer-1")),
-    ).toBe("model");
+      // The dialog that asked says why a delete failed.
+    ).toBe(action === "delete" ? undefined : "model");
   },
 );
 
@@ -856,7 +866,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
   const { AnnotationToolbar } =
     await import("@/components/legal-reader/annotations/annotation-toolbar");
   const { ReaderAnswerCard } = await import("./reader-answer-card");
-  const { useExplainLanguageMenu } =
+  const { useExplainLanguageOptions } =
     await import("./reader-answer-language-picker");
   const { ActionCapabilitiesProvider } =
     await import("@/lib/organization/feature-access/capability-actions");
@@ -869,7 +879,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
       decisionId: "decision-1",
       generationMode: "enabled",
     });
-    const explainMenu = useExplainLanguageMenu({
+    const explainOptions = useExplainLanguageOptions({
       disabled: false,
       documentLanguage: "cs",
       onChange: () => undefined,
@@ -891,7 +901,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             update: async () => Result.ok(undefined),
           }}
           mode="authenticated"
-          explainMenu={explainMenu}
+          explainOptions={explainOptions}
           onClearActive={() => undefined}
           onActivateAnnotation={() => undefined}
           scrollContainerRef={root}
@@ -938,9 +948,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             onRegenerate={() => {
               void answers.regenerate(answer.id);
             }}
-            onDelete={() => {
-              void answers.remove(answer.id);
-            }}
+            onDelete={async () => await answers.remove(answer.id)}
             onVisibility={(visibility) => {
               void answers.setVisibility(answer.id, visibility);
             }}
@@ -1020,7 +1028,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
     // chevron, never shown on the bar.
     expect(view.queryByText("Čeština")).toBeNull();
     fireEvent.click(
-      view.getByRole("button", { name: messages.readerAnswers.answerLanguage }),
+      view.getByRole("button", { name: messages.common.showOptions }),
     );
     const english = await view.findByRole("menuitemradio", {
       name: "English",

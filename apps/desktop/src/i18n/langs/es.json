@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Aplicaciones que registran solo el nombre",
     "batchCreated": "{count, plural, one {# borrador creado} other {# borradores creados}}",
     "batchFailed": "No se pudieron crear los borradores. Inténtelo de nuevo.",
+    "batchMissingRate": "No hay una tarifa vigente para este asunto, esta persona y esta fecha. Añada una tarifa o registre el tiempo como no facturable.",
+    "batchMissingRateAskAdministrator": "No hay ninguna tarifa establecida para este asunto, esta persona y esta fecha. Pida a un administrador que establezca una o registre el tiempo como no facturable.",
     "billingDraftsForgetPreference": "Olvidar la preferencia",
     "billingDraftsGranted": "Redacta las descripciones de tus registros de tiempo.",
     "billingDraftsManaged": "Tu organización ha desactivado los borradores de stella IA en este ordenador.",
@@ -122,10 +124,11 @@
       "billed": "Facturable {duration}",
       "entered": "{duration} anotado",
       "label": "El día frente a la hoja de horas",
+      "left": "por anotar",
       "missing": "{duration} sin registrar",
+      "nothingLeft": "Nada por anotar",
       "recorded": "{duration} registrado",
-      "unassigned": "{duration} sin anotar",
-      "unassignedWithSkipped": "{duration} sin anotar ({skipped} omitido)",
+      "skipped": "Omitido: {duration}",
       "unknown": "desconocido"
     },
     "dayNavigation": "Día",
@@ -157,7 +160,6 @@
       },
       "aiDraftProvider": "al proveedor de IA que usa tu despacho, o al de stella IA",
       "control": "No se registra nada hasta que pulses Empezar a registrar. Puedes pausar, excluir aplicaciones o eliminar cualquier día cuando quieras.",
-      "detailsStay": "Los títulos de las ventanas, los nombres de los documentos y los dominios se quedan en este equipo, salvo que figuren en un registro de tiempo que crees o que solicites un borrador de stella IA",
       "never": {
         "audio": "Sonido del micrófono",
         "keystrokes": "Pulsaciones de teclas o texto escrito",
@@ -170,7 +172,8 @@
         "app": "Qué aplicación está en primer plano, cada pocos segundos",
         "browserTitles": "Títulos de pestañas y dominios, solo en los navegadores que permitas",
         "calls": "Tiempo en llamadas, salvo que lo desactives",
-        "details": "Títulos de ventanas y, en Mac, la ruta completa de cada documento abierto, carpetas incluidas, solo si los eliges"
+        "detailsMac": "Títulos de ventanas y la ruta completa de cada documento abierto, carpetas incluidas, solo si los eliges",
+        "detailsPc": "Títulos de ventanas, solo si los eliges"
       },
       "recordedTitle": "Qué se registra",
       "sent": {
@@ -245,6 +248,8 @@
     "matterLearningSaveFailed": "No se pudieron guardar sus reglas de asuntos.",
     "matterNamesFailed": "No se pudieron cargar los nombres de los asuntos.",
     "matterRuleDelete": "Eliminar regla",
+    "matterRuleDeleteConsequence": "{rule}. Esta regla dejará de clasificar la actividad nueva. Esta acción no se puede deshacer.",
+    "matterRuleDeleteTitle": "¿Eliminar esta regla?",
     "matterRuleFiles": "Asigna al asunto {matter}",
     "matterRuleInvalidSite": "Introduce un dominio de hasta 253 caracteres.",
     "matterRulePreviewConflict": "Conflictos entre textos de igual longitud",
@@ -330,7 +335,6 @@
       "emptyPastDay": "No se registró actividad este día.",
       "entryBilled": "{worked} · se factura {billed}",
       "entryNotBilled": "{worked} · no se factura",
-      "job": "Convierte tu trabajo registrado en registros de tiempo.",
       "makeEntry": "Crear registro de tiempo",
       "mattersUnavailable": "Asuntos no disponibles",
       "noMatches": "Ningún trabajo coincide con tu búsqueda.",
@@ -390,7 +394,8 @@
     "sliversNote": "También en este intervalo: {apps}, sin asunto",
     "stopReason": {
       "blockedByPolicy": "Desactivada por tu organización",
-      "keychainNotAnswering": "El llavero no responde",
+      "keychainNotAnsweringMac": "El llavero no responde",
+      "keychainNotAnsweringPc": "El almacén de contraseñas no responde",
       "notAvailable": "No disponible para esta cuenta",
       "notConfirmed": "Aún no se ha podido contactar con stella",
       "reconnectNeeded": "Hay que volver a conectar",
@@ -576,8 +581,8 @@
     "imageTextCopy": "Copiar texto",
     "imageTextFailed": "No se ha podido copiar el texto. Inténtelo de nuevo.",
     "imageTextNotFound": "No se ha encontrado texto en esta imagen.",
-    "imageTextOpenSettings": "Abrir la configuración de Windows",
-    "imageTextPackMissing": "A Windows le falta el reconocimiento de texto para este idioma: {language}.",
+    "imageTextOpenSettingsWindows": "Abrir la configuración de Windows",
+    "imageTextPackMissingWindows": "A Windows le falta el reconocimiento de texto para este idioma: {language}.",
     "imageTextReading": "Leyendo la imagen…",
     "imageTextReadingSlow": "Todavía leyendo. La primera vez puede tardar hasta un minuto.",
     "italic": "Cursiva",
@@ -649,7 +654,8 @@
     "registryErrorCopy": "No se pudo copiar el resultado. Inténtalo de nuevo.",
     "registryErrorDisconnect": "No se pudo desconectar tu cuenta. Inténtalo de nuevo.",
     "registryErrorFormat": "No se pudo cambiar el formato del resultado. Inténtalo de nuevo.",
-    "registryErrorKeychain": "stella desktop no pudo eliminar la cuenta desconectada del llavero. Inténtalo de nuevo.",
+    "registryErrorKeychainMac": "stella desktop no pudo eliminar la cuenta desconectada del llavero. Inténtalo de nuevo.",
+    "registryErrorKeychainPc": "stella desktop no pudo eliminar la cuenta desconectada del almacén de contraseñas de este ordenador. Inténtalo de nuevo.",
     "registryErrorRole": "Tu rol no incluye la búsqueda en el registro. Pide acceso a un administrador de tu organización.",
     "registryErrorSearch": "La búsqueda en el registro no funcionó. Comprueba tu conexión a internet e inténtalo de nuevo.",
     "registryErrorSetDefaultFormat": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo.",
@@ -710,7 +716,7 @@
     "welcomeCaptureDescription": "El texto y las imágenes que copies en cualquier aplicación aparecerán aquí automáticamente.",
     "welcomeCaptureDescriptionTextOnly": "El texto que copies en cualquier aplicación aparecerá aquí automáticamente.",
     "welcomeCaptureTitle": "Copia como siempre.",
-    "welcomeDescription": "Stella mantiene a mano el contenido copiado sin interrumpir tu trabajo.",
+    "welcomeDescription": "stella mantiene a mano el contenido copiado sin interrumpir tu trabajo.",
     "welcomeHelp": "Cómo funciona el portapapeles",
     "welcomeLocalDescription": "El historial del portapapeles permanece en este ordenador.",
     "welcomeLocalTitle": "Guardado en este dispositivo.",
@@ -763,10 +769,10 @@
     "organizationName": "Organización",
     "pdfSignAppearance": "Firma",
     "pdfSignCertificate": "Certificado de firma",
-    "pdfSignDocument": "Documento",
+    "pdfSignDetails": "Detalles",
     "pdfSignDownloadDriver": "Descargar controlador",
     "pdfSignDriverMissing": "Una tarjeta en un lector necesita el controlador de {vendor}, que no está instalado. Instálalo para firmar con esa tarjeta.",
-    "pdfSignDriverNeedsUpdate": "El controlador de {vendor} instalado no funciona con el procesador de este Mac. Instala su versión actual para firmar con esa tarjeta.",
+    "pdfSignDriverNeedsUpdate": "El controlador de {vendor} instalado no funciona con el procesador de este ordenador. Instala su versión actual para firmar con esa tarjeta.",
     "pdfSignErrorCode": "Código de error: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Tu llavero necesita que permitas el acceso a este certificado. Inténtalo de nuevo y permite el acceso cuando se te pida.",
@@ -813,7 +819,6 @@
     "pdfSignExpires": "Válido hasta",
     "pdfSignInvisible": "Invisible",
     "pdfSignIssuer": "Emitido por",
-    "pdfSignMatter": "Asunto",
     "pdfSignNoIdentities": "No hay ningún certificado de firma disponible en tu llavero. Conecta tu tarjeta inteligente o token, o añade tu certificado al llavero.",
     "pdfSignNoIdentitiesCertificateStore": "No hay ningún certificado de firma disponible en tu almacén de certificados. Conecta tu tarjeta inteligente o token, o añade tu certificado al almacén.",
     "pdfSignOnToken": "Guardado en: {tokenLabel}",
@@ -861,7 +866,8 @@
     "cleanup": {
       "description": "Corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo.",
       "descriptionCloud": "stella IA también corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo.",
-      "title": "Corregir con IA"
+      "title": "Corregir con IA",
+      "toldAppKind": "Se le indica el tipo de aplicación, como correo, chat o documento, no su nombre."
     },
     "cleanupInstructions": {
       "description": "Cómo quieres que se escriba tu texto, por ejemplo una variante ortográfica o palabras que evitar. La corrección las sigue donde sus reglas lo permiten y nunca cambia lo que dijiste.",
@@ -977,7 +983,7 @@
     "descriptionCloud": "Mantenga pulsado {shortcut} y hable. El texto aparece en la aplicación que está usando. stella IA transcribe la voz y stella no la guarda.",
     "destination": {
       "chooseModel": "Elige un modelo",
-      "cloud": "stella AI",
+      "cloud": "stella IA",
       "cloudDescription": "El audio sale de este ordenador: se envía a stella y, a través del proveedor de IA de stella, al proveedor del modelo seleccionado para transcribirlo. stella no lo guarda.",
       "local": "Este ordenador",
       "localDescription": "La voz se transcribe en este ordenador y no se guarda.",
@@ -1002,7 +1008,8 @@
       "cloudTranscription": "stella IA no pudo transcribir este dictado y el modelo de voz no está en este ordenador. Vuelve a intentarlo o, en «Transcribir con», elige «Este ordenador» y descarga el modelo.",
       "focusChanged": "Cambió a otra aplicación antes de que el texto estuviera listo, así que no se escribió nada. Inténtelo de nuevo.",
       "focusUnconfirmed": "stella no pudo confirmar qué aplicación tiene el foco, así que no se escribió nada. Inténtalo de nuevo.",
-      "microphone": "stella no oye tu micrófono. Comprueba el acceso al micrófono en Ajustes del Sistema.",
+      "microphoneMac": "stella no oye tu micrófono. Comprueba el acceso al micrófono en Ajustes del Sistema.",
+      "microphonePc": "stella no oye tu micrófono. Comprueba el acceso al micrófono en la Configuración de Windows.",
       "modelMissing": "Descarga primero el modelo de voz.",
       "nothingHeard": "stella no oyó ninguna voz. Comprueba el dispositivo de entrada en los ajustes de Sonido.",
       "passwordField": "Hay un campo de contraseña seleccionado, así que el dictado no se guardó ni se escribió.",
@@ -1011,7 +1018,7 @@
     },
     "failureKeptInHistory": "El texto está en el historial del portapapeles.",
     "fix": {
-      "description": "Selecciona en cualquier app las palabras que un dictado escribió mal y pulsa {shortcut} para escribir cómo se escriben. stella lee la selección solo cuando pulsas el atajo.",
+      "description": "Seleccione las palabras erróneas en cualquier app y pulse {shortcut} para corregirlas.",
       "taken": "Otra app está usando {shortcut}. El menú Dictar del icono de stella ofrece lo mismo.",
       "title": "Atajo para corregir un dictado"
     },
@@ -1041,10 +1048,10 @@
       "transcription": "Transcripción"
     },
     "holdKey": {
-      "description": "Mantenla pulsada sola para dictar. Una pulsación breve o un atajo que la use no hace nada.",
+      "description": "Los demás atajos que usan esta tecla siguen funcionando.",
       "openKeyboardSettings": "Abrir ajustes de Teclado",
       "right": "{key} derecha",
-      "systemResponds": "macOS también responde a {shortcut}, por ejemplo abriendo el selector de emojis. En los ajustes de Teclado, elige «No hacer nada» para esta tecla.",
+      "systemRespondsMac": "macOS también usa {shortcut}, por ejemplo para los emojis. Elija «No hacer nada» en los ajustes de Teclado.",
       "title": "Tecla para mantener",
       "unavailable": "stella no puede detectar {shortcut} en este ordenador. Elige otra tecla.",
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
@@ -1060,8 +1067,8 @@
         "hold": "Desactivado",
         "holdOrLock": "Pulsar dos veces"
       },
-      "description": "Pulse {shortcut} dos veces seguidas para dictar sin mantenerla pulsada. Pulse {shortcut} otra vez para terminar, o Esc para cancelar.",
-      "descriptionSpace": "Pulse {shortcut} dos veces seguidas, o manténgala pulsada y pulse Espacio, para dictar sin mantenerla pulsada. Pulse {shortcut} otra vez para terminar, o Esc para cancelar.",
+      "description": "Pulse {shortcut} dos veces y hable. Vuelva a pulsarla para terminar, o Esc para cancelar.",
+      "descriptionSpace": "Pulse {shortcut} dos veces, o manténgala pulsada y pulse Espacio, y hable. Vuelva a pulsarla para terminar, o Esc para cancelar.",
       "title": "Manos libres"
     },
     "language": {
@@ -1101,6 +1108,7 @@
       "systemDefault": "Predeterminado del sistema",
       "systemDefaultNamed": "Predeterminado del sistema ({name})",
       "test": "Probar el micrófono",
+      "testShort": "Probar",
       "title": "Micrófono"
     },
     "modelAttribution": "Speech model: Parakeet Ultra by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, converted to GGUF by handy-computer. CC BY 4.0.",
@@ -1172,14 +1180,14 @@
     "removeFailed": "No se pudo eliminar el modelo de voz. Inténtalo de nuevo.",
     "removeModel": "Eliminar",
     "retype": {
-      "description": "Pulsa {shortcut} para volver a escribir tu último dictado en el cursor. Solo se guarda en memoria mientras está en el historial del portapapeles.",
+      "description": "{shortcut} vuelve a escribirlo donde está el cursor.",
       "taken": "Otra app está usando {shortcut}. El menú Dictar del icono de stella ofrece lo mismo.",
       "title": "Atajo para el último dictado"
     },
     "settingsUnread": "No se pudieron cargar sus ajustes.",
     "shortcutTaken": "Otra aplicación está usando {shortcut}.",
     "sounds": {
-      "description": "Reproducir un sonido breve y suave cuando empieza la grabación y cuando termina.",
+      "description": "Un sonido breve y suave al empezar y terminar la grabación.",
       "title": "Sonidos"
     },
     "speechBackend": {
@@ -1191,13 +1199,13 @@
     },
     "speechModel": "Modelo de voz",
     "stopPhrases": {
-      "description": "En un dictado manos libres, diga una de estas frases y haga una pausa para terminar. La frase no se escribe.",
+      "description": "Diga una de estas frases para terminar. La frase no se escribe.",
       "phrases": "Frases que terminan un dictado",
       "title": "Terminar con la voz"
     },
     "title": "Dictado",
     "transcribeRecording": {
-      "description": "Convierte en texto un archivo de dictáfono, una nota de voz o la grabación de una reunión de hasta 4 horas.",
+      "description": "Convierte en texto una nota de voz o una reunión de hasta 4 horas.",
       "failed": "No se pudo abrir la ventana. Inténtalo de nuevo.",
       "open": "Abrir",
       "title": "Transcribir una grabación"
@@ -1227,7 +1235,7 @@
     }
   },
   "keepAwake": {
-    "description": "Mientras un agente trabaja en este ordenador, no entra en reposo por inactividad, así que las tareas largas siguen en marcha. La pantalla puede seguir apagándose. Un portátil Mac entra en reposo de todos modos al cerrar la tapa.",
+    "description": "Mientras un agente trabaja en este ordenador, no entra en reposo por inactividad, así que las tareas largas siguen en marcha. La pantalla puede seguir apagándose. Un portátil puede entrar en reposo de todos modos al cerrar la tapa.",
     "enabled": "Mantener este ordenador activo mientras trabajan los agentes",
     "errorSave": "No se ha podido guardar este ajuste. Inténtelo de nuevo.",
     "onBattery": "También con batería",
@@ -1299,14 +1307,16 @@
     "unusable": "No se puede usar"
   },
   "notification": {
-    "activityStoppedKeychainBody": "El llavero no ha respondido a tiempo. Actividad volverá a registrar en cuanto responda.",
+    "activityStoppedKeychainBodyMac": "El llavero no ha respondido a tiempo. Actividad volverá a registrar en cuanto responda.",
+    "activityStoppedKeychainBodyPc": "El almacén de contraseñas de este ordenador no ha respondido a tiempo. Actividad volverá a registrar en cuanto responda.",
     "activityStoppedNotAvailableBody": "Actividad no está activada para esta cuenta. Actívala en stella, en Configuración › Cuenta › Funciones beta; requiere Tiempo y facturación. Lo registrado se queda en este ordenador.",
     "activityStoppedNotConfirmedBody": "No se ha podido contactar con stella desde que se abrió la aplicación. Actividad volverá a registrar en cuanto sea posible.",
     "activityStoppedPolicyBody": "Tu organización desactivó Actividad en este ordenador. Lo registrado se queda en este ordenador.",
     "activityStoppedReconnectBody": "Vuelve a conectar tu cuenta de stella para seguir registrando.",
     "activityStoppedSamplerStalledBody": "Se ha detenido el registro de actividad. Reinicia stella para reanudarlo.",
     "activityStoppedSignedOutBody": "Vuelve a iniciar sesión en tu cuenta de stella para seguir registrando.",
-    "activityStoppedStoreKeyBody": "El llavero no ha entregado a stella la clave de la actividad guardada. Abre Actividad para ver qué puedes hacer.",
+    "activityStoppedStoreKeyBodyMac": "El llavero no ha entregado a stella la clave de la actividad guardada. Abre Actividad para ver qué puedes hacer.",
+    "activityStoppedStoreKeyBodyPc": "El almacén de contraseñas de este ordenador no ha entregado a stella la clave de la actividad guardada. Abre Actividad para ver qué puedes hacer.",
     "activityStoppedStoreUnreadableBody": "No se puede leer la actividad guardada en este ordenador. Abre Actividad para ver qué puedes hacer.",
     "activityStoppedTitle": "Actividad ha dejado de registrar",
     "checkpointDelayedBody": "{fileName}: tus cambios están guardados en este ordenador. stella volverá a intentar sincronizarlos",
@@ -1336,136 +1346,90 @@
     "takenOverTitle": "Edición movida a otro dispositivo"
   },
   "onboarding": {
-    "activityBody": "Ve en qué se te fue la jornada y conviértela en borradores de registros de tiempo. Tú decides qué se registra y qué se envía.",
+    "activityBody": "Convierta su jornada en borradores de registros de tiempo.",
+    "activityDisclosureTitle": "Qué se registra y qué se envía",
+    "activityEssentials": "Registra qué app usa, cifrado en este ordenador. Nunca capturas de pantalla ni pulsaciones de teclas.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Redactar descripciones con stella IA",
-        "body": "stella IA puede redactar la descripción de cada registro de tiempo. Permítelo ahora o cuando repases un día por primera vez.",
-        "withdraw": "Puedes retirar el consentimiento en cualquier momento en Ajustes."
-      },
-      "calls": {
-        "body": "Cuenta el tiempo que pasas en llamadas.",
-        "title": "Llamadas"
-      },
       "details": {
-        "body": "Elige qué registra Actividad. Los títulos de ventanas y los nombres de documentos te ayudan a distinguir los asuntos cuando repasas el día.",
-        "browsers": "Los navegadores registran los títulos de las pestañas solo cuando lo permites. Actividad pregunta por cada navegador la primera vez que lo ve.",
+        "accessibility": "Para leer los títulos de ventanas",
+        "body": "Ayudan a distinguir los asuntos. Permanecen en este ordenador hasta que los use en un registro de tiempo o un borrador de IA.",
+        "browsers": "Actividad pregunta por cada navegador por separado.",
+        "choiceNotes": {
+          "appNamesOnly": "Por ejemplo, Microsoft Word",
+          "withDetailsMac": "Por ejemplo, Renovación del arrendamiento.docx y la carpeta del documento",
+          "withDetailsPc": "Por ejemplo, Renovación del arrendamiento.docx"
+        },
         "choices": {
-          "appNamesOnly": "Registrar solo los nombres de las aplicaciones",
-          "withDetails": "Registrar también los títulos de ventanas y los nombres de documentos"
+          "appNamesOnly": "Solo nombres de apps",
+          "withDetails": "Nombres de apps y títulos de ventanas"
         },
         "choose": "Elige una opción para continuar.",
-        "title": "Títulos de ventanas y documentos"
+        "title": "¿También los títulos de ventanas?"
       },
       "screens": {
-        "aiDrafts": "Propuestas de IA",
-        "calls": "Llamadas",
         "details": "Detalles",
         "recording": "Resumen"
       },
       "starting": "Empezando a registrar…"
     },
     "activityStoryDraft": "Borrador",
-    "activityStoryRecordTitle": "Registrado",
-    "activityStoryReviewCaption": "Repasa el día y elige el asunto",
-    "activityStoryReviewTitle": "Tú revisas",
-    "activityStorySendCaption": "Tú decides qué sale de este ordenador",
-    "activityStorySendTitle": "Tú envías",
-    "activityTitle": "Así funciona Actividad",
     "back": "Atrás",
-    "connectBody": "El inicio de sesión se abre en su navegador. stella desktop solo guarda una clave del dispositivo en este ordenador.",
+    "connectAccountUnread": "No se pudieron cargar su nombre y su organización.",
+    "connectBody": "El inicio de sesión se abre en su navegador.",
     "connectConnected": "Conectado",
     "connectFailed": "stella desktop no pudo abrir su navegador. Inténtelo de nuevo.",
     "connectNotConnected": "No conectado",
     "connectSignIn": "Iniciar sesión",
     "connectTitle": "Conecte su cuenta de stella",
     "connectWaiting": "Termine de iniciar sesión en su navegador. Esta ventana se actualiza sola.",
+    "connectWhy": "Vea aquí sus asuntos y guarde los documentos directamente en ellos.",
     "continue": "Continuar",
-    "dictationAccessibility": "Permite que stella escriba lo que ha dicho en la app que está usando.",
-    "dictationDownloadContinues": "Puede continuar. La descarga sigue en segundo plano.",
+    "dictationAccessibility": "Para escribir lo que dice",
     "dictationFailed": "stella desktop no pudo activar el dictado. Inténtelo de nuevo.",
-    "dictationMicrophone": "Permite que stella le oiga mientras mantiene el atajo.",
+    "dictationMicrophone": "Para oírle",
     "dictationSetup": {
-      "app": {
-        "body": "La corrección con IA puede escribir para la aplicación en la que dicta, de modo que un correo suene a correo y un mensaje de chat a mensaje de chat.",
-        "instruction": "Para cambiar cómo se escribe un dictado, diga «{phrase}» al final y luego cómo, por ejemplo «más formal».",
-        "notStored": "stella no guarda nada de ello.",
-        "off": "Sin corrección, el texto se escribe tal como se transcribió y nada se envía a la corrección con IA.",
-        "sentAppKind": "Se le indica el tipo de aplicación, como correo, chat o documento, no su nombre.",
-        "title": "Un texto a la medida de la aplicación"
-      },
-      "context": {
-        "body": "Opcional y desactivado hasta que lo active. Solo se lee al empezar un dictado y solo va a la corrección con IA. stella no guarda nada de ello.",
-        "title": "Más contexto para la corrección"
-      },
-      "learning": {
-        "body": "Cuando corrige una palabra dictada dos veces de la misma forma, stella puede escribirla a su manera a partir de entonces. Esta función seguirá desactivada salvo que la active aquí, y puede desactivarla en cualquier momento en Ajustes.",
-        "title": "Aprender de cómo corrige"
+      "cleanup": {
+        "body": "Corrige errores y formato, y omite lo que se rectifica al hablar.",
+        "cloud": "Su texto se envía al proveedor de IA de su organización.",
+        "computer": "Usa su propia cuenta de Claude, o el proveedor de IA de su organización si Claude no está disponible.",
+        "title": "Corrija lo que dicta"
       },
       "microphone": {
-        "body": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle.",
-        "bodyMac": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle, y Accesibilidad para que pueda escribir el texto.",
-        "choose": "Micrófono para dictar",
-        "handsFree": "Para un dictado largo, pulse {shortcut} dos veces seguidas y hable sin mantenerla pulsada. Púlsela otra vez para terminar.",
-        "stopPhrase": "O diga «{phrase}» y haga una pausa.",
-        "title": "Que stella le oiga"
+        "body": "Mantenga pulsado {shortcut}, hable y suelte. El texto aparece donde escribe.",
+        "title": "Hable en vez de teclear"
       },
       "screens": {
-        "app": "Corrección",
-        "context": "Contexto",
-        "learning": "Cambios",
+        "cleanup": "Corrección",
         "microphone": "Micrófono",
-        "transcription": "Transcripción",
-        "words": "Palabras"
+        "transcription": "Transcripción"
       },
       "transcription": {
         "body": "Puede cambiarlo más tarde en Ajustes.",
         "bodyLocal": "El modelo de voz se ejecuta aquí, así que el dictado también funciona sin conexión.",
-        "cloudBody": "Sin descargas. Su audio se envía a stella y, a través del proveedor de IA de stella, al proveedor del modelo que elija. stella no lo guarda.",
-        "cloudTitle": "stella AI",
-        "localBody": "Funciona sin conexión. Su audio nunca sale de este ordenador.",
-        "localModel": "Necesita el modelo de voz ({size} MB), que se descarga una vez.",
+        "cloudBody": "Mayor calidad. El audio se envía a un proveedor de IA; stella no lo guarda.",
+        "cloudTitle": "stella IA",
+        "downloadModel": "Descargar modelo de voz ({size} MB)",
+        "downloading": "Descargando: {percent} %. Puede continuar mientras tanto.",
+        "localBody": "Funciona sin conexión. El audio nunca sale de este ordenador.",
         "localTitle": "En este ordenador",
-        "title": "¿Dónde quiere que se transcriba su voz?",
+        "title": "¿Dónde se convierte su voz en texto?",
         "titleLocal": "Su voz se transcribe en este ordenador"
-      },
-      "words": {
-        "body": "Añada nombres y términos que stella deba escribir a su manera, como su despacho, sus clientes o términos en otro idioma. Su lista empieza vacía.",
-        "examples": {
-          "client": "El nombre de un cliente",
-          "firm": "El nombre de su despacho",
-          "term": "Un término que use"
-        },
-        "examplesLabel": "Ideas:",
-        "title": "Enseñe a stella sus palabras"
       }
     },
     "done": "Listo",
     "doneBodyMac": "stella desktop está en la barra de menús.",
     "doneBodyOther": "stella desktop está en el área de notificaciones.",
-    "doneBodyWindows": "stella desktop está en el área de notificaciones. Windows puede ocultar los iconos nuevos bajo ^; arrastre stella desktop a la barra de tareas para que siga visible.",
+    "doneBodyWindows": "stella desktop está en el área de notificaciones. Si su icono queda bajo ^, arrástrelo a la barra de tareas.",
     "doneTitle": "Todo listo",
     "enablingDictation": "Activando el dictado…",
     "errorLoad": "stella desktop no pudo cargar la configuración.",
     "fixBody": "stella desktop lo necesita para algo que configuró. Vuelva a activarlo o elija Ahora no para que no se le pregunte más.",
     "fixTitle": "Se desactivó un permiso",
-    "getStarted": "Empezar",
     "guideAllowed": "stella desktop tiene permiso",
     "guideWaiting": "Active stella desktop en la lista de arriba para permitir Accesibilidad.",
     "howActivity": "Actividad",
-    "howActivityBody": "Vea en qué se le fue el día y conviértalo en borradores de entradas de tiempo. Desactivada hasta que la inicie.",
-    "howBody": "No se registra ni se sube nada hasta que usa una función.",
     "howClipboard": "Portapapeles",
-    "howClipboardBody": "Copie como siempre y pulse {shortcut} para elegir entre lo que ha copiado.",
     "howDictation": "Dictado",
-    "howDictationBody": "Mantén pulsado un atajo y habla; el texto aparece en la aplicación que estás usando. Puedes activarlo en un paso posterior.",
-    "howDocuments": "Abrir en su aplicación de documentos",
-    "howDocumentsBody": "Elija Abrir en un documento de stella. Al guardar, la edición vuelve a stella como una nueva versión.",
-    "howDocumentsNamed": "Abrir en {app}",
-    "howSigning": "Firmar PDF",
-    "howSigningBodyMac": "Elige «Firmar con stella desktop» en un PDF de stella. Tu certificado se queda en tu llavero o en tu tarjeta inteligente, y el PDF firmado vuelve a stella como una nueva versión.",
-    "howSigningBodyPc": "Elige «Firmar con stella desktop» en un PDF de stella. Tu certificado se queda en tu almacén de certificados o en tu tarjeta inteligente, y el PDF firmado vuelve a stella como una nueva versión.",
-    "howTitle": "Cómo funciona stella desktop",
     "introduceActivityBody": "La actividad ya está disponible para tu cuenta: ve en qué se te fue la jornada y conviértela en borradores de registros de tiempo.",
     "introduceActivityTitle": "Novedad: cronología de actividad",
     "introduceDictationTitle": "Novedad: dictado",
@@ -1482,27 +1446,47 @@
     "notNow": "Ahora no",
     "openActivity": "Abrir actividad",
     "openSettings": "Abrir ajustes",
-    "permissionsBody": "Cada permiso es decisión suya. Puede cambiarlos más tarde en Ajustes.",
-    "permissionsTitleMac": "Configure este Mac",
-    "permissionsTitlePc": "Configure este ordenador",
     "progress": "Paso {current} de {total}",
+    "ready": {
+      "activity": "Su día y sus borradores de registros.",
+      "clipboard": "Reutilice lo que ha copiado.",
+      "dictation": "Mantenga pulsado, hable y suelte.",
+      "notifications": "Cuando un documento esté listo",
+      "openAtLogin": "Para que sus atajos funcionen siempre"
+    },
+    "scenes": {
+      "clauseRepairs": "El arrendatario comunicará sin demora al arrendador cualquier daño.",
+      "clauseTerm": "El arrendamiento tiene una duración de cinco años desde la fecha de entrega.",
+      "clip": "El arrendador devolverá la fianza en un plazo de 30 días.",
+      "draftReady": "Registro de tiempo listo para revisar",
+      "entry": "Revisión del borrador de arrendamiento y propuesta de cambios en la cláusula de fianza.",
+      "heard": "envíeme por favor el contrato de arrendamiento firmado para el jueves perdón para el viernes",
+      "matterEmployment": "Conflicto laboral",
+      "matterShares": "Compra de participaciones",
+      "matterTrademark": "Registro de marca",
+      "sidebar": {
+        "chat": "Chat",
+        "library": "Biblioteca",
+        "matters": "Asuntos",
+        "organization": "Su organización",
+        "search": "Buscar"
+      },
+      "typed": "Envíeme, por favor, el contrato de arrendamiento firmado para el viernes.",
+      "versionSaved": "Versión 4 guardada"
+    },
+    "setByOrganization": "Definido por su organización",
     "skip": "Omitir",
     "skipRest": "Omitir el resto",
-    "staysLocalMac": "Se queda en este Mac",
-    "staysLocalPc": "Se queda en este ordenador",
     "tryAgain": "Reintentar",
-    "tryBody": "Copie cualquier texto y pulse {shortcut} para abrir el historial del portapapeles.",
+    "tryBody": "Copie un texto y pulse {shortcut}. Ahí está también lo que copió antes, listo para pegar.",
     "tryChange": "Cambiar atajo",
     "tryExtraModifier": "Eso es {pressed}. Use {shortcut}.",
     "tryKeepGoing": "Siga…",
     "tryMissingModifiers": "Mantenga pulsado {modifiers} primero y luego pulse {key}.",
-    "tryTitle": "Pruebe el historial del portapapeles",
+    "tryTitle": "Todo lo que copió, a mano",
     "tryUnfocused": "Haga clic aquí primero. stella desktop solo ve las teclas mientras esta ventana está delante.",
     "tryWaiting": "Esperando el atajo",
-    "tryWrongKey": "Eso es {pressed}. Mantenga pulsado {modifiers} y pulse {key}.",
-    "welcomeBodyMac": "Edite documentos en sus propias aplicaciones y tenga a mano lo que copia. Todo empieza en la barra de menús.",
-    "welcomeBodyOther": "Edite documentos en sus propias aplicaciones y tenga a mano lo que copia. Todo empieza en el área de notificaciones.",
-    "welcomeTitle": "Le damos la bienvenida a stella desktop"
+    "tryWrongKey": "Eso es {pressed}. Mantenga pulsado {modifiers} y pulse {key}."
   },
   "settings": {
     "account": "Cuenta",
@@ -1525,6 +1509,8 @@
     "copyDiagnostics": "Copiar diagnósticos",
     "desktopBenefit": "Archivos de Office e historial local del portapapeles",
     "developmentBuild": "Versión de desarrollo",
+    "diagnostics": "¿Algo no funciona?",
+    "diagnosticsDescription": "Pegue el diagnóstico en su mensaje a soporte.",
     "disconnect": "Desconectar",
     "disconnectConfirmation": "Se eliminan las transcripciones y las correcciones de dictado aprendidas que este equipo guarda para esta cuenta. En stella web no se elimina nada.",
     "disconnectTitle": "¿Desconectar este equipo?",
@@ -1658,6 +1644,7 @@
     "managed": "Tu organización ha desactivado el historial del portapapeles.",
     "needsModifier": "Añada {modifiers} para que el atajo no escriba solo una letra.",
     "recording": "Pulse el nuevo atajo. Esc cancela.",
+    "reservedByWindows": "Windows reserva para sí los atajos con la tecla Windows. Use Ctrl o Alt.",
     "reset": "Restablecer a {shortcut}",
     "same": "Ese ya es su atajo.",
     "saving": "Guardando el atajo…",
@@ -1667,20 +1654,29 @@
     "unavailable": "Otra aplicación usa {shortcut}, así que no abre el portapapeles. Elija otro atajo.",
     "unsupportedKey": "Esa tecla no puede formar parte de un atajo. Pruebe con una letra, un número o una tecla de función.",
     "use": "Usar {shortcut}",
-    "waiting": "Esperando teclas…",
-    "windowsKeyReserved": "Windows reserva para sí los atajos con la tecla Windows. Use Ctrl o Alt."
+    "waiting": "Esperando teclas…"
+  },
+  "signingCertificates": {
+    "expired": "Caducado",
+    "issuedBy": "Emitido por {issuer}, válido hasta el {date}",
+    "lookAgain": "Buscar de nuevo",
+    "looking": "Buscando certificados…",
+    "title": "Sus certificados",
+    "unreadable": "No se han podido leer sus certificados. Busque de nuevo.",
+    "validUntil": "Válido hasta el {date}"
   },
   "signingDriver": {
     "choose": "Elegir archivo del controlador",
-    "description": "Si stella desktop no encuentra por sí sola el controlador de tu tarjeta inteligente o token, elige el archivo del controlador (PKCS #11) de tu proveedor de la tarjeta. Solo se usa para firmar PDF.",
+    "chosenTitle": "Controlador de tarjeta",
+    "description": "Elija el archivo del controlador de su proveedor de la tarjeta.",
     "notice": {
       "action_failed": "No ha funcionado. Inténtelo de nuevo.",
       "missing": "Este archivo ya no existe. Vuelve a elegir el archivo del controlador.",
-      "needs_update": "Este controlador no funciona con el procesador de este Mac. Instala su versión actual.",
+      "needs_update": "Este controlador no funciona con el procesador de este ordenador. Instala su versión actual.",
       "not_a_library": "Este archivo no es un controlador de tarjeta. Elige el archivo PKCS #11 de tu proveedor de la tarjeta."
     },
     "remove": "Quitar",
-    "title": "Controlador de tarjeta inteligente"
+    "title": "¿No aparece su tarjeta o token?"
   },
   "transcribe": {
     "cleaned": {
@@ -1711,7 +1707,7 @@
       "plain": "Como texto sin formato"
     },
     "destination": {
-      "cloud": "stella AI",
+      "cloud": "stella IA",
       "cloudDescription": "El audio se envía a stella y al proveedor del modelo elegido en la configuración de Dictado para transcribirlo. stella no lo guarda.",
       "cloudDescriptionModel": "El audio se envía a stella y al proveedor de {model} para transcribirlo. stella no lo guarda.",
       "loadingModel": "Comprobando el modelo de transcripción de stella IA…",
@@ -1726,8 +1722,9 @@
     },
     "drop": {
       "choose": "Elegir un archivo",
-      "description": "Archivos de dictáfono, notas de voz, mensajes de voz, grabaciones de reuniones o el sonido de un vídeo.",
+      "description": "Un dictado, una nota de voz, una reunión o un vídeo. Obtiene un texto limpio para copiar o guardar.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR y vídeo MP4 o MOV. Hasta 4 horas.",
+      "formatsLabel": "¿Qué archivos sirven?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR y vídeo MP4 o MOV. Hasta 4 horas.",
       "record": "Grabar",
       "release": "Suéltala para transcribirla",
@@ -1752,7 +1749,6 @@
       "deleteDescription": "{name} y su texto depurado se eliminan de este ordenador. Las copias que guardó en otro lugar se conservan.",
       "deleteFailed": "No se pudo eliminar la transcripción. Inténtelo de nuevo.",
       "deleteTitle": "¿Eliminar esta transcripción?",
-      "deleting": "Eliminando…",
       "discardChanges": "Descartar cambios",
       "empty": "Elija una grabación para hacer su primera transcripción.",
       "gone": "Esta transcripción ya no se conserva. Copia el texto para no perder tus cambios.",
@@ -1822,7 +1818,7 @@
     },
     "result": {
       "alreadySaved": "La transcripción ya se ha guardado en el asunto.",
-      "cloud": "stella AI, {model}",
+      "cloud": "stella IA, {model}",
       "copied": "Copiado",
       "copy": "Copiar",
       "documentTitle": "{title} - transcripción",
@@ -1855,7 +1851,8 @@
     "activityRecording": "Actividad: Registrando · {hours} h hoy",
     "activityRestart": "Reiniciar stella",
     "activityResume": "Reanudar registro",
-    "activityStoppedKeychain": "Actividad: Detenida · El llavero no responde",
+    "activityStoppedKeychainMac": "Actividad: Detenida · El llavero no responde",
+    "activityStoppedKeychainPc": "Actividad: Detenida · El almacén de contraseñas no responde",
     "activityStoppedNotAvailable": "Actividad: Detenida · Actívala en Funciones beta de stella",
     "activityStoppedNotConfirmed": "Actividad: Detenida · Aún no se ha podido contactar con stella",
     "activityStoppedPolicy": "Actividad: Detenida · Desactivada por tu organización",

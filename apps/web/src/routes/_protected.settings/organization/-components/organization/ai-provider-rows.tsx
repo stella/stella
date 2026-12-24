@@ -354,7 +354,7 @@ function AIProviderRow({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>{common("confirmAction")}</AlertDialogTitle>
+            <AlertDialogTitle>{t("removeProvider")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t(
                 removalImpact === "configuration"
@@ -374,7 +374,7 @@ function AIProviderRow({
               disabledReason={common("saving")}
               onClick={remove}
             >
-              {common("confirm")}
+              {t("removeProvider")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

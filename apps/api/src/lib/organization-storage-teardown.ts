@@ -285,6 +285,7 @@ export const WORKSPACE_STORAGE_DISPOSITION = {
 >;
 
 export const WORKSPACE_STORAGE_REFERENCE_DISPOSITION = {
+  "agent_skill_draft_files.original_s3_key": "cleanup-request",
   // A skill file's original: its row's delete trigger queues the object in
   // agent_skill_original_cleanup_requests whatever removed the row.
   "agent_skill_resources.original_s3_key": "cleanup-request",
@@ -1257,6 +1258,10 @@ export const completeOrganizationDeletion = async ({
     .select({ id: chatThreads.id })
     .from(chatThreads)
     .where(eq(chatThreads.organizationId, organizationId));
+  const organizationWorkspaceIds = tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.organizationId, organizationId));
 
   // audit: skip — the storage-owning rows of the organization deletion the
   // endpoint already answers for.
@@ -1266,6 +1271,9 @@ export const completeOrganizationDeletion = async ({
   await tx
     .delete(chatThreads)
     .where(eq(chatThreads.organizationId, organizationId));
+  await tx
+    .delete(propertyDependencies)
+    .where(inArray(propertyDependencies.workspaceId, organizationWorkspaceIds));
   // The organization delete guard admits exactly the row named here.
   await tx.execute(
     sql`SELECT pg_catalog.set_config(${SETTING_ORGANIZATION_DELETION_IDS}, ${organizationId}, true)`,

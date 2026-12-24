@@ -15,6 +15,7 @@ import { ContextMenuSurface } from "@stll/ui/entity-actions";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { MatterSwitcher } from "@/components/breadcrumbs/matter-switcher";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
@@ -33,6 +34,9 @@ import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import { workspaceOptions } from "@/lib/workspaces/queries";
 import { useReferenceConflictMessage } from "@/lib/workspaces/use-reference-conflict-message";
 import { useConfigStore } from "@/stores/config-store";
+
+/** Gives way after its client, down to its icon, a letter and its switcher. */
+const MATTER_CRUMB_CLASS = "min-w-14 shrink";
 
 type ReferenceConfirmation =
   | { status: "closed" }
@@ -202,7 +206,7 @@ export const WorkspaceBreadcrumb = ({
   const { client } = workspace;
   const clientSegment = client ? (
     <>
-      <BreadcrumbItem className="min-w-8 shrink">
+      <BreadcrumbItem className="min-w-8 shrink-20">
         <Link
           className="hover:text-foreground min-w-0"
           onClick={() => {
@@ -224,7 +228,7 @@ export const WorkspaceBreadcrumb = ({
     </>
   ) : (
     <>
-      <BreadcrumbItem className="min-w-8 shrink">
+      <BreadcrumbItem className="min-w-8 shrink-20">
         <Link
           className="hover:text-foreground text-muted-foreground min-w-0"
           onClick={() => {
@@ -243,6 +247,7 @@ export const WorkspaceBreadcrumb = ({
     if (isEditingRef) {
       return (
         <InlineRenameInput
+          aria-label={t("workspaces.reference")}
           className="text-sm"
           onCommit={() => {
             detached(refRename.commit(), "workspace-breadcrumb.commit");
@@ -297,7 +302,7 @@ export const WorkspaceBreadcrumb = ({
       <>
         <BreadcrumbQueryContent view={workspaceView} />
         {clientSegment}
-        <BreadcrumbItem className="group/crumb shrink-0">
+        <BreadcrumbItem className={cn("group/crumb", MATTER_CRUMB_CLASS)}>
           {(() => {
             if (isEditing) {
               return (
@@ -310,6 +315,7 @@ export const WorkspaceBreadcrumb = ({
                     <MatterIcon className="size-3.5" matter={workspace} />
                   </MatterColorContextPicker>
                   <InlineRenameInput
+                    aria-label={t("workspaces.create.matterName")}
                     className="text-sm font-semibold"
                     disabled={updateWorkspace.isPending}
                     maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
@@ -395,6 +401,7 @@ export const WorkspaceBreadcrumb = ({
         <BreadcrumbItem className="shrink-0">
           {colorPicker}
           <InlineRenameInput
+            aria-label={t("workspaces.create.matterName")}
             className="text-sm font-semibold"
             disabled={updateWorkspace.isPending}
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
@@ -417,7 +424,7 @@ export const WorkspaceBreadcrumb = ({
     <>
       <BreadcrumbQueryContent view={workspaceView} />
       {clientSegment}
-      <BreadcrumbItem className="shrink-0">
+      <BreadcrumbItem className={MATTER_CRUMB_CLASS}>
         {colorPicker}
         <ContextMenuSurface
           onOpenContextMenu={() => startEditingName()}

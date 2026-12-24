@@ -28,7 +28,10 @@ type CourtChip = { abbreviation: string; tier: CourtTier };
  * boolean that can be set with the first.
  */
 export type HeadnoteOrigin =
-  { type: "ai" } | { type: "court"; chip: CourtChip | null };
+  | { type: "ai" }
+  | { type: "court"; chip: CourtChip | null }
+  /** The court's words about the decision, published apart from its text. */
+  | { type: "court-publication"; chip: CourtChip | null };
 
 /**
  * The mark itself. The court's chip stands beside the court's name, which the
@@ -49,6 +52,7 @@ const OriginMark = ({ origin }: { origin: HeadnoteOrigin }) => {
         />
       );
     case "court":
+    case "court-publication":
       return origin.chip === null ? (
         <span className="align-middle">{messages["common.court"]}</span>
       ) : (
@@ -81,7 +85,7 @@ type HeadnoteBlockProps = {
  *
  * The body inherits the article's serif, size and line-height, so the text
  * reads as part of the decision whoever wrote it; only the label is chrome.
- * Text the court did not write is marked `data-reader-chrome` and carries no
+ * Text that is not the decision's own is marked `data-reader-chrome` and carries no
  * `data-anchor`, so it can be neither highlighted, cited, nor pulled into a
  * quotation of the passage beside it.
  */

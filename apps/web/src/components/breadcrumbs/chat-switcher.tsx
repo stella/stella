@@ -7,25 +7,13 @@ import { useTranslations } from "use-intl";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
-import {
-  Command,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from "@stll/ui/command";
+import { CommandItem, CommandSeparator } from "@stll/ui/command";
 import { useDebouncedCallback } from "@stll/ui/effects";
-import { CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
+import { CheckIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import {
-  Tooltip as TooltipRoot,
-  TooltipPopup,
-  TooltipTrigger,
-} from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { BreadcrumbSwitcher } from "@/components/breadcrumbs/breadcrumb-switcher";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -161,103 +149,74 @@ export const ChatSwitcher = ({ threadId }: ChatSwitcherProps) => {
   };
 
   return (
-    <Popover onOpenChange={changeOpen} open={open}>
-      <TooltipRoot>
-        <PopoverTrigger
-          render={
-            <TooltipTrigger
-              render={
-                <Button aria-label={label} size="icon-xs" variant="ghost" />
-              }
-            />
-          }
-        >
-          <ChevronDownIcon />
-        </PopoverTrigger>
-        <TooltipPopup>{label}</TooltipPopup>
-      </TooltipRoot>
-      <PopoverPopup align="start" className="w-80" padding="none">
-        <Command
-          mode="none"
-          onValueChange={(next) => {
-            setQuery(next);
-            commitSearch(next.trim());
-          }}
-          value={query}
-        >
-          <div className="border-b px-2.5 py-2">
-            <CommandInput
-              aria-label={label}
-              autoFocus
-              placeholder={t("chat.switcher.searchPlaceholder")}
-              size="sm"
-            />
-          </div>
-          <CommandList>
-            <div className="p-1">
-              {threadsView.type !== "items" ||
-              threadsView.refetchError !== undefined ? (
-                <div className="px-2 py-1.5">
-                  <QueryViewFeedback view={threadsView} />
-                </div>
-              ) : null}
-              {threadsView.type === "items" && chats.length === 0 ? (
-                <p className="text-muted-foreground px-2 py-1.5 text-sm">
-                  {t("common.noResults")}
-                </p>
-              ) : null}
-              {chats.map((chat) => {
-                const isCurrent = chat.id === threadId;
-                // A chat shared with the reader shows who shared it, as its
-                // row in the chat list does.
-                const reader = readerAccessOf(chat.access);
-                return (
-                  <CommandItem
-                    aria-current={isCurrent ? "page" : undefined}
-                    key={chat.id}
-                    onClick={() => switchToChat(chat)}
-                    value={chat.id}
-                  >
-                    {reader === null ? null : (
-                      <ChatThreadSharedOwnerMark owner={reader.owner} />
-                    )}
-                    <TruncatedText render={<BidiText as="span" />}>
-                      {isPlaceholderThreadTitle(chat.title)
-                        ? t("chat.newChat")
-                        : chat.title}
-                    </TruncatedText>
-                    {chat.scope === "workspace" ? (
-                      <MatterIcon
-                        className="size-3.5 shrink-0"
-                        matter={{
-                          id: chat.workspaceId,
-                          color: matterColor(chat.workspaceId),
-                          name: chat.workspaceName,
-                        }}
-                      />
-                    ) : null}
-                    {chat.scope === "workspace" ? (
-                      <TruncatedText
-                        className="text-muted-foreground max-w-28 shrink-0 text-xs"
-                        render={<BidiText as="span" />}
-                      >
-                        {chat.workspaceName}
-                      </TruncatedText>
-                    ) : null}
-                    {isCurrent ? (
-                      <CheckIcon className="ms-auto shrink-0" />
-                    ) : null}
-                  </CommandItem>
-                );
-              })}
-              <CommandSeparator className="my-1" />
-              <CommandItem onClick={openHistory} value="__all-chats__">
-                <TruncatedText>{t("chat.switcher.allChats")}</TruncatedText>
-              </CommandItem>
-            </div>
-          </CommandList>
-        </Command>
-      </PopoverPopup>
-    </Popover>
+    <BreadcrumbSwitcher
+      label={label}
+      onOpenChange={changeOpen}
+      onQueryChange={(next) => {
+        setQuery(next);
+        commitSearch(next.trim());
+      }}
+      open={open}
+      query={query}
+      searchPlaceholder={t("chat.switcher.searchPlaceholder")}
+    >
+      {threadsView.type !== "items" ||
+      threadsView.refetchError !== undefined ? (
+        <div className="px-2 py-1.5">
+          <QueryViewFeedback view={threadsView} />
+        </div>
+      ) : null}
+      {threadsView.type === "items" && chats.length === 0 ? (
+        <p className="text-muted-foreground px-2 py-1.5 text-sm">
+          {t("common.noResults")}
+        </p>
+      ) : null}
+      {chats.map((chat) => {
+        const isCurrent = chat.id === threadId;
+        // A chat shared with the reader shows who shared it, as its
+        // row in the chat list does.
+        const reader = readerAccessOf(chat.access);
+        return (
+          <CommandItem
+            aria-current={isCurrent ? "page" : undefined}
+            key={chat.id}
+            onClick={() => switchToChat(chat)}
+            value={chat.id}
+          >
+            {reader === null ? null : (
+              <ChatThreadSharedOwnerMark owner={reader.owner} />
+            )}
+            <TruncatedText render={<BidiText as="span" />}>
+              {isPlaceholderThreadTitle(chat.title)
+                ? t("chat.newChat")
+                : chat.title}
+            </TruncatedText>
+            {chat.scope === "workspace" ? (
+              <MatterIcon
+                className="size-3.5 shrink-0"
+                matter={{
+                  id: chat.workspaceId,
+                  color: matterColor(chat.workspaceId),
+                  name: chat.workspaceName,
+                }}
+              />
+            ) : null}
+            {chat.scope === "workspace" ? (
+              <TruncatedText
+                className="text-muted-foreground max-w-28 shrink-0 text-xs"
+                render={<BidiText as="span" />}
+              >
+                {chat.workspaceName}
+              </TruncatedText>
+            ) : null}
+            {isCurrent ? <CheckIcon className="ms-auto shrink-0" /> : null}
+          </CommandItem>
+        );
+      })}
+      <CommandSeparator className="my-1" />
+      <CommandItem onClick={openHistory} value="__all-chats__">
+        <TruncatedText>{t("chat.switcher.allChats")}</TruncatedText>
+      </CommandItem>
+    </BreadcrumbSwitcher>
   );
 };

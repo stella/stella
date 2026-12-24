@@ -1,6 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 
-import { BILLING_STATUS, INVOICE_STATUS, invoices } from "@/api/db/schema";
+import {
+  BILLING_STATUS,
+  INVOICE_STATUS,
+  invoices,
+  sellerProfiles,
+} from "@/api/db/schema";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -95,6 +100,11 @@ describe("addEntries currency enforcement", () => {
           totalAmount: 0,
           currency: "USD",
           finalizedAt: null,
+          sellerProfileId: toSafeId<"sellerProfile">("seller_test"),
+          buyerCountry: null,
+          buyerVatId: null,
+          invoiceDate: "2026-01-02",
+          taxableSupplyDate: null,
         },
       ]);
       const { safeDb } = createScopedDbMock({
@@ -122,6 +132,12 @@ describe("addEntries currency enforcement", () => {
                   }),
                 }),
               };
+            }
+
+            if (table === sellerProfiles) {
+              return createSelectQueryMock([
+                { country: "DE", vatId: null, vatPayer: false },
+              ]).from();
             }
 
             return createSelectQueryMock(

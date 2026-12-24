@@ -76,11 +76,14 @@ type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
 type CreatedResponse = {
   /** The key of the created ID, or of its row for `readStoredRows`. */
   idKey: string;
+  /** The property holding the created record, or a list of just it. */
+  idIn?: string;
   expected: (id: string) => unknown;
   /** The answer holds whole rows: their generated columns, by response key. */
   readStoredRows?: (
     id: string,
   ) => Promise<Record<string, Record<string, unknown>>>;
+  readStoredFileId?: (entityId: string) => Promise<string>;
   readStoredFieldId?: (entityId: string) => Promise<string>;
   /** The size of the generated file, whose bytes differ per run. */
   readStoredSizeBytes?: (id: string) => Promise<number>;
@@ -170,6 +173,21 @@ type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
 
+const createdRecordOf = (
+  answer: unknown,
+  { idIn }: { idIn?: string | undefined } = {},
+) => {
+  if (idIn === undefined) {
+    return answer;
+  }
+  const held = isRecord(answer) ? answer[idIn] : undefined;
+  if (!Array.isArray(held)) {
+    return held;
+  }
+  const records: readonly unknown[] = held;
+  return records.length === 1 ? records[0] : undefined;
+};
+
 /** The expected answer completed with the values the database and the file
  *  store generated, each read back by ID. */
 const withStoredFields = async ({
@@ -212,6 +230,18 @@ const withStoredFields = async ({
       "expected a distinct persisted field ID",
     );
     response = { ...response, fieldId };
+  }
+  if (createdResponse.readStoredFileId) {
+    ok(
+      isRecord(response) && !("fileId" in response),
+      "omit the generated file ID",
+    );
+    const fileId = await createdResponse.readStoredFileId(id);
+    ok(
+      isUuid(fileId) && fileId !== id && fileId !== response["fieldId"],
+      "expected a distinct persisted file ID",
+    );
+    response = { ...response, fileId };
   }
   if (createdResponse.readStoredSizeBytes) {
     ok(
@@ -420,11 +450,12 @@ export const verifyWrite = async <Input>(
       const result = unwrapStatus(await run(first));
       if (created || createdPair) {
         const { value } = result;
+        const record = createdRecordOf(value, createdResponse);
         ok(
-          isRecord(value) && Object.hasOwn(value, idKey),
+          isRecord(record) && Object.hasOwn(record, idKey),
           "missing generated ID",
         );
-        const id = createdIdIn(value, { idKey, inRow });
+        const id = createdIdIn(record, { idKey, inRow });
         ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
         ok(
           result.code === undefined ||
@@ -436,13 +467,17 @@ export const verifyWrite = async <Input>(
           expected.response,
           "creation response oracle changed",
         );
+        const expectedRecord = createdRecordOf(
+          expected.response,
+          createdResponse,
+        );
         ok(
-          createdIdIn(expected.response, { idKey, inRow }) === probe,
+          createdIdIn(expectedRecord, { idKey, inRow }) === probe,
           "expected response must include the returned ID",
         );
         let second = secondProbe;
         if (secondKey !== undefined) {
-          const candidate = value[secondKey];
+          const candidate = record[secondKey];
           ok(
             typeof candidate === "string" && isUuid(candidate),
             "expected a second generated UUID",

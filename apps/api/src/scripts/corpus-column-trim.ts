@@ -82,6 +82,10 @@ import {
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
 import { TRIMMED_CORPUS_PAYLOAD_COLUMNS } from "@/api/lib/legal-search/corpus-storage";
+import {
+  prefetchCorpusTombstones,
+  sessionTombstoneReader,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -281,6 +285,13 @@ const trimColumnRow = async ({
       redactedAt: row.redactedAt,
       textWithdrawnAt: row.textWithdrawnAt,
     });
+    // The run's own session answers, once for the row.
+    const readTombstones = await prefetchCorpusTombstones(
+      [row.textS3Key, row.normalizedS3Key, row.astS3Key].filter(
+        (key) => key !== null,
+      ),
+      sessionTombstoneReader(ingestionDb),
+    );
     const [text, sections, ast] = await readAdmittedCaseLawPayload(
       owner,
       async () =>
@@ -290,8 +301,9 @@ const trimColumnRow = async ({
               key: row.textS3Key,
               matchesColumn: async () =>
                 row.textS3Key !== null &&
-                (await readAdmittedCaseLawText(owner, row.textS3Key)) ===
-                  (row.fulltext ?? ""),
+                (await readAdmittedCaseLawText(owner, row.textS3Key, {
+                  readTombstones,
+                })) === (row.fulltext ?? ""),
             },
             compareContent,
           ),
@@ -301,7 +313,13 @@ const trimColumnRow = async ({
               matchesColumn: async () =>
                 row.normalizedS3Key !== null &&
                 Bun.deepEquals(
-                  await readAdmittedCaseLawSections(owner, row.normalizedS3Key),
+                  await readAdmittedCaseLawSections(
+                    owner,
+                    row.normalizedS3Key,
+                    {
+                      readTombstones,
+                    },
+                  ),
                   row.sections ?? null,
                 ),
             },
@@ -313,7 +331,9 @@ const trimColumnRow = async ({
               matchesColumn: async () =>
                 row.astS3Key !== null &&
                 Bun.deepEquals(
-                  await readAdmittedCaseLawAst(owner, row.astS3Key),
+                  await readAdmittedCaseLawAst(owner, row.astS3Key, {
+                    readTombstones,
+                  }),
                   row.documentAst ?? null,
                 ),
             },
@@ -435,7 +455,7 @@ const runCorpusColumnTrim = async (): Promise<void> => {
   // A dry run only reads, so it takes no lane and cannot block a writer; the
   // read-only session makes that a property of the connection, not a promise.
   const { ingestionDb } = dryRun
-    ? await openCaseLawReadOnlySession()
+    ? await openCaseLawReadOnlySession({ reads: "paged" })
     : await enterCaseLawMaintenanceLane();
 
   await refreshS3();

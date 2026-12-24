@@ -24,6 +24,8 @@ type ReviewOutOfDateNoticeProps = {
   actionPending?: boolean;
   /** Why the action is not available now, shown on hover over it. */
   actionDisabledReason?: string | undefined;
+  /** Another way on, shown before the action; sized `xs` like it. */
+  secondaryAction?: ReactNode;
   tone?: ReviewOutOfDateTone;
   className?: string;
 };
@@ -39,6 +41,7 @@ export const ReviewOutOfDateNotice = ({
   onAction,
   actionPending = false,
   actionDisabledReason,
+  secondaryAction,
   tone = "warning",
   className,
 }: ReviewOutOfDateNoticeProps) => {
@@ -61,17 +64,19 @@ export const ReviewOutOfDateNotice = ({
         ))}
       </ul>
       {onAction === undefined ? null : (
-        <Button
-          className="mt-2"
-          disabled={actionDisabledReason !== undefined}
-          disabledReason={actionDisabledReason}
-          loading={actionPending}
-          onClick={onAction}
-          size="xs"
-          variant="outline"
-        >
-          {actionLabel}
-        </Button>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {secondaryAction}
+          <Button
+            disabled={actionDisabledReason !== undefined}
+            disabledReason={actionDisabledReason}
+            loading={actionPending}
+            onClick={onAction}
+            size="xs"
+            variant="outline"
+          >
+            {actionLabel}
+          </Button>
+        </div>
       )}
     </div>
   );

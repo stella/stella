@@ -9,6 +9,7 @@ import { SHAREPOINT_SYNC_AVAILABILITY } from "@stll/api-contract/sharepoint";
 import type { SharepointAccessPolicy } from "@stll/api-contract/sharepoint-access";
 import { SHAREPOINT_ACCESS_POLICIES } from "@stll/api-contract/sharepoint-access";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Label } from "@stll/ui/label";
 import {
   Select,
@@ -44,7 +45,7 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SharepointSectionPending } from "@/routes/_protected.settings/-organization.connections.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
@@ -193,7 +194,12 @@ const SharepointEnablement = ({
       return stored;
     },
     saveOrder: SETTINGS_SAVE_ORDER.sharepoint,
-    errorToast: { title: t("errors.actionFailed") },
+    onError: (error, next) => {
+      // Turning it off asks first, and the dialog shows its failure.
+      if (next) {
+        notifyUserError(error, t("errors.actionFailed"));
+      }
+    },
     onSuccess: (_data, next) => {
       stellaToast.add({
         title: t(
@@ -206,7 +212,10 @@ const SharepointEnablement = ({
     },
   });
   // The dialog awaits this and stays open when the write fails.
-  const confirmDisable = async () => await mutation.mutateAsync(false);
+  const confirmDisable = async (): Promise<DestructiveConfirmOutcome> => {
+    await mutation.mutateAsync(false);
+    return "done";
+  };
 
   return (
     <>
@@ -253,6 +262,9 @@ const SharepointEnablement = ({
         confirmLabel={t("common.turnOff")}
         confirmation={DISABLE_CONFIRMATION}
         description={t("sharepoint.admin.disableDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("sharepoint.admin.disableInputLabel", {
           confirmation: DISABLE_CONFIRMATION,
         })}

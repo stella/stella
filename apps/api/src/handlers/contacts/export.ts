@@ -14,6 +14,7 @@ import {
   resolveContactExportVariant,
 } from "@stll/api-contract/contact-export";
 import { classifyFailure } from "@stll/errors";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
@@ -27,7 +28,6 @@ import {
   CONTACT_DIRECTORY_AUDIT_RESOURCE_ID,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { escapeCSV } from "@/api/lib/csv";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";

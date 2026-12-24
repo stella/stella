@@ -5,7 +5,7 @@ import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   canSupersedeMemory,
-  memoryWriteRefusalChatToolError,
+  memoryWriteRefusalChatMessage,
   memoryWriteRefusalHandlerError,
   resolveMemoryWriteScope,
 } from "@/api/lib/memory/persist-explicit-memory";
@@ -232,9 +232,7 @@ describe("memory write scope", () => {
         throw new Error("expected a refusal");
       }
       codes.add(result.error.code);
-      expect(memoryWriteRefusalChatToolError(result.error).kind).toBe(
-        "invalid-input",
-      );
+      expect(memoryWriteRefusalChatMessage(result.error)).not.toBe("");
     }
     expect([...codes].toSorted()).toEqual([
       "forbidden",

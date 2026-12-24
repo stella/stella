@@ -109,6 +109,7 @@ import {
   CENSUS_OUTCOMES,
   CENSUS_SCOPE_STATUSES,
 } from "@/api/lib/case-law/completeness-census-values";
+import { courtSentenceRowsSql } from "@/api/lib/case-law/court-sentences-sql";
 import { decisionAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
 import {
   CASE_LAW_DECISION_COURT_ID_CONSTRAINT,
@@ -2651,6 +2652,27 @@ export const caseLawCollectionBodies = p
 `);
 
 /**
+ * A court's own legal sentences about a published decision, with the record
+ * they come from. They are not text of the decision, and leave this view as
+ * soon as their source or the decision's stops allowing redistribution.
+ */
+export const caseLawCourtSentences = p
+  .pgView("case_law_court_sentences", {
+    hostDecisionId: safeUuid<"caseLawDecision">("host_decision_id").notNull(),
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    sourceDocumentId: p
+      .varchar("source_document_id", { length: 256 })
+      .notNull(),
+    sourceUrl: p.varchar("source_url", { length: 2048 }),
+    retrievedAt: timestamptz("retrieved_at").notNull(),
+    /** Parsed by `storedCourtSentences`, the one reader of both columns. */
+    sentences: jsonb().$type<unknown>(),
+    keywords: jsonb().$type<unknown>(),
+  })
+  .with({ securityBarrier: true })
+  .as(courtSentenceRowsSql());
+
+/**
  * Exact corpus-object keys reserved before an external PUT. This deliberately
  * has no foreign key: a redaction or source deletion must not remove the
  * cleanup ownership record before the root scheduler has erased its objects.
@@ -4527,8 +4549,8 @@ export const caseLawSitemapShards = p.pgTable(
  * shard row in place, and a file outlives that to be compared with the
  * row; a recount deletes its month's files with the rows. The file carries
  * the shard state it was rendered for; the shard read serves it only while
- * that is the row's state in this build's format, and the renderer renders
- * it again otherwise. Row security is forced (migration
+ * that is the row's state in a format this build may serve, and the renderer
+ * renders it again unless it is this build's. Row security is forced (migration
  * `20261211200107_case_law_sitemap_shard_files`) like the shards'.
  */
 export const caseLawSitemapShardFiles = p.pgTable(
@@ -4548,7 +4570,7 @@ export const caseLawSitemapShardFiles = p.pgTable(
     /** The rendered range's end as the shard row named it; null to the month's end. */
     rangeEndDate: p.date("range_end_date"),
     rangeEndId: p.uuid("range_end_id"),
-    /** Which encoding of the shard read's answer `body` holds; another is never served. */
+    /** Which build's encoding of the shard read's answer `body` holds; see `SITEMAP_SHARD_BUILDS`. */
     bodyFormat: p.varchar("body_format", { length: 32 }).notNull(),
     /** The shard read's answer as gzip-compressed JSON. */
     body: bytea("body").notNull(),

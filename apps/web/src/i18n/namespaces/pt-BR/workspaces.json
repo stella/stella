@@ -3,6 +3,7 @@
     "addressNotConfigured": "Configure a correspondência recebida antes de criar um endereço.",
     "addressTitle": "Endereço de e-mail do caso",
     "assertedOriginal": "Cabeçalhos originais (conforme informado por quem encaminhou)",
+    "attachmentCountMismatch": "Anexos na mensagem original: {expected, number}. Arquivados aqui: {linked, number}. Confira a mensagem original.",
     "authResults": {
       "fail": "Falhou",
       "pass": "Aprovada",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Assinatura original verificada (<identifier>d={domain}</identifier>)",
     "receivedAt": "Recebido",
     "revokeAddress": "Revogar endereço",
+    "revokeConsequence": "Os e-mails enviados a este endereço não chegarão mais ao caso. Esta ação não pode ser desfeita.",
+    "revokeTitle": "Revogar {address}?",
     "rotateAddress": "Trocar endereço",
+    "rotateConsequence": "O caso recebe um novo endereço. Os e-mails enviados ao endereço antigo não chegarão mais ao caso. Esta ação não pode ser desfeita.",
+    "rotateTitle": "Trocar {address}?",
     "sentAt": "Enviado em",
     "sharedMailboxFiler": "Caixa compartilhada {address}, aprovada por {approver}",
     "statedInFile": "Cabeçalhos (conforme o arquivo)",
@@ -142,6 +147,10 @@
     "bcc": "Cco",
     "bodyTitle": "Corpo do e-mail",
     "cc": "Cópia",
+    "filingInvalid": "O e-mail não foi adicionado à correspondência porque não foi possível lê-lo.",
+    "filingLimit": "O e-mail excede o limite de tamanho ou de destinatários da correspondência.",
+    "filingNoSender": "O e-mail não foi adicionado à correspondência porque não tem remetente.",
+    "filingUnauthorized": "O e-mail não foi adicionado à correspondência porque não foi possível confirmar as permissões de quem fez o upload do arquivo.",
     "from": "Remetente",
     "hideQuotedHistory": "Ocultar mensagens anteriores",
     "hideSignature": "Ocultar assinatura",
@@ -1213,6 +1222,8 @@
       "recentClients": "Clientes recentes",
       "removeClient": "Remover cliente",
       "removeParty": "Remover parte",
+      "removePartyConsequence": "O contato continua nos seus contatos.",
+      "removePartyTitle": "Remover {name} das partes do caso?",
       "searchContacts": "Pesquisar contatos…"
     },
     "pdf": {
@@ -1336,7 +1347,6 @@
       "placeSignatureFirst": "Primeiro, posicione a assinatura na página.",
       "previousPage": "Página anterior",
       "selection": {
-        "explainPassagePrompt": "Explique esta passagem de {citation}:\n\n“{quote}”",
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}-{end}"
       },
@@ -1505,6 +1515,7 @@
       "exportDocxPlain": "Exportar DOCX (tabela simples)",
       "exportDocxTemplate": "Exportar DOCX a partir de um modelo…",
       "exportFailed": "Falha na exportação",
+      "exportRowsChanged": "As linhas mudaram durante a exportação. Atualize a visualização e tente novamente.",
       "exportTable": "Exportar tabela",
       "exportXlsx": "Exportar XLSX",
       "filter": "Filtrar",

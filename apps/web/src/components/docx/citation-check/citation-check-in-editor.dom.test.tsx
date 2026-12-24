@@ -64,6 +64,9 @@ const CLOCK_PARAGRAPHS = [
 const TOO_LONG =
   "The selected text is too long to check. Select at most 2,000 characters.";
 
+/** Half the writer's wait: still far longer than any step a test takes in it. */
+const SETTLE_MS = 750;
+
 const originalFetch = globalThis.fetch;
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
@@ -213,6 +216,7 @@ const openDocument = async (
     const { card, editorProps } = useDocxCitationCheck({
       editorRef,
       onSelectionTextChange: () => undefined,
+      settleMs: SETTLE_MS,
     });
     const { onCustomContextAction } = editorProps;
     useExternalSyncEffect(() => {

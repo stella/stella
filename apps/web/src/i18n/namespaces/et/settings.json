@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Kustuta sammu {step} märge",
       "browserSiteDeleteNotes": "Kustuta märkmed",
       "browserSiteDeleteNotesFor": "Kustuta saidi {site} märkmed",
+      "browserSiteDeleteNotesTitle": "Kas kustutada saidi {site} märkmed?",
+      "browserSiteNoteDelete": "Kustuta märge",
+      "browserSiteNoteDeleteTitle": "Kas kustutada sammu {step} märge?",
       "browserSiteNoteKinds": {
         "fixed": "Parandatud",
         "works": "Töötab"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Eemalda {site}",
       "browserSiteRemoveApproval": "Eemalda luba",
       "browserSiteRemoveApprovalAndNotes": "Eemalda luba ja märkmed",
+      "browserSiteRemoveApprovalAndNotesTitle": "Kas eemaldada saidi {site} luba ja märkmed?",
       "browserSitesDescription": "Veebisaidid, millel vestluse brauser töötab. Lubatud saidil toimuvad selle toimingud küsimata; uurimismärkmed kirjeldavad, kuidas sait töötab, et vestlus ei peaks seda iga kord uuesti õppima.",
       "browserSitesTitle": "Veebisaidid",
       "cliDescription": "Installige stella käsurea klient ja logige sisse, et skriptida toimikuid, dokumente ja malle terminalist.",
@@ -635,6 +639,7 @@
       "disconnectSuccess": "Ühendus rakendusega {clientName} katkestatud",
       "integrationsDescription": "Välised teenused, mida AI saab teie eest kasutada, näiteks dokumendihoidla.",
       "integrationsEmpty": "Lisa esimene teenus",
+      "integrationsOverLimit": "Ühendatud on liiga palju teenuseid. AI kasutab ainult esimese {max} tööriistu; katkestage ühendus teenusega, mida te ei vaja, et teha ruumi teisele.",
       "integrationsTitle": "Ühendatud teenused",
       "mcpAnonymizedLabel": "Anonüümitud lõpp-punkt",
       "mcpAnonymizedShortNote": "Samad tööriistad, isikuandmed maskitud.",
@@ -861,6 +866,17 @@
         "ledes": "Elektrooniline arveldamine (LEDES)",
         "title": "Tehisintellekti arveldusmustandid"
       },
+      "citationStyle": {
+        "description": "Stiil, milles viited kopeeritakse.",
+        "example": "Näide:",
+        "styles": {
+          "cz": "Tšehhi stiil (ISO 690)",
+          "eu": "ELi institutsioonide stiil",
+          "national": "Siseriiklik stiil",
+          "oscola": "Briti stiil (OSCOLA)"
+        },
+        "title": "Viitamisstiil"
+      },
       "connections": {
         "noneOffered": "SharePoint ja OneDrive ei ole selles paigalduses seadistatud. Paluge paigalduse haldajal need seadistada."
       },
@@ -1005,6 +1021,9 @@
           "scimDescription": "Identiteedipakkuja saab liikmeid oma rühmade alusel lisada ja eemaldada. See on valikuline.",
           "scimGenerateToken": "Loo tõend",
           "scimRevokeToken": "Tühista",
+          "scimRevokeTokenConsequence": "Teie identiteedipakkuja ei saa sellega enam liikmeid sünkroonida. Seda toimingut ei saa tagasi võtta.",
+          "scimRevokeTokenNamed": "Tühista tõend",
+          "scimRevokeTokenTitle": "Kas tühistada SCIM-i tõend {token}?",
           "scimSetUp": "Seadista SCIM",
           "scimTitle": "Liikmete automaatne haldus (SCIM)",
           "scimTokenCreated": "SCIM-i tõend loodud",

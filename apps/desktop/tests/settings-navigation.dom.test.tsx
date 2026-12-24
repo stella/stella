@@ -146,9 +146,9 @@ const renderApp = async ({
         case "permissions_get_snapshot":
           return {
             rows: [
-              { permission: "notifications", status: "granted" },
-              { permission: "openAtLogin", status: "granted" },
-              { permission: "accessibility", status: "denied" },
+              { icon: null, permission: "notifications", status: "granted" },
+              { icon: null, permission: "openAtLogin", status: "granted" },
+              { icon: null, permission: "accessibility", status: "denied" },
             ],
           };
         case "chatgpt_auth_get_status":
@@ -326,16 +326,15 @@ test("Disconnect asks before it takes this computer off the account", async () =
   };
 
   await press(getAllByRole("button", { name: settings.disconnect }).at(0));
-  const question = getByRole("dialog", { name: settings.disconnectTitle });
+  const question = getByRole("alertdialog", { name: settings.disconnectTitle });
   await press(within(question).getByRole("button", { name: activity.cancel }));
   expect(commands).not.toContain("account_disconnect");
 
   await press(getAllByRole("button", { name: settings.disconnect }).at(0));
   await press(
-    within(getByRole("dialog", { name: settings.disconnectTitle })).getByRole(
-      "button",
-      { name: settings.disconnect },
-    ),
+    within(
+      getByRole("alertdialog", { name: settings.disconnectTitle }),
+    ).getByRole("button", { name: settings.disconnect }),
   );
   await waitFor(() => {
     expect(commands).toContain("account_disconnect");
@@ -358,14 +357,13 @@ test("Disconnect says when files stay on this computer, until they are gone", as
   }
   await press(disconnect);
   await press(
-    within(getByRole("dialog", { name: settings.disconnectTitle })).getByRole(
-      "button",
-      { name: settings.disconnect },
-    ),
+    within(
+      getByRole("alertdialog", { name: settings.disconnectTitle }),
+    ).getByRole("button", { name: settings.disconnect }),
   );
 
   const left = await waitFor(() =>
-    getByRole("dialog", { name: settings.filesLeftTitle }),
+    getByRole("alertdialog", { name: settings.filesLeftTitle }),
   );
   expect(left.textContent).toContain(settings.filesLeft);
   await press(within(left).getByRole("button", { name: settings.tryAgain }));
@@ -374,17 +372,19 @@ test("Disconnect says when files stay on this computer, until they are gone", as
   });
   await press(within(left).getByRole("button", { name: settings.tryAgain }));
   await waitFor(() => {
-    expect(queryByRole("dialog", { name: settings.filesLeftTitle })).toBeNull();
+    expect(
+      queryByRole("alertdialog", { name: settings.filesLeftTitle }),
+    ).toBeNull();
   });
   expect(
     commands.filter((command) => command === "account_erase_left_files"),
   ).toHaveLength(2);
 });
 
-test("an answer after the dialog closed leaves the next one open", async () => {
+test("a deletion that still runs keeps its dialog, and one that leaves files says so there", async () => {
   const late = Promise.withResolvers<"erased" | "left">();
   const { getAllByRole, getByRole, queryByRole } = await renderApp({
-    files: ["left", late.promise],
+    files: ["left", late.promise, "erased"],
   });
   const { activity, settings } = defaultMessages;
   const press = async (button: HTMLElement) => {
@@ -392,35 +392,39 @@ test("an answer after the dialog closed leaves the next one open", async () => {
       button.click();
     });
   };
-  const ask = async () => {
-    const [disconnect] = getAllByRole("button", { name: settings.disconnect });
-    if (!disconnect) {
-      throw new TypeError("Disconnect is not shown");
-    }
-    await press(disconnect);
-    return within(getByRole("dialog", { name: settings.disconnectTitle }));
-  };
-  const question = await ask();
-  await press(question.getByRole("button", { name: settings.disconnect }));
+  const [disconnect] = getAllByRole("button", { name: settings.disconnect });
+  if (!disconnect) {
+    throw new TypeError("Disconnect is not shown");
+  }
+  await press(disconnect);
+  await press(
+    within(
+      getByRole("alertdialog", { name: settings.disconnectTitle }),
+    ).getByRole("button", { name: settings.disconnect }),
+  );
   const left = within(
-    await waitFor(() => getByRole("dialog", { name: settings.filesLeftTitle })),
+    await waitFor(() =>
+      getByRole("alertdialog", { name: settings.filesLeftTitle }),
+    ),
   );
   await press(left.getByRole("button", { name: settings.tryAgain }));
   await press(left.getByRole("button", { name: activity.cancel }));
-  await waitFor(() => {
-    expect(queryByRole("dialog", { name: settings.filesLeftTitle })).toBeNull();
-  });
-  // The account is connected again and the person asks to disconnect it.
+  expect(
+    getByRole("alertdialog", { name: settings.filesLeftTitle }),
+  ).toBeTruthy();
+
   await act(async () => {
-    await emit("desktop-account-changed");
-  });
-  await ask();
-  await act(async () => {
-    late.resolve("erased");
+    late.resolve("left");
     await late.promise;
     await drainReactScheduler();
   });
-  expect(getByRole("dialog", { name: settings.disconnectTitle })).toBeTruthy();
+  expect(left.getByRole("alert").textContent).toBe(settings.filesStillLeft);
+  await press(left.getByRole("button", { name: settings.tryAgain }));
+  await waitFor(() => {
+    expect(
+      queryByRole("alertdialog", { name: settings.filesLeftTitle }),
+    ).toBeNull();
+  });
 });
 
 test("the native side opens a page by its id", async () => {

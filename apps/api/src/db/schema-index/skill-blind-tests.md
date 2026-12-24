@@ -37,10 +37,10 @@ skill_blind_tests.plain_answer_ciphertext  bytea               null             
 skill_blind_tests.plain_answer_iv          bytea               null                    skill-blind-tests.ts:106
 skill_blind_tests.comparison_ciphertext    bytea               null                    skill-blind-tests.ts:107
 skill_blind_tests.comparison_iv            bytea               null                    skill-blind-tests.ts:108
-skill_blind_tests.decisions                jsonb               default,not null        skill-blind-tests.ts:110  The author's word on a verdict, by point; the verdict itself stays.
-skill_blind_tests.started_at               timestamptz         null                    skill-blind-tests.ts:114
-skill_blind_tests.finished_at              timestamptz         null                    skill-blind-tests.ts:115
-skill_blind_tests.expires_at               timestamptz         not null                skill-blind-tests.ts:116
-skill_blind_tests.created_at               timestamptz         default,not null        skill-blind-tests.ts:117
-skill_blind_tests.updated_at               timestamptz         default,not null        skill-blind-tests.ts:118
+skill_blind_tests.decisions                jsonb               default,not null        skill-blind-tests.ts:111  The author's word on a verdict, by point and answer (`blindTestDecisionKey`); the verdict itself stays.
+skill_blind_tests.started_at               timestamptz         null                    skill-blind-tests.ts:115
+skill_blind_tests.finished_at              timestamptz         null                    skill-blind-tests.ts:116
+skill_blind_tests.expires_at               timestamptz         not null                skill-blind-tests.ts:117
+skill_blind_tests.created_at               timestamptz         default,not null        skill-blind-tests.ts:118
+skill_blind_tests.updated_at               timestamptz         default,not null        skill-blind-tests.ts:119
 ```

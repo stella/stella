@@ -837,6 +837,7 @@
     "warmTitle": "Manter o microfone pronto"
   },
   "law": {
+    "courtSentencesReadFailed": "Não foi possível carregar as ementas do tribunal",
     "headnote": "Ementa",
     "loadFailed": "Não foi possível carregar a jurisprudência.",
     "newest": "Decisões mais recentes",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Ditado neste dispositivo",
     "dictationEnabledHint": "Mostra o botão de microfone na caixa de mensagem neste dispositivo.",
     "dictationLearnedDelete": "Apagar o que a stella aprendeu",
+    "dictationLearnedDeleteMessage": "Todas as correções aprendidas com suas edições são apagadas, inclusive as que ainda estão sendo aprendidas. Isso não pode ser desfeito.",
     "dictationLearnedEmpty": "Nenhuma correção aprendida ainda.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Quando você corrige do mesmo jeito duas vezes a grafia de uma palavra ou de um nome ditado, a stella passa a escrevê-lo assim nos próximos ditados. É sincronizado com seus outros dispositivos; só você pode ver.",
@@ -1258,7 +1260,6 @@
       "failed": "O login não foi concluído. Tente novamente.",
       "unreachable": "Nenhum servidor stella respondeu neste endereço."
     },
-    "headline": "Clareza para cada caso.",
     "options": "Opções de login",
     "serverDescription": "O app entra no stella. Informe outro servidor apenas se sua organização mantiver um próprio.",
     "serverLabel": "Endereço do servidor",
@@ -1388,6 +1389,8 @@
     "changeFailed": "Não foi possível alterar o cronômetro. Tente novamente.",
     "description": "No que você está trabalhando?",
     "discard": "Descartar",
+    "discardMessage": "Isso remove o cronômetro e o tempo registrado sem salvar um lançamento de tempo.",
+    "discardTitle": "Descartar este cronômetro?",
     "emptyDescription": "Inicie um cronômetro com + e salve-o como lançamento de horas ao terminar.",
     "emptyTitle": "Nenhum cronômetro",
     "loadFailed": "Não foi possível carregar seus cronômetros.",

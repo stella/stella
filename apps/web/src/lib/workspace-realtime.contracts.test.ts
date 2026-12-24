@@ -43,7 +43,7 @@ import { linkIconOptions } from "@/features/chat/link-icons";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
-import { APIError } from "@/lib/errors/api";
+import { APIError, apiErrorOrigin } from "@/lib/errors/api";
 import { fileMetadataOptions } from "@/lib/files/file-metadata-query";
 import { fileMetadataByFieldQueryRoot } from "@/lib/files/file-metadata-query.logic";
 import { fileOptions, textFileOptions } from "@/lib/files/queries";
@@ -52,6 +52,8 @@ import {
   inboxKeys,
   inboxSignalOptions,
 } from "@/lib/inbox/queries";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 import {
   agentSkillsQueryRoot,
   catalogueQueryRoot,
@@ -146,10 +148,18 @@ const previousInvalidationFor = (factory: string): PreviousInvalidation => {
     }
     case "invoicesKeys.all": {
       const target = invoicesKeys.all(WORKSPACE_ID);
+      const grant = ownerGrant(INVOICE_PREFILL_PERMISSION);
       const readers = [
-        invoiceByIdOptions(WORKSPACE_ID, "invoice-coverage"),
-        invoicePrefillOptions(WORKSPACE_ID),
-        invoicesInfiniteOptions(WORKSPACE_ID, 20, null),
+        invoiceByIdOptions(grant, {
+          workspaceId: WORKSPACE_ID,
+          invoiceId: "invoice-coverage",
+        }),
+        invoicePrefillOptions(grant, { workspaceId: WORKSPACE_ID }),
+        invoicesInfiniteOptions(grant, {
+          workspaceId: WORKSPACE_ID,
+          limit: 20,
+          documentType: null,
+        }),
       ];
       return {
         target,
@@ -1819,8 +1829,7 @@ test.each([
     const fixture = await fileReaderFixture();
     const { queryClient, readers, otherReaders } = fixture;
     const failure = new APIError({
-      status,
-      transportKind,
+      ...apiErrorOrigin({ status, transportKind }),
       message: "Rename not confirmed",
     });
     try {

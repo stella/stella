@@ -526,6 +526,7 @@
       "blackoutHint": "Impossible de vérifier si les images ou dessins de ces pages contiennent du texte confidentiel. Vous pouvez télécharger une copie dans laquelle chaque page indiquée est entièrement noircie.",
       "contextMenuAddAction": "Anonymiser la sélection",
       "deleteAction": "Supprimer le terme",
+      "deleteConsequence": "Il ne sera plus anonymisé dans ce dossier, sauf si vous l’ajoutez de nouveau.",
       "detectedHeading": "Détecté dans ce document ({count})",
       "detectingMatches": "Détection des correspondances dans ce document…",
       "downloadAction": "Télécharger le PDF anonymisé",

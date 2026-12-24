@@ -246,7 +246,7 @@ async fn request_linked(
   result
 }
 
-async fn request_current(
+pub(crate) async fn request_current(
   app: &tauri::AppHandle,
   state: &AccountState,
   saved: &account::AccountRequest,

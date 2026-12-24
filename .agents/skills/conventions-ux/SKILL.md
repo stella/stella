@@ -67,6 +67,153 @@ Before someone shares work, changes data or spends credits, show who
 or what is affected and any cost. Use existing chat controls to show which
 sources are in scope and where the request will run.
 
+## One product on every surface
+
+stella on the web, desktop, phones and tablets, in the browser extension
+and in the Office add-ins is one product. Someone who moves between them
+should recognise it without reading the name.
+
+- **Start from the surface that already solved it.** Before designing a
+  screen, open the same moment on the other surfaces (setup, sign-in,
+  settings, empty states) and use its layout, type, background and wording.
+  Setup on the web is the reference for setup everywhere. Only window
+  controls, permissions, menus, keyboard keys and touch follow the platform.
+  [review]
+- **One thing, one picture.** What two screens show alike is one component,
+  in `@stll/ui` when two surfaces need it. A matter is `MatterIcon`, a file
+  `DocumentMark`, dictation `DictateIcon`, a recording `FileAudioIcon`, a
+  live voice `DotScope`, the progress of a setup `StepProgress`, the brand's
+  background `FlutedGlass`. Search for the owner before drawing anything: a
+  coloured dot, a second wave or a new glyph in its place is a second
+  language. A preview of stella is built from the parts stella is built from,
+  such as `SidebarPreviewFrame`. [review]
+- **One glass on every surface.** `FlutedGlass` takes no artwork and no
+  colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
+  blue rays. Where no component can draw it (a phone image, an
+  installer, a shared link's card), the picture is rendered by
+  `scripts/brand-glass-images.ts`, never exported by hand.
+  [test: scripts/brand-glass-images.test.ts]
+- **Sign-in shows the plain sky.** It is a form people pass every day, so
+  no glass stands behind it: only the wash that follows the time of day
+  (`auth-sky.logic.ts`), on the web, the phone and in Outlook. No other
+  screen fades into it. [test: scripts/auth-sky.test.ts]
+- **People read on clear ground.** The glass stands beside the words: the
+  rays rise on the side the lines end at, thin out towards the text and mirror
+  with the reading direction. Only one large sentence on its own may stand on
+  the glass; a form, a list or small print never does.
+  [test: apps/landing/src/lib/og-card.test.ts]
+- **An app opens once, by itself.** `BrandOpening` shows the glass, then
+  the logo, then the claim, one thing leading at a time, and slides aside
+  for the first step. It comes the first time someone opens the app or the
+  add-in and never again. A screen that asks for nothing has no button; any
+  press moves it on. No surface builds an opening of its own.
+  [test: packages/ui/src/components/brand-opening.dom.test.tsx,
+  apps/desktop/tests/browser/onboarding-opening.playwright.spec.ts]
+- **Prefer the real icon.** An app, a file type or a system setting is shown
+  with the icon people already know, read from the operating system where it
+  offers one (its permissions, its menu bar or taskbar). A glyph of ours is
+  the fallback, and for things that have no icon of their own. [review]
+
+## Level one at a glance
+
+People read stella between two meetings. Every window, card and row has a
+first level they take in at a glance, and it is short.
+
+- **Decide what level one is, and make it the largest thing there.** It is
+  the one or two facts the decision depends on: to sign a PDF, the file and
+  the certificate. It stands about twice the size of the supporting text.
+  Facts of equal size mean nobody chose. What the person used last is
+  offered first, ready to confirm. [review]
+- **A setup screen says one thing:** a title of at most two lines, one short
+  line that names the gain ("See your matters here"), then the control. How
+  it works ("Sign-in opens in your browser") sits beside the control.
+  [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **One main action, always in the same place, and the largest button.** It
+  is whatever comes next: "Sign in", then "Continue" once that is done.
+  Never a greyed-out Continue beside the button that does the work, and
+  never the same action twice. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/desktop/tests/browser/static-dialog-fit.playwright.spec.ts]
+- **Everything technical waits for a click.** Versions, addresses, issuers,
+  dates and assurances ("encrypted", "nothing is uploaded") go under one
+  closed "Details", or in small muted text at the edge, said once. A fact
+  that changes the decision (an expired certificate, a cost, a wrong
+  recipient, where speech is processed) moves up to level one when it
+  applies. [review]
+
+## Screens that feel finished
+
+Short text on a blank page is unfinished, however correct the words are.
+What leaves the text has to come back as the product itself. Before showing
+a set of screens, put the weakest one beside an approved one, write down
+what looks cheaper, and fix that.
+
+- **Show the product at work.** Setup, a first run or an introduction pairs
+  each choice with a picture of what it does: real words, names and numbers
+  on one made-up matter, never grey placeholder bars or a large logo. One
+  subject, large, that may run off the edge; at most two smaller pieces
+  overlap it, and each serves what this screen says: the screen about the
+  menu bar shows the bar and its menu, not a document under them. A half
+  with nothing to show gets what the person needs next (what is ready, the
+  keys that start it), or the screen gets smaller. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **Composed, not assembled.** A group reads as one thing: its name first,
+  its current value as the quiet line under it (press it to change it), its
+  one action at the end of the same row. Four signs that parts were only put
+  in a box: a bordered field and a bordered button inside a bordered card
+  (boxes in a box); a label that repeats the row or heading above it (an
+  echo); a button alone on its line with a hole beside it (an orphan); a
+  value cut off next to free space. Imagine the borders gone: if the parts no
+  longer hold together, the box was doing the design's job. Setup once showed
+  a "Microphone" card under a row named Microphone, a cut-off device name and
+  "Test microphone" on a line of its own; now the one row names the device
+  and ends in "Test".
+  [test: apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **One list, one kind of row.** Rows that stand together share their icon
+  tile, text sizes and edges, whatever they hold; only what stands at the end
+  differs (keys, a button, a switch). Features on open rows above permissions
+  in a card read as two screens glued together. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **The picture answers the choice.** Picking an option changes the picture
+  at once, before saving finishes: names blur when they will not be
+  recorded, messy speech becomes the clean sentence. A refused save puts it
+  back. Pointing at a feature shows it, a drawn clock tells the time and a
+  drawn menu lists the real entries. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+
+- **Cover the words: the picture still says what the feature does.** A closed
+  pile of cards did not say "what you copied"; open clips with their app and
+  time, the older one landing in the document, do. A relation is part of the
+  picture: what is not connected yet stands apart, and its line closes once
+  it is. [review]
+- **What happens is shown happening.** A voice moves, words arrive one by
+  one, what the speaker takes back is crossed out and drops away. It is a
+  script: it never listens or reads anything, plays the same each time and
+  rests on the finished result, which is also what reduced motion shows.
+  Nothing around it moves or changes size while it plays. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **A picture shows only what the feature does.** Read what it really does
+  first: a sample no real answer could match promises too much. [test:
+  apps/desktop/tests/dictation-film.test.ts]
+- **Pieces on the brand glass are solid.** Text never sits on a see-through
+  panel over it. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+
+## Every request says why
+
+- **Name the gain before the request.** A sign-in, a permission or a download
+  says in one short line what the person gets: "To type what you say". [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **Say who decided.** A setting the organization controls is left out, or
+  shown with its value, `LockIcon` and "Set by your organization". Never a
+  dead control without a reason. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **Ask where it is used.** A permission is asked on the screen of the feature
+  that needs it, never in a mixed list. What serves the whole app comes last,
+  together. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+
 ## Make the consistent choice easy
 
 The matter view picker shows the effect of a choice,
@@ -143,6 +290,10 @@ Keep names and primary content readable before making room for counts,
 avatars or other metadata. Keep secondary information subtle. Reveal
 optional details on focus or hover with a short fade and provide a
 touch equivalent.
+
+- **One mark for one state.** The selected item has its blue ring and no
+  second tint under it; a window closes with the system's own controls, with
+  no "x" of ours beside them. [review]
 
 **Start with the label alone.** Remove any sentence that repeats a heading,
 button or visible state. If someone still needs a fact to choose safely,
@@ -226,8 +377,29 @@ geometrically.
   visually hidden until focus reveals it (a skip link, the data
   table's keyboard row action) stays in the tab order by design. [review]
 
-Confirm a destructive action with `@stll/ui/destructive-confirm-dialog`, report
-an outcome with `@stll/ui/toast`, and put a field error next to the field.
+Report a completed or background outcome with `@stll/ui/toast` and put a field
+error next to the field.
+
+## Destructive Actions & Drafts
+
+- **Deleting saved work is never one click.** A click that sends a delete asks
+  first; one the person can take back in the same place is listed in the test
+  with its reason. The test cannot see a keyboard shortcut, a handler from
+  another file or a native command named elsewhere; the rule holds there too.
+  [test: apps/web/src/one-click-delete.test.ts]
+- **A confirmation shows how the delete ended.** `onConfirm` of
+  `@stll/ui/destructive-confirm-dialog` returns `"done"`, `"keep-open"` or
+  `{ type: "failed", message }`; the dialog sends the delete once, cannot close
+  while it runs, and stays open on a failure. While it is open it alone says
+  why, through `describeFailure` for a thrown error, so the write raises no
+  toast of its own.
+  [test: packages/ui/src/components/destructive-confirm.dom.test.tsx]
+- **Escape belongs to the open dialog.** A page-wide Escape listener asks
+  `isPageEscape`. [test: apps/web/src/components/page-escape.dom.test.ts]
+- **The confirm button names the action** ("Delete rate table"), never "OK",
+  "Yes" or "Confirm". [test: apps/web/src/one-click-delete.test.ts]
+- **A dialog reports unsaved work** through `DialogFormState`, on web and
+  desktop. [test: apps/web/src/dialog-form-inventory.test.ts]
 
 ## Lists, Settings Pages & Search
 
@@ -293,6 +465,25 @@ an outcome with `@stll/ui/toast`, and put a field error next to the field.
 
 ## Empty States & Inline Help
 
+Three kinds of empty look different, because the reader is somewhere else in
+each:
+
+- **A page never used yet shows itself in use.** `EmptyScreen` takes a
+  picture of the page with a few made-up entries, on the brand glass, and
+  one primary action under it. The toolbar, the filters and the second
+  create button stay away until there is something to filter.
+  [test: apps/web/src/components/collection-empty.dom.test.tsx]
+- **An empty day or week on a page in use says so in one line**
+  (`EmptyPeriod`), never a report of zeros. Its one action keeps the place
+  it has on a full day. [test:
+  apps/web/src/routes/_protected.time_.report/-components/report-page.dom.test.tsx,
+  apps/web/src/features/my-week/my-week.dom.test.tsx]
+- **A part with nothing to say is left out.** A column, a figure that did
+  not change, a count of zero, "Version 1": drop it and let its neighbours
+  take the room. A failed read is not empty; say it failed.
+  [test: packages/ui/src/components/landing.test.tsx,
+  apps/web/src/features/knowledge/views/intelligence-library.dom.test.tsx]
+
 - An empty state earns one line, and that line is an **action**
   (the gesture that fills it), not a definition. Teach
   "Select text → right-click → Make field", not what a field is.
@@ -326,6 +517,10 @@ an outcome with `@stll/ui/toast`, and put a field error next to the field.
   data- or locale-dependent parts (labels, lists, the account, the page
   body) shimmer. A grey box where the stella logo belongs reads as broken.
   [review]
+- **What already works stays mounted.** An action offered while the page
+  loads is one element before and after; drawing it once in the skeleton
+  and again in the page loses the press that lands on the swap.
+  [test: apps/web/src/features/my-week/my-week.dom.test.tsx]
 - **Skeletons must be structurally drift-proof.** Generate the
   skeleton from the same source as the real UI, never a hand-copied
   parallel tree. For tables, render the header, rows, and skeleton
@@ -412,6 +607,17 @@ Make each pass on its own:
    each one shot, each one designed (see Empty States, Loading States).
 7. **Collisions.** Nothing overlaps text or a control, nothing is
    clipped, nothing scrolls sideways, at either width or direction.
+
+8. **The newcomer.** Give the picture alone, without its route or the
+   code, to a reviewer who plays a senior partner: excellent at law, no
+   interest in software. They answer four questions in their own words.
+   What is this page? What is it worth to me? What do I click next?
+   Which words did I not understand? A wrong or slow answer is a fault
+   of the page. Repair it with a plain name, one sentence that says what
+   the page is good for, and one visible action; help hidden behind an
+   icon does not count. Listed names, amounts and dates that are not the
+   reader's own are marked as an example, or they read as someone else's
+   file.
 
 Write the findings down the way a designer would tell a colleague:
 "the row's secondary line starts 8px left of its title", not "could

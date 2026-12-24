@@ -30,6 +30,7 @@ import {
   MAX_CHANGED_TEST_FILES,
   planRepeats,
   renderReport,
+  REPEATED_IN_PROCESS_SEED,
   REPEATS,
   type Report,
   reportExitCode,
@@ -277,6 +278,9 @@ test("the real API manifest selects unit, embedded and Postgres files through th
       patterns: [`./${relative}`],
       bunArguments: ["--rerun-each=1", "--randomize", "--seed=37"],
     });
+    expect(trialCommand(target, REPEATED_IN_PROCESS_SEED)).toContain(
+      "--rerun-each=2",
+    );
     const discovered = [relative, "src/unchanged.test.ts"];
     if (isPostgres) {
       expect(
@@ -360,6 +364,9 @@ test("the web entry retains file scoping and its DOM isolation with seeded trial
       "scripts/run-tests.ts",
       "./src/selected.dom.test.tsx",
     ]);
+    expect(trialCommand(target, REPEATED_IN_PROCESS_SEED)).toContain(
+      "--rerun-each=1",
+    );
     const plan = planTestRuns({
       argv: trialCommand(target, 43).slice(2),
       pathKind: () => "file",
@@ -801,13 +808,13 @@ test.each([
     cut: "at 1.2 times its first run is inconclusive",
     budgetMs: 220,
     failures: 0,
-    row: "| a.test.ts | 2 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 1.2 times the first run); reduced repeats (cost cap) |",
+    row: "| a.test.ts | 2 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 1.2 times the first run); reduced repeats (cost cap); time limits not checked (one run) |",
   },
   {
     cut: "just below 3 times its first run is inconclusive",
     budgetMs: 399,
     failures: 0,
-    row: "| a.test.ts | 3 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 2.9 times the first run); reduced repeats (cost cap) |",
+    row: "| a.test.ts | 3 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 2.9 times the first run); reduced repeats (cost cap); time limits not checked (one run) |",
   },
   {
     cut: "at 3 times its first run fails as a hang",

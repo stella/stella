@@ -26,7 +26,7 @@ const LABELS = messages.internalLibrary;
 const REMOVE = messages.common.delete;
 
 type MountOptions = {
-  existingTitles?: readonly string[];
+  isLibraryEmpty?: boolean;
   /** The work the import is offered to as a new edition. */
   suggestedWork?: string;
   onClose?: () => void;
@@ -35,7 +35,7 @@ type MountOptions = {
 const mount = (
   names: readonly string[],
   {
-    existingTitles = [],
+    isLibraryEmpty = true,
     suggestedWork,
     onClose = () => undefined,
   }: MountOptions = {},
@@ -47,18 +47,7 @@ const mount = (
           <TooltipProvider>
             <DragAndDropLiveRegion />
             <LibraryImportStagingDialog
-              existingWorks={existingTitles.map((title) => ({
-                id: title,
-                title,
-                editions: [
-                  {
-                    id: `edition-${title}`,
-                    editionLabel: "1st edition",
-                    publicationYear: null,
-                    createdAt: "2026-01-01T00:00:00.000Z",
-                  },
-                ],
-              }))}
+              isLibraryEmpty={isLibraryEmpty}
               onClose={onClose}
               onCommitted={async () => await Promise.resolve()}
               organizationId="organization"
@@ -326,7 +315,44 @@ test("when one file remains it has no handle and the focus is on what follows", 
   );
 });
 
-test("the destination is one choice, and an empty library says why it is short", () => {
+/** A library of these books, each with one edition, that the server searches. */
+const serveLibrary = (titles: readonly string[]) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        const asked = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
+        const search = url.searchParams.get("query") ?? "";
+        return await Promise.resolve(
+          Response.json(
+            asked === "works"
+              ? {
+                  items: titles
+                    .filter((title) => title.includes(search))
+                    .slice(0, Number(url.searchParams.get("limit")))
+                    .map((title) => ({ id: title, title })),
+                  nextCursor: null,
+                }
+              : {
+                  id: asked,
+                  title: asked,
+                  editions: [
+                    {
+                      id: `edition-${asked}`,
+                      editionLabel: "1st edition",
+                      publicationYear: null,
+                      createdAt: "2026-01-01T00:00:00.000Z",
+                    },
+                  ],
+                },
+          ),
+        );
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+
+test("the destination is one choice, and an empty library says why it is short", async () => {
   const empty = mount(["A"]);
   const [chosen, ...others] = within(
     empty.view.getByRole("group", { name: LABELS.destinationLabel }),
@@ -342,18 +368,28 @@ test("the destination is one choice, and an empty library says why it is short",
   }
   cleanup();
 
-  const filled = mount(["A"], { existingTitles: ["An invented work"] });
+  const served = serveLibrary(["An invented work"]);
+  const filled = mount(["A"], { isLibraryEmpty: false });
   const edition = filled.view.getByRole("radio", {
     name: new RegExp(LABELS.destinationNewEdition, "u"),
   });
   fireEvent.click(edition);
   expect(edition).toHaveProperty("checked", true);
   expect(filled.view.queryByText(LABELS.empty)).toBeNull();
+  await waitFor(() => expect(served).toHaveBeenCalled());
+  served.mockRestore();
 });
 
+/** A button that gives its reason stays focusable while it is off. */
+const canImport = ({ view }: Mounted): boolean =>
+  view
+    .getByRole("button", { name: /^import \d/iu })
+    .getAttribute("aria-disabled") !== "true";
+
 test("the parts are added to an edition of the suggested work", async () => {
+  const served = serveLibrary(["First work", "Second work"]);
   const list = mount(["A"], {
-    existingTitles: ["First work", "Second work"],
+    isLibraryEmpty: false,
     suggestedWork: "Second work",
   });
   fireEvent.click(
@@ -361,9 +397,49 @@ test("the parts are added to an edition of the suggested work", async () => {
       name: new RegExp(LABELS.destinationAddToEdition, "u"),
     }),
   );
+  await waitFor(() => expect(canImport(list)).toBe(true));
+  served.mockRestore();
   const { manifest } = await importedParts(list);
   expect(manifest).toMatchObject({
     mode: "append_parts",
     editionId: "edition-Second work",
+  });
+});
+
+test("without a suggestion the book is searched for in the whole library", async () => {
+  const served = serveLibrary(
+    Array.from(
+      { length: 300 },
+      (_, index) => `Invented work ${String(index)}.`,
+    ),
+  );
+  const list = mount(["A"], { isLibraryEmpty: false });
+  fireEvent.click(
+    list.view.getByRole("radio", {
+      name: new RegExp(LABELS.destinationNewEdition, "u"),
+    }),
+  );
+  // No book is taken for the person's choice.
+  expect(canImport(list)).toBe(false);
+  const field = list.view.getByRole("combobox", {
+    name: LABELS.existingWorkLabel,
+  });
+  // The dialog puts the focus in itself once it is open.
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  await act(async () => {
+    field.focus();
+    fireEvent.input(field, {
+      target: { value: "work 287." },
+      inputType: "insertText",
+    });
+    await Promise.resolve();
+  });
+  fireEvent.click(await list.view.findByText("Invented work 287."));
+  await waitFor(() => expect(canImport(list)).toBe(true));
+  served.mockRestore();
+  const { manifest } = await importedParts(list);
+  expect(manifest).toMatchObject({
+    mode: "new_edition",
+    workId: "Invented work 287.",
   });
 });

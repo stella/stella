@@ -560,7 +560,7 @@ fn fail_helper() -> i32 {
     reason = "the helper's stderr is its only channel, so a failed write has nowhere to go"
   )]
   let _ = std::io::stderr()
-    .write_all(b"Could not use the ChatGPT connection. Reconnect ChatGPT in Stella.\n");
+    .write_all(b"Could not use the ChatGPT connection. Reconnect ChatGPT in stella.\n");
   1
 }
 

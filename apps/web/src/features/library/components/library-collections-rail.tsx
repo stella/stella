@@ -11,6 +11,7 @@ import {
 import { compareCodeUnit } from "@stll/collation";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -52,7 +53,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
@@ -72,13 +73,21 @@ export type LibraryCollectionScope =
   | { kind: "unfiled" }
   | { kind: "collection"; collectionId: string };
 
+/** How many books each place of the rail holds. */
+export type LibraryRailCounts = {
+  all: number;
+  unfiled: number;
+  /** A collection with everything under it; one left out holds none. */
+  collections: readonly { collectionId: string; works: number }[];
+};
+
 type CollectionTreeNode = LibraryCollectionItem & {
   depth: number;
   children: CollectionTreeNode[];
 };
 
 /** Returns `collectionId` together with all of its descendant collection ids. */
-export const collectSubtreeIds = (
+const collectSubtreeIds = (
   collectionId: string,
   collections: readonly LibraryCollectionItem[],
 ): ReadonlySet<string> => {
@@ -424,49 +433,30 @@ const DeleteCollectionDialog = ({
       onClose();
       await onDeleted(deletedId);
     },
-    onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
-    },
   });
 
   return (
-    <Dialog
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("common.delete")}
+      describeFailure={(error) =>
+        describeUserError(error, t("common.unexpectedError"))
+      }
+      description={t("internalLibrary.deleteCollectionDescription")}
+      onConfirm={async () => {
+        if (collection !== null) {
+          await deleteMutation.mutateAsync(collection.id);
+        }
+        return "done";
+      }}
       onOpenChange={(open) => {
         if (!open) {
           onClose();
         }
       }}
       open={collection !== null}
-    >
-      <DialogPopup className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>
-            {t("internalLibrary.deleteCollectionTitle")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("internalLibrary.deleteCollectionDescription")}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={deleteMutation.isPending}
-            disabledReason={t("internalLibrary.deleteCollectionTitle")}
-            onClick={() => {
-              if (!collection || deleteMutation.isPending) {
-                return;
-              }
-              deleteMutation.mutate(collection.id);
-            }}
-            variant="destructive"
-          >
-            {t("common.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+      title={t("internalLibrary.deleteCollectionTitle")}
+    />
   );
 };
 
@@ -491,7 +481,7 @@ const CollectionTreeRow = ({
   node: CollectionTreeNode;
   scope: LibraryCollectionScope;
   collapsed: ReadonlySet<string>;
-  countByCollectionId: ReadonlyMap<string, number>;
+  countByCollectionId: ReadonlyMap<string, number> | null;
   highlightedIds: ReadonlySet<string>;
   dragOverCollectionId: string | null;
   canCreate: boolean;
@@ -519,7 +509,7 @@ const CollectionTreeRow = ({
   const isDropTarget = dragOverCollectionId === node.id;
   const hasChildren = node.children.length > 0;
   const isExpanded = !collapsed.has(node.id);
-  const count = countByCollectionId.get(node.id) ?? 0;
+  const count = countByCollectionId?.get(node.id) ?? 0;
   const canNest = canCreate && node.depth < LIBRARY_COLLECTION_MAX_DEPTH;
   const hasActions = canCreate || canDelete;
 
@@ -579,7 +569,7 @@ const CollectionTreeRow = ({
         </Button>
 
         <span className="text-muted-foreground text-2xs shrink-0 px-1 tabular-nums">
-          {format.number(count)}
+          {countByCollectionId === null ? "" : format.number(count)}
         </span>
 
         {hasActions ? (
@@ -651,7 +641,7 @@ const CollectionTreeRow = ({
 
 export const LibraryCollectionsRail = ({
   collections,
-  works,
+  counts,
   scope,
   highlightedCollectionIds,
   canCreate,
@@ -662,7 +652,7 @@ export const LibraryCollectionsRail = ({
   onMutated,
 }: {
   collections: readonly LibraryCollectionItem[];
-  works: readonly { id: string; collectionIds: readonly string[] }[];
+  counts: LibraryRailCounts | null;
   scope: LibraryCollectionScope;
   highlightedCollectionIds?: ReadonlySet<string>;
   canCreate: boolean;
@@ -698,19 +688,15 @@ export const LibraryCollectionsRail = ({
     filterQuery.trim().length > 0
       ? filterCollectionTree(fullTree, createSearchQueryMatcher(filterQuery))
       : fullTree;
-  const unfiledCount = works.filter((w) => w.collectionIds.length === 0).length;
-
-  const countByCollectionId = new Map<string, number>();
-  for (const col of collections) {
-    const subtree = collectSubtreeIds(col.id, collections);
-    let count = 0;
-    for (const work of works) {
-      if (work.collectionIds.some((id) => subtree.has(id))) {
-        count += 1;
-      }
-    }
-    countByCollectionId.set(col.id, count);
-  }
+  const countByCollectionId =
+    counts === null
+      ? null
+      : new Map(
+          counts.collections.map(({ collectionId, works }) => [
+            collectionId,
+            works,
+          ]),
+        );
 
   const toggleExpand = (id: string) => {
     setCollapsed((prev) => {
@@ -804,7 +790,7 @@ export const LibraryCollectionsRail = ({
             {t("internalLibrary.allBooks")}
           </TruncatedText>
           <span className="text-muted-foreground text-2xs tabular-nums">
-            {format.number(works.length)}
+            {counts === null ? "" : format.number(counts.all)}
           </span>
         </Button>
 
@@ -821,7 +807,7 @@ export const LibraryCollectionsRail = ({
               {t("internalLibrary.unfiled")}
             </TruncatedText>
             <span className="text-muted-foreground text-2xs tabular-nums">
-              {format.number(unfiledCount)}
+              {counts === null ? "" : format.number(counts.unfiled)}
             </span>
           </Button>
         ) : null}

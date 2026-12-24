@@ -38,7 +38,7 @@ if (restart) {
 }
 const { ingestionDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({ reads: "interactive" });
 await refreshS3();
 
 const result = await scanHistoricalIsirAttachmentRaw({

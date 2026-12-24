@@ -76,6 +76,22 @@ const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
       ]
     : [];
 
+const isWorkflowEvidenceInput = (file: string): boolean =>
+  file === "docs/capability-coverage.md" ||
+  file.startsWith("apps/web/e2e/core/") ||
+  file.startsWith("apps/web/src/routes/") ||
+  file === "apps/api/src/bullmq-queue-hosts.ts" ||
+  file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
+  file.endsWith("-mutation-matrix.json") ||
+  file.startsWith("apps/api/src/handlers/") ||
+  file.startsWith("apps/api/src/lib/") ||
+  file.startsWith("apps/api/src/tests/workflows/") ||
+  file === "apps/api/src/tests/helpers/write-workflow.ts" ||
+  file.startsWith("scripts/workflow-evidence") ||
+  file.startsWith("scripts/journey-") ||
+  file === "scripts/capability-document.ts" ||
+  file === "scripts/guard-rollouts/workflow-evidence.json";
+
 export const planFastPreflightSteps = (
   changedFiles: readonly string[],
   base: string,
@@ -249,21 +265,7 @@ export const planFastPreflightSteps = (
     });
   }
 
-  if (
-    normalized.some(
-      (file) =>
-        file === "docs/capability-coverage.md" ||
-        file === "apps/web/e2e/core/workflows.ts" ||
-        file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
-        file.endsWith("-mutation-matrix.json") ||
-        file.startsWith("apps/api/src/handlers/") ||
-        file.startsWith("apps/api/src/lib/") ||
-        file.startsWith("apps/api/src/tests/workflows/") ||
-        file === "apps/api/src/tests/helpers/write-workflow.ts" ||
-        file.startsWith("scripts/workflow-evidence") ||
-        file === "scripts/guard-rollouts/workflow-evidence.json",
-    )
-  ) {
+  if (normalized.some(isWorkflowEvidenceInput)) {
     steps.push({
       id: "workflow-evidence",
       name: "Workflow evidence",

@@ -5,6 +5,10 @@ import { setImmediate } from "node:timers/promises";
 import { CHAT_TURN_NOT_OWNED_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_TURN_INTENT,
+  type ChatTurnIntent,
+} from "@stll/api-contract/chat-turn-request";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 import {
   type Deferred,
@@ -13,6 +17,7 @@ import {
   waitFor,
 } from "@stll/test-kit";
 
+import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
 import {
   createChatRuntime,
@@ -20,8 +25,14 @@ import {
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { showReadChatMessages } from "@/features/chat/chat-runtime-registry";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { getDesktopLaunch } from "@/features/chat/desktop-launch";
+import {
+  answerAskUserAgain,
+  replayFromTruncation,
+} from "@/features/chat/hooks/edit-user-message";
+import { nextChatThreadTick } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import * as desktopBridge from "@/lib/desktop-bridge";
 import { toSafeId } from "@/lib/safe-id";
@@ -259,6 +270,14 @@ const tick = async (times = 20) => {
   }
 };
 
+/** How long a message takes to reach the server is the client's business. */
+const waitForChats = async (server: Server, count: number) => {
+  await waitFor(() => (server.chats.length >= count ? true : undefined), {
+    description: `the server to receive chat request ${count}`,
+  });
+  expect(server.chats).toHaveLength(count);
+};
+
 type Page = { errors: Error[]; reloads: number; runtime: ChatRuntime };
 
 const waitForStopReload = async (page: Page) => {
@@ -271,7 +290,7 @@ const waitForStopReload = async (page: Page) => {
   );
 };
 
-const openPage = (): Page => {
+const openPage = (initialMessages: PersistedChatMessage[] = []): Page => {
   const errors: Error[] = [];
   const page: Page = {
     errors,
@@ -280,7 +299,7 @@ const openPage = (): Page => {
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
-      initialMessages: [],
+      initialMessages,
       key: { scope: "global", threadId: THREAD_ID },
       onError: (error) => {
         errors.push(error);
@@ -302,6 +321,77 @@ const send = async (page: Page, id: string) =>
         id: toSafeId<"chatMessage">(id),
       }),
   );
+
+const QUESTION_ID = toSafeId<"chatMessage">(
+  "018f0000-0000-7000-8000-0000000000c1",
+);
+const ASK_CALL_ID = "call-side";
+const ASK_INPUT = {
+  analysis: "The draft depends on the side.",
+  questions: [{ question: "Which side?", reason: "It decides the draft." }],
+};
+const answerOf = (answer: string) => ({
+  answers: [{ answer, question: "Which side?" }],
+});
+
+/** A finished turn whose reply asked a question the member answered. */
+const answeredQuestion = (): PersistedChatMessage[] => [
+  {
+    id: QUESTION_ID,
+    parts: [{ content: "Draft the NDA", type: "text" }],
+    role: "user",
+  },
+  {
+    id: "018f0000-0000-7000-8000-0000000000c2",
+    parts: [
+      {
+        arguments: JSON.stringify(ASK_INPUT),
+        id: ASK_CALL_ID,
+        input: ASK_INPUT,
+        name: "ask-user",
+        output: answerOf("The buyer"),
+        state: "complete",
+        type: "tool-call",
+      },
+      {
+        content: JSON.stringify(answerOf("The buyer")),
+        state: "complete",
+        toolCallId: ASK_CALL_ID,
+        type: "tool-result",
+      },
+      { content: "Here is the draft.", type: "text" },
+    ],
+    role: "assistant",
+  },
+];
+
+/** What the page runs for each rewrite of the stored history. */
+const REWRITE = {
+  [CHAT_TURN_INTENT.answerAgain]: async ({ runtime }: Page) => {
+    await answerAskUserAgain({
+      chat: runtime,
+      output: answerOf("The seller"),
+      sendMode: undefined,
+      toolCallId: ASK_CALL_ID,
+    });
+  },
+  [CHAT_TURN_INTENT.edit]: async ({ runtime }: Page) => {
+    await replayFromTruncation({
+      chat: runtime,
+      replay: async (options) =>
+        await sendThreadChatMessage(
+          runtime,
+          { content: "Draft the lease", id: QUESTION_ID },
+          options,
+        ),
+      sendMode: undefined,
+      target: { messageId: QUESTION_ID, type: "user-message" },
+    });
+  },
+  [CHAT_TURN_INTENT.regenerate]: async ({ runtime }: Page) => {
+    await runtime.reload();
+  },
+} as const satisfies Record<ChatTurnIntent, (page: Page) => Promise<void>>;
 
 describe("the composer's Stop", () => {
   beforeEach(() => {
@@ -372,6 +462,83 @@ describe("the composer's Stop", () => {
     await tick();
     expect(server.chats.at(0)?.aborted()).toBe(true);
     expect(await sent).toEqual(Result.ok(undefined));
+  });
+
+  test("Stop before the headers of a question answered again cancels the new turn, not the last one", async () => {
+    const server = installServer([TURN_A, TURN_B]);
+    const page = openPage();
+    const sent = send(page, "018f0000-0000-7000-8000-000000000009");
+    await tick();
+    server.chats.at(0)?.end();
+    expect(await sent).toEqual(Result.ok(undefined));
+    const input = {
+      analysis: "The draft depends on the side.",
+      questions: [{ question: "Which side?", reason: "It decides the draft." }],
+    };
+    const callId = "call-ask";
+    const output = { answers: [{ answer: "Buyer", question: "Which side?" }] };
+    showReadChatMessages(
+      page.runtime,
+      [
+        {
+          id: "018f0000-0000-7000-8000-000000000009",
+          parts: [{ content: "Draft the NDA", type: "text" }],
+          role: "user",
+        },
+        {
+          id: "018f0000-0000-7000-8000-0000000000d1",
+          parts: [
+            {
+              arguments: JSON.stringify(input),
+              id: callId,
+              input,
+              name: "ask-user",
+              output,
+              state: "complete",
+              type: "tool-call",
+            },
+            {
+              content: JSON.stringify(output),
+              state: "complete",
+              toolCallId: callId,
+              type: "tool-result",
+            },
+          ],
+          role: "assistant",
+        },
+      ],
+      nextChatThreadTick(),
+    );
+    const serverFetch = globalThis.fetch;
+    const headers = Promise.withResolvers<undefined>();
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) => {
+        const response = await serverFetch(request, init);
+        const url = new URL(request instanceof Request ? request.url : request);
+        if (url.pathname.endsWith("/chat")) {
+          await headers.promise;
+        }
+        return response;
+      },
+      { preconnect: () => undefined },
+    );
+
+    const answered = answerAskUserAgain({
+      chat: page.runtime,
+      output: { answers: [{ answer: "Seller", question: "Which side?" }] },
+      sendMode: undefined,
+      toolCallId: callId,
+    });
+    await waitForChats(server, 2);
+    page.runtime.stop();
+    await tick();
+    expect(server.cancels).toHaveLength(0);
+
+    headers.resolve(undefined);
+    await server.cancelsReceived(1);
+    expect(server.cancels.map(({ turnId }) => turnId)).toEqual([TURN_B]);
+    server.cancels.at(0)?.answer.resolve(settled(TURN_B, "cancelled"));
+    expect(await answered).toEqual({ delivery: "sent", error: undefined });
   });
 
   test("keeps Stop available when the server refuses it", async () => {
@@ -453,16 +620,15 @@ describe("the composer's Stop", () => {
     const server = installServer([TURN_A, TURN_B]);
     const page = openPage();
     const firstSent = send(page, "018f0000-0000-7000-8000-000000000003");
-    await tick();
+    await waitForChats(server, 1);
     page.runtime.stop();
-    await tick();
+    await server.cancelsReceived(1);
     // The server finished the turn before the stop reached it, and the user
     // sent the next message.
     server.chats[0]?.end();
     await tick();
     const secondSent = send(page, "018f0000-0000-7000-8000-000000000004");
-    await tick();
-    expect(server.chats).toHaveLength(2);
+    await waitForChats(server, 2);
 
     server.cancels[0]?.answer.resolve(settled(TURN_A, "completed"));
     await tick();
@@ -473,6 +639,95 @@ describe("the composer's Stop", () => {
     server.chats[1]?.end();
     expect(await firstSent).toEqual(Result.ok(undefined));
     expect(await secondSent).toEqual(Result.ok(undefined));
+  });
+
+  for (const intent of Object.values(CHAT_TURN_INTENT)) {
+    test(`a rewrite (${intent}) after Stop starts a turn of its own`, async () => {
+      const server = installServer([TURN_A, TURN_B]);
+      const page = openPage(answeredQuestion());
+      const sent = send(page, "018f0000-0000-7000-8000-000000000021");
+      await waitForChats(server, 1);
+      page.runtime.stop();
+      await server.cancelsReceived(1);
+      server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
+      await waitForStopReload(page);
+      expect(await sent).toEqual(Result.ok(undefined));
+
+      const rewritten = REWRITE[intent](page);
+      await waitForChats(server, 2);
+      server.chats[1]?.end();
+      await rewritten;
+      expect(page.errors).toEqual([]);
+    });
+
+    test(`Stop before a rewrite (${intent}) has its headers cancels its own turn`, async () => {
+      const server = installServer([TURN_A, TURN_B]);
+      const page = openPage(answeredQuestion());
+      const sent = send(page, "018f0000-0000-7000-8000-000000000022");
+      await waitForChats(server, 1);
+      server.chats[0]?.end();
+      expect(await sent).toEqual(Result.ok(undefined));
+
+      const serverFetch = globalThis.fetch;
+      const headers = Promise.withResolvers<undefined>();
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const response = await serverFetch(input, init);
+          const { pathname } = new URL(
+            input instanceof Request ? input.url : input,
+          );
+          if (!CANCEL_PATH.test(pathname)) {
+            await headers.promise;
+          }
+          return response;
+        },
+        { preconnect: () => undefined },
+      );
+      const rewritten = REWRITE[intent](page);
+      await waitForChats(server, 2);
+      page.runtime.stop();
+      headers.resolve(undefined);
+      await server.cancelsReceived(1);
+      expect(server.cancels.map(({ turnId }) => turnId)).toEqual([TURN_B]);
+      server.cancels[0]?.answer.resolve(settled(TURN_B, "cancelled"));
+      await waitForStopReload(page);
+      await rewritten;
+      expect(page.errors).toEqual([]);
+    });
+  }
+
+  test("an answer given again is closed once its card is no longer last", async () => {
+    const server = installServer([TURN_A, TURN_B]);
+    const page = openPage(answeredQuestion());
+    const sent = send(page, "018f0000-0000-7000-8000-000000000023");
+    await waitForChats(server, 1);
+
+    // It waits for the open request to end, and the thread moves on meanwhile.
+    const answered = answerAskUserAgain({
+      chat: page.runtime,
+      output: answerOf("The seller"),
+      sendMode: undefined,
+      toolCallId: ASK_CALL_ID,
+    });
+    const later = {
+      id: "018f0000-0000-7000-8000-0000000000c3",
+      parts: [{ content: "Draft the lease", type: "text" }],
+      role: "user",
+    } satisfies PersistedChatMessage;
+    showReadChatMessages(
+      page.runtime,
+      [...page.runtime.getSnapshot().messages, later],
+      nextChatThreadTick(),
+    );
+    server.chats[0]?.end();
+
+    expect(await answered).toEqual({ delivery: "closed", error: undefined });
+    // The answer stored before stands, so the card shows as before.
+    expect(page.runtime.getSnapshot().questionAnswers.size).toBe(0);
+    await tick();
+    expect(server.log).toEqual([`chat ${TURN_A}`]);
+    expect(page.errors).toEqual([]);
+    expect(await sent).toEqual(Result.ok(undefined));
   });
 
   test("keeps a stopped turn's late client result on the page", async () => {

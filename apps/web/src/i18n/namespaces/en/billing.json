@@ -84,6 +84,7 @@
       "codeLabelField": "Label",
       "codePlaceholder": "L110",
       "createCode": "Create code",
+      "deleteCode": "Delete code",
       "inactive": "Inactive",
       "labelPlaceholder": "Research",
       "manageCodes": "Manage codes",
@@ -111,6 +112,8 @@
         "travel": "Travel"
       },
       "dateIncurred": "Date incurred",
+      "deleteConsequence": "The expense of {amount} will be deleted. This cannot be undone.",
+      "deleteExpense": "Delete expense",
       "descriptionPlaceholder": "Describe the expense…",
       "invoiceDescription": "Invoice description",
       "markup": "Markup (%)",
@@ -159,6 +162,7 @@
       "issueFailed": "The draft was saved but could not be issued.",
       "issueInvoice": "Issue invoice",
       "issuedTitle": "Invoice {number} issued",
+      "issuedWithoutNumberTitle": "Invoice issued",
       "lines": "Invoice lines",
       "loggedHours": "{hours} h logged",
       "noCharge": "No charge",
@@ -252,6 +256,7 @@
         "title": "Deduct paid advances",
         "tooMany": "More paid advances exist than this dialog lists."
       },
+      "deleteDraftTitle": "Delete this draft invoice?",
       "dueDate": "Due date",
       "editInvoice": "Edit invoice",
       "export": {
@@ -305,6 +310,7 @@
         "title": "Payments",
         "unconfirmed": "This payment may already be recorded. Check the payments on this invoice before trying again.",
         "void": "Void payment",
+        "voidTitle": "Void the payment of {amount}?",
         "voided": "Voided"
       },
       "removal": {
@@ -328,6 +334,10 @@
         "sentAcknowledge": "I understand the client already received this invoice"
       },
       "removeEntries": "Remove entries",
+      "removeEntryConsequence": "The recorded time or expense stays and can be billed again.",
+      "removeLine": "Remove line",
+      "removeLineTitle": "Remove \"{description}\" from the invoice?",
+      "removeRecordedLineConsequence": "The recorded time or expense stays and can be billed again. Changes made to this line are lost.",
       "send": "Send",
       "sendByEmail": "Send by email",
       "sending": {
@@ -366,6 +376,8 @@
         "sentPartial": "Invoice sent, but these addresses could not be reached: {addresses}",
         "title": "Send invoice {number}"
       },
+      "statusOutOfDate": "The change went through, but this page is out of date",
+      "statusUnconfirmed": "Couldn't confirm the invoice's status",
       "statuses": {
         "draft": "Draft",
         "finalized": "Finalized",
@@ -376,7 +388,9 @@
       "totalAmount": "Total amount",
       "totalEntries": "{count, plural, one {# entry} other {# entries}}",
       "unsavedLineEdits": "Save or reset unsaved line changes before finalizing.",
-      "void": "Void"
+      "void": "Void",
+      "voidInvoice": "Void invoice",
+      "voidTitle": "Void this invoice?"
     },
     "loading": "Loading…",
     "markBillableSelected": "Mark billable",
@@ -417,27 +431,36 @@
       "title": "Number series"
     },
     "quickEntry": {
+      "editWindowLimit": "Time can be recorded up to {days, plural, one {# day} other {# days}} back, from {date}. For older dates, ask an administrator.",
       "entrySaved": "Time entry saved",
       "expenseSaved": "Expense saved",
       "expenseTitle": "Add expense",
       "futureDate": "Choose today or an earlier date.",
       "invalidDate": "Choose a valid work date.",
+      "lockedThroughLimit": "Time is locked through {date}. Choose a later date.",
       "minimumUnit": "Time is rounded up to the minimum billing unit.",
       "narrativeRequired": "Add a description before saving time.",
-      "outsideEditWindow": "This date is outside the editing window.",
+      "outsideEditWindow": "This date is outside the editing window. Ask an administrator to make the change.",
       "periodLocked": "This month is locked.",
       "positiveDurationRequired": "Enter a duration greater than zero.",
       "rateReadFailed": "Retry loading the billing rate before saving.",
+      "recordedInLockedPeriod": "This month is locked. Ask an administrator to unlock it.",
+      "recordedOutsideWindow": "This entry is more than {days, plural, one {# day} other {# days}} old, so you cannot change it or move it to another day. Ask an administrator to do it.",
       "saveAndAddExpense": "Save and add expense",
       "saveAndNew": "Save and add another",
       "viewDay": "View day"
     },
     "rates": {
       "addRate": "Add rate",
+      "askForRate": "No rate is set for this matter, person and date. Ask an administrator to set one, or log this time as non-billable.",
       "createRateCard": "Create rate card",
       "createRateTable": "Create rate table",
       "defaultRate": "Default rate",
+      "deleteRate": "Delete rate",
+      "deleteRateCard": "Delete rate card",
+      "deleteRateConsequence": "Rate: {rate}, effective from {date}. This cannot be undone.",
       "deleteRateTable": "Delete rate table",
+      "deleteRateTableConsequence": "{count, plural, =0 {There are no rates in it.} one {Its # rate is deleted with it.} other {Its # rates are deleted with it.}} This cannot be undone.",
       "editRateTable": "Edit rate table",
       "effectiveFrom": "Effective from",
       "effectiveRateRequired": "No effective rate is set for this matter, person and date. Add a rate or log this time as non-billable.",
@@ -478,7 +501,7 @@
       "tableNamePlaceholder": "e.g. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Void this refund record? The amount will be due again.",
+      "confirmVoid": "The amount will be due again.",
       "date": "Refund date",
       "empty": "No refunds recorded",
       "record": "Record refund",
@@ -487,7 +510,8 @@
       "unavailable": "Check that the refund date is on or after the credit note’s issue date and the amount does not exceed the refundable balance.",
       "unconfirmed": "Check the refund history before trying again. The refund may already be recorded.",
       "void": "Void refund",
-      "voidFirst": "Void the related refund records before voiding this payment."
+      "voidFirst": "Void the related refund records before voiding this payment.",
+      "voidTitle": "Void the refund of {amount}?"
     },
     "revertToDraft": "Revert to draft",
     "savedNarratives": {
@@ -532,6 +556,9 @@
       "logoSet": "Logo set. It prints at the top of this profile's invoices.",
       "registerEntry": "Register entry",
       "registrationId": "Registration ID",
+      "removeLogo": "Remove logo",
+      "removeLogoConsequence": "The file is deleted. To use a logo again, upload it again.",
+      "removeLogoTitle": "Remove the invoice logo?",
       "replaceLogo": "Replace logo",
       "replyEmail": "Email for replies",
       "setDefault": "Make default",
@@ -567,9 +594,6 @@
       "privacyNote": "Only you can see these. Nothing is recorded until you accept it.",
       "title": "Suggested from your activity",
       "unnamedRecord": "Matter record"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Choose a work date that allows new time entries."
     },
     "timeEntry": {
       "checkRate": "Check the hourly rate and currency."

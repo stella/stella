@@ -1,4 +1,5 @@
 // parser-output-unchanged: [sk-us] only adds isSkVerdictFormulaLine, which only the structure-fidelity guard calls; this source's lines are read as before.
+// parser-output-unchanged: [sk-us] only adds isSkReasoningTitle, which this source's reader never calls; its lines are read as before.
 // parser-output-unchanged: [sk-courts] only adds isSkVerdictFormulaLine, which only the structure-fidelity guard calls; this source's lines are read as before.
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
@@ -121,6 +122,21 @@ export const isSkHoldingMarker = (text: string): boolean => {
 
 export const isSkReasoningMarker = (text: string): boolean =>
   normalized(text) === REASONING_MARKER;
+
+/**
+ * The marker as a court's own template sets it, a title without its colon:
+ * `Odôvodnenie`, `ODÔVODNENIE`, `o d ô v o d n e n i e`. The whole line is the
+ * word, and it is capitalized or spaced out: a lone lower-case `odôvodnenie`
+ * is a sentence's last word on its own line. For a reader that also sees the
+ * line set as a heading; without that the word alone says nothing.
+ */
+export const isSkReasoningTitle = (text: string): boolean => {
+  const line = text.trim();
+  return (
+    `${normalized(line)}:` === REASONING_MARKER &&
+    (line.startsWith("O") || /\s/u.test(line))
+  );
+};
 
 /**
  * `startsWith`: this court prints `Poučenie:` with its sentence on the

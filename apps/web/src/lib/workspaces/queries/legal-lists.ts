@@ -3,8 +3,11 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
-import { toAPIError } from "@/lib/errors/api";
-import { nullableStringCursorSeed } from "@/lib/infinite-query";
+import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  nullableStringCursorSeed,
+  visitCursorPages,
+} from "@/lib/infinite-query";
 import { legalListsQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -43,35 +46,26 @@ export const legalListsOptions = (workspaceId: string) =>
   queryOptions({
     queryKey: legalListKeys.all(workspaceId),
     queryFn: async ({ signal }) => {
-      const firstResponse = await api
-        .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .get({
-          query: { limit: 100, status: "active" },
-          fetch: { signal },
-        });
-      if (firstResponse.error) {
-        throw toAPIError(firstResponse.error);
-      }
-      const items = [...firstResponse.data.items];
-      let cursor = firstResponse.data.nextCursor ?? undefined;
-      while (cursor !== undefined) {
-        // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- cursor pagination: the next page needs this response's cursor
-        const response = await api
-          .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .get({
-            query: {
-              limit: 100,
-              status: "active",
-              cursor,
-            },
-            fetch: { signal },
-          });
-        if (response.error) {
-          throw toAPIError(response.error);
-        }
-        pushEach(items, response.data.items);
-        cursor = response.data.nextCursor ?? undefined;
-      }
+      const readPage = async (cursor: string | undefined) =>
+        unwrapApiResponse(
+          await api
+            .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
+            .get({
+              query: {
+                limit: 100,
+                status: "active",
+                ...(cursor !== undefined && { cursor }),
+              },
+              fetch: { signal },
+            }),
+        );
+      const items: Awaited<ReturnType<typeof readPage>>["items"] = [];
+      await visitCursorPages({
+        getPage: readPage,
+        visit: (page) => {
+          pushEach(items, page.items);
+        },
+      });
       return { items };
     },
   });

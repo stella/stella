@@ -3,6 +3,7 @@
     "addressNotConfigured": "Prieš sukurdami adresą nustatykite gaunamą korespondenciją.",
     "addressTitle": "Bylos el. pašto adresas",
     "assertedOriginal": "Pradinės antraštės (pagal persiuntėją)",
+    "attachmentCountMismatch": "Priedai pradiniame pranešime: {expected, number}. Čia išsaugota: {linked, number}. Patikrinkite pradinį pranešimą.",
     "authResults": {
       "fail": "Nepavyko",
       "pass": "Pavyko",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Pradinis parašas patvirtintas (<identifier>d={domain}</identifier>)",
     "receivedAt": "Gauta",
     "revokeAddress": "Atšaukti adresą",
+    "revokeConsequence": "Šiuo adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
+    "revokeTitle": "Atšaukti {address}?",
     "rotateAddress": "Pakeisti adresą",
+    "rotateConsequence": "Byla gauna naują adresą. Senuoju adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
+    "rotateTitle": "Pakeisti {address}?",
     "sentAt": "Išsiųsta",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
     "statedInFile": "Antraštės (pagal failą)",
@@ -142,6 +147,10 @@
     "bcc": "Nematomos kopijos",
     "bodyTitle": "El. laiško tekstas",
     "cc": "Kopija",
+    "filingInvalid": "Laiškas nebuvo įtrauktas į korespondenciją, nes jo nepavyko perskaityti.",
+    "filingLimit": "Laiškas viršija korespondencijai leidžiamą dydį arba gavėjų skaičių.",
+    "filingNoSender": "Laiškas nebuvo įtrauktas į korespondenciją, nes nenurodytas siuntėjas.",
+    "filingUnauthorized": "Laiškas nebuvo įtrauktas į korespondenciją, nes nepavyko patvirtinti jį įkėlusio asmens teisių.",
     "from": "Siuntėjas",
     "hideQuotedHistory": "Slėpti ankstesnius laiškus",
     "hideSignature": "Slėpti parašą",
@@ -1213,6 +1222,8 @@
       "recentClients": "Naujausi klientai",
       "removeClient": "Pašalinti klientą",
       "removeParty": "Pašalinti šalį",
+      "removePartyConsequence": "Kontaktas liks jūsų kontaktuose.",
+      "removePartyTitle": "Pašalinti {name} iš bylos šalių?",
       "searchContacts": "Ieškoti kontaktų…"
     },
     "pdf": {
@@ -1336,7 +1347,6 @@
       "placeSignatureFirst": "Pirmiausia padėkite parašą puslapyje.",
       "previousPage": "Ankstesnis puslapis",
       "selection": {
-        "explainPassagePrompt": "Paaiškink šią {citation} ištrauką:\n\n„{quote}“",
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}–{end}"
       },
@@ -1505,6 +1515,7 @@
       "exportDocxPlain": "Eksportuoti DOCX (paprasta lentelė)",
       "exportDocxTemplate": "Eksportuoti DOCX pagal šabloną…",
       "exportFailed": "Eksportuoti nepavyko",
+      "exportRowsChanged": "Eksportuojant pasikeitė eilutės. Atnaujinkite rodinį ir bandykite dar kartą.",
       "exportTable": "Eksportuoti lentelę",
       "exportXlsx": "Eksportuoti XLSX",
       "filter": "Filtruoti",

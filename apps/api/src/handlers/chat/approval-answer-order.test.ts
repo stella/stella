@@ -11,6 +11,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { isChatPart } from "@/api/handlers/chat/chat-message-parts";
@@ -32,7 +33,6 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { withProviderStreamContract } from "@/api/lib/chat/provider-stream-contract";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
-import { toolCallStepOf } from "@/api/lib/chat/tool-call-step";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import type { OracleViolation } from "@/api/tests/helpers/chat-oracles";
 import {

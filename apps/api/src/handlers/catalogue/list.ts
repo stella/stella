@@ -25,6 +25,7 @@ import {
 } from "@/api/handlers/catalogue/install-state";
 import {
   canManageSkill,
+  canOpenPublishedSkillChat,
   canReadActiveSkillBody,
 } from "@/api/lib/agent-skills/access";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
@@ -196,6 +197,7 @@ const listCatalogue = createSafeRootHandler(
                   enabled: agentSkills.enabled,
                   invocation: agentSkills.invocation,
                   origin: agentSkills.origin,
+                  publication: agentSkills.publication,
                   userId: agentSkills.userId,
                   boundWorkspaceId: agentSkills.boundWorkspaceId,
                   boundClientId: agentSkills.boundClientId,
@@ -229,6 +231,7 @@ const listCatalogue = createSafeRootHandler(
             boundClientId: agentSkills.boundClientId,
             userId: agentSkills.userId,
             origin: agentSkills.origin,
+            publication: agentSkills.publication,
             name: agentSkills.name,
             description: agentSkills.description,
             license: agentSkills.license,
@@ -580,6 +583,7 @@ type CustomSkillRow = Pick<
   | "boundClientId"
   | "userId"
   | "origin"
+  | "publication"
   | "name"
   | "description"
   | "license"
@@ -699,7 +703,7 @@ const buildCustomSkillCatalogueEntry = ({
   })
     ? skill.id
     : null,
-  chatSkillId: canReadActiveSkillBody({
+  chatSkillId: canOpenPublishedSkillChat({
     ...skill,
     memberRole,
     skillUserId: skill.userId,

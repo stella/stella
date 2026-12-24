@@ -265,6 +265,47 @@ const NATIVE_PREVIEW_MIME_TYPES = [PDF_MIME_TYPE, DOCX_MIME_TYPE] as const;
 const hasSelectedEntityType = (selected: ResultTypeSelection) =>
   [...selected.searched].some(isEntityKind);
 
+/** The current version's file fields; `field_content.content` is one file. */
+const currentFileFields = sql`
+      FROM fields f
+      CROSS JOIN LATERAL (
+        SELECT CASE jsonb_typeof(f.content)
+          WHEN 'object' THEN f.content
+          WHEN 'string' THEN (f.content #>> '{}')::jsonb
+          ELSE NULL::jsonb
+        END AS content
+      ) field_content
+      WHERE f.workspace_id = sd.workspace_id
+        AND f.entity_version_id = e.current_version_id
+        AND field_content.content ->> 'type' = 'file'
+        AND nullif(field_content.content ->> 'mimeType', '') IS NOT NULL
+`;
+
+/** Every file type a document holds, without choosing the file it opens. */
+const fileMimeTypesJoin = sql`
+  CROSS JOIN LATERAL (
+    SELECT coalesce(
+      array_agg(DISTINCT field_content.content ->> 'mimeType'),
+      ARRAY[]::text[]
+    ) AS mime_types
+    ${currentFileFields}
+  ) document_files
+`;
+
+/**
+ * Whether a document holds a file of the given types, as `file_field` like
+ * the join below. `LIMIT` keeps it a lookup per ranked row: as a plain
+ * `EXISTS` the planner reads the files of every document up front.
+ */
+const heldMimeTypeJoin = (mimeTypes: readonly string[]) => sql`
+  LEFT JOIN LATERAL (
+    SELECT f.id AS field_id
+    ${currentFileFields}
+      AND field_content.content ->> 'mimeType' = ANY(${typedPgArray(mimeTypes, "text")})
+    LIMIT 1
+  ) file_field ON true
+`;
+
 const fileFieldJoin = (mimeTypes: readonly string[]) => {
   const mimeFilter =
     mimeTypes.length > 0
@@ -287,27 +328,12 @@ const fileFieldJoin = (mimeTypes: readonly string[]) => {
             AND ec.source_entity_version_id = e.current_version_id
             AND ec.source_field_id = f.id
         ) AS is_extracted_source
-      FROM fields f
-      CROSS JOIN LATERAL (
-        SELECT CASE jsonb_typeof(f.content)
-          WHEN 'object' THEN f.content
-          WHEN 'string' THEN (f.content #>> '{}')::jsonb
-          ELSE NULL::jsonb
-        END AS content
-      ) field_content
-      WHERE f.workspace_id = sd.workspace_id
-        AND f.entity_version_id = e.current_version_id
-        AND field_content.content ->> 'type' = 'file'
-        AND nullif(field_content.content ->> 'mimeType', '') IS NOT NULL
+      ${currentFileFields}
     )
     SELECT
       files.field_id,
       files.property_id,
-      files.mime_type,
-      (
-        SELECT array_agg(DISTINCT available.mime_type ORDER BY available.mime_type)
-        FROM files available
-      ) AS mime_types
+      files.mime_type
     FROM files
     WHERE TRUE
       ${mimeFilter}
@@ -656,6 +682,145 @@ const buildSearchFilterFragments = ({
   };
 };
 
+const AGGREGATION = {
+  editor: "editor",
+  mimeType: "mimeType",
+  total: "total",
+  type: "type",
+  workspace: "workspace",
+} as const;
+
+type Aggregation = (typeof AGGREGATION)[keyof typeof AGGREGATION];
+
+type AggregationRow = {
+  aggregate: Aggregation;
+  value: string | null;
+  label: string | null;
+  count: number;
+};
+
+type AggregationsSqlOptions = {
+  entities: {
+    /**
+     * `FROM … WHERE …` of the readable documents some aggregate counts: it
+     * applies no filter a facet leaves out, the matter selection included.
+     */
+    candidates: SQL;
+    editorFilter: SQL;
+    mimeFilter: SQL;
+    typeFilter: SQL;
+    /** Narrows to the selected matters; the workspace facet leaves it out. */
+    workspaceFilter: SQL;
+  } | null;
+  /** `FROM … WHERE …` of the matters the workspace facet also counts. */
+  matters: SQL | null;
+};
+
+/**
+ * The entity total and every facet from one read of the matching documents.
+ * Matching decompresses each readable document's word vector, so it runs once
+ * into `matched`, counted per combination of the columns a facet groups or
+ * filters by. Each facet then applies the filters it does not leave out.
+ * `matched` keeps the `sd` alias, so the filters of the ranked read apply to it
+ * unchanged.
+ */
+const aggregationsSql = ({
+  entities,
+  matters,
+}: AggregationsSqlOptions): SQL => {
+  const workspaceSources = [
+    ...(entities === null
+      ? []
+      : [
+          sql`
+            SELECT sd.workspace_id AS value, w.name AS label, sd.documents
+            FROM matched sd
+            JOIN workspaces w ON w.id = sd.workspace_id
+            WHERE TRUE
+              ${entities.typeFilter}
+              ${entities.editorFilter}
+              ${entities.mimeFilter}
+          `,
+        ]),
+    ...(matters === null
+      ? []
+      : [
+          sql`SELECT wsd.workspace_id AS value, wsd.title AS label, 1 AS documents ${matters}`,
+        ]),
+  ];
+  const workspaceFacet = sql`(
+    SELECT ${AGGREGATION.workspace}::text AS aggregate, value::text AS value, label, sum(documents)::int AS count
+    FROM (${sql.join(workspaceSources, sql` UNION ALL `)}) hits
+    GROUP BY hits.value, label
+    ORDER BY count DESC, hits.value ASC
+    LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
+  )`;
+  const ordered = sql`ORDER BY aggregate, count DESC, value`;
+  if (entities === null) {
+    return sql`SELECT * FROM ${workspaceFacet} facet ${ordered}`;
+  }
+  const { candidates, editorFilter, mimeFilter, typeFilter, workspaceFilter } =
+    entities;
+  return sql`
+    WITH matched AS MATERIALIZED (
+      SELECT
+        sd.kind,
+        sd.workspace_id,
+        e.last_edited_by,
+        document_files.mime_types,
+        count(*)::int AS documents
+      ${candidates}
+      GROUP BY sd.kind, sd.workspace_id, e.last_edited_by, document_files.mime_types
+    )
+    SELECT ${AGGREGATION.total}::text AS aggregate, NULL::text AS value, NULL::text AS label, coalesce(sum(sd.documents), 0)::int AS count
+    FROM matched sd
+    WHERE TRUE
+      ${typeFilter}
+      ${editorFilter}
+      ${mimeFilter}
+      ${workspaceFilter}
+    UNION ALL
+    SELECT ${AGGREGATION.type}::text, sd.kind::text, NULL::text, sum(sd.documents)::int
+    FROM matched sd
+    WHERE TRUE
+      ${editorFilter}
+      ${mimeFilter}
+      ${workspaceFilter}
+    GROUP BY sd.kind
+    UNION ALL
+    ${workspaceFacet}
+    UNION ALL (
+      -- The editor facet leaves out its own filter, so picking one editor still
+      -- offers the others. The inner join leaves out documents whose editor
+      -- profile the caller cannot see.
+      SELECT ${AGGREGATION.editor}::text, editor.id::text, editor.name, sum(sd.documents)::int AS count
+      FROM matched sd
+      JOIN "user" editor ON editor.id = sd.last_edited_by
+      WHERE TRUE
+        ${typeFilter}
+        ${mimeFilter}
+        ${workspaceFilter}
+      GROUP BY editor.id, editor.name
+      ORDER BY count DESC, editor.name ASC, editor.id ASC
+      LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
+    )
+    UNION ALL (
+      -- The file type facet leaves out its own filter for the same reason.
+      SELECT ${AGGREGATION.mimeType}::text, mime_type.value, mime_type.value, sum(sd.documents)::int AS count
+      FROM matched sd
+      CROSS JOIN LATERAL unnest(sd.mime_types) AS mime_type(value)
+      WHERE TRUE
+        ${typeFilter}
+        ${editorFilter}
+        ${workspaceFilter}
+      GROUP BY mime_type.value
+      ORDER BY count DESC, mime_type.value ASC
+      LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
+    )
+    ${ordered}
+  `;
+};
+
 type GlobalSearchMode = "full" | "hits" | "aggregations";
 
 export type GlobalSearchAggregationsQuery = Omit<
@@ -711,9 +876,8 @@ const readGlobalSearch = async (
     mode === "aggregations" || (mode === "full" && isFirstPage);
   const pageLimit = Math.min(limit, GLOBAL_SEARCH_RESULT_LIMIT - seen);
   const fetchLimit = pageLimit + 1;
-  // Counts and facets are computed only on the first page. Subsequent
-  // pages reuse the values the client already has, saving ~7 of the
-  // 15 SQL round-trips per request.
+  // Counts and facets are computed only on the first page: later pages reuse
+  // the values the client already has.
   const {
     selected,
     restrictToEntities,
@@ -754,7 +918,6 @@ const readGlobalSearch = async (
     selectedWorkspaceIds: [],
   });
   const selectedFileFieldJoin = fileFieldJoin(mimeTypes);
-  const allFileFieldJoin = fileFieldJoin([]);
   const matterWorkspaceFilter = workspaceSearchDocumentsAccessSql({
     accessibleWorkspaceIds,
     selectedWorkspaceIds,
@@ -769,6 +932,56 @@ const readGlobalSearch = async (
     selectedWorkspaceIds,
   });
 
+  // The page is ranked first; the matter's name, the editor, the file it opens
+  // and the headline are read for its rows only. The subquery and the lateral
+  // `LIMIT`s keep those reads a lookup per row: a plain join lets the planner
+  // scan every matter or entity instead.
+  // A selection of matters joins their names while ranking: the joined rows
+  // keep the read on the matters' own documents, where the planner would
+  // otherwise walk the whole office by date until the page is full.
+  const joinsSelectedMatters = selectedWorkspaceIds.length > 0;
+  const rankedDocuments = sql`
+    SELECT
+      sd.entity_id,
+      sd.organization_id,
+      sd.workspace_id,
+      ${sqlWhen(joinsSelectedMatters, () => sql`w.name AS workspace_name,`)}
+      sd.kind,
+      sd.title,
+      sd.searchable_text,
+      sd.updated_at,
+      ${searchTier(sql`sd.title`)},
+      ${searchScore({ tsv: sql`sd.tsv`, updatedAt: sql`sd.updated_at` })}
+    FROM search_documents sd
+    ${sqlWhen(joinsSelectedMatters, () => sql`JOIN workspaces w ON w.id = sd.workspace_id`)}
+    ${sqlWhen(
+      restrictToEntities,
+      () => sql`
+    LEFT JOIN entities e
+      ON e.id = sd.entity_id
+      AND e.workspace_id = sd.workspace_id
+    `,
+    )}
+    ${sqlWhen(mimeTypes.length > 0, () => heldMimeTypeJoin(mimeTypes))}
+    WHERE sd.organization_id = ${organizationId}
+      ${entityTypeFilter}
+      ${entityEditorFilter}
+      ${entityMimeFilter}
+      ${entityUpdatedFilter}
+      ${entityTextSearchFilter}
+      ${globalSearchCursorSql({
+        cursor: searchCursor,
+        tier: searchTierValue(sql`sd.title`),
+        score: searchScoreValue({
+          tsv: sql`sd.tsv`,
+          updatedAt: sql`sd.updated_at`,
+        }),
+        id: sql`'entity:' || sd.entity_id::text`,
+      })}
+      ${entityWorkspaceFilter}
+    ORDER BY ${searchOrderBy({ id: sql`sd.entity_id`, updatedAt: sql`sd.updated_at` })}
+    LIMIT ${fetchLimit}
+  `;
   const entityPromise = rowsWhen(
     includeHits && hasSelectedEntityType(selected),
     () =>
@@ -777,44 +990,41 @@ const readGlobalSearch = async (
       SELECT
         sd.entity_id AS id,
         sd.workspace_id,
-        w.name AS workspace_name,
+        ${
+          joinsSelectedMatters
+            ? sql`sd.workspace_name`
+            : sql`(SELECT w.name FROM workspaces w WHERE w.id = sd.workspace_id)
+          AS workspace_name`
+        },
         sd.kind AS type,
         sd.title,
         e.parent_id,
-        editor.name AS last_edited_by_name,
-        editor.image AS last_edited_by_image,
+        e.last_edited_by_name,
+        e.last_edited_by_image,
         file_field.field_id AS file_field_id,
         file_field.property_id AS file_property_id,
         file_field.mime_type,
         ${searchHeadline(sql`sd.title || ' ' || sd.searchable_text`)},
-        ${searchTier(sql`sd.title`)},
-        ${searchScore({ tsv: sql`sd.tsv`, updatedAt: sql`sd.updated_at` })},
+        sd.tier,
+        sd.score,
         sd.updated_at
-      FROM search_documents sd
-      JOIN workspaces w ON w.id = sd.workspace_id
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      LEFT JOIN "user" editor ON editor.id = e.last_edited_by
+      FROM (
+        ${rankedDocuments}
+      ) sd
+      LEFT JOIN LATERAL (
+        SELECT
+          document_entity.current_version_id,
+          document_entity.parent_id,
+          editor.name AS last_edited_by_name,
+          editor.image AS last_edited_by_image
+        FROM entities document_entity
+        LEFT JOIN "user" editor ON editor.id = document_entity.last_edited_by
+        WHERE document_entity.id = sd.entity_id
+          AND document_entity.workspace_id = sd.workspace_id
+        LIMIT 1
+      ) e ON true
       ${selectedFileFieldJoin}
-      WHERE sd.organization_id = ${organizationId}
-        ${entityTypeFilter}
-        ${entityEditorFilter}
-        ${entityMimeFilter}
-        ${entityUpdatedFilter}
-        ${entityTextSearchFilter}
-        ${entityWorkspaceFilter}
-        ${globalSearchCursorSql({
-          cursor: searchCursor,
-          tier: searchTierValue(sql`sd.title`),
-          score: searchScoreValue({
-            tsv: sql`sd.tsv`,
-            updatedAt: sql`sd.updated_at`,
-          }),
-          id: sql`'entity:' || sd.entity_id::text`,
-        })}
       ORDER BY ${searchOrderBy({ id: sql`sd.entity_id`, updatedAt: sql`sd.updated_at` })}
-      LIMIT ${fetchLimit}
     `,
         "objects",
       ),
@@ -919,7 +1129,8 @@ const readGlobalSearch = async (
       SELECT
         t.id AS id,
         t.workspace_id,
-        w.name AS workspace_name,
+        (SELECT w.name FROM workspaces w WHERE w.id = t.workspace_id)
+          AS workspace_name,
         t.title,
         t.title_source,
         t.generation_provenance,
@@ -948,7 +1159,6 @@ const readGlobalSearch = async (
         t.updated_at
       FROM chat_thread_search_documents cst
       JOIN chat_threads t ON t.id = cst.thread_id
-      LEFT JOIN workspaces w ON w.id = t.workspace_id
       WHERE TRUE
         AND ${chatScope}
         AND cst.preview_generation =
@@ -985,26 +1195,6 @@ const readGlobalSearch = async (
   const hasAlternativeFacetPredicate =
     hasSearchQuery || updatedFrom !== undefined;
   const countPromises = [
-    countWhen(includeAggregations && hasSelectedEntityType(selected), () =>
-      database.execute(
-        sql`
-        SELECT count(*)::int AS total
-        FROM search_documents sd
-        LEFT JOIN entities e
-          ON e.id = sd.entity_id
-          AND e.workspace_id = sd.workspace_id
-        ${selectedFileFieldJoin}
-        WHERE sd.organization_id = ${organizationId}
-          ${entityTypeFilter}
-          ${entityEditorFilter}
-          ${entityMimeFilter}
-          ${entityUpdatedFilter}
-          ${entityTextSearchFilter}
-          ${entityWorkspaceFilter}
-      `,
-        "objects",
-      ),
-    ),
     countWhen(
       includeAggregations &&
         !restrictToEntities &&
@@ -1061,32 +1251,6 @@ const readGlobalSearch = async (
         ),
     ),
   ] as const;
-
-  const entityTypeFacetPromise = rowsWhen(
-    includeAggregations && hasSelectedEntityType(selected),
-    () =>
-      database.execute(
-        sql`
-      SELECT sd.kind AS value, count(*)::int AS count
-      FROM search_documents sd
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      ${selectedFileFieldJoin}
-      WHERE sd.organization_id = ${organizationId}
-        ${entityTypeFacetFilter}
-        ${entityEditorFilter}
-        ${entityMimeFilter}
-        ${entityUpdatedFilter}
-        ${entityTextSearchFilter}
-        ${entityWorkspaceFilter}
-      GROUP BY sd.kind
-      ORDER BY count DESC, sd.kind ASC
-      LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
-    `,
-        "objects",
-      ),
-  );
 
   // The primary count already covers a selected type (or every type when no
   // type is selected). Only query alternative buckets for a text or lower-date
@@ -1152,111 +1316,55 @@ const readGlobalSearch = async (
       ),
   );
 
-  const entityWorkspaceFacetQuery = hasSelectedEntityType(selected)
-    ? sql`
-      SELECT sd.workspace_id AS value, w.name AS label
-      FROM search_documents sd
-      JOIN workspaces w ON w.id = sd.workspace_id
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      ${selectedFileFieldJoin}
-      WHERE sd.organization_id = ${organizationId}
-        ${entityTypeFilter}
-        ${entityEditorFilter}
-        ${entityMimeFilter}
-        ${entityUpdatedFilter}
-        ${entityTextSearchFilter}
-        ${entityWorkspaceFacetFilter}
-    `
-    : emptyWorkspaceFacetQuery;
-
-  const matterWorkspaceFacetQuery =
-    !restrictToEntities && shouldSearchType(selected, "matter")
-      ? sql`
-      SELECT wsd.workspace_id AS value, wsd.title AS label
-      FROM workspace_search_documents wsd
-      WHERE wsd.organization_id = ${organizationId}
-        ${matterUpdatedFilter}
-        ${matterTextSearchFilter}
-        ${matterWorkspaceFacetFilter}
-    `
-      : emptyWorkspaceFacetQuery;
-
-  const workspaceFacetPromise = rowsWhen(
-    includeAggregations &&
-      (hasSelectedEntityType(selected) || shouldSearchType(selected, "matter")),
+  const aggregatesEntities = hasSelectedEntityType(selected);
+  const aggregatesMatters =
+    !restrictToEntities && shouldSearchType(selected, "matter");
+  const facetRowsPromise = rowsWhen(
+    includeAggregations && (aggregatesEntities || aggregatesMatters),
     () =>
-      database.execute(
-        sql`
-        SELECT value, label, count(*)::int AS count
-        FROM (
-          ${entityWorkspaceFacetQuery}
-          UNION ALL
-          ${matterWorkspaceFacetQuery}
-        ) hits
-        GROUP BY value, label
-        ORDER BY count DESC, value ASC
-        LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
+      database.execute<AggregationRow>(
+        aggregationsSql({
+          entities: aggregatesEntities
+            ? {
+                candidates: sql`
+        FROM search_documents sd
+        LEFT JOIN entities e
+          ON e.id = sd.entity_id
+          AND e.workspace_id = sd.workspace_id
+        ${fileMimeTypesJoin}
+        WHERE sd.organization_id = ${organizationId}
+          ${entityTypeFacetFilter}
+          ${entityUpdatedFilter}
+          ${entityTextSearchFilter}
+          ${entityWorkspaceFacetFilter}
       `,
-        "objects",
-      ),
-  );
-
-  // Editor facet drops its own filter so picking one editor still
-  // shows the others as toggleable options. The inner join leaves out
-  // documents whose editor profile the caller cannot see.
-  const editorFacetPromise = rowsWhen(
-    includeAggregations && hasSelectedEntityType(selected),
-    () =>
-      database.execute(
-        sql`
-      SELECT editor.id AS value, editor.name AS label, count(*)::int AS count
-      FROM search_documents sd
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      JOIN "user" editor ON editor.id = e.last_edited_by
-      ${selectedFileFieldJoin}
-      WHERE sd.organization_id = ${organizationId}
-        ${entityTypeFilter}
-        ${entityMimeFilter}
-        ${entityUpdatedFilter}
-        ${entityTextSearchFilter}
-        ${entityWorkspaceFilter}
-      GROUP BY editor.id, editor.name
-      ORDER BY count DESC, editor.name ASC
-      LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
-    `,
-        "objects",
-      ),
-  );
-
-  // Mime facet drops its own filter for the same reason.
-  const mimeTypeFacetPromise = rowsWhen(
-    includeAggregations && hasSelectedEntityType(selected),
-    () =>
-      database.execute(
-        sql`
-      SELECT mime_type.value AS value, mime_type.value AS label, count(*)::int AS count
-      FROM search_documents sd
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      ${allFileFieldJoin}
-      CROSS JOIN LATERAL unnest(
-        coalesce(file_field.mime_types, ARRAY[]::text[])
-      ) AS mime_type(value)
-      WHERE sd.organization_id = ${organizationId}
-        ${entityTypeFilter}
-        ${entityEditorFilter}
-        ${entityUpdatedFilter}
-        ${entityTextSearchFilter}
-        ${entityWorkspaceFilter}
-      GROUP BY mime_type.value
-      ORDER BY count DESC, mime_type.value ASC
-      LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
-    `,
+                editorFilter: sqlWhen(
+                  editedByUserIds.length > 0,
+                  () =>
+                    sql`AND sd.last_edited_by = ANY(${typedPgArray(editedByUserIds, "text")})`,
+                ),
+                mimeFilter: sqlWhen(
+                  mimeTypes.length > 0,
+                  () =>
+                    sql`AND sd.mime_types && ${typedPgArray(mimeTypes, "text")}`,
+                ),
+                typeFilter: entityTypeFilter,
+                workspaceFilter: sqlWhen(
+                  selectedWorkspaceIds.length > 0,
+                  () => entityWorkspaceFilter,
+                ),
+              }
+            : null,
+          matters: aggregatesMatters
+            ? sql`
+        FROM workspace_search_documents wsd
+        WHERE wsd.organization_id = ${organizationId}
+          ${matterUpdatedFilter}
+          ${matterTextSearchFilter}
+          ${matterWorkspaceFacetFilter}
+      `
+            : null,
+        }),
         "objects",
       ),
   );
@@ -1266,30 +1374,23 @@ const readGlobalSearch = async (
     matterRows,
     contactRows,
     chatRead,
-    entityCount,
     matterCount,
     contactCount,
     chatCount,
-    entityTypeFacetRows,
     matterTypeFacetCount,
     contactTypeFacetCount,
     chatTypeFacetCount,
-    workspaceFacetRows,
-    editorFacetRows,
-    mimeTypeFacetRows,
+    facetRows,
   ] = await Promise.all([
     entityPromise,
     matterPromise,
     contactPromise,
     chatPromise,
     ...countPromises,
-    entityTypeFacetPromise,
     matterTypeFacetCountPromise,
     contactTypeFacetCountPromise,
     chatTypeFacetCountPromise,
-    workspaceFacetPromise,
-    editorFacetPromise,
-    mimeTypeFacetPromise,
+    facetRowsPromise,
   ]);
 
   const projectedChatRows = await projectChatSearchCandidates({
@@ -1315,15 +1416,20 @@ const readGlobalSearch = async (
     limit: pageLimit,
     seen,
   });
-  const totalEntities = totalFrom(entityCount);
+  // One statement answers every aggregate, so one without rows counts nothing.
+  const aggregatedRows = (wanted: Aggregation) =>
+    facetRows.filter(({ aggregate }) => aggregate === wanted);
+  const totalEntities = aggregatedRows(AGGREGATION.total).at(0)?.count ?? 0;
   const totalMatters = totalFrom(matterCount);
   const totalContacts = totalFrom(contactCount);
   const totalChat = totalFrom(chatCount);
   const totalCount = totalEntities + totalMatters + totalContacts + totalChat;
 
   const typeFacetMap = new Map<string, { count: number }>();
-  for (const row of entityTypeFacetRows) {
-    typeFacetMap.set(String(row["value"]), { count: Number(row["count"]) });
+  for (const { count, value } of aggregatedRows(AGGREGATION.type)) {
+    typeFacetMap.set(value ?? panic("A type facet row names no type"), {
+      count,
+    });
   }
   const matterFacetCount = shouldSearchType(selected, "matter")
     ? totalMatters
@@ -1344,9 +1450,13 @@ const readGlobalSearch = async (
     typeFacetMap.set("chat", { count: chatFacetCount });
   }
 
-  const workspaceFacetMap = toStringFacetMap(workspaceFacetRows);
-  const editorFacetMap = toStringFacetMap(editorFacetRows);
-  const mimeTypeFacetMap = toMimeTypeFacetMap(mimeTypeFacetRows);
+  const workspaceFacetMap = toStringFacetMap(
+    aggregatedRows(AGGREGATION.workspace),
+  );
+  const editorFacetMap = toStringFacetMap(aggregatedRows(AGGREGATION.editor));
+  const mimeTypeFacetMap = toMimeTypeFacetMap(
+    aggregatedRows(AGGREGATION.mimeType),
+  );
 
   return Result.ok({
     hits: page.items,
@@ -1505,8 +1615,10 @@ const readGlobalFacet = async (
     accessibleWorkspaceIds,
     selectedWorkspaceIds: [],
   });
-  const selectedFileFieldJoin = fileFieldJoin(mimeTypes);
-  const allFileFieldJoin = fileFieldJoin([]);
+  // Only a file type selection needs the documents' files here.
+  const selectedFileTypeJoin = sqlWhen(mimeTypes.length > 0, () =>
+    heldMimeTypeJoin(mimeTypes),
+  );
 
   if (facet === "editor") {
     if (!hasSelectedEntityType(selected)) {
@@ -1514,22 +1626,26 @@ const readGlobalFacet = async (
     }
     const rows = await database.execute(
       sql`
-      SELECT editor.id AS value, editor.name AS label, count(*)::int AS count
-      FROM search_documents sd
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      JOIN "user" editor ON editor.id = e.last_edited_by
-      ${selectedFileFieldJoin}
-      WHERE sd.organization_id = ${organizationId}
-        ${entityTypeFilter}
-        ${entityMimeFilter}
-        ${entityUpdatedFilter}
-        ${entityTextSearchFilter}
+      SELECT editor.id AS value, editor.name AS label, edited.count
+      FROM (
+        SELECT e.last_edited_by, count(*)::int AS count
+        FROM search_documents sd
+        LEFT JOIN entities e
+          ON e.id = sd.entity_id
+          AND e.workspace_id = sd.workspace_id
+        ${selectedFileTypeJoin}
+        WHERE sd.organization_id = ${organizationId}
+          ${entityTypeFilter}
+          ${entityMimeFilter}
+          ${entityUpdatedFilter}
+          ${entityTextSearchFilter}
+          ${entityWorkspaceFilter}
+        GROUP BY e.last_edited_by
+      ) edited
+      JOIN "user" editor ON editor.id = edited.last_edited_by
+      WHERE TRUE
         ${labelLikeFilter(sql`editor.name`, search)}
-        ${entityWorkspaceFilter}
-      GROUP BY editor.id, editor.name
-      ORDER BY count DESC, editor.name ASC
+      ORDER BY edited.count DESC, editor.name ASC, editor.id ASC
       LIMIT ${limit}
     `,
       "objects",
@@ -1548,10 +1664,8 @@ const readGlobalFacet = async (
       LEFT JOIN entities e
         ON e.id = sd.entity_id
         AND e.workspace_id = sd.workspace_id
-      ${allFileFieldJoin}
-      CROSS JOIN LATERAL unnest(
-        coalesce(file_field.mime_types, ARRAY[]::text[])
-      ) AS mime_type(value)
+      ${fileMimeTypesJoin}
+      CROSS JOIN LATERAL unnest(document_files.mime_types) AS mime_type(value)
       WHERE sd.organization_id = ${organizationId}
         ${entityTypeFilter}
         ${entityEditorFilter}
@@ -1584,7 +1698,7 @@ const readGlobalFacet = async (
       LEFT JOIN entities e
         ON e.id = sd.entity_id
         AND e.workspace_id = sd.workspace_id
-      ${selectedFileFieldJoin}
+      ${selectedFileTypeJoin}
       WHERE sd.organization_id = ${organizationId}
         ${entityTypeFilter}
         ${entityEditorFilter}

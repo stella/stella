@@ -122,6 +122,13 @@ const buildAbortableS3Client = (
 /** For a request whose signature must be the only one ever made. */
 const SINGLE_ATTEMPT = { maxAttempts: 1 };
 
+/** The first step after the one that signs, once per attempt. */
+const AFTER_SIGNING = {
+  step: "deserialize",
+  priority: "high",
+  name: "askBeforeSending",
+} as const;
+
 /** The legal-corpus bucket; falls back to the default bucket in dev. */
 const corpusBucket = (): string =>
   envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET;
@@ -1845,6 +1852,33 @@ export const readCorpusS3ObjectBounded = async (
     }),
   });
 
+/**
+ * {@link readCorpusS3ObjectBounded} with the validator a conditional write
+ * needs. `absent` only when the store confirms it holds no such key; every
+ * other failure rejects.
+ */
+export const readCorpusS3ObjectIfPresent = async (
+  options: BoundedCorpusReadOptions,
+): Promise<
+  | { type: "read"; bytes: Uint8Array<ArrayBuffer>; etag: string }
+  | { type: "absent" }
+> => {
+  const attempted = readCorpusS3ObjectBounded(options);
+  const read = await Result.tryPromise({
+    try: async () => await attempted,
+    catch: (cause) => cause,
+  });
+  if (Result.isError(read) && read.error instanceof MissingCorpusObjectError) {
+    return { type: "absent" };
+  }
+  const { bytes, etag } = await attempted;
+  return {
+    type: "read",
+    bytes,
+    etag: etag ?? panic(`The store gave no ETag for ${options.key}`),
+  };
+};
+
 type ObjectRangeReadOptions = {
   s3Policy?: S3CredentialRefreshOptions;
   key: string;
@@ -2042,6 +2076,17 @@ type PutCorpusS3ObjectOptions = {
   s3Policy?: S3CredentialRefreshOptions;
 };
 
+/** The write was signed too late to be sent. */
+class CorpusS3WriteOverdueError extends TaggedError(
+  "CorpusS3WriteOverdueError",
+)<{ message: string }> {}
+
+/** The store refused a write for what its key holds, or is being given. */
+const isConditionRefused = (cause: unknown): boolean => {
+  const code = cause instanceof Error ? safeErrorCode(cause) : undefined;
+  return code === "PreconditionFailed" || code === "ConditionalRequestConflict";
+};
+
 /** Publish into the legal-corpus bucket with an abortable AWS SDK request. */
 export const putCorpusS3ObjectWithSignal = async ({
   key,
@@ -2063,6 +2108,105 @@ export const putCorpusS3ObjectWithSignal = async ({
       ),
     s3Policy,
   );
+};
+
+/**
+ * Create a legal-corpus object that something else will rewrite. It never
+ * writes over an object, whoever wrote it, so an attempt that lands late does
+ * not bring back what the rewriting took out. It throws where the key holds
+ * other bytes than these; the same bytes are an attempt whose answer was lost.
+ *
+ * No attempt is sent from `sendBeforeMs` on. That is asked of each attempt
+ * between signing and sending, so what a process that stands still later
+ * sends carries a signature from before it.
+ */
+export const createCorpusS3ObjectBefore = async ({
+  key,
+  bytes,
+  mimeType,
+  signal,
+  s3Policy,
+  sendBeforeMs,
+}: PutCorpusS3ObjectOptions & { sendBeforeMs: number }): Promise<void> => {
+  const attempted = corpusCredentials.run(async () => {
+    const command = new PutObjectCommand({
+      Body: bytes,
+      Bucket: corpusBucket(),
+      ContentType: mimeType,
+      IfNoneMatch: "*",
+      Key: key,
+    });
+    command.middlewareStack.add(
+      (next) => async (args) =>
+        Temporal.Now.instant().epochMilliseconds < sendBeforeMs
+          ? await next(args)
+          : await Promise.reject(
+              new CorpusS3WriteOverdueError({
+                message:
+                  "The write was held up past its deadline and was not sent",
+              }),
+            ),
+      AFTER_SIGNING,
+    );
+    return await getAbortableCorpusS3().send(command, { abortSignal: signal });
+  }, s3Policy);
+  const created = await Result.tryPromise({
+    try: async () => await attempted,
+    catch: (cause) => cause,
+  });
+  if (Result.isError(created) && isConditionRefused(created.error)) {
+    const stored = await readCorpusS3ObjectIfPresent({
+      key,
+      maxBytes: bytes.byteLength,
+      signal,
+      ...(s3Policy && { s3Policy }),
+    });
+    if (stored.type === "read" && Buffer.from(stored.bytes).equals(bytes)) {
+      return;
+    }
+  }
+  await attempted;
+};
+
+/**
+ * Replace a legal-corpus object, only while it is still the version `etag`
+ * names. `changed` when another write came first, and also when this write
+ * landed and only its answer was lost: the caller reads the object again.
+ */
+export const replaceCorpusS3ObjectIfUnchanged = async ({
+  key,
+  bytes,
+  mimeType,
+  etag,
+  signal,
+}: Omit<PutCorpusS3ObjectOptions, "s3Policy"> & {
+  etag: string;
+}): Promise<"replaced" | "changed"> => {
+  const attempted = corpusCredentials.run(
+    async () =>
+      await getAbortableCorpusS3().send(
+        new PutObjectCommand({
+          Body: bytes,
+          Bucket: corpusBucket(),
+          ContentType: mimeType,
+          IfMatch: etag,
+          Key: key,
+        }),
+        { abortSignal: signal },
+      ),
+  );
+  const written = await Result.tryPromise({
+    try: async () => await attempted,
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(written)) {
+    return "replaced";
+  }
+  if (isConditionRefused(written.error)) {
+    return "changed";
+  }
+  await attempted;
+  return panic("A failed conditional write settled as written");
 };
 
 /**
@@ -2138,8 +2282,7 @@ export const deleteCorpusS3ObjectOnce = async <Refusal extends string>(
       }
       return await next(args);
     },
-    // The first step after the one that signs.
-    { step: "deserialize", priority: "high", name: "askBeforeSending" },
+    AFTER_SIGNING,
   );
   await getSingleAttemptCorpusS3().send(command, { abortSignal: signal });
   return refusals.at(0) ?? "sent";

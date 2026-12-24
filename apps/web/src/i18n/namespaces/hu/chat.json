@@ -197,6 +197,12 @@
       "externalMcpDescription": "Csak az ehhez az eszközhíváshoz szükséges információ kerül elküldésre.",
       "externalMcpQuestion": "Elküldheti a stella ezt a kérést a következőnek: {provider}?",
       "externalMcpToolQuestion": "Futtathatja a stella a(z) „{tool}” eszközt itt: {provider}?",
+      "memory": {
+        "noMatter": "Nem lesz mentve: ehhez a csevegéshez nem tartozik ügy",
+        "onlyYou": "Saját megjegyzések, csak Ön látja",
+        "replaces": "Ezt váltja fel",
+        "savedIn": "Mentés helye"
+      },
       "searchAllPastChatsDescription": "Ez a keresés az Ön más ügyekhez tartozó csevegéseire is kiterjed.",
       "searchAllPastChatsQuestion": "Keresés az összes csevegésében?",
       "uploadedDocumentPlaceholder": "(feltöltött dokumentum)"
@@ -212,6 +218,10 @@
       "placeholder": "Az Ön válasza",
       "replyPlaceholder": "Válaszoljon, vagy válasszon a fenti lehetőségek közül",
       "rerun": "Újrafuttatás innen",
+      "rerunRefused": "Az új válaszát a rendszer nem fogadta el. A csevegés most a mentett állapotot mutatja; próbálja újra.",
+      "rerunRefusedHistoryChanged": "A csevegés megváltozott az új válasz küldése közben. Most a mentett állapotot mutatja; küldje el újra a választ.",
+      "rerunRefusedTargetMissing": "Ez a kérdés már nincs a csevegésben, ezért nem lehet rá újra válaszolni.",
+      "rerunRefusedTurnRunning": "Az új válasz nem küldhető el, amíg egy másik válasz készül. Próbálja újra, amikor az befejeződött.",
       "submit": "Válaszok elküldése",
       "waitsForOthers": "A többi válaszára vár"
     },
@@ -622,7 +632,7 @@
     },
     "makeSkill": {
       "command": "Készség létrehozása ebből a beszélgetésből",
-      "drafted": "A készség vázlata elkészült. Nézze át, majd kapcsolja be.",
+      "drafted": "A készség vázlata elkészült. Nézze át, majd tegye közzé.",
       "drafting": "Készségvázlat készül ebből a beszélgetésből…",
       "emptyThread": "Először küldjön egy üzenetet, utána a beszélgetésből készség hozható létre.",
       "failed": "Ebből a beszélgetésből nem sikerült készséget létrehozni",
@@ -1323,6 +1333,10 @@
     "commentFromEarlierRevision": "Korábbi változathoz írva",
     "comments": "Megjegyzések",
     "commentsEmpty": "Jelöljön ki szöveget a megjegyzéshez.",
+    "deleteProposal": "Javaslat törlése",
+    "deleteProposalConsequence": "A hozzá tartozó megjegyzések is törlődnek. Ez a művelet nem vonható vissza.",
+    "deleteProposalTitle": "Törli ezt a javaslatot?",
+    "exitFullScreen": "Kilépés a teljes képernyőből",
     "namesFound": "Talált nevek: {names}",
     "noNames": "Az ellenőrzés nem talált neveket",
     "noRevisions": "Még nincs változat",

@@ -12,6 +12,8 @@ const ACCOUNT_EXPORT_EXEMPT_REASON = {
 } as const;
 type AccountExportDisposition =
   | { type: "exported" }
+  // Rows that travel inside another exported table's records.
+  | { type: "nested"; within: UserOwnedTableName }
   | {
       type: "exempt";
       reason: (typeof ACCOUNT_EXPORT_EXEMPT_REASON)[keyof typeof ACCOUNT_EXPORT_EXEMPT_REASON];
@@ -53,6 +55,9 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
+  // The drafts of a person's private skills travel with their agent_skills row.
+  agent_skill_draft_files: { type: "nested", within: "agent_skills" },
+  agent_skill_drafts: { type: "nested", within: "agent_skills" },
   agent_skill_grants: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
@@ -592,6 +597,7 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
+  citation_style_user_choices: { type: "exported" },
   template_lookup_format_user_defaults: { type: "exported" },
   template_persistence_requests: {
     type: "exempt",

@@ -271,28 +271,31 @@ describe("reader marks in the prompt", () => {
 
   test("ties a mark to the anchors, style and audience of its rows", () => {
     const formatted = formatAnnotationsForPrompt(
-      [
-        {
-          ...highlight,
-          blockAnchorId: "p-3",
-          endOffset: 10,
-          id: "annotation-a",
-          quote: "first half",
-          quotePrefix: "",
-          quoteSuffix: "",
-          startOffset: 0,
-        },
-        {
-          ...highlight,
-          blockAnchorId: "p-4",
-          endOffset: 11,
-          id: "annotation-b",
-          quote: "second half",
-          quotePrefix: "",
-          quoteSuffix: "",
-          startOffset: 0,
-        },
-      ],
+      {
+        rows: [
+          {
+            ...highlight,
+            blockAnchorId: "p-3",
+            endOffset: 10,
+            id: "annotation-a",
+            quote: "first half",
+            quotePrefix: "",
+            quoteSuffix: "",
+            startOffset: 0,
+          },
+          {
+            ...highlight,
+            blockAnchorId: "p-4",
+            endOffset: 11,
+            id: "annotation-b",
+            quote: "second half",
+            quotePrefix: "",
+            quoteSuffix: "",
+            startOffset: 0,
+          },
+        ],
+        total: 1,
+      },
       [paragraph("p-3", "first half"), paragraph("p-4", "second half")],
     );
 
@@ -306,30 +309,33 @@ describe("reader marks in the prompt", () => {
     // Made when "przepisy ustawy." was its own paragraph p-2; the re-parse
     // joined it to the paragraph before, so p-2 now names the next one.
     const formatted = formatAnnotationsForPrompt(
-      [
-        {
-          ...highlight,
-          blockAnchorId: "p-2",
-          endOffset: 16,
-          groupId: null,
-          id: "annotation-moved",
-          quote: "przepisy ustawy.",
-          quotePrefix: "",
-          quoteSuffix: "",
-          startOffset: 0,
-        },
-        {
-          ...highlight,
-          blockAnchorId: "p-3",
-          endOffset: 4,
-          groupId: null,
-          id: "annotation-gone",
-          quote: "Sąd zważył",
-          quotePrefix: "",
-          quoteSuffix: "",
-          startOffset: 0,
-        },
-      ],
+      {
+        rows: [
+          {
+            ...highlight,
+            blockAnchorId: "p-2",
+            endOffset: 16,
+            groupId: null,
+            id: "annotation-moved",
+            quote: "przepisy ustawy.",
+            quotePrefix: "",
+            quoteSuffix: "",
+            startOffset: 0,
+          },
+          {
+            ...highlight,
+            blockAnchorId: "p-3",
+            endOffset: 4,
+            groupId: null,
+            id: "annotation-gone",
+            quote: "Sąd zważył",
+            quotePrefix: "",
+            quoteSuffix: "",
+            startOffset: 0,
+          },
+        ],
+        total: 2,
+      },
       [
         paragraph("p-1", "Sąd rozważył przepisy ustawy."),
         paragraph("p-2", "Skarga została oddalona."),
@@ -344,7 +350,10 @@ describe("reader marks in the prompt", () => {
   });
 
   test("marks have no anchored location when the decision has no AST", () => {
-    const formatted = formatAnnotationsForPrompt([mark(0, 40, 40)], null);
+    const formatted = formatAnnotationsForPrompt(
+      { rows: [mark(0, 40, 40)], total: 1 },
+      null,
+    );
     expect(formatted).toContain(
       "with no place in the anchored document text above",
     );
@@ -353,27 +362,48 @@ describe("reader marks in the prompt", () => {
 
   test("lists every mark when the whole set fits", () => {
     const formatted = formatAnnotationsForPrompt(
-      Array.from({ length: 3 }).map((_unused, index) => mark(index, 40, 40)),
+      {
+        rows: Array.from({ length: 3 }).map((_unused, index) =>
+          mark(index, 40, 40),
+        ),
+        total: 3,
+      },
       marksText(3, 40),
     );
 
-    expect(formatted).not.toContain("further marks are not listed here");
+    expect(formatted).not.toContain("older marks are not listed here");
     expect(formatted.split("Quoted passage:")).toHaveLength(4);
   });
 
-  test("bounds the whole marks section and counts what it dropped", () => {
+  test("bounds the whole marks section, keeps the newest and counts every other one", () => {
     // The query admits 200 marks, and the per-mark caps alone would let them
     // add roughly 640,000 characters: more than a model's context window.
     const formatted = formatAnnotationsForPrompt(
-      Array.from({ length: 200 }).map((_unused, index) =>
-        mark(index, 1200, 2000),
-      ),
+      {
+        rows: Array.from({ length: 200 }).map((_unused, index) =>
+          mark(index, 1200, 2000),
+        ),
+        // Fifty more were never read.
+        total: 250,
+      },
       marksText(200, 1200),
     );
 
-    const notice = formatted.split("\n").at(-1) ?? "";
-    expect(notice).toContain("further marks are not listed here");
-    expect(formatted.length - notice.length).toBeLessThanOrEqual(
+    const notice = formatted.split("\n").at(0) ?? "";
+    const listed = [...formatted.matchAll(/mark id annotation-(\d+)/gu)].map(
+      ([, index]) => Number(index),
+    );
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed).toEqual(
+      Array.from(
+        { length: listed.length },
+        (_unused, index) => 200 - listed.length + index,
+      ),
+    );
+    expect(notice).toContain(
+      `${String(250 - listed.length)} older marks are not listed here`,
+    );
+    expect(formatted.length - notice.length - 1).toBeLessThanOrEqual(
       ANNOTATIONS_SECTION_MAX_CHARS,
     );
   });
@@ -1385,7 +1415,7 @@ describe("chat prompt builders", () => {
       description: "Active workflow description.",
       displayName: "Active Workflow",
       editable: true,
-      updatedAt: "2026-03-01T10:00:00.000Z",
+      copyVersion: "working-1.0",
       documentedChatReads: [],
       excludedChatTools: [],
       id: toSafeId<"agentSkill">("skill_active"),
@@ -1393,6 +1423,8 @@ describe("chat prompt builders", () => {
       requiredTools: [],
       resources: [{ path: "references/checklist.md" }],
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
       toolName: "active-workflow",
       version: "1.0",
     } satisfies ActiveChatSkillContext;
@@ -1408,6 +1440,14 @@ describe("chat prompt builders", () => {
     expect(section).toContain("This skill is editable in this chat");
     expect(section).toContain("- references/checklist.md");
     expect(section).toContain("# Skill body");
+    expect(section).not.toContain("unpublished draft");
+    expect(
+      buildActiveSkillSection({
+        ...activeSkill,
+        state: "draft",
+        unpublishedChanges: true,
+      }),
+    ).toContain("This is the skill's unpublished draft");
   });
 
   test("marks long active skill bodies as truncated", () => {
@@ -1418,7 +1458,7 @@ describe("chat prompt builders", () => {
       description: "Active workflow description.",
       displayName: "Active Workflow",
       editable: true,
-      updatedAt: "2026-03-01T10:00:00.000Z",
+      copyVersion: "working-1.0",
       documentedChatReads: [],
       excludedChatTools: [],
       id: toSafeId<"agentSkill">("skill_active"),
@@ -1426,6 +1466,8 @@ describe("chat prompt builders", () => {
       requiredTools: [],
       resources: [],
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
       toolName: "active-workflow",
       version: null,
     } satisfies ActiveChatSkillContext;

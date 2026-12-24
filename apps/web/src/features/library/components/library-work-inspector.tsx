@@ -1,6 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import type {
+  LibraryCitationStatus,
+  LibraryParseStatus,
+  LibraryWorkKind,
+} from "@stll/api-contract/library";
+import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import {
@@ -9,6 +15,7 @@ import {
   CheckIcon,
   FileTextIcon,
   LibraryIcon,
+  PencilIcon,
   UploadIcon,
   XIcon,
 } from "@stll/ui/icons";
@@ -16,6 +23,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { StatusMark } from "@stll/ui/status-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import type { EditedBook } from "@/features/library/components/edit-book-dialog";
 import type { LibraryCollectionItem } from "@/features/library/components/library-collections-rail";
 import {
   collectionColorTokens,
@@ -23,16 +31,19 @@ import {
 } from "@/features/library/library-collection-style";
 import {
   formatStatuteEliChip,
-  formatWorkKindLabel,
-  presentLibraryRevisionStatus,
+  libraryJurisdictionName,
+  presentLibraryEditionStatus,
+  WORK_KIND_LABELS,
 } from "@/features/library/library-presentation";
 import { useFormatter } from "@/i18n/formatting-context";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 export type LibraryInspectorWork = {
   id: string;
   title: string;
   authors: string[];
-  workKind: string;
+  contributors: LibraryContributor[];
+  workKind: LibraryWorkKind;
   jurisdiction: string | null;
   primaryActEli: string | null;
   collectionIds: string[];
@@ -40,15 +51,16 @@ export type LibraryInspectorWork = {
     id: string;
     editionLabel: string | null;
     publicationYear: number | null;
-    publisher?: string | null;
-    isbn?: string | null;
+    publisher: string | null;
+    publicationPlace: string | null;
+    isbn: string | null;
     editorialCutoffDate?: string | null;
     sourceFilename: string;
     activeRevisionId: string | null;
     latestRevision: {
       id: string;
-      parseStatus: string;
-      citationStatus: string;
+      parseStatus: LibraryParseStatus;
+      citationStatus: LibraryCitationStatus;
     } | null;
   }[];
 };
@@ -57,18 +69,22 @@ export const LibraryWorkInspector = ({
   work,
   collections,
   canCreate,
+  canUpdate,
   isUpdatingCollections = false,
   showJurisdiction = false,
   onClose,
+  onEditBook,
   onUploadEdition,
   onToggleCollection,
 }: {
   work: LibraryInspectorWork;
   collections: readonly LibraryCollectionItem[];
   canCreate: boolean;
+  canUpdate: boolean;
   isUpdatingCollections?: boolean;
   showJurisdiction?: boolean;
   onClose: () => void;
+  onEditBook: (book: EditedBook) => void;
   onUploadEdition: (work: LibraryInspectorWork) => void;
   onToggleCollection: (
     work: LibraryInspectorWork,
@@ -103,9 +119,11 @@ export const LibraryWorkInspector = ({
           <div className="flex flex-col gap-3 px-4 py-4">
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-1.5">
-                <Badge>{formatWorkKindLabel(work.workKind)}</Badge>
+                <Badge>{t(WORK_KIND_LABELS[work.workKind])}</Badge>
                 {showJurisdiction && work.jurisdiction ? (
-                  <Badge>{work.jurisdiction}</Badge>
+                  <Badge>
+                    {libraryJurisdictionName(format, work.jurisdiction)}
+                  </Badge>
                 ) : null}
               </div>
               <h2 className="pt-0.5 text-sm leading-snug font-semibold">
@@ -210,7 +228,10 @@ export const LibraryWorkInspector = ({
               <ul className="divide-y">
                 {work.editions.map((edition) => {
                   const status = edition.latestRevision
-                    ? presentLibraryRevisionStatus(edition.latestRevision)
+                    ? presentLibraryEditionStatus({
+                        activeRevisionId: edition.activeRevisionId,
+                        latestRevision: edition.latestRevision,
+                      })
                     : null;
                   return (
                     <li
@@ -233,16 +254,19 @@ export const LibraryWorkInspector = ({
                               t("internalLibrary.editionNotStated")}
                           </span>
                         )}
-                        {status?.showInList ? (
+                        {status?.label ? (
                           <span className="text-muted-foreground text-2xs flex items-center gap-1">
                             <StatusMark status={status.markStatus} />
-                            {status.label}
+                            {t(status.label)}
                           </span>
                         ) : null}
                       </div>
                       <div className="text-muted-foreground text-2xs flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         {edition.publisher ? (
                           <span>{edition.publisher}</span>
+                        ) : null}
+                        {edition.publicationPlace ? (
+                          <span>{edition.publicationPlace}</span>
                         ) : null}
                         {edition.publicationYear !== null ? (
                           <span>{String(edition.publicationYear)}</span>
@@ -257,7 +281,11 @@ export const LibraryWorkInspector = ({
                         <div className="text-muted-foreground text-2xs flex items-center gap-1">
                           <CalendarIcon className="size-3" />
                           {t("internalLibrary.legalStateAsOf", {
-                            date: edition.editorialCutoffDate,
+                            date:
+                              formatValidityDate(
+                                edition.editorialCutoffDate,
+                                format,
+                              ) ?? edition.editorialCutoffDate,
                           })}
                         </div>
                       ) : null}
@@ -265,6 +293,18 @@ export const LibraryWorkInspector = ({
                         <FileTextIcon className="size-3 shrink-0" />
                         <TruncatedText>{edition.sourceFilename}</TruncatedText>
                       </div>
+                      {canUpdate ? (
+                        <div>
+                          <Button
+                            onClick={() => onEditBook({ edition, work })}
+                            size="xs"
+                            variant="ghost"
+                          >
+                            <PencilIcon className="size-3.5" />
+                            {t("internalLibrary.editDetails")}
+                          </Button>
+                        </div>
+                      ) : null}
                     </li>
                   );
                 })}

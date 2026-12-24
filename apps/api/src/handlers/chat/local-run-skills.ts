@@ -7,7 +7,7 @@ import type { AvailableChatSkill } from "@/api/lib/agent-skills/skills";
 import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { AGENT_RUN_DEFAULT_SCOPES } from "@/api/mcp/agent-run-token";
+import { agentRunScopes } from "@/api/mcp/agent-run-token";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { loadServedSkillTools } from "@/api/mcp/gateway/skills";
@@ -49,7 +49,7 @@ export const loadLocalRunSkillTools = async ({
   const session: AdmittedMcpSession = {
     credential: { type: "agent_run", runId },
     organizationId,
-    scopes: [...AGENT_RUN_DEFAULT_SCOPES],
+    scopes: [...agentRunScopes("desktop_chat")],
     userId,
     workspaceIds: [...workspaceIds],
   };

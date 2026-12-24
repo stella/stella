@@ -526,6 +526,7 @@
       "blackoutHint": "Na týchto stranách sú obrázky alebo kresby, pri ktorých nemožno overiť, či obsahujú citlivý text. Môžete si stiahnuť kópiu, v ktorej budú všetky uvedené strany úplne začiernené.",
       "contextMenuAddAction": "Anonymizovať výber",
       "deleteAction": "Vymazať výraz",
+      "deleteConsequence": "V tomto spise sa už nebude anonymizovať, kým ho znova nepridáte.",
       "detectedHeading": "Nájdené v dokumente ({count})",
       "detectingMatches": "Vyhľadávajú sa údaje v tomto dokumente…",
       "downloadAction": "Stiahnuť anonymizované PDF",

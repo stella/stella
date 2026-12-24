@@ -15,6 +15,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-agent-skill-publication",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-billing-activity-hour-cap-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -291,6 +296,11 @@
   },
   {
     "id": "constraints-library-last-editor-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-library-shared-act-names-constraints",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -612,6 +622,19 @@
         "tableName": "audit_logs",
         "isUnique": false,
         "definitionBody": "ON public.audit_logs USING btree (organization_id, created_at, id) WHERE (performer_type <> 'service'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-audit-logs-org-workspace-uncategorized-created-id-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "audit_logs_org_workspace_uncategorized_created_id_idx",
+        "tableName": "audit_logs",
+        "isUnique": false,
+        "definitionBody": "ON public.audit_logs USING btree (organization_id, workspace_id, created_at, id) WHERE (activity_category IS NULL)"
       }
     ]
   },
@@ -1553,6 +1576,19 @@
     ]
   },
   {
+    "id": "indexes-contact-extraction-uploads-expiry-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "contact_extraction_uploads_expiry_idx",
+        "tableName": "contact_extraction_uploads",
+        "isUnique": false,
+        "definitionBody": "ON public.contact_extraction_uploads USING btree (expires_at, id)"
+      }
+    ]
+  },
+  {
     "id": "indexes-contacts-data-box-ids-idx",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -2221,6 +2257,49 @@
     ]
   },
   {
+    "id": "indexes-library-list",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "library_works_org_title_idx",
+        "tableName": "library_works",
+        "isUnique": false,
+        "definitionBody": "ON public.library_works USING btree (organization_id, title_key COLLATE \"C\", id)"
+      },
+      {
+        "name": "library_works_org_act_idx",
+        "tableName": "library_works",
+        "isUnique": false,
+        "definitionBody": "ON public.library_works USING btree (organization_id, primary_act_eli)"
+      },
+      {
+        "name": "library_editions_org_year_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, publication_year, id) WHERE (publication_year IS NOT NULL)"
+      },
+      {
+        "name": "library_editions_org_isbn_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, isbn_key) WHERE (isbn_key IS NOT NULL)"
+      },
+      {
+        "name": "library_editions_org_source_sha_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, source_sha256_hex)"
+      },
+      {
+        "name": "library_revisions_org_unfinished_idx",
+        "tableName": "library_revisions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_revisions USING btree (organization_id, edition_id) WHERE ((parse_status <> 'ready'::text) OR (citation_status <> 'ready'::text))"
+      }
+    ]
+  },
+  {
     "id": "indexes-library-usage-events-uncounted-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2861,6 +2940,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-agent-skill-publication",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-better-auth-oauth-resource-repair",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3257,6 +3341,11 @@
   },
   {
     "id": "repairs-library-last-editor-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-shared-act-names-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

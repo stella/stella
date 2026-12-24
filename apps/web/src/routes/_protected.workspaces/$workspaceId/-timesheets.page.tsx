@@ -9,10 +9,7 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 
-import {
-  getTimeEntryDateBounds,
-  isTimeEntryDateAllowed,
-} from "@/components/billing/time-entry-date.logic";
+import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { toISODate } from "@/components/workspaces/entity-utils";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -23,6 +20,7 @@ import { MatterApprovalView } from "@/routes/_protected.workspaces/$workspaceId/
 import { PersonalTimesheetDay } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day";
 
 import { MatterApprovalSkeleton } from "./-components/billing/matter-approval-view.pending";
+import { useMatterExpensesReviewGrant } from "./-components/billing/matter-expense-review-access";
 import { PersonalTimesheetDaySkeleton } from "./-components/billing/personal-timesheet-day.pending";
 import {
   MatterTimesheetsShell,
@@ -46,8 +44,13 @@ export function TimesheetsPage() {
   const tCommon = useTranslations("common");
   const canManageRates = usePermissions({ rate: ["create"] });
   const canManageBillingCodes = usePermissions({ billingCode: ["create"] });
-  const canApprove = usePermissions({ timeEntry: ["approve"] });
+  const canApproveTime = usePermissions({ timeEntry: ["approve"] });
   const canCreate = usePermissions({ timeEntry: ["create"] });
+  const workspaceId = route.useParams({
+    select: (params) => params.workspaceId,
+  });
+  const reviewsExpenses = useMatterExpensesReviewGrant(workspaceId) !== null;
+  const canApprove = canApproveTime || reviewsExpenses;
   const navigate = route.useNavigate();
   const requestedView = route.useSearch({ select: (search) => search.view });
   const view =
@@ -67,17 +70,16 @@ export function TimesheetsPage() {
   };
   const [codesDialogOpen, setCodesDialogOpen] = useState(false);
   const format = useFormatter();
-  const workspaceId = route.useParams({
-    select: (params) => params.workspaceId,
-  });
   const [date, setDate] = useState(() =>
     Temporal.Now.instant()
       .toZonedDateTimeISO(Temporal.Now.timeZoneId())
       .toPlainDate(),
   );
   const dateValue = toISODate(date);
-  const dateBounds = getTimeEntryDateBounds();
-  const canLogTime = isTimeEntryDateAllowed(dateValue, dateBounds);
+  const logTimeRefusal = useTimeEntryDates({
+    timezoneId: Temporal.Now.timeZoneId(),
+    recordedDay: null,
+  }).refusalOf(dateValue);
 
   const moveDay = (days: number) => {
     setDate((current) => current.add({ days }));
@@ -214,9 +216,9 @@ export function TimesheetsPage() {
       >
         {view === "personal" ? (
           <PersonalTimesheetDay
-            canCreateTimeEntry={canLogTime}
             date={dateValue}
             key={dateValue}
+            logTimeRefusal={logTimeRefusal}
             workspaceId={workspaceId}
           />
         ) : (

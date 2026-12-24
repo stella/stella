@@ -23,9 +23,11 @@ import {
   localeInputText,
   parseLocaleMinorUnits,
 } from "@stll/money";
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useLatestCallback } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
@@ -44,6 +46,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
+  MEDIUM_DATE,
+  plainDateEpoch,
+} from "@/components/billing/format-plain-date";
+import {
   BlockingFields,
   BlockingSubmissionGroup,
   useBlockingSubmission,
@@ -52,7 +58,8 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UserIdentity } from "@/components/user-avatar";
-import { useFormattingLocale } from "@/i18n/formatting-context";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -63,12 +70,17 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
-import { fieldIssueOrToast, notifyUserError } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  fieldIssueOrToast,
+  notifyUserError,
+} from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { localISODate } from "@/lib/local-iso-date";
 import { roleTranslationKeys } from "@/lib/organization/consts";
+import type { RateCardReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -103,6 +115,7 @@ import type { MatterRateFallback } from "./matter-rate-fallback.logic";
 type RateTableLabels = {
   heading: TranslationKey;
   create: TranslationKey;
+  delete: TranslationKey;
   empty: TranslationKey;
   firstIsDefault: TranslationKey;
   onlyDefaultApplies: TranslationKey;
@@ -111,6 +124,7 @@ type RateTableLabels = {
 const CARD_LABELS = {
   heading: "billing.rates.rateCards",
   create: "billing.rates.createRateCard",
+  delete: "billing.rates.deleteRateCard",
   empty: "billing.rates.noRateCards",
   firstIsDefault: "billing.rates.firstCardIsDefault",
   onlyDefaultApplies: "billing.rates.onlyDefaultCardApplies",
@@ -121,6 +135,7 @@ const RATE_TABLE_LABELS = {
   matter: {
     heading: "billing.rates.rateTables",
     create: "billing.rates.createRateTable",
+    delete: "billing.rates.deleteRateTable",
     empty: "billing.rates.noRateTables",
     firstIsDefault: "billing.rates.firstTableIsDefault",
     onlyDefaultApplies: "billing.rates.onlyDefaultApplies",
@@ -140,10 +155,16 @@ export const RateManagementDialog = ({
   onOpenChange,
   owner,
 }: RateManagementDialogProps) => {
+  const access = usePermissionGrant(RATE_CARD_READ_PERMISSION);
+  if (access.type !== "granted") {
+    return null;
+  }
+  const { grant } = access;
   switch (owner.scope) {
     case RATE_OWNER_SCOPE.MATTER:
       return (
         <MatterRateManagementDialog
+          grant={grant}
           key={owner.workspaceId}
           onOpenChange={onOpenChange}
           open={open}
@@ -154,6 +175,7 @@ export const RateManagementDialog = ({
     case RATE_OWNER_SCOPE.CLIENT:
       return (
         <RateCardManagementDialog
+          grant={grant}
           key={JSON.stringify([
             owner.organizationId,
             owner.scope === RATE_OWNER_SCOPE.CLIENT ? owner.clientId : null,
@@ -195,9 +217,12 @@ type RateWrites = {
   setDefaultTable: (id: string) => void;
   /** The default just chosen, until the list shows it. */
   chosenDefaultId: string | null;
-  deleteTable: (id: string) => void;
+  deleteTable: (id: string) => Promise<unknown>;
   createEntry: (values: RateEntryVars) => Promise<unknown>;
-  deleteEntry: (values: { rateTableId: string; id: string }) => void;
+  deleteEntry: (values: {
+    rateTableId: string;
+    id: string;
+  }) => Promise<unknown>;
 };
 
 const rateEntryBody = ({ userId, activityCodeId, ...rest }: RateEntryBody) => ({
@@ -212,6 +237,7 @@ const rateEntryBody = ({ userId, activityCodeId, ...rest }: RateEntryBody) => ({
 });
 
 type EditorDialogProps = {
+  grant: RateCardReadGrant;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -220,12 +246,12 @@ type EditorDialogProps = {
  * Keeps a chosen default pending until the owner's tables are read back; the
  * write already started that read.
  */
-const useReadTablesBack = (owner: RateOwner) => {
+const useReadTablesBack = (grant: RateCardReadGrant, owner: RateOwner) => {
   const queryClient = useQueryClient();
   return async (_saved: unknown, error: Error | null) => {
     if (error === null || isUnconfirmedWriteError(error)) {
       await queryClient.invalidateQueries(
-        { queryKey: rateTablesOptions(owner).queryKey },
+        { queryKey: rateTablesOptions(grant, { owner }).queryKey },
         { cancelRefetch: false },
       );
     }
@@ -254,7 +280,7 @@ const MatterRateManagementDialog = ({
       scope: { type: "handler", handlerId },
     });
   };
-  const readTablesBack = useReadTablesBack({
+  const readTablesBack = useReadTablesBack(dialog.grant, {
     scope: RATE_OWNER_SCOPE.MATTER,
     workspaceId,
   });
@@ -389,12 +415,15 @@ const MatterRateManagementDialog = ({
           await createTable.mutateAsync({ ...values, workspaceId }),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
         chosenDefaultId,
-        deleteTable: (id) =>
-          deleteTable.mutate({ id, workspaceId }, { onError }),
+        deleteTable: async (id) =>
+          await deleteTable.mutateAsync({ id, workspaceId }),
         createEntry: async (values) =>
           await createEntry.mutateAsync({ ...values, workspaceId }),
-        deleteEntry: (values) =>
-          deleteEntry.mutate({ ...values, workspaceId }, { onError }),
+        deleteEntry: async (values) =>
+          await deleteEntry.mutateAsync(
+            { ...values, workspaceId },
+            { onError },
+          ),
       }}
     />
   );
@@ -413,7 +442,7 @@ const RateCardManagementDialog = ({
       scope: { type: "handler", handlerId: "RateCardManagementDialog:failure" },
     });
   };
-  const readTablesBack = useReadTablesBack(owner);
+  const readTablesBack = useReadTablesBack(dialog.grant, owner);
   const cardOwner =
     owner.scope === RATE_OWNER_SCOPE.CLIENT
       ? { scope: owner.scope, clientId: owner.clientId }
@@ -547,9 +576,9 @@ const RateCardManagementDialog = ({
         createTable: async (values) => await createTable.mutateAsync(values),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
         chosenDefaultId,
-        deleteTable: (id) => deleteTable.mutate(id, { onError }),
+        deleteTable: async (id) => await deleteTable.mutateAsync(id),
         createEntry: async (values) => await createEntry.mutateAsync(values),
-        deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
+        deleteEntry: async (values) => await deleteEntry.mutateAsync(values),
       }}
     />
   );
@@ -558,6 +587,7 @@ const RateCardManagementDialog = ({
 const RateEditorDialog = ({
   open,
   onOpenChange,
+  grant,
   owner,
   writes,
 }: EditorDialogProps & { owner: RateOwner; writes: RateWrites }) => {
@@ -577,6 +607,7 @@ const RateEditorDialog = ({
         <BlockingSubmissionGroup>
           <div className="p-4">
             <RateTablesEditor
+              grant={grant}
               onSelectTable={setSelectedTableId}
               owner={owner}
               selectedTableId={selectedTableId}
@@ -591,21 +622,26 @@ const RateEditorDialog = ({
 
 /** The open table, or the list when none is open or the open one is gone. */
 const RateTablesEditor = ({
+  grant,
   owner,
   writes,
   selectedTableId,
   onSelectTable,
 }: {
+  grant: RateCardReadGrant;
   owner: RateOwner;
   writes: RateWrites;
   selectedTableId: string | null;
   onSelectTable: (id: string | null) => void;
 }) => {
-  const { data: tables } = useSuspenseQuery(rateTablesOptions(owner));
+  const { data: tables } = useSuspenseQuery(
+    rateTablesOptions(grant, { owner }),
+  );
   const table = tables.find(({ id }) => id === selectedTableId);
   if (table === undefined) {
     return (
       <RateTablesView
+        grant={grant}
         onSelectTable={onSelectTable}
         owner={owner}
         writes={writes}
@@ -614,6 +650,7 @@ const RateTablesEditor = ({
   }
   return (
     <RateEntriesView
+      grant={grant}
       onBack={() => onSelectTable(null)}
       owner={owner}
       table={table}
@@ -625,10 +662,12 @@ const RateTablesEditor = ({
 // --- Rate Tables List ---
 
 const RateTablesView = ({
+  grant,
   owner,
   writes,
   onSelectTable,
 }: {
+  grant: RateCardReadGrant;
   owner: RateOwner;
   writes: RateWrites;
   onSelectTable: (id: string) => void;
@@ -638,7 +677,9 @@ const RateTablesView = ({
   const [showForm, setShowForm] = useState(false);
   const isFormOpen = useLatestCallback(() => showForm);
 
-  const { data: savedTables } = useSuspenseQuery(rateTablesOptions(owner));
+  const { data: savedTables } = useSuspenseQuery(
+    rateTablesOptions(grant, { owner }),
+  );
   const { chosenDefaultId } = writes;
   const tables =
     chosenDefaultId === null
@@ -671,14 +712,12 @@ const RateTablesView = ({
 
   const handleSetDefault = (id: string) => writes.setDefaultTable(id);
 
-  const handleDelete = (id: string) => writes.deleteTable(id);
-
   const hasDefaultTable = tables.some((table) => table.isDefault);
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between pe-6">
-        <h3 className="text-sm font-medium">{t(labels.heading)}</h3>
+        <DialogTitle size="sm">{t(labels.heading)}</DialogTitle>
         <Button
           onClick={() => setShowForm(!showForm)}
           size="sm"
@@ -690,11 +729,17 @@ const RateTablesView = ({
       </div>
 
       {owner.scope === RATE_OWNER_SCOPE.MATTER && (
-        <BillingArrangementEditor workspaceId={owner.workspaceId} />
+        <BillingArrangementEditor
+          grant={grant}
+          workspaceId={owner.workspaceId}
+        />
       )}
 
       {owner.scope === RATE_OWNER_SCOPE.MATTER && !hasDefaultTable && (
-        <MatterRateFallbackNotice workspaceId={owner.workspaceId} />
+        <MatterRateFallbackNotice
+          grant={grant}
+          workspaceId={owner.workspaceId}
+        />
       )}
 
       {showForm && (
@@ -750,15 +795,31 @@ const RateTablesView = ({
                     <StarIcon className="size-3.5" />
                   </Button>
                 )}
-                <Button
-                  aria-label={t("common.delete")}
-                  className="size-7"
-                  onClick={() => handleDelete(table.id)}
-                  size="icon"
-                  variant="destructive-ghost"
-                >
-                  <TrashIcon className="size-3.5" />
-                </Button>
+                <DestructiveConfirm
+                  cancelLabel={t("common.cancel")}
+                  confirmLabel={t(labels.delete)}
+                  description={t("billing.rates.deleteRateTableConsequence", {
+                    count: table.entryCount,
+                  })}
+                  describeFailure={(error) =>
+                    describeUserError(error, t("common.somethingWentWrong"))
+                  }
+                  onConfirm={async () => {
+                    await writes.deleteTable(table.id);
+                    return "done";
+                  }}
+                  title={t("common.deleteNamedTitle", { name: table.name })}
+                  trigger={
+                    <Button
+                      aria-label={t(labels.delete)}
+                      className="size-7"
+                      size="icon"
+                      variant="destructive-ghost"
+                    >
+                      <TrashIcon className="size-3.5" />
+                    </Button>
+                  }
+                />
               </div>
             </div>
           ))}
@@ -776,17 +837,25 @@ const RateTablesView = ({
 
 // --- What prices a matter without its own default table ---
 
-const MatterRateFallbackNotice = ({ workspaceId }: { workspaceId: string }) => {
+const MatterRateFallbackNotice = ({
+  grant,
+  workspaceId,
+}: {
+  grant: RateCardReadGrant;
+  workspaceId: string;
+}) => {
   const { data: matter } = useSuspenseQuery(workspaceOptions(workspaceId));
   const organizationId = useAuthenticatedUser().activeOrganizationId;
   return matter.client === null ? (
     <TeamRateFallbackNotice
       clientCards={null}
+      grant={grant}
       organizationId={organizationId}
     />
   ) : (
     <ClientRateFallbackNotice
       clientId={matter.client.id}
+      grant={grant}
       organizationId={organizationId}
     />
   );
@@ -794,17 +863,17 @@ const MatterRateFallbackNotice = ({ workspaceId }: { workspaceId: string }) => {
 
 const ClientRateFallbackNotice = ({
   clientId,
+  grant,
   organizationId,
 }: {
+  grant: RateCardReadGrant;
   clientId: string;
   organizationId: string;
 }) => {
   const clientView = queryView(
     useQuery(
-      rateTablesOptions({
-        scope: RATE_OWNER_SCOPE.CLIENT,
-        organizationId,
-        clientId,
+      rateTablesOptions(grant, {
+        owner: { scope: RATE_OWNER_SCOPE.CLIENT, organizationId, clientId },
       }),
     ),
   );
@@ -817,6 +886,7 @@ const ClientRateFallbackNotice = ({
       return (
         <TeamRateFallbackNotice
           clientCards={[]}
+          grant={grant}
           organizationId={organizationId}
         />
       );
@@ -824,6 +894,7 @@ const ClientRateFallbackNotice = ({
       return (
         <TeamRateFallbackNotice
           clientCards={clientView.items}
+          grant={grant}
           organizationId={organizationId}
         />
       );
@@ -835,16 +906,17 @@ const ClientRateFallbackNotice = ({
 
 const TeamRateFallbackNotice = ({
   clientCards,
+  grant,
   organizationId,
 }: {
+  grant: RateCardReadGrant;
   clientCards: Parameters<typeof matterRateFallback>[0]["clientCards"];
   organizationId: string;
 }) => {
   const teamView = queryView(
     useQuery(
-      rateTablesOptions({
-        scope: RATE_OWNER_SCOPE.ORGANIZATION,
-        organizationId,
+      rateTablesOptions(grant, {
+        owner: { scope: RATE_OWNER_SCOPE.ORGANIZATION, organizationId },
       }),
     ),
   );
@@ -1066,11 +1138,13 @@ export const CreateRateTableForm = ({
 // --- Rate Entries View ---
 
 const RateEntriesView = ({
+  grant,
   owner,
   writes,
   table,
   onBack,
 }: {
+  grant: RateCardReadGrant;
   owner: RateOwner;
   writes: RateWrites;
   table: { id: string; name: string; currency: string };
@@ -1081,7 +1155,9 @@ const RateEntriesView = ({
   const [showForm, setShowForm] = useState(false);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
 
-  const entriesQuery = useQuery(rateEntriesOptions({ owner, rateTableId }));
+  const entriesQuery = useQuery(
+    rateEntriesOptions(grant, { owner, rateTableId }),
+  );
   const entriesView = queryView(entriesQuery);
   const entries = entriesView.type === "items" ? entriesView.items : undefined;
   const { data: org } = useSuspenseQuery(
@@ -1101,8 +1177,6 @@ const RateEntriesView = ({
     setShowForm(false);
   };
 
-  const handleDelete = (id: string) => writes.deleteEntry({ rateTableId, id });
-
   const today = localISODate();
 
   return (
@@ -1118,7 +1192,7 @@ const RateEntriesView = ({
         >
           <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
         </Button>
-        <h3 className="text-sm font-medium">{table.name}</h3>
+        <DialogTitle size="sm">{table.name}</DialogTitle>
         <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
       </div>
 
@@ -1134,6 +1208,7 @@ const RateEntriesView = ({
 
       {showForm && (
         <CreateRateEntryForm
+          grant={grant}
           currency={table.currency}
           owner={owner}
           members={members}
@@ -1152,15 +1227,12 @@ const RateEntriesView = ({
             >
               <RateEntryDetails entry={entry} currency={table.currency} />
 
-              <Button
-                aria-label={t("common.delete")}
-                className="size-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                onClick={() => handleDelete(entry.id)}
-                size="icon"
-                variant="destructive-ghost"
-              >
-                <TrashIcon className="size-3.5" />
-              </Button>
+              <DeleteRateAction
+                currency={table.currency}
+                entry={entry}
+                onDelete={writes.deleteEntry}
+                rateTableId={rateTableId}
+              />
             </div>
           ))}
         </div>
@@ -1185,6 +1257,7 @@ type Member = {
 };
 
 const CreateRateEntryForm = ({
+  grant,
   members,
   currency,
   owner,
@@ -1192,6 +1265,7 @@ const CreateRateEntryForm = ({
   onSubmit,
   onCancel,
 }: {
+  grant: RateCardReadGrant;
   members: Member[];
   /** Whose rate line this is: it decides which codes the line may name. */
   owner: RateOwner;
@@ -1204,7 +1278,9 @@ const CreateRateEntryForm = ({
   const locale = useFormattingLocale();
   const userFieldId = useId();
   const activityView = queryView(
-    useQuery(billingCodesOptions(activityCodeOwnerFor(owner), "activity")),
+    useQuery(
+      billingCodesOptions(activityCodeOwnerFor(owner, grant), "activity"),
+    ),
   );
   const memberOptions = members.map((member) => ({
     email: member.user.email,
@@ -1485,24 +1561,77 @@ const RateActivitySelect = ({
   );
 };
 
+type RateEntryView = {
+  userId: string | null;
+  role: (typeof ORGANIZATION_ROLE_NAMES)[number] | null;
+  userImage: string | null;
+  userName: string | null;
+  hourlyRate: number;
+  activityCode: string | null;
+  activityLabel: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+};
+
+type DeleteRateActionProps = {
+  currency: string;
+  entry: RateEntryView & { id: string };
+  onDelete: RateWrites["deleteEntry"];
+  rateTableId: string;
+};
+
+const DeleteRateAction = ({
+  currency,
+  entry,
+  onDelete,
+  rateTableId,
+}: DeleteRateActionProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const roleName = entry.role
+    ? t(roleTranslationKeys[entry.role].labelKey)
+    : t("billing.rates.defaultRate");
+  return (
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("billing.rates.deleteRate")}
+      description={t("billing.rates.deleteRateConsequence", {
+        date: format.dateTime(plainDateEpoch(entry.effectiveFrom), MEDIUM_DATE),
+        rate: `${formatCurrencyAmount(entry.hourlyRate, currency)}${t("billing.rates.perHour")}`,
+      })}
+      describeFailure={(error) =>
+        describeUserError(error, t("common.somethingWentWrong"))
+      }
+      onConfirm={async () => {
+        await onDelete({ rateTableId, id: entry.id });
+        return "done";
+      }}
+      title={t("common.deleteNamedTitle", {
+        name: entry.userId === null ? roleName : (entry.userName ?? roleName),
+      })}
+      trigger={
+        <Button
+          aria-label={t("billing.rates.deleteRate")}
+          className="size-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          size="icon"
+          variant="destructive-ghost"
+        >
+          <TrashIcon className="size-3.5" />
+        </Button>
+      }
+    />
+  );
+};
+
 const RateEntryDetails = ({
   entry,
   currency,
 }: {
-  entry: {
-    userId: string | null;
-    role: (typeof ORGANIZATION_ROLE_NAMES)[number] | null;
-    userImage: string | null;
-    userName: string | null;
-    hourlyRate: number;
-    activityCode: string | null;
-    activityLabel: string | null;
-    effectiveFrom: string;
-    effectiveTo: string | null;
-  };
+  entry: RateEntryView;
   currency: string;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       {entry.userId ? (
@@ -1536,9 +1665,9 @@ const RateEntryDetails = ({
         </span>
       )}
       <span className="text-muted-foreground text-xs">
-        {entry.effectiveFrom}
+        {format.dateTime(plainDateEpoch(entry.effectiveFrom), MEDIUM_DATE)}
         {entry.effectiveTo
-          ? ` – ${entry.effectiveTo}`
+          ? ` – ${format.dateTime(plainDateEpoch(entry.effectiveTo), MEDIUM_DATE)}`
           : ` – ${t("billing.rates.ongoing")}`}
       </span>
     </div>

@@ -3,6 +3,7 @@ import { afterAll, describe, expect, mock, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import fc from "fast-check";
 
+import { FINALIZE_CLAIM_TIMEOUT_MS } from "@stll/api-contract";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
@@ -25,7 +26,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { FINALIZE_CLAIM_TIMEOUT_MS } from "@/api/lib/uploads/runtime";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   createTestHandlerContext,
@@ -884,15 +884,19 @@ test("multipart upload resolves names against current root siblings", async () =
             return await callback(testTransaction(tx));
           }),
       );
-    const recorded = new Set<string>();
+    const recorded = new Map<string, string | null>();
     const refusePublication: AuditRecorder = async (tx) => {
       const uploaded = await tx
-        .select({ content: fields.content })
+        .select({ content: fields.content, author: entityVersions.createdBy })
         .from(fields)
+        .innerJoin(
+          entityVersions,
+          eq(entityVersions.id, fields.entityVersionId),
+        )
         .where(eq(fields.workspaceId, seeded.workspaceId));
       for (const field of uploaded) {
         if (field.content.type === "file") {
-          recorded.add(field.content.fileName);
+          recorded.set(field.content.fileName, field.author);
         }
       }
       throw new HandlerError({
@@ -919,7 +923,7 @@ test("multipart upload resolves names against current root siblings", async () =
       }),
     );
     expect(result).toMatchObject({ code: 500 });
-    expect(recorded.has("contract_2.md")).toBe(true);
+    expect(recorded.get("contract_2.md")).toBe(seeded.userId);
     expect(recorded.has("contract_4.md")).toBe(false);
   } finally {
     fake.stop();

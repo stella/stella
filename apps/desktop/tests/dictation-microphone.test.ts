@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import {
   isMicrophoneLevel,
   isMicrophonesSnapshot,
-  meterFraction,
   microphoneChoice,
   selectedMicrophone,
   SYSTEM_DEFAULT,
@@ -33,15 +32,6 @@ describe("dictation microphone", () => {
       "coreaudio:A",
     );
     expect(microphoneChoice("coreaudio:A")).toBe("coreaudio:A");
-  });
-
-  test("the meter spans -60 to 0 dBFS", () => {
-    expect(meterFraction(-90)).toBe(0);
-    expect(meterFraction(-60)).toBe(0);
-    expect(meterFraction(-30)).toBe(0.5);
-    expect(meterFraction(0)).toBe(1);
-    expect(meterFraction(6)).toBe(1);
-    expect(meterFraction(-Infinity)).toBe(0);
   });
 
   test("the status line says hearing or no sound, nothing while listening", () => {

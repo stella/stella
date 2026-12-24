@@ -28,6 +28,7 @@ pub enum DesktopTelemetryWindow {
   ClipboardEditor,
   TakeoverDialog,
   SelfHostConnectDialog,
+  PdfSignDialog,
   Activity,
   Onboarding,
   Transcribe,
@@ -41,6 +42,7 @@ impl DesktopTelemetryWindow {
       Self::ClipboardEditor => "clipboardEditor",
       Self::TakeoverDialog => "takeoverDialog",
       Self::SelfHostConnectDialog => "selfHostConnectDialog",
+      Self::PdfSignDialog => "pdfSignDialog",
       Self::Activity => "activity",
       Self::Onboarding => "onboarding",
       Self::Transcribe => "transcribe",
@@ -114,6 +116,7 @@ pub enum DesktopTelemetryErrorCode {
   ReactCaught,
   ReactRecoverable,
   ReactUncaught,
+  TypefaceUnavailable,
   InvalidResponse,
   InvokeFailed,
   EventSubscriptionFailed,
@@ -138,6 +141,7 @@ impl DesktopTelemetryErrorCode {
       Self::ReactCaught => "reactCaught",
       Self::ReactRecoverable => "reactRecoverable",
       Self::ReactUncaught => "reactUncaught",
+      Self::TypefaceUnavailable => "typefaceUnavailable",
       Self::InvalidResponse => "invalidResponse",
       Self::InvokeFailed => "invokeFailed",
       Self::EventSubscriptionFailed => "eventSubscriptionFailed",
@@ -178,6 +182,8 @@ pub enum DesktopTelemetryReason {
   ImageExportCleanup,
   HistoryCapture,
   RetentionSweep,
+  /// The program that copied did not answer, so its clip was not read.
+  CopySourceUnanswered,
 }
 
 impl DesktopTelemetryReason {
@@ -196,6 +202,7 @@ impl DesktopTelemetryReason {
       Self::ImageExportCleanup => "imageExportCleanup",
       Self::HistoryCapture => "historyCapture",
       Self::RetentionSweep => "retentionSweep",
+      Self::CopySourceUnanswered => "copySourceUnanswered",
     }
   }
 }
@@ -689,6 +696,21 @@ impl DesktopTelemetry {
         report.window = DesktopTelemetryWindow::Transcribe;
         report.detail = None;
       }
+      // The document and the certificate in it name people.
+      crate::pdf_signing::DIALOG_LABEL => {
+        report.window = DesktopTelemetryWindow::PdfSignDialog;
+        report.detail = None;
+      }
+      // Its question names the account and the server.
+      "selfhost-connect-dialog" => {
+        report.window = DesktopTelemetryWindow::SelfHostConnectDialog;
+        report.detail = None;
+      }
+      // Its question names the document and the person who asks.
+      "takeover-dialog" => {
+        report.window = DesktopTelemetryWindow::TakeoverDialog;
+        report.detail = None;
+      }
       _ => {}
     }
     self.capture_event(DesktopErrorEvent {
@@ -1020,6 +1042,7 @@ pub fn desktop_report_timing(
       | DesktopTelemetryWindow::ClipboardEditor
       | DesktopTelemetryWindow::TakeoverDialog
       | DesktopTelemetryWindow::SelfHostConnectDialog
+      | DesktopTelemetryWindow::PdfSignDialog
       | DesktopTelemetryWindow::Activity
       | DesktopTelemetryWindow::Onboarding
       | DesktopTelemetryWindow::Transcribe,
@@ -1539,6 +1562,12 @@ mod tests {
       ("clipboard-editor", DesktopTelemetryWindow::ClipboardEditor),
       ("activity", DesktopTelemetryWindow::Activity),
       ("dictation-preview", DesktopTelemetryWindow::Main),
+      ("pdf-sign-dialog", DesktopTelemetryWindow::PdfSignDialog),
+      (
+        "selfhost-connect-dialog",
+        DesktopTelemetryWindow::SelfHostConnectDialog,
+      ),
+      ("takeover-dialog", DesktopTelemetryWindow::TakeoverDialog),
     ] {
       for error_name in ["TypeError", "Error", "secret_identifier"] {
         let (sender, mut receiver) = mpsc::channel(1);

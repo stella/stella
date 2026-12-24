@@ -84,6 +84,7 @@
       "codeLabelField": "Bezeichnung",
       "codePlaceholder": "L110",
       "createCode": "Code erstellen",
+      "deleteCode": "Code löschen",
       "inactive": "Inaktiv",
       "labelPlaceholder": "Recherche",
       "manageCodes": "Codes verwalten",
@@ -111,6 +112,8 @@
         "travel": "Reisekosten"
       },
       "dateIncurred": "Anfallsdatum",
+      "deleteConsequence": "Die Ausgabe über {amount} wird gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+      "deleteExpense": "Ausgabe löschen",
       "descriptionPlaceholder": "Ausgabe beschreiben …",
       "invoiceDescription": "Rechnungsbeschreibung",
       "markup": "Aufschlag (%)",
@@ -159,6 +162,7 @@
       "issueFailed": "Der Entwurf wurde gespeichert, konnte aber nicht ausgestellt werden.",
       "issueInvoice": "Rechnung ausstellen",
       "issuedTitle": "Rechnung {number} ausgestellt",
+      "issuedWithoutNumberTitle": "Rechnung ausgestellt",
       "lines": "Rechnungspositionen",
       "loggedHours": "{hours} Std. erfasst",
       "noCharge": "Ohne Berechnung",
@@ -252,6 +256,7 @@
         "title": "Bezahlte Anzahlungen abziehen",
         "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt."
       },
+      "deleteDraftTitle": "Diesen Rechnungsentwurf löschen?",
       "dueDate": "Fälligkeitsdatum",
       "editInvoice": "Rechnung bearbeiten",
       "export": {
@@ -305,6 +310,7 @@
         "title": "Zahlungen",
         "unconfirmed": "Die Zahlung wurde möglicherweise bereits erfasst. Prüfen Sie die Zahlungen zu dieser Rechnung, bevor Sie es erneut versuchen.",
         "void": "Zahlung stornieren",
+        "voidTitle": "Zahlung über {amount} stornieren?",
         "voided": "Storniert"
       },
       "removal": {
@@ -328,6 +334,10 @@
         "sentAcknowledge": "Mir ist bewusst, dass der Mandant diese Rechnung bereits erhalten hat"
       },
       "removeEntries": "Einträge entfernen",
+      "removeEntryConsequence": "Die erfasste Zeit oder Ausgabe bleibt erhalten und kann erneut abgerechnet werden.",
+      "removeLine": "Position entfernen",
+      "removeLineTitle": "\"{description}\" von der Rechnung entfernen?",
+      "removeRecordedLineConsequence": "Die erfasste Zeit oder Ausgabe bleibt erhalten und kann erneut abgerechnet werden. Änderungen an dieser Position gehen verloren.",
       "send": "Senden",
       "sendByEmail": "Per E-Mail senden",
       "sending": {
@@ -366,6 +376,8 @@
         "sentPartial": "Rechnung gesendet, aber diese Adressen waren nicht erreichbar: {addresses}",
         "title": "Rechnung {number} senden"
       },
+      "statusOutOfDate": "Die Änderung wurde übernommen, aber diese Seite ist nicht aktuell",
+      "statusUnconfirmed": "Der Status der Rechnung ließ sich nicht bestätigen",
       "statuses": {
         "draft": "Entwurf",
         "finalized": "Abgeschlossen",
@@ -376,7 +388,9 @@
       "totalAmount": "Gesamtbetrag",
       "totalEntries": "{count, plural, one {# Eintrag} other {# Einträge}}",
       "unsavedLineEdits": "Speichern oder verwerfen Sie ungespeicherte Positionsänderungen vor dem Finalisieren.",
-      "void": "Stornieren"
+      "void": "Stornieren",
+      "voidInvoice": "Rechnung stornieren",
+      "voidTitle": "Diese Rechnung stornieren?"
     },
     "loading": "Laden…",
     "markBillableSelected": "Als abrechenbar markieren",
@@ -417,27 +431,36 @@
       "title": "Nummernkreise"
     },
     "quickEntry": {
+      "editWindowLimit": "Zeit kann höchstens {days, plural, one {# Tag} other {# Tage}} rückwirkend erfasst werden, frühestens für den {date}. Wenden Sie sich für ältere Daten an einen Administrator.",
       "entrySaved": "Zeiteintrag gespeichert",
       "expenseSaved": "Ausgabe gespeichert",
       "expenseTitle": "Ausgabe hinzufügen",
       "futureDate": "Wählen Sie heute oder ein früheres Datum.",
       "invalidDate": "Wählen Sie ein gültiges Arbeitsdatum.",
+      "lockedThroughLimit": "Zeiten sind bis einschließlich {date} gesperrt. Wählen Sie ein späteres Datum.",
       "minimumUnit": "Zeit wird auf die kleinste Abrechnungseinheit aufgerundet.",
       "narrativeRequired": "Fügen Sie eine Beschreibung hinzu, bevor Sie die Zeit speichern.",
-      "outsideEditWindow": "Dieses Datum liegt außerhalb der Bearbeitungsfrist.",
+      "outsideEditWindow": "Dieses Datum liegt außerhalb der Bearbeitungsfrist. Bitten Sie einen Administrator um die Änderung.",
       "periodLocked": "Dieser Monat ist gesperrt.",
       "positiveDurationRequired": "Geben Sie eine Dauer größer als null ein.",
       "rateReadFailed": "Laden Sie den Abrechnungssatz erneut, bevor Sie speichern.",
+      "recordedInLockedPeriod": "Dieser Monat ist gesperrt. Bitten Sie einen Administrator, ihn zu entsperren.",
+      "recordedOutsideWindow": "Dieser Eintrag ist älter als {days, plural, one {# Tag} other {# Tage}}. Sie können ihn daher weder ändern noch auf einen anderen Tag verschieben. Bitten Sie einen Administrator darum.",
       "saveAndAddExpense": "Speichern und Ausgabe hinzufügen",
       "saveAndNew": "Speichern und weiteren Eintrag hinzufügen",
       "viewDay": "Tag anzeigen"
     },
     "rates": {
       "addRate": "Tarif hinzufügen",
+      "askForRate": "Für diese Akte, diese Person und dieses Datum ist kein Stundensatz hinterlegt. Bitten Sie einen Administrator, einen Stundensatz zu hinterlegen, oder erfassen Sie die Zeit als nicht abrechenbar.",
       "createRateCard": "Tarifliste erstellen",
       "createRateTable": "Tariftabelle erstellen",
       "defaultRate": "Standardtarif",
+      "deleteRate": "Tarif löschen",
+      "deleteRateCard": "Tarifliste löschen",
+      "deleteRateConsequence": "Tarif: {rate}, gültig ab {date}. Diese Aktion kann nicht rückgängig gemacht werden.",
       "deleteRateTable": "Tariftabelle löschen",
+      "deleteRateTableConsequence": "{count, plural, =0 {Es sind keine Tarife enthalten.} one {# Tarif wird ebenfalls gelöscht.} other {# Tarife werden ebenfalls gelöscht.}} Diese Aktion kann nicht rückgängig gemacht werden.",
       "editRateTable": "Tariftabelle bearbeiten",
       "effectiveFrom": "Gültig ab",
       "effectiveRateRequired": "Für diese Akte, diese Person und dieses Datum ist kein gültiger Stundensatz hinterlegt. Fügen Sie einen Stundensatz hinzu oder erfassen Sie die Zeit als nicht abrechenbar.",
@@ -478,7 +501,7 @@
       "tableNamePlaceholder": "z.B. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Erstattungseintrag stornieren? Der Betrag wird wieder fällig.",
+      "confirmVoid": "Der Betrag wird wieder fällig.",
       "date": "Erstattungsdatum",
       "empty": "Keine Erstattungen erfasst",
       "record": "Erstattung erfassen",
@@ -487,7 +510,8 @@
       "unavailable": "Prüfen Sie, ob das Erstattungsdatum frühestens dem Ausstellungsdatum der Gutschrift entspricht und der Betrag den erstattungsfähigen Restbetrag nicht übersteigt.",
       "unconfirmed": "Prüfen Sie vor einem erneuten Versuch den Verlauf. Die Erstattung wurde möglicherweise bereits erfasst.",
       "void": "Erstattung stornieren",
-      "voidFirst": "Stornieren Sie zuerst die zugehörigen Erstattungseinträge und dann diese Zahlung."
+      "voidFirst": "Stornieren Sie zuerst die zugehörigen Erstattungseinträge und dann diese Zahlung.",
+      "voidTitle": "Erstattung über {amount} stornieren?"
     },
     "revertToDraft": "In Entwurf zurückversetzen",
     "savedNarratives": {
@@ -532,6 +556,9 @@
       "logoSet": "Logo festgelegt. Es erscheint oben auf den Rechnungen dieses Profils.",
       "registerEntry": "Registereintrag",
       "registrationId": "Registrierungsnummer",
+      "removeLogo": "Logo entfernen",
+      "removeLogoConsequence": "Die Datei wird gelöscht. Um wieder ein Logo zu verwenden, laden Sie es erneut hoch.",
+      "removeLogoTitle": "Rechnungslogo entfernen?",
       "replaceLogo": "Logo ersetzen",
       "replyEmail": "E-Mail für Antworten",
       "setDefault": "Als Standard festlegen",
@@ -567,9 +594,6 @@
       "privacyNote": "Nur Sie sehen diese Vorschläge. Es wird nichts erfasst, bevor Sie einen Vorschlag annehmen.",
       "title": "Vorschläge aus Ihrer Aktivität",
       "unnamedRecord": "Akteneintrag"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Wählen Sie ein Arbeitsdatum, für das neue Zeiteinträge möglich sind."
     },
     "timeEntry": {
       "checkRate": "Prüfen Sie den Stundensatz und die Währung."

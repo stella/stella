@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ExpenseCategory, TimeEntryStatus } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 import type { Temporal } from "@stll/time";
@@ -8,8 +9,10 @@ import { startOfWeek } from "@/i18n/week";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { visitCursorPages } from "@/lib/infinite-query";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type ExpenseStatus = TimeEntryStatus;
 
@@ -49,14 +52,19 @@ const expensesKeys = {
   ],
 };
 
+type ExpensesOptions = {
+  workspaceId: string;
+  filters?: ExpensesFilters;
+};
+
 const fetchExpensesPage = async ({
+  grant,
   workspaceId,
   filters,
   cursor,
   signal,
-}: {
-  workspaceId: string;
-  filters: ExpensesFilters;
+}: Required<ExpensesOptions> & {
+  grant: BillingReadGrant;
   cursor: string | undefined;
   signal: AbortSignal;
 }) => {
@@ -66,6 +74,7 @@ const fetchExpensesPage = async ({
       workspaceId: toSafeId<"workspace">(workspaceId),
     })
     .get({
+      grant,
       query: {
         ...restFilters,
         ...(userId !== undefined && { userId: toSafeId<"user">(userId) }),
@@ -80,25 +89,38 @@ const fetchExpensesPage = async ({
 };
 
 export const expensesOptions = (
-  workspaceId: string,
-  filters: ExpensesFilters = {},
+  grant: BillingReadGrant,
+  { workspaceId, filters = {} }: ExpensesOptions,
 ) =>
-  queryOptions({
-    queryKey: expensesKeys.list(workspaceId, filters),
-    // Every page, so a matter-wide filter never stops silently at the API's
-    // default page size.
-    queryFn: async ({ signal }) => {
-      const items: Awaited<ReturnType<typeof fetchExpensesPage>>["items"] = [];
-      await visitCursorPages({
-        getPage: async (cursor) =>
-          await fetchExpensesPage({ workspaceId, filters, cursor, signal }),
-        visit: (page) => {
-          pushEach(items, page.items);
-        },
-      });
-      return items;
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: expensesKeys.list(workspaceId, filters),
+      // Every page, so a matter-wide filter never stops silently at the API's
+      // default page size.
+      queryFn: async ({ signal }) => {
+        const items: Awaited<ReturnType<typeof fetchExpensesPage>>["items"] =
+          [];
+        await visitCursorPages({
+          getPage: async (cursor) =>
+            await fetchExpensesPage({
+              grant,
+              workspaceId,
+              filters,
+              cursor,
+              signal,
+            }),
+          visit: (page) => {
+            pushEach(items, page.items);
+          },
+        });
+        return items;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.EXPENSE],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );
 
 export type ExpensesWeekRange = {
   monday: Temporal.PlainDate;

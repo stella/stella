@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 
 import {
   type DefinedUseQueryResult,
-  useIsMutating,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -39,12 +38,14 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -95,6 +96,7 @@ export type DeductionDetail<T> = Pick<
 >;
 
 type AdvanceDeductionDialogProps = {
+  grant: BillingReadGrant;
   detail: DeductionDetail<DeductingInvoice>;
   /** The paid advances the read lists as deductible on this draft. */
   advances: readonly ListedAdvance[];
@@ -126,6 +128,7 @@ export const AdvanceDeductionDialog = ({
 );
 
 const AdvanceDeductionForm = ({
+  grant,
   detail,
   advances,
   workspaceId,
@@ -206,13 +209,11 @@ const AdvanceDeductionForm = ({
         ),
       ),
   });
-  const mutationKey = [
+  const flight = useSharedFlight([
     ...invoicesKeys.byId(workspaceId, invoice.id),
     "deductInvoiceAdvances",
-  ];
-  const pending = useIsMutating({ mutationKey }) > 0;
+  ]);
   const save = useMutation({
-    mutationKey,
     mutationFn: saveDeductions,
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -240,18 +241,18 @@ const AdvanceDeductionForm = ({
     }
   };
   const submission = useBlockingSubmission({
-    busy: pending,
+    sharedFlight: flight,
     validate: () => {
       const state = queryClient.getQueryState(
-        invoiceByIdOptions(workspaceId, invoice.id).queryKey,
+        invoiceByIdOptions(grant, { workspaceId, invoiceId: invoice.id })
+          .queryKey,
       );
       return (
         ready &&
         state?.status === "success" &&
         state.fetchStatus === "idle" &&
         !state.isInvalidated &&
-        state.data === invoice &&
-        queryClient.isMutating({ mutationKey }) === 0
+        state.data === invoice
       );
     },
     onSubmit: submitDeductions,

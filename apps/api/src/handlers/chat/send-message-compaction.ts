@@ -1,10 +1,14 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
+
+import type { ChatSendRequest } from "@stll/api-contract/chat";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { UsageEventLane } from "@/api/db/schema";
+import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
 import {
   chatThreadNeedsCompaction,
   compactChatMessagesForModel,
+  historyWithoutSummary,
   omitSummarizedAttachments,
 } from "@/api/handlers/chat/compaction";
 import type { CompactedHistory } from "@/api/handlers/chat/compaction";
@@ -13,6 +17,11 @@ import {
   readLatestChatCompaction,
 } from "@/api/handlers/chat/persistent-compaction";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
+import {
+  type ChatSideModels,
+  type ChatTurnPlace,
+  recordSkippedSideWork,
+} from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -178,7 +187,7 @@ type HistoryForStepCompactionProps = Omit<
 };
 
 /** The history of a turn that compacts at its model steps, not before them. */
-export const historyForStepCompaction = ({
+const historyForStepCompaction = ({
   admission,
   chatModelOverride,
   messages,
@@ -197,14 +206,85 @@ export const historyForStepCompaction = ({
   notice: null,
 });
 
-type MarkChatCompactionDueProps = Omit<
-  ChatCompactionModelProps,
-  "managedAIResidency"
-> & {
+type HistoryForResponseOptions = {
+  compact: typeof compactMessagesForContext;
+  input: Omit<
+    CompactMessagesForContextProps,
+    "chatModelOverride" | "managedAIResidency" | "orgAIConfig" | "usageLane"
+  >;
+  place: ChatTurnPlace;
+  body: Pick<ChatSendRequest, "consult" | "runMode">;
+};
+
+/**
+ * The history the response starts from.
+ *
+ * A harness and a consult's participants read the history as the send hands it
+ * over, and an anonymized turn masks all of it, so these turns compact it
+ * before the response starts. Every other turn brings it within budget at its
+ * own model steps, the first included, inside the open response, where a
+ * summary has the time it needs. A turn on a computer that no model of
+ * stella's may summarize for keeps the newest history that fits.
+ */
+export const historyForResponse = async ({
+  body,
+  compact,
+  input,
+  place,
+}: HistoryForResponseOptions): Promise<CompactedHistory<ChatMessage>> => {
+  switch (place.type) {
+    case "cloud": {
+      const { managedAIResidency, orgAIConfig } = place.models;
+      const turn = {
+        ...input,
+        chatModelOverride: place.modelId,
+        managedAIResidency,
+        orgAIConfig,
+        usageLane: place.usageLane,
+      };
+      return body.runMode === CHAT_RUN_MODE.agent ||
+        body.consult !== undefined ||
+        input.boundary.type !== "raw"
+        ? await compact(turn)
+        : historyForStepCompaction(turn);
+    }
+    case "computer":
+    case "local_consult": {
+      const { sideModels } = place;
+      if (sideModels.type === "available") {
+        const { managedAIResidency, orgAIConfig } = sideModels.models;
+        return await compact({
+          ...input,
+          chatModelOverride: sideModels.modelId,
+          managedAIResidency,
+          orgAIConfig,
+          usageLane: "pool",
+        });
+      }
+      const history = historyWithoutSummary(input);
+      if (history.notice !== null) {
+        recordSkippedSideWork({
+          reason: sideModels.reason,
+          threadId: input.threadId,
+          work: "history-summary",
+        });
+      }
+      return history;
+    }
+    default:
+      place satisfies never;
+      return panic("Unhandled chat turn place");
+  }
+};
+
+type MarkChatCompactionDueProps = {
   messages: ChatMessage[];
   /** The turn's managed model tier, so the trigger matches its model. */
   modelTier: ManagedModelTier;
+  organizationId: SafeId<"organization">;
   safeDb: SafeDb;
+  /** The models the thread's compaction would run on. */
+  sideModels: ChatSideModels;
   threadId: SafeId<"chatThread">;
 };
 
@@ -219,20 +299,30 @@ type MarkChatCompactionDueProps = Omit<
  *
  * The mark is idempotent and re-derived on every send, which is what makes it
  * self-healing: if this update is lost, the next send over the trigger stamps
- * the thread again.
+ * the thread again. A thread no model may summarize is not queued: the
+ * summarizer would only fail on it until a send may mark it again.
  */
 export const markChatCompactionDue = async ({
-  chatModelOverride,
   messages,
   modelTier,
   organizationId,
-  orgAIConfig,
   safeDb,
+  sideModels,
   threadId,
 }: MarkChatCompactionDueProps): Promise<void> => {
+  if (sideModels.type === "unavailable") {
+    if (chatThreadNeedsCompaction({ messages })) {
+      recordSkippedSideWork({
+        reason: sideModels.reason,
+        threadId,
+        work: "compaction-mark",
+      });
+    }
+    return;
+  }
   const { triggerTokens } = resolveChatCompactionBudget({
-    chatModelOverride,
-    orgAIConfig,
+    chatModelOverride: sideModels.modelId,
+    orgAIConfig: sideModels.models.orgAIConfig,
     organizationId,
     modelTier,
   });

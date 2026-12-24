@@ -5,12 +5,23 @@ import {
 } from "@playwright/test";
 import { panic } from "better-result";
 import { expect, onTestFinished, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import nodePath from "node:path";
 
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
 
+import { accessArea } from "../core/areas/access";
+import type { WorkflowArea } from "../core/areas/area";
+import { chatArea } from "../core/areas/chat";
+import { contactsArea } from "../core/areas/contacts";
+import { documentsArea } from "../core/areas/documents";
+import { emailArea } from "../core/areas/email";
+import { legalArea } from "../core/areas/legal";
+import { mattersArea } from "../core/areas/matters";
+import { moneyArea } from "../core/areas/money";
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
@@ -18,12 +29,17 @@ import {
   observeRead,
   OVERLAPPING_READ_ANNOTATION,
   readDownload,
+  SCREEN_ANNOTATION,
   startWorkflow,
 } from "../core/evidence";
+import { screenOf, webScreens } from "../core/screens";
 import {
   CORE_WORKFLOW,
+  missingEvidence,
   REQUIRED_EVIDENCE,
+  requiredAnnotations,
   workflowFailures,
+  type WorkflowTag,
 } from "../core/workflows";
 import { apiGet } from "../helpers/api";
 
@@ -33,13 +49,186 @@ const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
   results: [
     {
       status: "passed",
-      annotations: REQUIRED_EVIDENCE[tag].map((description) => ({
-        type: EVIDENCE_ANNOTATION,
-        description,
-      })),
+      annotations: requiredAnnotations(tag),
     },
   ],
 }));
+
+/** The screens a journey covers, for a check that is only about its reads. */
+const openedScreens = (tag: WorkflowTag) =>
+  requiredAnnotations(tag).filter(({ type }) => type === SCREEN_ANNOTATION);
+
+test("no area replaces a name, a tag or a request that another area registers", () => {
+  const areas: Record<string, WorkflowArea> = {
+    access: accessArea,
+    chat: chatArea,
+    contacts: contactsArea,
+    documents: documentsArea,
+    email: emailArea,
+    legal: legalArea,
+    matters: mattersArea,
+    money: moneyArea,
+  };
+  expect(
+    readdirSync(nodePath.join(import.meta.dir, "../core/areas")).toSorted(),
+  ).toEqual(
+    ["area", ...Object.keys(areas)].map((area) => `${area}.ts`).toSorted(),
+  );
+
+  const registered = Object.values(areas);
+  // The type cannot refuse a stray key in an area without journeys.
+  for (const { tags: own, required } of registered) {
+    expect(Object.keys(required).toSorted()).toEqual(
+      Object.values(own).toSorted(),
+    );
+  }
+  // The browser may ask for what the test also reads for itself.
+  const requestsOf = (kinds: { pattern: RegExp }[]) =>
+    kinds.map(({ pattern }) => pattern.source.replaceAll(/\?<\w+>/gu, ""));
+  const allWrites = registered.flatMap(({ writes }) => Object.values(writes));
+  const allReads = registered.flatMap((area) => Object.values(area.reads));
+  const allAsks = registered.flatMap((area) => Object.values(area.asks));
+  const tags = registered.flatMap((area) => Object.values(area.tags));
+  expect(tags.toSorted()).toEqual(Object.values(CORE_WORKFLOW).toSorted());
+  for (const names of [
+    registered.flatMap((area) => Object.keys(area.tags)),
+    registered.flatMap(({ writes, asks, reads }) => [
+      ...Object.keys(writes),
+      ...Object.keys(asks),
+      ...Object.keys(reads),
+    ]),
+    tags,
+    requestsOf([...allWrites, ...allReads]),
+    requestsOf([...allWrites, ...allAsks]),
+  ]) {
+    expect(names.length).toBeGreaterThan(0);
+    expect(
+      names.filter((name, index) => names.indexOf(name) !== index),
+    ).toEqual([]);
+  }
+});
+
+test("a filed email counts only when it came from the uploaded file", () => {
+  const targets = new Map([["entityId", "one"]]);
+  const query = new URLSearchParams();
+  const { correspondence, "correspondence-list": list } = emailArea.reads;
+  for (const [sourceEntityId, accepted] of [
+    ["one", true],
+    ["two", false],
+    [null, false],
+  ] as const) {
+    const message = { sourceEntityId };
+    expect(list.accepts({ value: { items: [message] }, query, targets })).toBe(
+      accepted,
+    );
+    expect(
+      correspondence.accepts({ value: { record: message }, query, targets }),
+    ).toBe(accepted);
+  }
+  expect(list.accepts({ value: { items: [] }, query, targets })).toBe(false);
+  // A matter that only gave out its address accepts a delivered message alone.
+  for (const [sourceEntityId, accepted] of [
+    [null, true],
+    ["uploaded", false],
+  ] as const) {
+    const record = { sourceEntityId };
+    const read = { query, targets: new Map([["workspaceId", "matter"]]) };
+    expect(list.accepts({ value: { items: [record] }, ...read })).toBe(
+      accepted,
+    );
+    expect(correspondence.accepts({ value: { record }, ...read })).toBe(
+      accepted,
+    );
+  }
+});
+
+test("a journey names the evidence its own run did not show", () => {
+  for (const { tags, results } of passing) {
+    const annotations = results[0]?.annotations ?? panic("Missing annotations");
+    expect(missingEvidence({ tags, annotations })).toEqual([]);
+    expect(missingEvidence({ tags, annotations: [] }).at(0)).toContain(
+      tags[0] ?? panic("Missing tag"),
+    );
+  }
+  expect(missingEvidence({ tags: ["@visual"], annotations: [] })).toEqual([]);
+});
+
+test("a route file's address is the one its route declares", () => {
+  const routes = nodePath.join(import.meta.dir, "../../src/routes");
+  const files = readdirSync(routes, { recursive: true, encoding: "utf-8" });
+  const declared = files.flatMap((file) => {
+    if (screenOf(file) === undefined) {
+      return [];
+    }
+    const id = /createFileRoute\(\s*"([^"]+)"/u
+      .exec(readFileSync(nodePath.join(routes, file), "utf-8"))
+      ?.at(1);
+    const address = (id ?? panic(`${file} declares no route`))
+      .replaceAll(/\/_[^/]+/gu, "")
+      .replaceAll(/_(?=\/|$)/gu, "")
+      .replace(/\/$/u, "");
+    expect(screenOf(file), file).toBe(address === "" ? "/" : address);
+    return [address];
+  });
+  expect(declared.length).toBeGreaterThan(0);
+  expect(webScreens()).toContain("/time/approvals");
+  expect(webScreens()).not.toContain("/dev");
+});
+
+test("a covered screen counts only when the journey opened it", async () => {
+  const tag = CORE_WORKFLOW.taskName;
+  const run =
+    passing.find(({ tags }) => tags.includes(tag)) ?? panic("Missing journey");
+  const evidence =
+    run.results
+      .at(0)
+      ?.annotations.filter(({ type }) => type === EVIDENCE_ANNOTATION) ??
+    panic("Missing evidence");
+  const check = async (addresses: readonly string[]) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    for (const address of addresses) {
+      workflow.open(address);
+    }
+    await workflow.stop();
+    workflow.open("http://localhost/workspaces/private");
+    return {
+      annotations,
+      failures: workflowFailures([
+        ...passing.filter((other) => other !== run),
+        {
+          ...run,
+          results: [
+            { status: "passed", annotations: [...evidence, ...annotations] },
+          ],
+        },
+      ]),
+    };
+  };
+  const opened = [
+    "about:blank",
+    "http://localhost/time",
+    "http://localhost/workspaces/private/view?matter=private",
+    "http://localhost/workspaces/private/view",
+    "http://localhost/no-such-screen/private",
+  ];
+  expect((await check(opened)).failures).toEqual([
+    `${tag} never opened a screen it covers: /workspaces/$workspaceId`,
+  ]);
+  const complete = await check([
+    ...opened,
+    "http://localhost/workspaces/private",
+  ]);
+  expect(complete.failures).toEqual([]);
+  expect(complete.annotations).toEqual(
+    [
+      "/time",
+      "/workspaces/$workspaceId/$viewId",
+      "/workspaces/$workspaceId",
+    ].map((description) => ({ type: SCREEN_ANNOTATION, description })),
+  );
+});
 
 test("each workflow needs its own first-attempt success", () => {
   expect(workflowFailures(passing)).toEqual([]);
@@ -132,7 +321,15 @@ test.each([
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       );
@@ -253,7 +450,15 @@ const observeConversation = (
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       ),
@@ -278,21 +483,19 @@ test("skill evidence requires one access for the edited skill after the turn and
   };
   const path = `audit-logs?${new URLSearchParams(access)}`;
   const page = { items: [access], nextCursor: null };
-  for (const body of [
-    { name: "Review" },
-    { description: "Check terms" },
-    { enabled: true },
-  ]) {
+  const write = (method: "PATCH" | "POST", route: string) =>
     workflow.response({
       ok,
       request: () => ({
-        method: () => "PATCH",
-        url: () => "http://localhost/v1/skills/one",
-        postDataJSON: () => body,
+        method: () => method,
+        url: () => `http://localhost/v1/skills/${route}`,
       }),
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
-  }
+  write("PATCH", "one");
+  write("PATCH", "one");
+  write("POST", "other/publish");
+  write("POST", "one/publish");
   await read("skills/one", saved);
   reload();
   await read(path, page);
@@ -552,7 +755,15 @@ test.each([
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       );
@@ -605,6 +816,259 @@ test.each([
     expect(failures()).toEqual([]);
   },
 );
+
+test("a refused or unrelated time entry cannot count as submitted or approved", async () => {
+  const tag = CORE_WORKFLOW.timeApproval;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const write = (method: string, path: string, reply: unknown) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve(reply),
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/time-entries/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (id: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/time-entries/m/${id}` },
+      value: undefined,
+    }));
+  const seen = () =>
+    annotations
+      .filter(({ type }) => type === EVIDENCE_ANNOTATION)
+      .map(({ description }) => description);
+  try {
+    write("PUT", "m", { id: "one" });
+    await read("two");
+    await read("one");
+    expect(seen()).toEqual(["log-time", "time-entry"]);
+    for (const [path, status] of [
+      ["me/submissions", "submitted"],
+      ["approve", "approved"],
+    ] as const) {
+      const before = seen();
+      write("POST", path, { results: [{ id: "one", status: "refused" }] });
+      write("POST", path, { results: [{ id: "two", status }] });
+      write("POST", path, { message: "Unexpected reply" });
+      await read("two");
+      expect(seen()).toEqual(before);
+      write("POST", path, { results: [{ id: "one", status }] });
+      if (path === "approve") {
+        workflow.navigation({ ok, url: () => "http://localhost/time" });
+      }
+      await read("one");
+    }
+  } finally {
+    await workflow.stop();
+  }
+  expect(seen()).toEqual([...REQUIRED_EVIDENCE[tag]]);
+});
+
+test("another invoice cannot stand for the created one", async () => {
+  const tag = CORE_WORKFLOW.invoiceIssue;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      value: undefined,
+    }));
+  try {
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve({ id: "one" }),
+      request: () => ({
+        method: () => "PUT",
+        url: () => "http://localhost/v1/invoices/m",
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    for (const other of ["m/two", "other/one"]) {
+      await read(other);
+    }
+    await read("m/one");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
+    await read("m/two");
+    await read("m/one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("another invoice cannot stand for the paid one", async () => {
+  const tag = CORE_WORKFLOW.invoicePayment;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const post = (path: string) =>
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/invoices/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      value: undefined,
+    }));
+  try {
+    post("m/one/payments");
+    await read("m/two");
+    await read("m/one");
+    post("m/two/payments/p/void");
+    post("m/one/payments/p/void");
+    await read("m/one");
+    post("m/two/payments");
+    post("m/one/payments");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
+    await read("other/one");
+    await read("m/one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("the corrected original cannot stand for its replacement", async () => {
+  const tag = CORE_WORKFLOW.invoiceCorrection;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const post = (path: string, reply: unknown) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve(reply),
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/invoices/m/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (id: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/m/${id}` },
+      value: undefined,
+    }));
+  const reload = () =>
+    workflow.navigation({ ok, url: () => "http://localhost/invoices" });
+  try {
+    post("original/corrections", {
+      creditNoteId: "credit",
+      replacementInvoiceId: "replacement",
+    });
+    reload();
+    await read("original");
+    await read("replacement");
+    post("credit/transition", { id: "credit" });
+    post("replacement/transition", { id: "replacement" });
+    reload();
+    await read("credit");
+    await read("replacement");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("another expense cannot stand for the recorded one", async () => {
+  const tag = CORE_WORKFLOW.expenseToInvoice;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const write = (method: "PUT" | "PATCH", path: string, id: string) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve({ id }),
+      request: () => ({
+        method: () => method,
+        postDataJSON: () => ({ id }),
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (path: string, ...ids: string[]) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/${path}` },
+      value: { items: ids.map((id) => ({ id })) },
+    }));
+  try {
+    write("PUT", "expenses/m", "one");
+    await read("expenses/m", "two");
+    await read("expenses/m", "one");
+    write("PATCH", "expenses/m", "two");
+    write("PATCH", "expenses/m", "one");
+    await read("expenses/m");
+    await read("expenses/m", "one", "two");
+    write("PUT", "invoices/m", "invoice");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices" });
+    await read("invoices/m/invoice");
+    await read("expenses/other", "one");
+    await read("expenses/m", "one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("another rate card cannot stand for the changed one", async () => {
+  const tag = CORE_WORKFLOW.rateApplies;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const put = (path: string, status: "saved" | "refused") =>
+    workflow.response({
+      ok: () => status === "saved",
+      json: async () => await Promise.resolve({ id: "entry" }),
+      request: () => ({
+        method: () => "PUT",
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const ok = () => true;
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/${path}` },
+      value: undefined,
+    }));
+  try {
+    put("rate-cards/one/entries", "refused");
+    put("rate-cards/one/entries", "saved");
+    await read("rate-cards/two/entries");
+    await read("rate-cards/one/entries");
+    put("time-entries/m", "saved");
+    workflow.navigation({ ok, url: () => "http://localhost/timesheets" });
+    await read("time-entries/m/other");
+    await read("time-entries/m/entry");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
 
 test("a successful PATCH without its target ID cannot prove a task rename", async () => {
   const annotations: TestInfo["annotations"] = [];
@@ -691,9 +1155,9 @@ test("upload evidence follows the finalized document through the tree, stored fi
   try {
     post("entity-create/tree");
     post("presign");
-    post("wrong/finalize", { type: "entity_version", entityId: "other" });
     post("empty/finalize");
     post("upload/finalize", { type: "entity_create", entityId: "saved" });
+    post("wrong/finalize", { type: "entity_version", entityId: "other" });
     await tree("other", "saved");
     await tree("m", "other");
     await tree("m", "saved");
@@ -716,6 +1180,36 @@ test("upload evidence follows the finalized document through the tree, stored fi
     "tree",
     "entity",
     "download",
+  ]);
+});
+
+test("a stored version and its name must belong to one document", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.compareVersion], annotations }) ??
+    panic("Missing observer");
+  const send = (method: string, path: string, reply: unknown) =>
+    workflow.response({
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      json: async () => reply,
+      ok: () => true,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  try {
+    send("POST", "uploads/m/one/finalize", {
+      finalizedResult: { type: "entity_version", entityId: "document" },
+    });
+    send("PATCH", "entities/m/entity/other/versions/v/label", {});
+    send("PATCH", "entities/m/entity/document/versions/v/label", {});
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "upload-version",
+    "label-version",
   ]);
 });
 
@@ -818,7 +1312,18 @@ test("an earlier read finishing after a write cannot certify the saved title", a
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(CORE_WORKFLOW.chat)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [
+                      ...annotations,
+                      ...openedScreens(CORE_WORKFLOW.chat),
+                    ],
+                  },
+                ],
+              }
             : run,
         ),
       );

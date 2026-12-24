@@ -837,6 +837,7 @@
     "warmTitle": "Trzymaj mikrofon w gotowości"
   },
   "law": {
+    "courtSentencesReadFailed": "Nie udało się wczytać tez sądu",
     "headnote": "Teza",
     "loadFailed": "Nie udało się wczytać orzecznictwa.",
     "newest": "Najnowsze orzeczenia",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Dyktowanie na tym urządzeniu",
     "dictationEnabledHint": "Pokazuje przycisk mikrofonu w polu wiadomości na tym urządzeniu.",
     "dictationLearnedDelete": "Usuń to, czego nauczyła się stella",
+    "dictationLearnedDeleteMessage": "Wszystkie poprawki wyuczone z Twoich zmian zostaną usunięte, także te, które są jeszcze w trakcie nauki. Tej operacji nie można cofnąć.",
     "dictationLearnedEmpty": "Brak wyuczonych poprawek.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Gdy dwa razy poprawisz w ten sam sposób pisownię podyktowanego słowa lub nazwiska, stella zapisze je tak w kolejnych dyktowaniach. Synchronizowane z innymi Twoimi urządzeniami; widzisz to tylko Ty.",
@@ -1258,7 +1260,6 @@
       "failed": "Logowanie nie zostało ukończone. Spróbuj ponownie.",
       "unreachable": "Pod tym adresem nie odpowiedział żaden serwer stella."
     },
-    "headline": "Jasność w każdej sprawie.",
     "options": "Opcje logowania",
     "serverDescription": "Aplikacja loguje się do stella. Podaj inny serwer tylko wtedy, gdy Twoja organizacja prowadzi własny.",
     "serverLabel": "Adres serwera",
@@ -1388,6 +1389,8 @@
     "changeFailed": "Nie udało się zmienić licznika. Spróbuj ponownie.",
     "description": "Nad czym pracujesz?",
     "discard": "Odrzuć",
+    "discardMessage": "Spowoduje to usunięcie licznika i zarejestrowanego czasu bez zapisania wpisu czasu.",
+    "discardTitle": "Odrzucić ten licznik czasu?",
     "emptyDescription": "Uruchom licznik przyciskiem + i po zakończeniu zapisz go jako wpis czasu.",
     "emptyTitle": "Brak liczników",
     "loadFailed": "Nie udało się wczytać Twoich liczników.",

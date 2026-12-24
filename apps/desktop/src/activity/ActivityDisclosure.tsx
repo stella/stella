@@ -15,6 +15,10 @@ import {
   AI_DRAFT_INPUTS,
 } from "./activity-disclosure";
 
+/** Only a Mac tells the app where an open document is kept. */
+const RECORDED_DETAILS =
+  DESKTOP_PLATFORM === "mac" ? "recorded.detailsMac" : "recorded.detailsPc";
+
 /** Where recorded activity is kept, as this platform names the computer. */
 export const useStoredFact = () => {
   const t = useTranslations("activity.disclosure");
@@ -33,7 +37,13 @@ export const ActivityDisclosure = () => {
       <div className="grid grid-cols-2 gap-x-6">
         <FactList title={t("recordedTitle")}>
           {ACTIVITY_RECORDED.map((fact) => (
-            <Fact key={fact} kind="recorded" text={t(`recorded.${fact}`)} />
+            <Fact
+              key={fact}
+              kind="recorded"
+              text={t(
+                fact === "details" ? RECORDED_DETAILS : `recorded.${fact}`,
+              )}
+            />
           ))}
         </FactList>
         <FactList title={t("neverTitle")}>

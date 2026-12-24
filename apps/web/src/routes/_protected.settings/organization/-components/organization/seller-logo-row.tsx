@@ -3,12 +3,13 @@ import { useTranslations } from "use-intl";
 
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { ImageIcon, ImageOffIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
 import type { TranslationKey } from "@/i18n/types";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { sendSellerLogoCommand } from "@/lib/organization/seller-profiles";
 import type { SellerLogoCommand } from "@/lib/organization/seller-profiles";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -126,21 +127,35 @@ export const SellerLogoRow = ({
               : t("billing.sellerProfiles.replaceLogo")}
           </Button>
           {logoFormat !== null && (
-            <Button
-              disabled={pendingCommand === "upload"}
-              disabledReason={t("common.saving")}
-              loading={pendingCommand === "remove"}
-              onClick={() => mutation.mutate({ type: "remove", id: profileId })}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("common.remove")}
-            </Button>
+            <DestructiveConfirm
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("billing.sellerProfiles.removeLogo")}
+              description={t("billing.sellerProfiles.removeLogoConsequence")}
+              describeFailure={(error) =>
+                describeUserError(error, t("errors.actionFailed"))
+              }
+              onConfirm={async () => {
+                await mutation.mutateAsync({ type: "remove", id: profileId });
+                return "done";
+              }}
+              title={t("billing.sellerProfiles.removeLogoTitle")}
+              trigger={
+                <Button
+                  disabled={pendingCommand === "upload"}
+                  disabledReason={t("common.saving")}
+                  loading={pendingCommand === "remove"}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("common.remove")}
+                </Button>
+              }
+            />
           )}
         </div>
       </OrganizationProfileLogoRow>
-      {mutation.error !== null && (
+      {mutation.error !== null && mutation.variables.type === "upload" && (
         <SellerProfileRefusal error={mutation.error} />
       )}
     </div>

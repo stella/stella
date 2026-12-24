@@ -21,9 +21,9 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useFormatter } from "@/i18n/formatting-context";
-import type { TranslationKey } from "@/i18n/types";
+import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   deleteMemory as deleteMemoryRequest,
   updateMemory as updateMemoryRequest,
@@ -41,14 +41,6 @@ type MemoryRowProps = {
   onSelectedChange?: ((selected: boolean) => void) | undefined;
   selected?: boolean | undefined;
 };
-
-const MEMORY_KIND_KEYS = {
-  preference: "memory.kinds.preference",
-  instruction: "memory.kinds.instruction",
-  fact: "common.fact",
-  decision: "memory.kinds.decision",
-  relationship: "memory.kinds.relationship",
-} as const satisfies Record<MemoryListItem["kind"], TranslationKey>;
 
 const MEMORY_SOURCE_KEYS = {
   user: "sources.user",
@@ -130,7 +122,6 @@ export const MemoryRow = ({
         fingerprintKey: "MemoryRow.delete:failure",
         scope: { type: "handler", handlerId: "MemoryRow.delete:failure" },
       });
-      notifyUserError(error, tErrors("actionFailed"));
     },
   });
 
@@ -185,12 +176,17 @@ export const MemoryRow = ({
         confirmLabel: commonT("delete"),
         confirmation: commonT("delete"),
         description: t("deleteDescription"),
+        describeFailure: (error) =>
+          describeUserError(error, tErrors("actionFailed")),
         inputLabel: t("deleteConfirmation", {
           confirmation: commonT("delete"),
         }),
         title: t("deleteTitle"),
       },
-      onConfirm: () => deleteMemory.mutate(),
+      onConfirm: async () => {
+        await deleteMemory.mutateAsync();
+        return "done";
+      },
     } as const satisfies RowAction;
 
     if (memory.status === "archived") {

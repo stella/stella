@@ -14,6 +14,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  CHAT_TITLE_SOURCE,
   chatMessages,
   chatRunLogEntries,
   chatRunLogs,
@@ -55,7 +56,9 @@ import {
   knownDecisionPassageStamper,
   NO_DECISION_PASSAGE_NUMBERS,
 } from "@/api/handlers/chat/decision-passage-numbers";
+import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { createLocalChatRun } from "@/api/handlers/chat/local-run-chunks";
+import { markChatCompactionDue } from "@/api/handlers/chat/send-message-compaction";
 import {
   processServerChatStream,
   produceChatTurn,
@@ -91,7 +94,9 @@ import {
   harnessChunks,
 } from "@/api/tests/helpers/fake-local-computer";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { spendManagedBudget } from "@/api/tests/helpers/organization-usage-limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { installWatchedCloudModels } from "@/api/tests/helpers/watched-cloud-models";
 
 // Runs as a postgres suite against the database the root pool reaches: the
 // adopting task proves its member again through that pool, as a task
@@ -182,6 +187,8 @@ const noAudit: AuditRecorder = async () => {
 };
 
 const QUESTION = "Run the test suite";
+/** More text than any chat model's history keeps without a summary. */
+const LONG_QUESTION = `${QUESTION}. ${"The lease runs until the end of April. ".repeat(20_000)}`;
 /** Each step's bound, so a stuck step names itself before the test's own. */
 const STEP_TIMEOUT_MS = 8000;
 
@@ -220,10 +227,10 @@ const turnHalves = async () => {
 };
 
 /** A new thread of `owner`'s whose first turn a send claimed for its run. */
-const seedClaimedTurn = async (owner: Member) => {
+const seedClaimedTurn = async (owner: Member, asked = QUESTION) => {
   const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
   const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
-  const question = { content: QUESTION, type: "text" } as const;
+  const question = { content: asked, type: "text" } as const;
   await db.insert(chatThreads).values({
     id: threadId,
     organizationId: owner.organizationId,
@@ -707,6 +714,98 @@ if (!databaseUrl || !runPostgresTests) {
       ]);
     });
 
+    test("leaves an organization that spent its budget the answer, without the work stella's models do beside it", async () => {
+      const { before, after } = await turnHalves();
+      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+      const cloud = installWatchedCloudModels(testState);
+      const removeBudget = await spendManagedBudget({
+        organizationId,
+        userId: staying.userId,
+      });
+      const info = spyOn(logger, "info");
+      const marked = Promise.withResolvers<undefined>();
+      const titled = Promise.withResolvers<undefined>();
+      const stopping = new AbortController();
+      try {
+        // Long enough that its thread would be summarized for the next turn.
+        const seeded = await seedClaimedTurn(staying, LONG_QUESTION);
+        const computer = createComputer();
+        computer.events(before);
+        const owner = await startOwner({ computer, seeded });
+        expect(
+          await owner.ownership.relinquish(chatTurnRelinquishmentOf(true)),
+        ).toBe("stored");
+        computer.events(after);
+        computer.finish();
+        const adopter = createChatTurnAdopter({
+          signal: stopping.signal,
+          indexThread: async () => {},
+          ownership: new ChatTurnOwnership(),
+          runtime: {
+            control: asTestRaw<DesktopRunnerControl>(computer.context.control),
+            runBell: computer.context.runBell,
+          },
+          answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
+          // The service's own steps; the test only hears when each is over.
+          followUps: {
+            markCompactionDue: async (options) => {
+              await markChatCompactionDue(options);
+              marked.resolve(undefined);
+            },
+            generateTitle: async (options) => {
+              await generateThreadTitle(options);
+              titled.resolve(undefined);
+            },
+          },
+        });
+        await adopter.adopt({
+          organizationId,
+          threadId: seeded.threadId,
+          turnId: seeded.execution.id,
+          userId: staying.userId,
+        });
+        await settledWithin(Promise.all([marked.promise, titled.promise]), {
+          description: "the adopted turn's follow-ups to end",
+          timeoutMs: STEP_TIMEOUT_MS,
+        });
+
+        const ended = await readTurn(seeded.execution.id);
+        expect(ended.status).toBe("completed");
+        const answer = await readAnswer(
+          ended.assistantMessageId ?? panic("Expected the stored answer"),
+        );
+        expect(sayings(answer.parts).flat().join(" ")).toContain(
+          "All tests pass.",
+        );
+        const [thread] = await db
+          .select({
+            compactionScheduledAt: chatThreads.compactionScheduledAt,
+            titleSource: chatThreads.titleSource,
+          })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, seeded.threadId));
+        expect({ calledModels: cloud.called, thread }).toEqual({
+          calledModels: [],
+          thread: {
+            compactionScheduledAt: null,
+            titleSource: CHAT_TITLE_SOURCE.DEFAULT,
+          },
+        });
+        for (const work of ["compaction-mark", "thread-title"]) {
+          expect(info).toHaveBeenCalledWith("chat.side_work.skipped", {
+            "chat.side_work": work,
+            "error.code": "usage_limit_exceeded",
+            threadId: seeded.threadId,
+          });
+        }
+      } finally {
+        stopping.abort();
+        info.mockRestore();
+        cloud.restore();
+        await removeBudget();
+      }
+    });
+
     test("that finds the member's stop recorded first ends the turn as that stop", async () => {
       const seeded = await seedClaimedTurn(staying);
       await db
@@ -737,6 +836,140 @@ if (!databaseUrl || !runPostgresTests) {
       expect(turn.status).toBe("cancelled");
       expect(turn.cancellationReason).toBe("user-stop");
     });
+
+    test.each([
+      {
+        left: "only the harness's finish",
+        end: (
+          computer: ReturnType<typeof createComputer>,
+          finish: StreamChunk[],
+        ) => {
+          computer.events(finish);
+          computer.finish();
+        },
+        outcome: { type: "completed" },
+      },
+      {
+        left: "nothing, as its computer is gone",
+        end: (computer: ReturnType<typeof createComputer>) => {
+          computer.moveTo("lost");
+        },
+        outcome: { type: "failed", error: "local_runner_lost" },
+      },
+    ])(
+      "whose adopter reads $left keeps the released answer and ends as its run did",
+      async ({ end, outcome }) => {
+        const chunks = await harnessChunks([
+          {
+            type: "session.started",
+            sessionId: harnessSessionId("session-handover"),
+            continuation: { type: "fresh" },
+          },
+          { type: "tool.started", toolCall },
+          {
+            type: "tool.completed",
+            toolCall,
+            result: { content: "12 pass", status: "succeeded" },
+          },
+          { type: "text.delta", messageId: "answer", delta: "All tests pass." },
+          {
+            type: "text.completed",
+            messageId: "answer",
+            text: "All tests pass.",
+          },
+          { type: "turn.completed", usage: null, boundary: null },
+        ]);
+        const finish = chunks.splice(-1);
+        expect(finish.map(({ type }) => type)).toEqual([
+          EventType.RUN_FINISHED,
+        ]);
+        const seeded = await seedClaimedTurn(staying);
+        const computer = createComputer();
+        const caughtUp = Promise.withResolvers<undefined>();
+        const { control } = computer.context;
+        computer.context.control = {
+          ...control,
+          // A read asks for the run's state only once no stored event is left.
+          readRun: async (options) => {
+            caughtUp.resolve(undefined);
+            return await control.readRun(options);
+          },
+        };
+        computer.events(chunks);
+        const owner = await startOwner({ computer, seeded });
+        await settledWithin(caughtUp.promise, {
+          description: "the owner's read to catch up with the computer",
+          timeoutMs: STEP_TIMEOUT_MS,
+        });
+        expect(
+          await owner.ownership.relinquish(chatTurnRelinquishmentOf(true)),
+        ).toBe("stored");
+        expect(computer.chatReadSeq()).toBe(chunks.length);
+        const answerId =
+          (await readTurn(seeded.execution.id)).assistantMessageId ??
+          panic("Expected the answer so far");
+        const released = sayings((await readAnswer(answerId)).parts);
+        expect(released.flat()).toContain("All tests pass.");
+
+        end(computer, finish);
+        const quoteChecked: ReturnType<typeof sayings>[] = [];
+        const adopter = createChatTurnAdopter({
+          signal: new AbortController().signal,
+          indexThread: async () => {},
+          ownership: new ChatTurnOwnership(),
+          runtime: {
+            control: asTestRaw<DesktopRunnerControl>(computer.context.control),
+            runBell: computer.context.runBell,
+          },
+          answerQuoteChecker: async (message) => {
+            quoteChecked.push(sayings(message.parts));
+            return await NO_ANSWER_QUOTE_CHECKER(message);
+          },
+          followUps: {
+            markCompactionDue: async () => {},
+            generateTitle: async () => {},
+          },
+        });
+        await adopter.adopt({
+          organizationId,
+          threadId: seeded.threadId,
+          turnId: seeded.execution.id,
+          userId: staying.userId,
+        });
+
+        const ended = await waitFor(
+          async () => {
+            const turn = await readTurn(seeded.execution.id);
+            return turn.status === "running" ? undefined : turn;
+          },
+          {
+            description: "the adopted turn's end",
+            timeoutMs: STEP_TIMEOUT_MS,
+          },
+        );
+        const stored = await readAnswer(answerId);
+        const logged = await readLog(seeded.runId);
+        expect({
+          answerId: ended.assistantMessageId,
+          parts: sayings(stored.parts),
+        }).toEqual({ answerId, parts: released });
+        expect(sayings(pageAnswer(logged).parts)).toEqual(released);
+        expect({
+          lastOfPage: logged.at(-1)?.type,
+          outcome: stored.metadata?.turnOutcome,
+          quoteChecked,
+          status: ended.status,
+        }).toEqual({
+          lastOfPage:
+            outcome.type === "completed"
+              ? EventType.RUN_FINISHED
+              : EventType.RUN_ERROR,
+          outcome,
+          quoteChecked: [released],
+          status: outcome.type,
+        });
+      },
+    );
 
     test("that continues an answer which waited on the member stores it with no outcome", async () => {
       const seeded = await seedClaimedTurn(staying);

@@ -33,6 +33,7 @@ import {
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
   clearIngestionFailureEvidenceTx,
+  FAILURE_EVIDENCE_RETENTION,
   type IngestionFailureEvidenceError,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
@@ -66,6 +67,7 @@ import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identi
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   lockCaseLawDecisionRows,
+  lockCaseLawSourceRows,
   shareCaseLawSourcePolicy,
 } from "@/api/lib/db/aggregate-lock";
 import type { TransactionRunner } from "@/api/lib/db/fenced-transaction";
@@ -93,7 +95,7 @@ import {
   isIsirProceedingWithdrawal,
 } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
-import { HELD_DECISION_ATTACHMENTS } from "@/api/lib/legal-search/held-decision-attachment";
+import { HELD_DECISION_COPY_ADAPTER_KEYS } from "@/api/lib/legal-search/held-decision-attachment";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
   HELD_DECISION_AMBIGUOUS_CANDIDATES_MAX,
@@ -148,6 +150,8 @@ type HeldDecisionAttachmentDisposition =
   /** Already attached in this version, or a later observation is stored. */
   | { type: "unchanged"; hostDecisionId: SafeId<"caseLawDecision"> }
   | { type: "stale" }
+  /** A companion record whose decision no source holds yet; it is parked. */
+  | { type: "unmatched" }
   | {
       type: "review";
       review: HeldDecisionReview;
@@ -286,9 +290,9 @@ type HostMatchOptions = Pick<
 /**
  * The held decisions the record names: by its stated ECLI where any host
  * decision carries it as an identifier, otherwise by court, docket and
- * decision date. A redacted host still matches: the takedown covers the
- * record too, which is the caller's to settle. Without the graph held, a
- * concurrent writer may insert a row this read misses, so only
+ * decision date; a companion record by its ECLI alone. A redacted host still
+ * matches: the takedown covers the record too, which is the caller's to
+ * settle. Without the graph held, a concurrent writer may insert a row this read misses, so only
  * `matchHostDecisionsTx` (graph exclusive) and `readHostMatch` (read-only)
  * reach it.
  */
@@ -314,7 +318,7 @@ const hostMatchTx = async (
     court: observed.court,
     courtId: observed.courtId,
     sourceId,
-    collectionAdapterKeys: Object.keys(HELD_DECISION_ATTACHMENTS),
+    collectionAdapterKeys: HELD_DECISION_COPY_ADAPTER_KEYS,
   };
   const readPaths = async (role: "host" | "collection") => ({
     ecli:
@@ -330,6 +334,7 @@ const hostMatchTx = async (
             },
           }),
     courtDocketDate:
+      declaration.recordKind === "companion" ||
       persistedDecisionDate === null ||
       persistedDecisionDate === undefined ||
       observed.caseNumber.length === 0
@@ -404,6 +409,7 @@ const hostMatchTx = async (
   }
   if (
     observed.caseNumber.length === 0 ||
+    declaration.recordKind === "companion" ||
     declaration.docketHeldUnderOtherDate === "own-row"
   ) {
     return { type: "none" };
@@ -889,7 +895,11 @@ const settleAttachmentConflictTx = async (
     );
   const associationConflict =
     previousHost !== undefined &&
-    (match.type !== "one" || match.host.id !== previousHost.id);
+    (match.type !== "one" ||
+      // A companion record's ECLI is its whole identity: the one decision
+      // that carries it now is its host, whatever row held it before.
+      (match.host.id !== previousHost.id &&
+        options.declaration.recordKind !== "companion"));
   if (ownershipConflict || associationConflict || match.type === "review") {
     await clearUnbackedSourceIdentitiesTx(tx, {
       sourceId,
@@ -985,6 +995,19 @@ const planAttachmentTx = async (
         await tx
           .delete(caseLawHeldDecisionAttachments)
           .where(attachmentKey(sourceId, sourceDocumentId));
+      }
+      if (options.declaration.recordKind === "companion") {
+        const parked = await parkIngestionFailureTx(tx, {
+          sourceId,
+          input: observation.observed,
+          observation: { order: observationOrder, observedAt },
+          errorType: INGESTION_PARK_KIND.HELD_UNMATCHED,
+          errorMessage: "No held decision carries the record's ECLI",
+          evidenceRetention: FAILURE_EVIDENCE_RETENTION.LATEST,
+        });
+        return Result.isError(parked)
+          ? { type: "refused", error: parked.error }
+          : { type: "settled", step: settled({ type: "unmatched" }) };
       }
       return { type: "settled", step: { type: "own-row" } };
     }
@@ -1159,6 +1182,45 @@ const attachmentMatchesPlan = ({
   current?.documentBodySha256 === planned?.documentBodySha256 &&
   (current?.hostWithdrawnAt ?? null) === null;
 
+/** The decision whose search document carries what is attached to `hostId`. */
+const projectedHostTx = async (
+  tx: Transaction,
+  hostId: SafeId<"caseLawDecision">,
+) =>
+  (
+    await tx
+      .select({ id: caseLawDecisions.id, sourceId: caseLawDecisions.sourceId })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, canonicalDecisionIdSql(hostId)))
+      .limit(1)
+  ).at(0);
+
+/**
+ * Lock the sources of the hosts whose search documents one write derives,
+ * in one call and so in id order, before any of their rows.
+ */
+const lockHostProjectionsTx = async (
+  tx: Transaction,
+  hosts: readonly [
+    Pick<HostDecision, "id" | "sourceId">,
+    ...Pick<HostDecision, "id" | "sourceId">[],
+  ],
+) => {
+  const sourceIds = [...new Set(hosts.map(({ sourceId }) => sourceId))];
+  if (sourceIds.length > 1) {
+    await lockCaseLawSourceRows({ tx, sourceIds, strength: "share" });
+  }
+  const lock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
+    family: "case_law",
+    sourceId: hosts[0].sourceId,
+  });
+  await lockCaseLawDecisionRows({
+    tx,
+    decisionIds: [...new Set(hosts.map(({ id }) => id))],
+  });
+  return lock;
+};
+
 /**
  * Write the attachment and its declared identifiers, with the host's
  * projection, under the record's identity locks and a lock on the host
@@ -1205,11 +1267,18 @@ const writeAttachmentTx = async (
   }
   // Source lock before the row lock, the order every decision writer and
   // the erasure take them in.
-  const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
-    family: "case_law",
-    sourceId: host.sourceId,
-  });
-  await lockCaseLawDecisionRows({ tx, decisionIds: [host.id] });
+  const companion = optionsDeclaration.recordKind === "companion";
+  // A companion record follows its decision, so it may leave another one.
+  const plannedHostId = planned?.hostDecisionId ?? null;
+  const left =
+    companion && plannedHostId !== null
+      ? await projectedHostTx(tx, plannedHostId)
+      : undefined;
+  const leaves = left === undefined || left.id === host.id ? undefined : left;
+  const projectionLock = await lockHostProjectionsTx(
+    tx,
+    leaves === undefined ? [host] : [host, leaves],
+  );
   const liveHost = (
     await tx
       .select({ redactedAt: caseLawDecisions.redactedAt })
@@ -1300,12 +1369,22 @@ const writeAttachmentTx = async (
     },
     { countedInputs: "kept" },
   );
-  // The search document is built from the host's identifiers.
-  if (projectionLock !== null && (added.length > 0 || withdrawn.length > 0)) {
+  // The search document is built from the host's identifiers and from what a
+  // companion record says about it.
+  if (
+    projectionLock !== null &&
+    (companion || added.length > 0 || withdrawn.length > 0)
+  ) {
     await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
       lock: projectionLock,
       subject: { family: "case_law", entityId: host.id },
     });
+    if (leaves !== undefined) {
+      await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+        lock: projectionLock,
+        subject: { family: "case_law", entityId: leaves.id },
+      });
+    }
   }
   await clearUnbackedSourceIdentitiesTx(tx, {
     sourceId,
@@ -1716,7 +1795,12 @@ export const attachToHeldDecision = async (
     );
   }
   const declared = declaredIdentifiersOf(declaration, observed);
+  // A record that moved to another host is written there, unchanged or not.
+  const staysOnHost =
+    declaration.recordKind !== "companion" ||
+    stored?.hostDecisionId === host.id;
   if (
+    staysOnHost &&
     sameAttachmentVersion({
       stored,
       rawHash: observed.rawHash,
@@ -1871,16 +1955,19 @@ export const removeHeldAttachmentAtPublisher = async ({
               .where(eq(caseLawDecisions.id, stored.hostDecisionId))
               .limit(1)
           ).at(0);
+    // A host retired since is searched as the decision it was retired into,
+    // also once its own row is gone.
+    const projected =
+      stored.hostDecisionId === null
+        ? undefined
+        : await projectedHostTx(tx, stored.hostDecisionId);
     const projectionLock =
-      host === undefined
+      projected === undefined
         ? null
-        : await lockActiveCorpusProjectionSourceByIdTx(tx, {
-            family: "case_law",
-            sourceId: host.sourceId,
-          });
-    if (host !== undefined) {
-      await lockCaseLawDecisionRows({ tx, decisionIds: [host.id] });
-    }
+        : await lockHostProjectionsTx(
+            tx,
+            host === undefined ? [projected] : [projected, host],
+          );
     // audit: skip — publisher removal of a source record; its host decision stays
     await tx
       .delete(caseLawHeldDecisionAttachments)
@@ -1899,7 +1986,13 @@ export const removeHeldAttachmentAtPublisher = async ({
         },
         { countedInputs: "kept" },
       );
-      if (projectionLock !== null && stored.declaredIdentifiers.length > 0) {
+    }
+    if (projected !== undefined && projectionLock !== null) {
+      await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+        lock: projectionLock,
+        subject: { family: "case_law", entityId: projected.id },
+      });
+      if (host !== undefined && host.id !== projected.id) {
         await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
           lock: projectionLock,
           subject: { family: "case_law", entityId: host.id },

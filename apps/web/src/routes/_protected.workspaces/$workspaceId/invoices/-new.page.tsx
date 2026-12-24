@@ -1,17 +1,16 @@
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { InvoiceComposer } from "@/components/billing/invoice-composer";
-import { usePermissions } from "@/hooks/use-permissions";
-import { queryView } from "@/lib/query-view.logic";
-import { useQueryViewError } from "@/lib/use-query-view";
-import { expensesOptions } from "@/lib/workspaces/queries/expenses";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
+import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
-import { timeEntriesOptions } from "@/lib/workspaces/queries/time-entries";
+import { usePendingApprovalCount } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/new-invoice-loader";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import { NewInvoiceBackIcon, NewInvoiceShell } from "./-new.pending";
 
@@ -20,36 +19,36 @@ const routeApi = getRouteApi(
 );
 
 export function NewInvoicePage() {
-  const t = useTranslations();
   const workspaceId = routeApi.useParams({ select: (p) => p.workspaceId });
+  return (
+    <PermissionGate
+      denied={
+        <Navigate
+          params={{ workspaceId }}
+          replace
+          to="/workspaces/$workspaceId/invoices"
+        />
+      }
+      pending={null}
+      permissions={INVOICE_PREFILL_PERMISSION}
+    >
+      {(grant) => <NewInvoice grant={grant} workspaceId={workspaceId} />}
+    </PermissionGate>
+  );
+}
+
+const NewInvoice = ({
+  grant,
+  workspaceId,
+}: {
+  grant: InvoicePrefillGrant;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
   const { data: prefill } = useSuspenseQuery(
-    invoicePrefillOptions(workspaceId),
+    invoicePrefillOptions(grant, { workspaceId }),
   );
-  const userId = routeApi.useRouteContext({
-    select: (context) => context.user.id,
-  });
-  // Only someone who can approve is sent to the approval queue; the API
-  // lists every timekeeper's submitted time to them alone.
-  const canApprove = usePermissions({ timeEntry: ["approve"] });
-  const canApproveExpenses = usePermissions({ expense: ["update"] });
-  // The count is a hint; a failed read reports itself and shows no count.
-  const pendingTime = queryView(
-    useQuery({
-      ...timeEntriesOptions(workspaceId, userId, { status: "submitted" }),
-      enabled: canApprove,
-    }),
-  );
-  useQueryViewError(pendingTime, "NewInvoicePage:pending-time");
-  const pendingExpenses = queryView(
-    useQuery({
-      ...expensesOptions(workspaceId, { status: "draft" }),
-      enabled: canApprove && canApproveExpenses,
-    }),
-  );
-  useQueryViewError(pendingExpenses, "NewInvoicePage:pending-expenses");
-  const pendingCount =
-    (pendingTime.type === "items" ? pendingTime.items.length : 0) +
-    (pendingExpenses.type === "items" ? pendingExpenses.items.length : 0);
+  const pendingApprovalCount = usePendingApprovalCount(workspaceId);
   return (
     <NewInvoiceShell
       back={
@@ -71,12 +70,13 @@ export function NewInvoicePage() {
       <ScrollArea className="flex-1">
         {/* Keyed so another matter starts from its own selection. */}
         <InvoiceComposer
+          grant={grant}
           key={workspaceId}
           prefill={prefill}
-          pendingApprovalCount={canApprove ? pendingCount : 0}
+          pendingApprovalCount={pendingApprovalCount}
           workspaceId={workspaceId}
         />
       </ScrollArea>
     </NewInvoiceShell>
   );
-}
+};

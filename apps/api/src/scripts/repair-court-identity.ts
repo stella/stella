@@ -158,7 +158,7 @@ if (rollbackFile !== undefined && !apply) {
 
 const { ingestionDb, rootDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({ reads: "paged" });
 
 const logWrite = (write: CourtIdentityWrite): void => {
   if (logTarget === undefined) {

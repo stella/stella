@@ -242,7 +242,13 @@
   "case-law.sitemap-shard-file-read": {
     "scans": []
   },
+  "case-law.sitemap-shard-file-read-earlier-build": {
+    "scans": []
+  },
   "case-law.sitemap-shard-file-candidates": {
+    "scans": []
+  },
+  "case-law.sitemap-shard-file-candidates-earlier-build": {
     "scans": []
   },
   "legislation.sitemap-shard-read": {

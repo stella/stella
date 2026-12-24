@@ -8,15 +8,23 @@ import {
 /** The snapshot the native side serialises, as JSON parses it. */
 const nativeSnapshot = (trayLocation: unknown): unknown => ({
   activityAvailable: false,
+  clipboardAvailable: true,
   activityPermissions: [],
   dictationAvailable: false,
   dictationPermissions: [],
-  documentApp: null,
   linked: false,
   mode: { type: "tour" },
   step: "done",
   steps: [...ONBOARDING_STEPS],
   trayLocation,
+  trayMenu: [],
+  menuBarIcons: {
+    battery: null,
+    controlCenter: null,
+    search: null,
+    wifi: null,
+  },
+  taskbarDate: null,
 });
 
 test("a snapshot carries the icon's place on a screen edge, or none", () => {

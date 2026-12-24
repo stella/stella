@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 
 import { mapWithConcurrency } from "@stll/concurrency";
-import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { VerdictKind } from "@stll/db-load-gate/health";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -9,6 +8,7 @@ import { admitBulkLoad } from "@/api/handlers/case-law/ingestion/bulk-load/admis
 import {
   type BulkLoadGovernor,
   createChunkGovernor,
+  measuredMs,
   sleepUnlessStopped,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { readBulkLoadPartProgress } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
@@ -42,9 +42,6 @@ import { pgCancellation } from "@/api/lib/pg-error";
 
 /** A shard's saves read at once. */
 const SAVE_READ_CONCURRENCY = 4;
-
-/** A dry run's chunks compared at once. */
-const SURVEY_CONCURRENCY = 2;
 
 /** Refused saved states, with none restored between them, that stop a part. */
 const REFUSED_IN_A_ROW_LIMIT = 10;
@@ -113,11 +110,15 @@ export type BulkRestoreOptions = Pick<
 
 type ShardSaves = { shardId: string; keys: { key: string; order: bigint }[] };
 
-/** Each decision's newest save of the shard, in decision order. */
+/**
+ * Each decision's newest save of the shard, in decision order, and how many
+ * decisions of it were erased since. An erasure reaches a decision's saves one
+ * after the other, so one erased line speaks for all of them.
+ */
 const readShardSaves = async (
   { objects }: BulkRestoreOptions,
   { keys }: ShardSaves,
-): Promise<PriorDecision[]> => {
+): Promise<{ saves: PriorDecision[]; erased: number }> => {
   const read = await mapWithConcurrency({
     items: keys.toSorted((left, right) => (left.order < right.order ? -1 : 1)),
     limit: SAVE_READ_CONCURRENCY,
@@ -129,12 +130,21 @@ const readShardSaves = async (
     },
   });
   const newest = new Map<SafeId<"caseLawDecision">, PriorDecision>();
-  for (const decision of read.flat()) {
-    newest.set(decision.decisionId, decision);
+  for (const { decisions } of read) {
+    for (const decision of decisions) {
+      newest.set(decision.decisionId, decision);
+    }
   }
-  return [...newest.values()].toSorted((left, right) =>
-    left.decisionId < right.decisionId ? -1 : 1,
-  );
+  const erased = new Set(read.flatMap((save) => save.erased));
+  for (const decisionId of erased) {
+    newest.delete(decisionId);
+  }
+  return {
+    saves: [...newest.values()].toSorted((left, right) =>
+      left.decisionId < right.decisionId ? -1 : 1,
+    ),
+    erased: erased.size,
+  };
 };
 
 type RunContext = BulkRestoreOptions & {
@@ -170,7 +180,13 @@ const countChunk = (
 };
 
 type RestoreAttempt =
-  | { type: "committed"; chunk: RestoredChunk; sleepMs: number }
+  | {
+      type: "committed";
+      chunk: RestoredChunk;
+      /** How long the chunk took, its reads included. */
+      readMs: number;
+      sleepMs: number;
+    }
   | { type: "readmit"; sleepMs: number }
   | { type: "resize"; size: number }
   | { type: "overran" }
@@ -227,6 +243,7 @@ const attemptChunk = async (
       await context.write(
         async (scopedDb, signal, lane): Promise<RestoreAttempt> => {
           const admission = await context.chunks.recheck();
+          context.signal.throwIfAborted();
           if (admission.type === "stopped") {
             return {
               type: "stopped",
@@ -242,11 +259,18 @@ const attemptChunk = async (
           if (saves.length > admission.size) {
             return { type: "resize", size: admission.size };
           }
+          const readingAt = clock();
           const restored = await restoreBulkChunk({
             scopedDb,
             sourceId: context.sourceId,
             jurisdiction: context.jurisdiction,
+            load: {
+              runId: context.runId,
+              extract: context.extract,
+              part: context.part,
+            },
             saves,
+            grant: admission.grant,
             clock,
             signal: AbortSignal.any([signal, context.signal]),
           });
@@ -256,6 +280,7 @@ const attemptChunk = async (
           const committed = {
             type: "committed" as const,
             chunk: restored.value,
+            readMs: measuredMs(clock, readingAt),
             sleepMs: admission.sleepMs,
           };
           settled.committed = committed;
@@ -357,7 +382,11 @@ const restoreShard = async (
     const tried = await attemptChunk(context, shardId, chunkSaves);
     if (tried.type === "committed") {
       const { chunk } = tried;
-      chunks.committed(chunk.gateHoldMs ?? 0);
+      if (chunk.gateHoldMs === null) {
+        chunks.surveyed(tried.readMs);
+      } else {
+        chunks.committed(chunk.gateHoldMs);
+      }
       if (chunk.restored.length > 0) {
         context.refusedInARow.count = 0;
       }
@@ -449,28 +478,35 @@ const restoreShard = async (
   return null;
 };
 
+/** Compare a shard's saves with what is stored, each chunk admitted first. */
 const surveyShard = async (
   context: RunContext,
   shardId: string,
   saves: readonly PriorDecision[],
-): Promise<void> => {
-  const { read, sourceId, chunking, signal } = context;
-  const surveys = await mapWithConcurrency({
-    items: chunkItems(saves, chunking.initial),
-    limit: SURVEY_CONCURRENCY,
-    operation: async (chunk) => {
-      signal.throwIfAborted();
-      return await surveyRestoreChunk({
-        scopedDb: read,
-        sourceId,
-        saves: chunk,
-        signal,
-      });
-    },
-  });
-  for (const { restorable, alreadyPrior, left } of surveys) {
+): Promise<BulkRestoreStop | null> => {
+  const { read, sourceId, chunks, governor, signal } = context;
+  let from = 0;
+  while (from < saves.length) {
+    const admission = await chunks.admit();
+    if (admission.type === "stopped") {
+      return { type: "governor-stopped", verdict: admission.verdict };
+    }
+    const chunk = saves.slice(from, from + admission.size);
+    const readingAt = governor.clock();
+    // db-await-in-loop: one chunk per grant, as the governor admits them
+    const { restorable, alreadyPrior, left } = await surveyRestoreChunk({
+      scopedDb: read,
+      sourceId,
+      saves: chunk,
+      grant: admission.grant,
+      signal,
+    });
     countChunk(context, shardId, { restored: restorable, alreadyPrior, left });
+    chunks.surveyed(measuredMs(governor.clock, readingAt));
+    from += chunk.length;
+    await sleepUnlessStopped(governor.sleep, admission.sleepMs, signal);
   }
+  return null;
 };
 
 /** The part's saves, by the shard whose decisions they hold. */
@@ -504,7 +540,9 @@ const listShardSaves = async ({
  * named in the log. Two runs over the same decisions are undone newest
  * first. Nothing records the progress: a restored decision holds its saved
  * state, so running it again goes on where it stopped. The replacing run is
- * spent either way: its ledger says its shards are loaded.
+ * spent with the first decision written back: its ledger says it was restored
+ * (`markBulkPartRestoredTx`), so it loads nothing more and its twins are not
+ * linked.
  */
 export const restoreBulkLoadPart = async (
   options: BulkRestoreOptions,
@@ -586,27 +624,38 @@ export const restoreBulkLoadPart = async (
       message: `Shard ${unknown.shardId} has saved states but no load of ${options.extract}/${options.part} in run ${options.runId}`,
     });
   }
+  const startedAt = governor.clock();
   for (const [shardId, replaced] of replacedOf) {
     signal.throwIfAborted();
     const shard = savesOf.get(shardId);
-    const saves =
-      shard === undefined ? [] : await readShardSaves(options, shard);
-    if (saves.length < replaced) {
-      return stopped({
-        type: "saves-missing",
-        shardId,
-        replaced,
-        saved: saves.length,
-      });
+    const { saves, erased } =
+      shard === undefined
+        ? { saves: [], erased: 0 }
+        : await readShardSaves(options, shard);
+    const saved = saves.length + erased;
+    if (saved < replaced) {
+      return stopped({ type: "saves-missing", shardId, replaced, saved });
     }
-    summary.decisions += saves.length;
-    if (options.dryRun) {
-      await surveyShard(context, shardId, saves);
-      continue;
+    summary.decisions += saved;
+    if (erased > 0) {
+      summary.left.redacted = (summary.left.redacted ?? 0) + erased;
+      log("case_law.bulk_restore.states_erased", { shardId, erased });
     }
-    const stop = await restoreShard(context, shardId, saves);
+    const stop = await (options.dryRun ? surveyShard : restoreShard)(
+      context,
+      shardId,
+      saves,
+    );
     if (stop !== null) {
       return stopped(stop);
+    }
+    if (options.dryRun) {
+      log("case_law.bulk_restore.survey_progress", {
+        shardId,
+        decisions: summary.decisions,
+        partDecisions: replacedDecisions,
+        elapsedMs: Math.max(0, governor.clock() - startedAt),
+      });
     }
   }
   return { type: options.dryRun ? "surveyed" : "restored", summary };

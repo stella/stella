@@ -1,0 +1,163 @@
+/* The pictures beside the setup screens. Each piece settles in once, one
+ * after another; without motion the scene is the finished picture. What a
+ * choice changes moves by transition instead, so a second click interrupts
+ * it. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-setup-scene] > * {
+    animation: setup-scene-settle 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-setup-scene] > :nth-child(2) {
+    animation-delay: 110ms;
+  }
+  [data-setup-scene] > :nth-child(3) {
+    animation-delay: 220ms;
+  }
+  [data-setup-grow] {
+    animation: setup-grow 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    transform-origin: left center;
+  }
+  [dir="rtl"] [data-setup-grow] {
+    transform-origin: right center;
+  }
+  [data-setup-caret] {
+    animation: setup-caret 1100ms steps(1) infinite;
+  }
+  /* Not `both`: an animation that still holds the opacity keeps a dropped
+   * word from fading, so it would go before it is seen crossed out. */
+  [data-spoken-word] {
+    animation: setup-word 180ms ease-out backwards;
+  }
+  [data-setup-connection="waiting"] [data-setup-connection-pulse] {
+    animation: setup-connection-travel 1500ms ease-in-out infinite alternate;
+  }
+}
+
+/* Text a choice hides or shows: it stays in place and goes out of focus. */
+[data-setup-focus] {
+  transition:
+    filter 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-setup-focus="hidden"] {
+  filter: blur(6px);
+  opacity: 0.55;
+}
+[data-setup-focus="gone"] {
+  filter: blur(8px);
+  opacity: 0;
+}
+
+/* The sample phrase, a word at a time. The words the cleanup drops are
+ * crossed out, fade and are gone; the others then glide together
+ * (`useClosingUp`). */
+[data-spoken-word],
+[data-sentence-room] > :not(:last-child) {
+  display: inline-block;
+  padding-inline-end: 0.26em;
+}
+[data-dictated-text="dropping"] [data-spoken-word="dropped"] {
+  color: var(--muted-foreground);
+  opacity: 0;
+  text-decoration: line-through;
+  transition: opacity 240ms ease-out 860ms;
+}
+[data-dictated-text="clean"] [data-spoken-word="dropped"] {
+  display: none;
+}
+
+/* This computer and the account: two ends that meet once connected. */
+[data-setup-connection-end] {
+  background: color-mix(in oklch, var(--foreground) 28%, transparent);
+  border-radius: 999px;
+  height: 50%;
+  scale: 1 0.5;
+  transform-origin: top;
+  transition: scale 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  width: 2px;
+}
+[data-setup-connection-end] + [data-setup-connection-end] {
+  transform-origin: bottom;
+}
+[data-setup-connection="joined"] [data-setup-connection-end] {
+  background: var(--option-blue);
+  scale: 1;
+}
+[data-setup-connection-check] {
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 240ms ease-out 200ms,
+    scale 360ms cubic-bezier(0.22, 1, 0.36, 1) 200ms;
+}
+[data-setup-connection="joined"] [data-setup-connection-check] {
+  opacity: 1;
+  scale: 1;
+}
+[data-setup-connection-pulse] {
+  background: var(--option-blue);
+  border-radius: 999px;
+  height: 0.5rem;
+  opacity: 0;
+  width: 0.5rem;
+}
+[data-setup-connection="waiting"] [data-setup-connection-pulse] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-setup-focus],
+  [data-setup-connection-check],
+  [data-setup-connection-end] {
+    transition: none;
+  }
+}
+
+@keyframes setup-scene-settle {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+
+@keyframes setup-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes setup-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes setup-word {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes setup-connection-travel {
+  from {
+    translate: 0 -1rem;
+  }
+  to {
+    translate: 0 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* After the opening, the first step waits until the glass has passed it. */
+  [data-after-opening] main > :last-child {
+    animation-delay: 420ms;
+  }
+  [data-after-opening] [data-setup-scene] > * {
+    animation-delay: 820ms;
+  }
+  [data-after-opening] [data-setup-scene] > :nth-child(2) {
+    animation-delay: 930ms;
+  }
+  [data-after-opening] [data-setup-scene] > :nth-child(3) {
+    animation-delay: 1040ms;
+  }
+}

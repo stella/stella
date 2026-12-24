@@ -197,6 +197,12 @@
       "externalMcpDescription": "Seules les informations nécessaires à cet appel d’outil seront envoyées.",
       "externalMcpQuestion": "stella peut-elle envoyer cette requête à {provider} ?",
       "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
+      "memory": {
+        "noMatter": "Non enregistré : cette conversation n’est liée à aucun dossier",
+        "onlyYou": "Mes notes, visibles uniquement par vous",
+        "replaces": "Remplace",
+        "savedIn": "Enregistré dans"
+      },
       "searchAllPastChatsDescription": "Cette recherche couvre aussi vos conversations liées à d’autres dossiers.",
       "searchAllPastChatsQuestion": "Rechercher dans toutes vos conversations ?",
       "uploadedDocumentPlaceholder": "(document importé)"
@@ -212,6 +218,10 @@
       "placeholder": "Votre réponse",
       "replyPlaceholder": "Répondez ou choisissez une option ci-dessus",
       "rerun": "Relancer à partir d'ici",
+      "rerunRefused": "Votre nouvelle réponse n’a pas été acceptée. La conversation affiche maintenant ce qui est enregistré ; réessayez.",
+      "rerunRefusedHistoryChanged": "La conversation a changé pendant l’envoi de votre nouvelle réponse. Elle affiche maintenant ce qui est enregistré ; renvoyez la réponse.",
+      "rerunRefusedTargetMissing": "Cette question ne figure plus dans la conversation ; il n’est donc plus possible d’y répondre à nouveau.",
+      "rerunRefusedTurnRunning": "Votre nouvelle réponse ne peut pas être envoyée tant qu’une réponse est en cours. Réessayez lorsqu’elle sera terminée.",
       "submit": "Envoyer les réponses",
       "waitsForOthers": "En attente de vos autres réponses"
     },
@@ -622,7 +632,7 @@
     },
     "makeSkill": {
       "command": "Créer une compétence à partir de cette conversation",
-      "drafted": "Le brouillon de la compétence est prêt. Relisez-le, puis activez-le.",
+      "drafted": "Le brouillon de la compétence est prêt. Relisez-le, puis publiez-le.",
       "drafting": "Préparation d'un brouillon de compétence à partir de cette conversation…",
       "emptyThread": "Envoyez d'abord un message, une compétence pourra ensuite être créée à partir de la conversation.",
       "failed": "Impossible de créer une compétence à partir de cette conversation",
@@ -1323,6 +1333,10 @@
     "commentFromEarlierRevision": "Rédigé sur une révision antérieure",
     "comments": "Commentaires",
     "commentsEmpty": "Sélectionnez du texte pour le commenter.",
+    "deleteProposal": "Supprimer la proposition",
+    "deleteProposalConsequence": "Ses commentaires sont supprimés avec elle. Cette action est irréversible.",
+    "deleteProposalTitle": "Supprimer cette proposition ?",
+    "exitFullScreen": "Quitter le plein écran",
     "namesFound": "Noms trouvés : {names}",
     "noNames": "Vérification terminée, aucun nom trouvé",
     "noRevisions": "Aucune révision pour l'instant",

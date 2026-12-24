@@ -526,6 +526,7 @@
       "blackoutHint": "Nendel lehtedel on pilte või jooniseid, millelt ei saa tundlikku teksti tuvastada. Saad alla laadida koopia, kus kõik loetletud lehed on üleni mustaks kaetud.",
       "contextMenuAddAction": "Anonüümi valik",
       "deleteAction": "Kustuta termin",
+      "deleteConsequence": "Seda ei anonüümita selles toimikus enam, kui te seda uuesti ei lisa.",
       "detectedHeading": "Tuvastatud selles dokumendis ({count})",
       "detectingMatches": "Otsin sellest dokumendist vasteid…",
       "downloadAction": "Laadi alla anonüümne PDF",

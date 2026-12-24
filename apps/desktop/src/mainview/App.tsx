@@ -16,6 +16,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { BanIcon } from "@stll/ui/icons";
 import { ListItemStatus } from "@stll/ui/list";
@@ -85,6 +86,7 @@ import { settingsView, SIDEBAR_PAGES } from "./settings-pages";
 import type { SettingsPage } from "./settings-pages";
 import { SettingsSidebar } from "./SettingsSidebar";
 import { ShortcutSetting } from "./ShortcutSetting";
+import { SigningCertificatesSection } from "./SigningCertificatesSection";
 import { SigningDriverSection } from "./SigningDriverSection";
 import { AppVersionRow, useUpdateCheck } from "./UpdateCheck";
 import type { UpdateCheck } from "./UpdateCheck";
@@ -364,7 +366,7 @@ const GeneralPane = ({
               aria-labelledby={languageIds.label}
               className="w-40"
               id="desktop-language"
-              showTrigger={false}
+              triggerLabel={t("language")}
             />
             <ComboboxPopup align="end">
               <ComboboxList>
@@ -418,12 +420,11 @@ const AccountRow = ({
     if (display.email !== null) {
       return (
         <>
-          <BidiText>{display.email}</BidiText>
+          <BidiText className="block">{display.email}</BidiText>
           {presentation.host ? (
-            <>
-              {" · "}
-              <bdi dir="ltr">{presentation.host}</bdi>
-            </>
+            <bdi className="block" dir="ltr">
+              {presentation.host}
+            </bdi>
           ) : null}
         </>
       );
@@ -579,18 +580,12 @@ const AgentsPane = ({
 
 const SigningPane = () => {
   const t = useTranslations("settings");
-  const tSigningDriver = useTranslations("signingDriver");
   return (
     <>
       <SettingsPageHeader title={t("pages.signing")} />
       <SettingsSections>
-        <SigningDriverSection
-          renderGroup={(content) => (
-            <SettingsSection title={tSigningDriver("title")}>
-              <SettingsPanel inset="flush">{content}</SettingsPanel>
-            </SettingsSection>
-          )}
-        />
+        <SigningCertificatesSection />
+        <SigningDriverSection />
       </SettingsSections>
     </>
   );
@@ -732,22 +727,17 @@ const AboutPane = ({
             {t("email")}
           </Button>
         </SettingsRow>
-        <li className="flex items-center gap-2 px-4 py-3">
-          <Button
-            className="flex-1"
-            onClick={onCopyDiagnostics}
-            variant="outline"
-          >
-            {t("copyDiagnostics")}
-          </Button>
-          <Button
-            className="flex-1"
-            onClick={onRevealSupportRoot}
-            variant="ghost"
-          >
+        <SettingsRow
+          description={t("diagnosticsDescription")}
+          title={t("diagnostics")}
+        >
+          <Button onClick={onRevealSupportRoot} variant="ghost">
             {t("revealAppData")}
           </Button>
-        </li>
+          <Button onClick={onCopyDiagnostics} variant="outline">
+            {t("copyDiagnostics")}
+          </Button>
+        </SettingsRow>
       </SettingsSection>
     </>
   );
@@ -859,10 +849,9 @@ const App = () => {
           dictationAvailability === "managed" ||
           (dictationAvailability === "loading" && activePage === "dictation")
         );
-      // The signing driver is a macOS setting; elsewhere the native side
-      // refuses it.
+      // Nothing signs on other systems.
       case "signing":
-        return DESKTOP_PLATFORM === "mac";
+        return DESKTOP_PLATFORM !== "other";
       case "general":
       case "clipboard":
       case "agents":
@@ -1170,22 +1159,22 @@ const App = () => {
 
   const language = isSupportedLanguage(locale) ? locale : "en";
 
-  const disconnectAccount = () => {
-    setDisconnecting("idle");
+  const disconnectAccount = async (): Promise<DestructiveConfirmOutcome> => {
     if (accountState.status !== "connected") {
-      return;
+      setDisconnecting("idle");
+      return "keep-open";
     }
     const { server } = accountState;
-    void invoke<unknown>("account_disconnect")
-      .then((files) => {
-        setAccountState({ status: "disconnected", server });
-        setDisconnecting(disconnectStepAfter(files));
-        setError(null);
-        return;
-      })
-      .catch(() => {
-        setError(t("errorDisconnectAccount"));
-      });
+    const files = await Result.tryPromise(async () =>
+      invoke<unknown>("account_disconnect"),
+    );
+    if (files.isErr()) {
+      return { type: "failed", message: t("errorDisconnectAccount") };
+    }
+    setAccountState({ status: "disconnected", server });
+    setDisconnecting(disconnectStepAfter(files.value));
+    setError(null);
+    return "keep-open";
   };
 
   const handleAccountAction = () => {

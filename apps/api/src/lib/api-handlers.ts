@@ -25,6 +25,7 @@ import type { PermissionInput } from "@stll/permissions";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import type { UsageActionType, UsageServiceTier } from "@/api/db/schema";
+import { withSnapshotRunner } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import type { RouteCachePolicy } from "@/api/http/cache";
 import type { ResponseSet } from "@/api/http/context";
@@ -1129,6 +1130,9 @@ type ScopedOperationInput<
   reconcileWrite?: HandlerAdmissionDependencies<TContext>["reconcileWrite"];
 };
 
+const refuseSnapshotInReceipt = (): never =>
+  panic("A write with a request receipt cannot open a snapshot");
+
 export const runCheckedScopedHandler = async <
   TConfig extends HandlerConfig,
   TContext extends BaseHandlerContext<TConfig>,
@@ -1278,7 +1282,11 @@ export const runCheckedScopedHandler = async <
                 await run({
                   ...ctx,
                   scopedDb,
-                  safeDb: safeDbFromScoped(scopedDb),
+                  // The receipt and the write share one open transaction.
+                  safeDb: withSnapshotRunner(
+                    safeDbFromScoped(scopedDb),
+                    refuseSnapshotInReceipt,
+                  ),
                   ...(requestReceipt === undefined ? {} : { requestReceipt }),
                 }),
               responseStatus: () => responseSet.status ?? 200,
@@ -1520,9 +1528,7 @@ const createSafeScopedHandler = <
             ctx: checkedContext,
             config: checkedConfig,
           }): Promise<Result<void, HandlerError>> => {
-            const skipsUsage =
-              checkedConfig.skipUsageForBody?.(checkedContext.body) === true;
-            if (!checkedConfig.requiresUsage || skipsUsage) {
+            if (!checkedConfig.requiresUsage) {
               return Result.ok(undefined);
             }
             const { orgAIConfig, orgAIConfigStatus } =
@@ -1542,10 +1548,19 @@ const createSafeScopedHandler = <
                 userId: checkedContext.user.id,
               });
               const preflight = await runUsagePreflight({
-                ctx: checkedContext,
                 meteringContext,
+                safeDb: checkedContext.safeDb,
               });
               if (Result.isError(preflight)) {
+                if (preflight.error.status === 500) {
+                  logAndCaptureSafeError({
+                    request: checkedContext.request,
+                    route: checkedContext.route,
+                    error: preflight.error.cause,
+                    statusCode: 500,
+                    telemetry: "capture",
+                  });
+                }
                 return Result.err(preflight.error);
               }
               usageLane = preflight.value;
@@ -1660,26 +1675,21 @@ export const resolveMeteringContext = ({
   };
 };
 
-type PreflightCtx = {
-  request: Request;
-  route: string;
-  safeDb: SafeDb;
-};
-
+/** The lane metered work settles against, or why its budget refuses it. */
 const runUsagePreflight = async ({
-  ctx,
   meteringContext,
+  safeDb,
 }: {
-  ctx: PreflightCtx;
   meteringContext: ResolvedMeteringContext;
+  safeDb: SafeDb;
 }): Promise<Result<UsageLaneDecision, HandlerError<402 | 403 | 500>>> => {
   if (meteringContext.cost <= 0) {
     // BYOK (and other zero-cost) turns never draw a managed budget.
     return Result.ok({ lane: "pool" });
   }
-  const checkResult = await ctx.safeDb(async (tx) => {
-    // Only endpoints that opted into lane routing (the interactive
-    // chat send) resolve a per-user budget lane; a turn inside the
+  const checkResult = await safeDb(async (tx) => {
+    // Only work that opted into lane routing (an interactive chat
+    // turn) resolves a per-user budget lane; a turn inside the
     // included budget settles there and skips the pool check
     // entirely. A fallback verdict must also be servable on this
     // deployment, otherwise it degrades to the pool path.
@@ -1727,18 +1737,12 @@ const runUsagePreflight = async ({
     // DB error during pre-flight — surface generic 500 so the
     // user retries; we don't let it look like an over-limit
     // situation when it's our infrastructure that failed.
-    logAndCaptureSafeError({
-      request: ctx.request,
-      route: ctx.route,
-      error: checkResult.error,
-      statusCode: 500,
-      telemetry: "capture",
-    });
     return Result.err(
       new HandlerError({
         status: 500,
         code: API_ERROR_CODE.internalServerError,
         message: "Internal server error",
+        cause: checkResult.error,
       }),
     );
   }
@@ -1856,6 +1860,40 @@ export const authorizeHandlerUsage = async <Input extends UsagePreflightInput>(
       return error === null ? Result.ok(undefined) : Result.err(error);
     },
   });
+
+/**
+ * {@link authorizeHandlerUsage} for interactive work that settles against a
+ * budget lane: the checked execution receives the lane, so nothing runs on a
+ * budget the preflight did not name. The pool while
+ * `USAGE_ENFORCEMENT_ENABLED` is off, as on the static path.
+ */
+export const authorizeHandlerUsageLane = async (
+  input: UsagePreflightInput & { metering: UsageMeteringConfig },
+) => {
+  let usageLane: UsageLaneDecision = { lane: "pool" };
+  const authorization = await authorizeOperation({
+    kind: CONDITIONAL_USAGE_ALLOWED,
+    input,
+    check: async ({ safeDb, ...metered }) => {
+      if (!env.USAGE_ENFORCEMENT_ENABLED) {
+        return Result.ok(undefined);
+      }
+      const preflight = await runUsagePreflight({
+        meteringContext: resolveMeteringContext(metered),
+        safeDb,
+      });
+      if (Result.isError(preflight)) {
+        return Result.err(preflight.error);
+      }
+      usageLane = preflight.value;
+      return Result.ok(undefined);
+    },
+  });
+  return authorization.map((operation) => ({
+    execute: async <R>(run: (lane: UsageLaneDecision) => Promise<R>) =>
+      await operation.execute(async () => await run(usageLane)),
+  }));
+};
 
 /**
  * Above this many estimated units, a queued run must carry an explicit

@@ -689,6 +689,77 @@ const UNREADABLE_CONFIG = {
   message: "Playwright config must explicitly set top-level retries: 0",
 };
 
+test("a spread imported configuration is verified like an argument", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "test-retries-spread-"));
+  const file = "apps/example/playwright.config.ts";
+  const spread = (
+    rest: string,
+  ) => `import { defineConfig } from "@playwright/test";
+    import base from "./base-config";
+    export default defineConfig({ ...base, ${rest} });`;
+  try {
+    mkdirSync(path.join(root, "apps/example"), { recursive: true });
+    const scan = (base: string, rest = "retries: 0") => {
+      const source = spread(rest);
+      writeFileSync(path.join(root, file), source);
+      writeFileSync(path.join(root, "apps/example/base-config.ts"), base);
+      return findTestRetryViolations(new Map([[file, source]]), root).map(
+        ({ message }) => message,
+      );
+    };
+    const verified =
+      'export default { retries: 0, projects: [{ name: "browser", retries: 0 }] };';
+    expect(scan(verified)).toEqual([]);
+    for (const base of [
+      "export default { retries: 2 };",
+      'export default { retries: 0, projects: [{ name: "browser", retries: 2 }] };',
+      "export default { retries: 0, ...settings() };",
+    ]) {
+      expect(scan(base)).toEqual([NOT_INSPECTABLE]);
+    }
+    // What the spread leaves out is still judged.
+    expect(scan(verified, "retries: 1")).not.toEqual([]);
+    expect(
+      scan(verified, 'projects: [{ name: "browser", retries: 1 }]'),
+    ).not.toEqual([]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test.each([
+  ["a factory argument", "defineConfig(base, { retries: 0 })"],
+  ["a spread in a factory argument", "defineConfig({ ...base, retries: 0 })"],
+  ["a spread in a plain object", "{ ...base, retries: 0 }"],
+  ["a spread in a named argument", "defineConfig(local, { retries: 0 })"],
+])("no other module may hold an imported base: %s", (_name, composed) => {
+  const root = mkdtempSync(path.join(tmpdir(), "test-retries-base-"));
+  const file = "apps/example/playwright.config.ts";
+  const scan = (helper: string) => {
+    const source = `import { defineConfig } from "@playwright/test";
+      import base from "./base-config";
+      import "./helper";
+      const local = { ...base };
+      export default ${composed};`;
+    writeFileSync(path.join(root, file), source);
+    writeFileSync(path.join(root, "apps/example/helper.ts"), helper);
+    return findTestRetryViolations(new Map([[file, source]]), root);
+  };
+  try {
+    mkdirSync(path.join(root, "apps/example"), { recursive: true });
+    writeFileSync(
+      path.join(root, "apps/example/base-config.ts"),
+      'export default { retries: 0, projects: [{ name: "browser", retries: 0 }] };',
+    );
+    expect(scan("export const ready = true;")).toEqual([]);
+    expect(
+      scan('import base from "./base-config"; base.projects[0].retries = 2;'),
+    ).not.toEqual([]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test.each([
   ["plain object", "export default { retries: 0 };"],
   [

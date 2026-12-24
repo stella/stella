@@ -7,6 +7,7 @@ import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -35,7 +36,8 @@ import {
   useDocumentDesignWrites,
 } from "@/features/style-sets/document-design-queries";
 import { isDocxFile } from "@/lib/consts";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { APIError } from "@/lib/errors/api";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import {
   StyleSetDefaultBadge,
@@ -162,13 +164,12 @@ export const DocumentDesignLibrary = ({
   const writes = useDocumentDesignWrites();
   const [adding, setAdding] = useState(false);
   const [target, setTarget] = useState<Removal | null>(null);
-  const remove = async () => {
+  const remove = async (): Promise<DestructiveConfirmOutcome> => {
     if (!target || !catalog.canManage) {
-      return "keep-open";
+      return "done";
     }
-    return (await writes.remove({ type: target.type, id: target.id }))
-      ? "close"
-      : "keep-open";
+    await writes.remove({ type: target.type, id: target.id });
+    return "done";
   };
   const removeButton = (item: Removal) =>
     catalog.canManage && (
@@ -377,6 +378,11 @@ export const DocumentDesignLibrary = ({
             target.type === "design"
               ? t("styleSets.compose.removeDesign")
               : t("styleSets.compose.removeLetterhead")
+          }
+          describeFailure={(error) =>
+            APIError.is(error) && error.status === 409
+              ? t("styleSets.compose.inUse")
+              : describeUserError(error, t("errors.actionFailed"))
           }
           inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
           loading={writes.saving}

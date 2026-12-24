@@ -8,6 +8,27 @@ export const LIBRARY_WORK_KINDS = [
 ] as const;
 export type LibraryWorkKind = (typeof LIBRARY_WORK_KINDS)[number];
 
+/** Longest search of the book list. */
+export const LIBRARY_WORK_SEARCH_MAX_LENGTH = 200;
+
+/**
+ * Orders of the book list: last changed first, title from A, or the year of a
+ * book's latest edition from the newest, books without a year last.
+ */
+export const LIBRARY_WORK_SORTS = ["updated", "title", "year"] as const;
+export type LibraryWorkSort = (typeof LIBRARY_WORK_SORTS)[number];
+
+/** Parts of the book list; `processing` holds books not read to the end. */
+export const LIBRARY_WORK_SHELVES = [
+  "commentaries",
+  "references",
+  "processing",
+] as const;
+export type LibraryWorkShelf = (typeof LIBRARY_WORK_SHELVES)[number];
+
+/** In place of a collection: the books that are in none. */
+export const LIBRARY_UNFILED = "unfiled";
+
 /** Parse lifecycle of one immutable library processing revision. */
 export const LIBRARY_PARSE_STATUSES = [
   "queued",
@@ -86,6 +107,20 @@ export const LIBRARY_CITATION_RESOLUTION_REASONS = [
 export type LibraryCitationResolutionReason =
   (typeof LIBRARY_CITATION_RESOLUTION_REASONS)[number];
 
+/** Why a citation read from the text is left open on purpose. */
+export const LIBRARY_OPEN_CITATION_REASONS = [
+  /** An older act bore the name too, and the text does not say which it means. */
+  "act_name_shared",
+] as const;
+
+/** Why a stored citation is not confirmed, stated or detected. */
+export const LIBRARY_STORED_RESOLUTION_REASONS = [
+  ...LIBRARY_CITATION_RESOLUTION_REASONS,
+  ...LIBRARY_OPEN_CITATION_REASONS,
+] as const;
+export type LibraryStoredResolutionReason =
+  (typeof LIBRARY_STORED_RESOLUTION_REASONS)[number];
+
 /** Public legal corpus target kind referenced by a library occurrence. */
 export const LIBRARY_CITATION_TARGET_KINDS = [
   "statute_provision",
@@ -132,12 +167,33 @@ export const LIBRARY_WORK_NOT_FOUND_CODE = "library_work_not_found" as const;
 export const LIBRARY_EDITION_NOT_FOUND_CODE =
   "library_edition_not_found" as const;
 
+/**
+ * Refusal code returned when a file cannot be added to an edition, because
+ * the files its text was read from cannot all be listed.
+ */
+export const LIBRARY_EDITION_FILES_INCOMPLETE_CODE =
+  "library_edition_files_incomplete" as const;
+
+/**
+ * Refusal code returned when another file was added to an edition while the
+ * request read its own.
+ */
+export const LIBRARY_EDITION_CHANGED_CODE = "library_edition_changed" as const;
+
+/** Refusal code returned when an edition is being read and cannot be read again yet. */
+export const LIBRARY_EDITION_BEING_READ_CODE =
+  "library_edition_being_read" as const;
+
 /** Refusal code returned when a library section shard does not exist. */
 export const LIBRARY_SECTION_NOT_FOUND_CODE =
   "library_section_not_found" as const;
 
 /** Refusal code returned when an uploaded library source file is empty. */
 export const LIBRARY_SOURCE_EMPTY_CODE = "library_source_empty" as const;
+
+/** Refusal code returned when a book's first pages hold no text to read. */
+export const LIBRARY_TITLE_PAGE_UNREADABLE_CODE =
+  "library_title_page_unreadable" as const;
 
 /** Refusal code returned when a library collection does not exist in the org. */
 export const LIBRARY_COLLECTION_NOT_FOUND_CODE =
@@ -150,6 +206,10 @@ export const LIBRARY_COLLECTION_CYCLE_CODE =
 /** Refusal code returned when nesting a collection exceeds the maximum depth. */
 export const LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE =
   "library_collection_depth_exceeded" as const;
+
+/** Refusal code returned when the organization holds no room for a collection. */
+export const LIBRARY_COLLECTION_LIMIT_REACHED_CODE =
+  "library_collection_limit_reached" as const;
 
 export const LIBRARY_COLLECTION_NAME_MAX_LENGTH = 120;
 export const LIBRARY_COLLECTION_MAX_DEPTH = 4;
@@ -174,6 +234,7 @@ export const LIBRARY_EDITION_LABEL_MAX_LENGTH = 128;
 export const LIBRARY_PUBLICATION_YEAR_MIN = 1400;
 export const LIBRARY_PUBLICATION_YEAR_MAX = 2100;
 export const LIBRARY_PUBLISHER_MAX_LENGTH = 160;
+export const LIBRARY_PUBLICATION_PLACE_MAX_LENGTH = 160;
 export const LIBRARY_ISBN_MAX_LENGTH = 32;
 export const LIBRARY_JURISDICTION_MIN_LENGTH = 2;
 export const LIBRARY_JURISDICTION_MAX_LENGTH = 16;

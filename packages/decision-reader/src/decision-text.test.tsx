@@ -19,6 +19,7 @@ import {
   locateEuProvisionCitations,
   locateInstrumentProvisionCitations,
 } from "@stll/legal-atlas/eu-provision-citations";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import {
   fakeReaderAdapters,
@@ -1051,6 +1052,54 @@ const permalinkFixture = (variant: keyof typeof PERMALINK_CORPORA) =>
       {...PERMALINK_CORPORA[variant]}
     />
   ));
+
+test("a court's own legal sentences are drawn as chrome with their source, never as passages", async () => {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
+  GlobalRegistrator.register();
+  await using _dom = { [Symbol.asyncDispose]: unregisterDomEnvironment };
+  const words = "A synthetic sentence of the court.";
+  const render = (
+    courtLegalSentences: ReaderDecision["courtLegalSentences"],
+  ) => {
+    const container = document.createElement("div");
+    // safe-html: the reader's own static markup of this test's fixture.
+    container.innerHTML = renderReaderFixture(
+      <DecisionText
+        decision={{ ...decision, courtLegalSentences }}
+        decisionId={decision.id}
+        isHydrated
+        placements={{
+          anchorsByPieceId: {},
+          drawnAnswerIds: new Set(),
+          provisionsByAnchorId: new Map(),
+          failures: [],
+        }}
+      />,
+    );
+    return container;
+  };
+  expect(render(undefined).textContent).not.toContain(words);
+
+  const container = render([
+    {
+      source: { name: "Court index", url: "https://court.example/index" },
+      retrievedAt: "2026-12-22T10:00:00.000Z",
+      allowsDerivedAi: true,
+      sentences: [{ kind: "decision", text: words }],
+      keywords: ["synthetic"],
+    },
+  ]);
+  const drawn = [...container.querySelectorAll("p")].filter(
+    (element) => element.textContent === words,
+  );
+  expect(drawn).toHaveLength(1);
+  const passage = drawn.at(0);
+  expect(passage?.closest("[data-reader-chrome]")).not.toBeNull();
+  expect(passage?.closest("[data-anchor]")).toBeNull();
+  expect(
+    container.querySelector('a[href="https://court.example/index"]'),
+  ).not.toBeNull();
+});
 
 test("readers without a copy adapter expose no permalink control", () => {
   for (const variant of ["case-law", "statute"] as const) {

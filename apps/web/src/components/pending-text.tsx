@@ -87,7 +87,6 @@ type PendingTextMessageKey =
   | "auth.error.providerUnavailable"
   | "auth.error.title"
   | "auth.handoffTitle"
-  | "auth.headline"
   | "auth.invitation.title"
   | "auth.professionalUse.title"
   | "auth.professionalUseStatement"
@@ -337,6 +336,7 @@ type PendingTextMessageKey =
   | "flows.runs.history"
   | "flows.runs.launch"
   | "flows.runs.selectFlow"
+  | "flows.steps.instructions"
   | "folio.listsGroup"
   | "guidance.notCaseLaw"
   | "inspector.matterPicker.allMatters"
@@ -546,6 +546,8 @@ type PendingTextMessageKey =
   | "settings.organization.anonymization.description"
   | "settings.organization.anonymization.importHint"
   | "settings.organization.anonymization.title"
+  | "settings.organization.citationStyle.description"
+  | "settings.organization.citationStyle.title"
   | "settings.organization.dictation.description"
   | "settings.organization.dictation.title"
   | "settings.organization.dictation.wordsTitle"
@@ -716,17 +718,21 @@ export const PendingText = ({
   useIntlMounted() ? (
     <TranslatedText id={id} />
   ) : (
-    // One line box of the surrounding text, so the bar keeps the label's
-    // height inside a flex row as well as in running text. Top-aligned: on
-    // the baseline, an inline box with no text of its own adds a descent and
-    // grows the line by a pixel.
-    <span
-      aria-hidden="true"
-      className="inline-flex h-[1lh] items-center align-top"
-    >
-      <InlineSkeleton className={cn("h-[0.75em]", barClassName)} />
-    </span>
+    <PendingTextBar className={barClassName} />
   );
+
+/** The bar a text shows as until it is known: one line box of the
+ *  surrounding text, so it keeps the text's height inside a flex row as well
+ *  as in running text. Top-aligned: on the baseline, an inline box with no
+ *  text of its own adds a descent and grows the line by a pixel. */
+export const PendingTextBar = ({ className }: { className: string }) => (
+  <span
+    aria-hidden="true"
+    className="inline-flex h-[1lh] items-center align-top"
+  >
+    <InlineSkeleton className={cn("h-[0.75em]", className)} />
+  </span>
+);
 
 const PENDING_SHORT_DATE = {
   day: "numeric",

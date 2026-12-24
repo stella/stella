@@ -1,14 +1,20 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import { getColumns } from "drizzle-orm";
 
+import type { Transaction } from "@/api/db/root";
 import { entities, featureEnrolments } from "@/api/db/schema";
+import { readInSnapshot } from "@/api/db/scoped";
 import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { toSafeId } from "@/api/lib/branded-types";
+import { readAllPages } from "@/api/lib/db/read-all-pages";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { FeatureRegistry } from "@/api/lib/feature-access/registry";
 import {
   createScopedDbMock,
   createSelectQueryMock,
+  toSafeDbMock,
+  withSavepoints,
 } from "@/api/tests/scoped-db-mock";
 
 const organizationId = toSafeId<"organization">("org-a");
@@ -133,4 +139,52 @@ test("select fixtures expose the exact bounded-read sentinel without losing thei
   expect(
     await readBounded(createSelectQueryMock(rows).from().where(), 2),
   ).toEqual({ type: "complete", rows });
+});
+
+test("a complete read runs on the double only when it is opened as a snapshot", async () => {
+  const statements: unknown[] = [];
+  const safeDb = toSafeDbMock(
+    createScopedDbMock({
+      execute: async (statement: unknown) => {
+        statements.push(statement);
+        return await Promise.resolve([{ isolation: "read committed" }]);
+      },
+    }).scopedDb,
+  );
+  const read = async (tx: Transaction) =>
+    await readAllPages({
+      tx,
+      pageRows: 1,
+      maxRows: 1,
+      pageAfter: () => ({ limit: async () => await Promise.resolve([]) }),
+    });
+
+  expect((await readInSnapshot(safeDb, read)).unwrap()).toMatchObject({
+    type: "complete",
+    rows: [],
+  });
+  expect(statements).toEqual([]);
+  expect(Result.isError(await safeDb(read))).toBe(true);
+
+  await readInSnapshot(safeDb, async (tx) => await tx.execute("SELECT 1"));
+  expect(statements.at(-1)).toBe("SELECT 1");
+});
+
+test("a savepoint inside a snapshot read has the snapshot too", async () => {
+  const { safeDb } = createScopedDbMock(withSavepoints({}));
+  const readInSavepoint = async (tx: Transaction) =>
+    await tx.transaction(
+      async (savepoint) =>
+        await readAllPages({
+          tx: savepoint,
+          pageRows: 1,
+          maxRows: 1,
+          pageAfter: () => ({ limit: async () => await Promise.resolve([]) }),
+        }),
+    );
+
+  expect(
+    (await readInSnapshot(safeDb, readInSavepoint)).unwrap(),
+  ).toMatchObject({ type: "complete", rows: [] });
+  expect(Result.isError(await safeDb(readInSavepoint))).toBe(true);
 });

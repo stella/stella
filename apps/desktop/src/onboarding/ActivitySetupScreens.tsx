@@ -1,18 +1,11 @@
+import { useState } from "react";
+
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-
-import type { ActivityRecordedFact } from "../activity/activity-disclosure";
-import { useStoredFact } from "../activity/ActivityDisclosure";
-import { draftConsentSwitch } from "../activity/billing-draft-logic";
-import type { BillingDraftSettingsControl } from "../activity/billing-draft-settings";
-import {
-  DraftConsentRefused,
-  useDraftConsentText,
-} from "../activity/DraftConsent";
 import { PermissionsSection } from "../mainview/PermissionsSection";
 import type { Permission } from "../shared/permissions";
+import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import {
   DETAILS_CHOICE_CAPTURES,
@@ -25,18 +18,27 @@ import type {
   DetailsChoice,
 } from "./activity-setup-steps";
 import { ActivityExplainer } from "./ActivityExplainer";
+import { ActivityScene, WindowTitlesScene } from "./SetupScenes";
 import {
   ChoiceCard,
   ChoiceGroup,
-  Facts,
   ScreenContent,
   ScreenHeader,
-  SwitchCard,
 } from "./SetupScreenParts";
 import type {
   ActivitySetupControls,
   ActivitySetupSnapshot,
 } from "./use-activity-setup";
+
+/** What each choice records, for example; only a Mac tells the app where an
+ *  open document is kept. */
+const DETAILS_CHOICE_NOTES = {
+  appNamesOnly: "choiceNotes.appNamesOnly",
+  withDetails:
+    DESKTOP_PLATFORM === "mac"
+      ? "choiceNotes.withDetailsMac"
+      : "choiceNotes.withDetailsPc",
+} as const satisfies Record<DetailsChoice, string>;
 
 type ScreenProps = {
   controls: ActivitySetupControls;
@@ -46,7 +48,6 @@ type ScreenProps = {
 type ActivitySetupScreenBodyProps = ScreenProps & {
   /** Whether the details screen was answered during this setup. */
   detailsAnswer: DetailsAnswer;
-  drafts: BillingDraftSettingsControl;
   onDetailsAnswer: () => void;
   /** The permissions the details screen asks for. */
   permissions: readonly Permission[];
@@ -60,7 +61,6 @@ type ActivitySetupScreenBodyProps = ScreenProps & {
 export const ActivitySetupScreenBody = ({
   controls,
   detailsAnswer,
-  drafts,
   onDetailsAnswer,
   permissions,
   recordingBody,
@@ -80,10 +80,6 @@ export const ActivitySetupScreenBody = ({
           snapshot={snapshot}
         />
       );
-    case "calls":
-      return <CallsScreen controls={controls} snapshot={snapshot} />;
-    case "aiDrafts":
-      return <AiDraftsScreen drafts={drafts} />;
     default:
       screen satisfies never;
       return panic("Unknown activity setup screen.");
@@ -95,19 +91,14 @@ const RecordingScreen = ({ body }: { body: string }) => {
   const t = useTranslations("onboarding");
   return (
     <>
-      <ScreenHeader body={body} title={t("activityTitle")} />
+      <ActivityScene />
+      <ScreenHeader body={body} title={t("howActivity")} />
       <ScreenContent>
         <ActivityExplainer />
       </ScreenContent>
     </>
   );
 };
-
-/** What each details answer records, in the disclosure's own words. */
-const DETAILS_CHOICE_FACTS = {
-  appNamesOnly: "app",
-  withDetails: "details",
-} as const satisfies Record<DetailsChoice, ActivityRecordedFact>;
 
 type DetailsScreenProps = ScreenProps & {
   answer: DetailsAnswer;
@@ -127,25 +118,28 @@ const DetailsScreen = ({
 }: DetailsScreenProps) => {
   const t = useTranslations("onboarding.activitySetup.details");
   const activityT = useTranslations("activity");
-  const disclosureT = useTranslations("activity.disclosure");
-  const stored = useStoredFact();
-  const shown = shownDetailsChoice(answer, snapshot.captureDetails);
+  const saved = shownDetailsChoice(answer, snapshot.captureDetails);
+  // The card and the picture answer the click at once; saving follows, and a
+  // refused save puts both back.
+  const [chosen, setChosen] = useState<DetailsChoice | null>(null);
+  const shown = chosen ?? saved;
   const choose = async (choice: DetailsChoice) => {
+    setChosen(choice);
     if (await controls.setCaptureDetails(DETAILS_CHOICE_CAPTURES[choice])) {
       onAnswer();
     }
+    setChosen((current) => (current === choice ? null : current));
   };
   return (
     <>
+      <WindowTitlesScene titles={shown !== "appNamesOnly"} />
       <ScreenHeader body={t("body")} title={t("title")} />
       <ScreenContent>
         <ChoiceGroup label={t("title")}>
           {DETAILS_CHOICES.map((choice) => (
             <ChoiceCard
               checked={shown === choice}
-              description={disclosureT(
-                `recorded.${DETAILS_CHOICE_FACTS[choice]}`,
-              )}
+              description={t(DETAILS_CHOICE_NOTES[choice])}
               key={choice}
               onChoose={() => {
                 void choose(choice);
@@ -158,102 +152,19 @@ const DetailsScreen = ({
         {permissions.length === 0 ? null : (
           <div className="bg-card overflow-hidden rounded-xl border">
             <PermissionsSection
+              descriptions={{ accessibility: t("accessibility") }}
               only={permissions}
               window={DESKTOP_TELEMETRY_WINDOWS.onboarding}
             />
           </div>
         )}
-        <Facts
-          facts={[
-            stored,
-            disclosureT("detailsStay"),
-            ...(shown === "withDetails"
-              ? [
-                  snapshot.browserTitlesManaged
-                    ? activityT("browserTitlesManaged")
-                    : t("browsers"),
-                ]
-              : []),
-          ]}
-        />
-      </ScreenContent>
-    </>
-  );
-};
-
-/** 3. Time on calls. */
-const CallsScreen = ({ controls, snapshot }: ScreenProps) => {
-  const t = useTranslations("onboarding.activitySetup.calls");
-  const activityT = useTranslations("activity");
-  return (
-    <>
-      <ScreenHeader body={t("body")} title={t("title")} />
-      <ScreenContent>
-        <SwitchCard
-          checked={snapshot.detectCalls}
-          description={activityT("detectCallsDescription")}
-          onChange={(enabled) => {
-            void controls.setDetectCalls(enabled);
-          }}
-          title={activityT("detectCalls")}
-        />
-      </ScreenContent>
-    </>
-  );
-};
-
-/** 4. Consent to stella AI drafts, in the words the time entry card asks
- *  with; it is the same consent, kept with the account, and its one owner
- *  says whether a grant or a withdrawal is on its way or went unconfirmed. */
-const AiDraftsScreen = ({
-  drafts,
-}: {
-  drafts: BillingDraftSettingsControl;
-}) => {
-  const t = useTranslations("onboarding.activitySetup.aiDrafts");
-  const activityT = useTranslations("activity");
-  const { setConsent, settings } = drafts;
-  const consentText = useDraftConsentText();
-  const consent = settings.type === "ready" ? settings.consent : "unavailable";
-  const { checked, disabled } = draftConsentSwitch(consent);
-  const choose = (enabled: boolean) => {
-    void setConsent(enabled ? "granted" : "revoked");
-  };
-  return (
-    <>
-      <ScreenHeader body={t("body")} title={activityT("billingDraftsTitle")} />
-      <ScreenContent>
-        <SwitchCard
-          checked={checked}
-          description={consentText}
-          disabled={disabled}
-          onChange={choose}
-          title={t("allow")}
-        />
-        {consent === "grant-refused" ? (
-          <div className="px-1 text-sm">
-            <DraftConsentRefused />
-          </div>
+        {shown === "withDetails" ? (
+          <p className="text-muted-foreground text-sm">
+            {snapshot.browserTitlesManaged
+              ? activityT("browserTitlesManaged")
+              : t("browsers")}
+          </p>
         ) : null}
-        {/* A withdrawal stella has not confirmed is off here already; it is
-            sent again from here, not only when the window next reads. */}
-        {consent === "withdrawal-unconfirmed" ? (
-          <div className="flex items-center justify-between gap-4 px-1">
-            <p className="text-muted-foreground min-w-0 text-sm" role="status">
-              {activityT("billingDraftsWithdrawPending")}
-            </p>
-            <Button
-              className="shrink-0"
-              onClick={() => {
-                choose(false);
-              }}
-              variant="outline"
-            >
-              {activityT("retry")}
-            </Button>
-          </div>
-        ) : null}
-        <Facts facts={[t("withdraw")]} />
       </ScreenContent>
     </>
   );

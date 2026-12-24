@@ -1,48 +1,48 @@
 import { useId } from "react";
+import type { ReactElement } from "react";
 
 import { panic } from "better-result";
 import { useLocale, useTranslations } from "use-intl";
 
-import { DESKTOP_DICTATION_CLEANUP_LIMITS } from "@stll/api-contract/desktop-dictation-cleanup";
 import { Button } from "@stll/ui/button";
-import { CheckCircle2Icon } from "@stll/ui/icons";
 
 import { usesComputer } from "../mainview/DictationCleanupPlace";
-import { DictationCustomWords } from "../mainview/DictationCustomWords";
 import {
   ChosenModelNote,
   CloudModelSelect,
+  needsDisclosure,
   RetentionWarning,
   shownCloudModel,
   unavailableMessage,
-  useCloudModels,
 } from "../mainview/DictationDestination";
 import type { CloudModelOffer } from "../mainview/DictationDestination";
 import { DictationInputFix } from "../mainview/DictationInputFix";
 import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
+import { PermissionRowFrame } from "../mainview/PermissionRow";
 import { PermissionsSection } from "../mainview/PermissionsSection";
+import {
+  dictationFailureText,
+  namedDictationFailure,
+} from "../shared/dictation-failure";
 import { formatHoldKey } from "../shared/hold-key";
-import type { Permission } from "../shared/permissions";
+import type { Permission, PermissionRow } from "../shared/permissions";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
 } from "../shared/use-clipboard-shortcut";
-import { listenedPhrases } from "../shared/voice-phrases";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
-import { transcriptionChoices } from "./dictation-setup-steps";
 import type {
   DictationDestinationChoice,
   DictationSetupScreen,
 } from "./dictation-setup-steps";
+import { CleanupScene, SpeakScene, TranscriptionScene } from "./SetupScenes";
 import {
   ChoiceCard,
   ChoiceGroup,
-  Facts,
   ScreenContent,
   ScreenHeader,
   SwitchCard,
 } from "./SetupScreenParts";
-import { namedDictationFailure } from "./use-dictation";
 import type { DictationControls, DictationSnapshot } from "./use-dictation";
 
 const BYTES_PER_MEGABYTE = 1_000_000;
@@ -53,14 +53,22 @@ type ScreenProps = {
   snapshot: DictationSnapshot;
 };
 
+type TranscriptionProps = ScreenProps & {
+  cloud: CloudModelOffer;
+  /** The destination shown as chosen. */
+  destination: DictationDestinationChoice;
+};
+
 /** One screen of the Dictation step: its title, one plain line under it,
  *  and its choice. */
 export const DictationSetupScreenBody = ({
+  cloud,
   controls,
+  destination,
   permissions,
   screen,
   snapshot,
-}: ScreenProps & {
+}: TranscriptionProps & {
   /** The permissions the microphone screen asks for. */
   permissions: readonly Permission[];
   screen: DictationSetupScreen;
@@ -75,15 +83,16 @@ export const DictationSetupScreenBody = ({
         />
       );
     case "transcription":
-      return <TranscriptionScreen controls={controls} snapshot={snapshot} />;
-    case "app":
-      return <AppScreen controls={controls} snapshot={snapshot} />;
-    case "context":
-      return <ContextScreen controls={controls} snapshot={snapshot} />;
-    case "words":
-      return <WordsScreen controls={controls} />;
-    case "learning":
-      return <LearningScreen controls={controls} snapshot={snapshot} />;
+      return (
+        <TranscriptionScreen
+          cloud={cloud}
+          controls={controls}
+          destination={destination}
+          snapshot={snapshot}
+        />
+      );
+    case "cleanup":
+      return <CleanupScreen controls={controls} snapshot={snapshot} />;
     default:
       screen satisfies never;
       return panic("Unknown dictation setup screen.");
@@ -114,37 +123,30 @@ const MicrophoneScreen = ({
   const dictationT = useTranslations("dictation");
   const shortcut = useShortcut(snapshot);
   const failure = namedDictationFailure(snapshot.failure);
-  const stopPhrase = listenedPhrases(snapshot.stopPhrases).at(0);
   return (
     <>
+      <SpeakScene />
       <ScreenHeader
-        body={
-          permissions.includes("accessibility")
-            ? t("dictationSetup.microphone.bodyMac", { shortcut })
-            : t("dictationSetup.microphone.body", { shortcut })
-        }
+        body={t("dictationSetup.microphone.body", { shortcut })}
         title={t("dictationSetup.microphone.title")}
       />
       <ScreenContent>
-        {snapshot.keyMode === "holdOrLock" ? (
-          <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
-            {t("dictationSetup.microphone.handsFree", { shortcut })}
-            {stopPhrase === undefined
-              ? null
-              : ` ${t("dictationSetup.microphone.stopPhrase", { phrase: stopPhrase })}`}
-          </p>
-        ) : null}
         <div className="bg-card overflow-hidden rounded-xl border empty:hidden">
           <PermissionsSection
             descriptions={{
               accessibility: t("dictationAccessibility"),
               microphone: t("dictationMicrophone"),
             }}
+            // Once it may be used, its row says which one it is and tries it.
+            granted={{
+              microphone: (row, usual) => (
+                <MicrophoneRow row={row} usual={usual} />
+              ),
+            }}
             only={permissions}
             window={DESKTOP_TELEMETRY_WINDOWS.onboarding}
           />
         </div>
-        <MicrophoneCard />
         {snapshot.shortcutTaken ? (
           <p className="text-destructive-foreground text-sm">
             {dictationT("shortcutTaken", { shortcut })}
@@ -152,7 +154,7 @@ const MicrophoneScreen = ({
         ) : null}
         {failure === null ? null : (
           <p className="text-destructive-foreground text-sm" role="status">
-            {dictationT(`failure.${failure}`)}
+            {dictationT(dictationFailureText(failure))}
           </p>
         )}
         {failure === "microphone" || failure === "nothingHeard" ? (
@@ -165,237 +167,176 @@ const MicrophoneScreen = ({
   );
 };
 
-/** Which microphone dictation listens to, and a test that shows its level
- *  and says whether stella hears you. The same choice as Settings. */
-const MicrophoneCard = () => {
-  const t = useTranslations("dictation.microphone");
-  const setupT = useTranslations("onboarding.dictationSetup.microphone");
+/** The microphone dictation listens to, once it may be used: its name opens
+ *  the list, and a test shows its level and whether stella hears you. The
+ *  same choice as Settings. */
+const MicrophoneRow = ({
+  row,
+  usual,
+}: {
+  row: PermissionRow;
+  /** The permission's own row, until the microphones are read. */
+  usual: ReactElement;
+}) => {
   const id = useId();
   return (
     <DictationMicrophoneChoice
+      fallback={usual}
       labelledBy={id}
-      layout={({ select, test }) => (
-        <div
-          className="bg-card flex flex-col gap-3 rounded-xl border px-4 py-3"
-          data-microphone-choice=""
+      layout={({ message, meter, outcome, select, test }) => (
+        <PermissionRowFrame
+          actions={test}
+          labelId={id}
+          media="system"
+          row={row}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium" id={id}>
-                {setupT("choose")}
-              </p>
-              <p className="text-muted-foreground mt-1 text-sm leading-relaxed text-pretty">
-                {t("hint")}
-              </p>
+          {/* The level takes the name's line while the test runs, so the row
+              keeps its height. */}
+          {meter === null ? (
+            select
+          ) : (
+            <div className="flex h-4 items-center gap-2">
+              {meter}
+              {outcome === "hearing" ? message : null}
             </div>
-            {select}
-          </div>
-          {test}
-        </div>
+          )}
+          {outcome === "noSound" ? message : null}
+        </PermissionRowFrame>
       )}
       telemetryWindow={DESKTOP_TELEMETRY_WINDOWS.onboarding}
+      variant="text"
     />
   );
 };
 
-/** 2. Where speech is transcribed: this computer, or stella AI for an
- *  account that has it. */
-const TranscriptionScreen = ({ controls, snapshot }: ScreenProps) => {
+/** 2. Where speech is transcribed: stella AI, or this computer. An account
+ *  without stella AI sees this computer alone; one whose organization
+ *  turned it off sees who decided. */
+const TranscriptionScreen = ({
+  cloud,
+  controls,
+  destination,
+  snapshot,
+}: TranscriptionProps) => {
   const t = useTranslations("onboarding.dictationSetup.transcription");
-  const destinationT = useTranslations("dictation.destination");
-  const offersCloud = transcriptionChoices(snapshot).includes("cloud");
-  const localBody =
-    snapshot.cloudAccess === "managed"
-      ? destinationT("managed")
-      : t("bodyLocal");
+  const offersCloud = snapshot.cloudAccess !== "unavailable";
   return (
     <>
+      <TranscriptionScene destination={destination} />
       <ScreenHeader
-        body={offersCloud ? t("body") : localBody}
+        body={offersCloud ? t("body") : t("bodyLocal")}
         title={offersCloud ? t("title") : t("titleLocal")}
       />
       <ScreenContent>
-        {offersCloud ? (
-          <TranscriptionChoice controls={controls} snapshot={snapshot} />
-        ) : (
-          <div
-            className="bg-card rounded-xl border p-3"
-            data-destination="local"
-          >
-            <LocalDestinationHeading />
-            <div className="mt-3">
-              <LocalModel
-                controls={controls}
-                offersDownload
-                snapshot={snapshot}
-              />
-            </div>
-          </div>
-        )}
+        <ChoiceGroup label={t("title")}>
+          {offersCloud ? (
+            <CloudChoice
+              cloud={cloud}
+              controls={controls}
+              destination={destination}
+              snapshot={snapshot}
+            />
+          ) : null}
+          <ChoiceCard
+            checked={destination === "local"}
+            description={t("localBody")}
+            details={
+              // A model already here needs no line of its own.
+              destination === "cloud" ||
+              snapshot.model.status === "ready" ? undefined : (
+                <LocalModel
+                  controls={controls}
+                  model={snapshot.model}
+                  modelBytes={snapshot.modelBytes}
+                />
+              )
+            }
+            onChoose={() => {
+              void controls.setDestination("local");
+            }}
+            title={t("localTitle")}
+            value={"local" satisfies DictationDestinationChoice}
+          />
+        </ChoiceGroup>
       </ScreenContent>
     </>
   );
 };
 
-/** This computer or stella AI, as two cards of one choice. */
-const TranscriptionChoice = ({ controls, snapshot }: ScreenProps) => {
-  const t = useTranslations("onboarding.dictationSetup.transcription");
-  const destinationT = useTranslations("dictation.destination");
-  const cloud = useCloudModels();
-  const localChosen = snapshot.destination === "local";
-  const cloudChosen = snapshot.destination === "cloud";
-  return (
-    <ChoiceGroup label={t("title")}>
-      <ChoiceCard
-        checked={localChosen}
-        description={t("localBody")}
-        details={
-          <LocalModel
-            controls={controls}
-            offersDownload={localChosen}
-            snapshot={snapshot}
-          />
-        }
-        onChoose={() => {
-          void controls.setDestination("local");
-        }}
-        title={t("localTitle")}
-        value={"local" satisfies DictationDestinationChoice}
-      />
-      <ChoiceCard
-        checked={cloudChosen}
-        description={t("cloudBody")}
-        details={
-          cloudChosen && cloud.offered !== null ? (
-            <CloudModel
-              cloudModel={snapshot.cloudModel}
-              cloudModelUnreadable={snapshot.cloudModelUnreadable}
-              controls={controls}
-              offered={cloud.offered}
-            />
-          ) : undefined
-        }
-        // A choice already made stays chosen, so it can be read.
-        disabled={
-          cloud.offered === null && cloud.reason !== null && !cloudChosen
-        }
-        note={
-          cloud.reason === null
-            ? undefined
-            : destinationT(unavailableMessage(cloud.reason))
-        }
-        onChoose={() => {
-          void controls.setDestination("cloud");
-        }}
-        title={t("cloudTitle")}
-        value={"cloud" satisfies DictationDestinationChoice}
-      />
-    </ChoiceGroup>
-  );
-};
-
-/** This computer as the only place speech is transcribed, and what that
- *  means for the audio. */
-const LocalDestinationHeading = () => {
-  const t = useTranslations("onboarding.dictationSetup.transcription");
-  return (
-    <span className="min-w-0">
-      <span className="text-foreground block text-sm font-medium">
-        {t("localTitle")}
-      </span>
-      <span className="text-muted-foreground mt-0.5 block text-sm leading-relaxed text-pretty">
-        {t("localBody")}
-      </span>
-    </span>
-  );
-};
-
-/** The speech model on this computer: its size and download, or that it
- *  is in place. */
-const LocalModel = ({
+/** stella AI, on its own best model; Settings has the list of models. A
+ *  model that has to be picked, or that sends speech out of the region or to
+ *  a provider that keeps it, is named here. */
+const CloudChoice = ({
+  cloud,
   controls,
-  offersDownload,
+  destination,
   snapshot,
-}: ScreenProps & {
-  /** Off while stella AI is chosen: the size still shows, the button
-   *  waits for this computer to be chosen. */
-  offersDownload: boolean;
-}) => {
-  const t = useTranslations("onboarding");
-  const dictationT = useTranslations("dictation");
-  const size = Math.round(snapshot.modelBytes / BYTES_PER_MEGABYTE);
-  const { model } = snapshot;
-  if (model.status === "ready") {
-    return (
-      <p className="flex items-center gap-2 text-sm">
-        <CheckCircle2Icon
-          aria-hidden="true"
-          className="text-success-foreground size-4 shrink-0"
-        />
-        {dictationT("modelInstalled", { size })}
-      </p>
+}: TranscriptionProps) => {
+  const t = useTranslations("onboarding.dictationSetup.transcription");
+  const onboardingT = useTranslations("onboarding");
+  const destinationT = useTranslations("dictation.destination");
+  const chosen = destination === "cloud";
+  const locked = snapshot.cloudAccess === "managed";
+  const details = () => {
+    if (!chosen || cloud.offered === null) {
+      return undefined;
+    }
+    const model = shownCloudModel(
+      cloud.offered,
+      snapshot.cloudModel,
+      snapshot.cloudModelUnreadable,
     );
-  }
-  if (model.status === "downloading") {
-    const percent = Math.floor((model.received / model.total) * PERCENT);
+    if (model !== null && !needsDisclosure(model)) {
+      return undefined;
+    }
     return (
-      <div className="flex flex-col gap-2">
-        <p className="text-sm tabular-nums" role="status">
-          {dictationT("downloading", { percent })}
-        </p>
-        <div
-          aria-hidden="true"
-          className="bg-muted h-1.5 overflow-hidden rounded-full"
-        >
-          <div
-            className="bg-foreground h-full rounded-full"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-        <p className="text-muted-foreground text-xs">
-          {t("dictationDownloadContinues")}
-        </p>
-      </div>
+      <CloudModel
+        chosen={model}
+        controls={controls}
+        models={cloud.offered.models}
+        storedModel={snapshot.cloudModel}
+      />
     );
-  }
+  };
+  const unavailable =
+    cloud.reason === null
+      ? undefined
+      : destinationT(unavailableMessage(cloud.reason));
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-muted-foreground min-w-0 flex-1 text-sm">
-        {model.status === "failed"
-          ? dictationT("downloadFailed")
-          : t("dictationSetup.transcription.localModel", { size })}
-      </p>
-      {offersDownload ? (
-        <Button
-          className="shrink-0"
-          onClick={() => {
-            void controls.download();
-          }}
-          variant="outline"
-        >
-          {dictationT("download", { size })}
-        </Button>
-      ) : null}
-    </div>
+    <ChoiceCard
+      checked={chosen}
+      description={t("cloudBody")}
+      details={details()}
+      // Chosen only once its model is known; a choice already made stays
+      // chosen, so it can be read.
+      disabled={locked || (cloud.offered === null && !chosen)}
+      locked={locked}
+      note={locked ? onboardingT("setByOrganization") : unavailable}
+      onChoose={() => {
+        void controls.setDestination("cloud");
+      }}
+      title={t("cloudTitle")}
+      value={"cloud" satisfies DictationDestinationChoice}
+    />
   );
 };
 
-/** The stella AI model: the region's list, the chosen model's labels, and
- *  the warning when its provider keeps the audio. */
-const CloudModel = ({
-  cloudModel,
-  cloudModelUnreadable = false,
-  controls,
-  offered,
-}: {
-  cloudModel: string | null;
-  cloudModelUnreadable?: boolean | undefined;
+type CloudModelProps = {
+  /** Null while one has to be picked. */
+  chosen: ReturnType<typeof shownCloudModel>;
   controls: DictationControls;
-  offered: NonNullable<CloudModelOffer["offered"]>;
-}) => {
+  models: NonNullable<CloudModelOffer["offered"]>["models"];
+  storedModel: string | null;
+};
+
+const CloudModel = ({
+  chosen,
+  controls,
+  models,
+  storedModel,
+}: CloudModelProps) => {
   const destinationT = useTranslations("dictation.destination");
   const labelId = useId();
-  const chosen = shownCloudModel(offered, cloudModel, cloudModelUnreadable);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -403,13 +344,13 @@ const CloudModel = ({
           <p className="text-sm font-medium" id={labelId}>
             {destinationT("model")}
           </p>
-          <ChosenModelNote chosen={chosen} cloudModel={cloudModel} />
+          <ChosenModelNote chosen={chosen} cloudModel={storedModel} />
         </div>
         <CloudModelSelect
           chosen={chosen}
-          cloudModel={cloudModel}
+          cloudModel={storedModel}
           labelledBy={labelId}
-          models={offered.models}
+          models={models}
           onModelChange={(modelId) => {
             void controls.setCloudModel(modelId);
           }}
@@ -422,121 +363,78 @@ const CloudModel = ({
   );
 };
 
-/** 3. AI cleanup, which fits the text to the kind of app it goes to. */
-const AppScreen = ({ controls, snapshot }: ScreenProps) => {
-  const t = useTranslations("onboarding.dictationSetup.app");
+type LocalModelProps = {
+  controls: DictationControls;
+  /** One already in place shows nothing. */
+  model: Exclude<DictationSnapshot["model"], { status: "ready" }>;
+  modelBytes: number;
+};
+
+/** The speech model this computer still needs: its size and download. */
+const LocalModel = ({ controls, model, modelBytes }: LocalModelProps) => {
+  const t = useTranslations("onboarding");
   const dictationT = useTranslations("dictation");
-  const instructionPhrase = listenedPhrases(snapshot.instructionPhrases).at(0);
-  const description = () => {
-    if (usesComputer(snapshot)) {
-      return `${dictationT("cleanup.description")} ${dictationT("cleanupPlace.computerDescription")}`;
-    }
-    return snapshot.destination === "cloud"
-      ? dictationT("cleanup.descriptionCloud")
-      : `${dictationT("cleanup.description")} ${dictationT("cleanupPlace.cloudDescription")}`;
-  };
-  const facts = snapshot.cleanup
-    ? [t("sentAppKind"), t("notStored")]
-    : [t("off")];
+  const size = Math.round(modelBytes / BYTES_PER_MEGABYTE);
+  if (model.status === "downloading") {
+    const percent = Math.floor((model.received / model.total) * PERCENT);
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm tabular-nums" role="status">
+          {t("dictationSetup.transcription.downloading", { percent })}
+        </p>
+        <div
+          aria-hidden="true"
+          className="bg-muted h-1.5 overflow-hidden rounded-full"
+        >
+          <div
+            className="bg-foreground h-full rounded-full"
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      </div>
+    );
+  }
+  const download = (
+    <Button
+      className="shrink-0"
+      onClick={() => {
+        void controls.download();
+      }}
+      variant="outline"
+    >
+      {t("dictationSetup.transcription.downloadModel", { size })}
+    </Button>
+  );
+  if (model.status === "missing") {
+    return download;
+  }
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-muted-foreground text-sm">
+        {dictationT("downloadFailed")}
+      </p>
+      {download}
+    </div>
+  );
+};
+
+/** 3. Whether AI cleans the text up before it is typed, and where the text
+ *  goes for that. */
+const CleanupScreen = ({ controls, snapshot }: ScreenProps) => {
+  const t = useTranslations("onboarding.dictationSetup.cleanup");
+  const dictationT = useTranslations("dictation");
   return (
     <>
+      <CleanupScene cleanup={snapshot.cleanup} />
       <ScreenHeader body={t("body")} title={t("title")} />
       <ScreenContent>
         <SwitchCard
           checked={snapshot.cleanup}
-          description={description()}
+          description={usesComputer(snapshot) ? t("computer") : t("cloud")}
           onChange={(enabled) => {
             void controls.setCleanup(enabled);
           }}
           title={dictationT("cleanup.title")}
-        />
-        <Facts
-          facts={
-            snapshot.cleanup && instructionPhrase !== undefined
-              ? [...facts, t("instruction", { phrase: instructionPhrase })]
-              : facts
-          }
-        />
-      </ScreenContent>
-    </>
-  );
-};
-
-/** 4. The window title and the text before the cursor, each opt-in. */
-const ContextScreen = ({ controls, snapshot }: ScreenProps) => {
-  const t = useTranslations("onboarding.dictationSetup.context");
-  const dictationT = useTranslations("dictation.context");
-  return (
-    <>
-      <ScreenHeader body={t("body")} title={t("title")} />
-      <ScreenContent>
-        <SwitchCard
-          checked={snapshot.shareWindowTitle}
-          description={dictationT("windowTitle.description")}
-          onChange={(enabled) => {
-            void controls.setShare("windowTitle", enabled);
-          }}
-          title={dictationT("windowTitle.title")}
-        />
-        {snapshot.textBeforeCursorAvailable ? (
-          <SwitchCard
-            checked={snapshot.shareTextBeforeCursor}
-            description={dictationT("textBeforeCursor.description", {
-              limit: DESKTOP_DICTATION_CLEANUP_LIMITS.textBeforeCursorLength,
-            })}
-            onChange={(enabled) => {
-              void controls.setShare("textBeforeCursor", enabled);
-            }}
-            title={dictationT("textBeforeCursor.title")}
-          />
-        ) : null}
-      </ScreenContent>
-    </>
-  );
-};
-
-const WORD_EXAMPLES = ["firm", "client", "term"] as const;
-
-/** 5. Custom words, with a few ideas for what to add; none is added for
- *  the speaker. */
-const WordsScreen = ({ controls }: Pick<ScreenProps, "controls">) => {
-  const t = useTranslations("onboarding.dictationSetup.words");
-  return (
-    <>
-      <ScreenHeader body={t("body")} title={t("title")} />
-      <ScreenContent>
-        <DictationCustomWords
-          examples={{
-            label: t("examplesLabel"),
-            options: WORD_EXAMPLES.map((example) => t(`examples.${example}`)),
-          }}
-          onChange={controls.setCustomWords}
-          showGroupTitle={false}
-          words={controls.snapshot?.customWords ?? []}
-        />
-      </ScreenContent>
-    </>
-  );
-};
-
-/** 6. Learning from the speaker's edits: offered, off until they turn it
- *  on, with what is read and what is kept. */
-const LearningScreen = ({ controls, snapshot }: ScreenProps) => {
-  const t = useTranslations("onboarding.dictationSetup.learning");
-  const dictationT = useTranslations("dictation.learnFromEdits");
-  return (
-    <>
-      <ScreenHeader body={t("body")} title={t("title")} />
-      <ScreenContent>
-        <SwitchCard
-          checked={snapshot.learnFromEdits === "on"}
-          description={dictationT("description", {
-            seconds: snapshot.learnFromEditsSeconds,
-          })}
-          onChange={(enabled) => {
-            void controls.setLearnFromEdits(enabled ? "on" : "off");
-          }}
-          title={dictationT("title")}
         />
       </ScreenContent>
     </>

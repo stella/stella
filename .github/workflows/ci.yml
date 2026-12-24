@@ -256,6 +256,7 @@ jobs:
       database_migrations_required: ${{ steps.migration-scope.outputs.database_migrations_required }}
       migration_rehearsal_required: ${{ steps.changed-files.outputs.migration_rehearsal_required }}
       mobile_build_required: ${{ steps.changed-files.outputs.mobile_build_required }}
+      android_configure_required: ${{ steps.changed-files.outputs.android_configure_required }}
       model_catalog_drift_required: ${{ steps.changed-files.outputs.model_catalog_drift_required }}
       package_checks_required: ${{ steps.changed-files.outputs.package_checks_required }}
       docs_checks_required: ${{ steps.changed-files.outputs.docs_checks_required }}
@@ -2135,30 +2136,7 @@ jobs:
       - name: Start the only reachable network canary
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
         id: canary
-        run: |
-          bun build packages/agent-engine/scripts/mcp-canary-server.ts \
-            --target=node \
-            --outfile="$RUNNER_TEMP/mcp-canary-server.mjs"
-          docker run --detach \
-            --name "$NETWORK_CANARY_CONTAINER" \
-            --network "$AGENT_ENGINE_DOCKER_NETWORK" \
-            --network-alias stella-agent-network-canary \
-            --read-only \
-            --cap-drop=ALL \
-            --security-opt=no-new-privileges \
-            --tmpfs /state:rw,noexec,nosuid,size=1m,mode=1777 \
-            --volume "$RUNNER_TEMP/mcp-canary-server.mjs:/workspace/mcp-canary-server.mjs:ro" \
-            "$AGENT_ENGINE_DOCKER_IMAGE" \
-            node /workspace/mcp-canary-server.mjs
-          for _ in {1..40}; do
-            if docker exec "$NETWORK_CANARY_CONTAINER" node -e \
-              'fetch("http://127.0.0.1:8787/health", { signal: AbortSignal.timeout(1000) }).then(async (response) => process.exit(response.ok && await response.text() === "sandbox-network-canary" ? 0 : 1), () => process.exit(1))'; then
-              exit 0
-            fi
-            sleep 0.1
-          done
-          docker logs "$NETWORK_CANARY_CONTAINER"
-          exit 1
+        run: bash scripts/ci/start-network-canary.sh
 
       - name: Exercise Docker provider isolation and cleanup
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
@@ -3274,8 +3252,8 @@ jobs:
         run: bun --cwd .claude/mcp test
 
       # The agent engine's installed-CLI suites run against the CLIs the
-      # desktop app pins, instead of being skipped. Uncached: the download,
-      # digest check and unpack take about 2 s. No token reaches the step.
+      # desktop app pins, instead of being skipped. Uncached: each run
+      # downloads, checks and unpacks them. No token reaches the step.
       - name: Install pinned harness CLIs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.ci-plan.outputs.package_checks_required == 'true' && matrix.shard == 'rest' && (steps.affected.outputs.flag == '' || contains(needs.ci-plan.outputs.test_scope, '@stll/agent-engine')) }}
         timeout-minutes: 5
@@ -4530,7 +4508,7 @@ jobs:
           STELLA_RUN_CORPUS_ENGINE_TESTS: "true"
           # The service image this job already pulled, for suites whose
           # engine keeps its metastore in Postgres.
-          STELLA_CORPUS_METASTORE_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
+          STELLA_CORPUS_METASTORE_IMAGE: ${{ steps.test-services.outputs.postgres_image }}
         run: bun scripts/run-corpus-engine-suites.ts
 
       - name: Corpus engine diagnostics and cleanup
@@ -5225,8 +5203,9 @@ jobs:
       )
     runs-on: ubuntu-24.04
     # Passing runs take 7 to 9 min (the three bundles about 5 to 7); 20 min
-    # allows about 2.5x contention headroom for a slow hosted runner.
-    timeout-minutes: 20
+    # allows about 2.5x contention headroom for a slow hosted runner. The
+    # Android project adds up to 10 min.
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: write
@@ -5242,6 +5221,11 @@ jobs:
 
       - name: Bundle Android, iOS, and web
         run: bun --filter @stll/mobile build
+
+      - name: Configure the Android project
+        if: needs.ci-plan.outputs.android_configure_required == 'true'
+        timeout-minutes: 10
+        run: bash apps/mobile/scripts/configure-android.sh
 
       - *merge_group_cancel
 
@@ -6770,6 +6754,12 @@ jobs:
         if: matrix.os == 'windows'
         shell: pwsh
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests --target ${{ matrix.target }} --frozen --no-run
+
+      - name: Test clipboard turns
+        if: matrix.os == 'windows'
+        timeout-minutes: 15
+        shell: bash
+        run: bash scripts/ci/test-clipboard-turns.sh ${{ matrix.target }}
 
       # The signer crates link no Tauri, so their tests do run here: against
       # throwaway certificates in the runner's own current-user store, one

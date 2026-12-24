@@ -79,6 +79,7 @@ import {
   groupCaseLawIdentifiersByDecision,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { readCaseLawCourtSentences } from "@/api/lib/legal-search/corpus-index-projection-court-sentences";
 import type {
   CaseLawProjectionInput,
   CorpusIndexProjectionDescriptor,
@@ -227,6 +228,7 @@ export type CaseLawProjectionCanonicalInput = {
   decisionDate: string | null;
   ecli: string | null;
   metadata: Record<string, unknown> | null;
+  courtSentences: readonly string[];
   provisionKeys: readonly string[];
   rankingSignals: CaseLawRankingSignals;
   vacatedFrom: string | null;
@@ -278,6 +280,7 @@ export const caseLawProjectionInputFromCanonical = ({
   decisionDate,
   ecli,
   metadata,
+  courtSentences,
   provisionKeys,
   rankingSignals,
   vacatedFrom,
@@ -308,6 +311,7 @@ export const caseLawProjectionInputFromCanonical = ({
   decisionDate,
   ecli,
   metadata,
+  courtSentences,
   provisionKeys,
   rankingSignals,
 });
@@ -643,6 +647,11 @@ const lockCaseLawProjectionInput = async (
       { id: row.documentId, jurisdiction: row.jurisdiction },
     ])
   ).get(String(row.documentId));
+  const courtSentences = (
+    await readCaseLawCourtSentences(tx, [
+      { id: row.documentId, jurisdiction: row.jurisdiction },
+    ])
+  ).get(String(row.documentId));
   const vacatedFrom =
     (await readCaseLawJurisdictionVacatedTx(tx, [row.jurisdiction])).get(
       row.jurisdiction,
@@ -656,6 +665,9 @@ const lockCaseLawProjectionInput = async (
       {
         ...row,
         identifiers,
+        courtSentences:
+          courtSentences ??
+          panic(`Court sentences were not loaded for ${row.documentId}`),
         provisionKeys:
           provisionKeys ??
           panic(`Provision keys were not loaded for ${row.documentId}`),
@@ -3113,6 +3125,13 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
       jurisdiction,
     })),
   );
+  const courtSentences = await readCaseLawCourtSentences(
+    tx,
+    rows.map(({ documentId, jurisdiction }) => ({
+      id: documentId,
+      jurisdiction,
+    })),
+  );
   const vacated = await readCaseLawJurisdictionVacatedTx(
     tx,
     rows.map(({ jurisdiction }) => jurisdiction),
@@ -3136,6 +3155,9 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
           identifiers:
             byDecision.get(row.documentId) ??
             panic("Projection repair identifiers missing"),
+          courtSentences:
+            courtSentences.get(row.documentId) ??
+            panic("Projection repair court sentences missing"),
           provisionKeys:
             provisionKeys.get(row.documentId) ??
             panic("Projection repair provision keys missing"),
@@ -3293,6 +3315,13 @@ const lockCaseLawProjectionInputsTx = async (
       jurisdiction,
     })),
   );
+  const courtSentences = await readCaseLawCourtSentences(
+    tx,
+    rows.map(({ documentId, jurisdiction }) => ({
+      id: documentId,
+      jurisdiction,
+    })),
+  );
   const vacated = await readCaseLawJurisdictionVacatedTx(
     tx,
     rows.map(({ jurisdiction }) => jurisdiction),
@@ -3307,6 +3336,9 @@ const lockCaseLawProjectionInputsTx = async (
         identifiers:
           identifiers.get(row.documentId) ??
           panic(`Identifiers were not loaded for ${row.documentId}`),
+        courtSentences:
+          courtSentences.get(row.documentId) ??
+          panic(`Court sentences were not loaded for ${row.documentId}`),
         provisionKeys:
           provisionKeys.get(row.documentId) ??
           panic(`Provision keys were not loaded for ${row.documentId}`),

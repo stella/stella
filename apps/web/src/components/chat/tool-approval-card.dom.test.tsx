@@ -36,6 +36,10 @@ const { default: czech } = await import("@/i18n/langs/cs.json");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
+const { SIGNED_OUT_QUERY_OWNER } =
+  await import("@/lib/account/auth-query-owner");
+const { workspacesNavigationOptions } =
+  await import("@/lib/workspaces/queries");
 const { askedLocalRunCall, awaitedLocalRunApproval } =
   await import("./local-run-request.logic");
 
@@ -82,6 +86,7 @@ const AnsweringChat = ({
   const answer = (how: string) => async (id: string) => {
     take(how, id);
     await answers.send({
+      attempt: "first",
       content: how,
       deliver,
       questionId: id,
@@ -683,6 +688,8 @@ type RunAsk = {
   /** The harness's own reason. */
   reason?: string;
   deliver?: () => Promise<ChatAnswerDelivery>;
+  /** The matter the chat is in, and its name if the member's list has it. */
+  matter?: { id: string; name: string | null };
 };
 
 /** The card of a step a run asks about, its next request, and its answers. */
@@ -692,6 +699,19 @@ const renderRunAsk = (first: RunAsk) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { enabled: false } },
   });
+  const { threadRef } = testChatApprovalContextValue;
+  const { matter } = first;
+  if (matter !== undefined && matter.name !== null) {
+    queryClient.setQueryData(
+      [
+        ...workspacesNavigationOptions({
+          organizationId: testChatApprovalContextValue.activeOrganizationId,
+          userId: SIGNED_OUT_QUERY_OWNER,
+        }).queryKey,
+      ],
+      { workspaces: [{ color: null, id: matter.id, name: matter.name }] },
+    );
+  }
   const card = ({
     requestId = "00000000-0000-7000-8000-0000000000a2",
     scope = {
@@ -739,6 +759,15 @@ const renderRunAsk = (first: RunAsk) => {
               answered.push(`${how} ${id}`);
             }}
             value={{
+              ...(matter === undefined
+                ? {}
+                : {
+                    threadRef: {
+                      scope: "workspace",
+                      threadId: threadRef.threadId,
+                      workspaceId: matter.id,
+                    },
+                  }),
               alwaysApprovedTools: new Set(allowed),
               confirmStoredApprovalGrant: async () =>
                 await Promise.resolve(true),
@@ -880,6 +909,67 @@ test("says that the agent decides what it remembers, under its own name for it",
   cleanup();
   const once = renderRunAsk({ scope, decisions: ["approve"] }).view;
   expect(once.queryByText(approvalAgentRemembers)).toBeNull();
+});
+
+test("a memory's card names its text, kind, place and what it replaces", () => {
+  const content = "Prefers short memos.\nWith a conclusion first.";
+  const replaces = "00000000-0000-4000-8000-0000000000b1";
+  const { kinds, tabs } = messages.memory;
+  const { noMatter, onlyYou } = messages.chat.approval.memory;
+  const own = renderRunAsk({
+    tool: { name: "remember", input: { content } },
+  }).view;
+  expect(own.container.textContent).toContain(content);
+  expect(own.getByText(kinds.preference)).toBeTruthy();
+  expect(own.getByText(onlyYou)).toBeTruthy();
+  expect(own.queryByText(messages.chat.approval.memory.replaces)).toBeNull();
+  cleanup();
+  const tool = {
+    name: "remember",
+    input: { content, kind: "decision", scope: "matter", replaces },
+  };
+  const id = "00000000-0000-4000-8000-0000000000a1";
+  const matters = renderRunAsk({
+    matter: { id, name: "Lease review" },
+    tool,
+  }).view;
+  expect(matters.getByText(kinds.decision)).toBeTruthy();
+  expect(matters.getByText("Lease review")).toBeTruthy();
+  expect(matters.queryByText(tabs.matter)).toBeNull();
+  expect(
+    matters.getByText(messages.chat.approval.memory.replaces),
+  ).toBeTruthy();
+  expect(matters.getByText(replaces)).toBeTruthy();
+  cleanup();
+  const unread = renderRunAsk({ matter: { id, name: null }, tool }).view;
+  expect(unread.getByText(tabs.matter)).toBeTruthy();
+  cleanup();
+  const matterless = renderRunAsk({ tool }).view;
+  expect(matterless.getByText(noMatter)).toBeTruthy();
+  expect(matterless.queryByText(tabs.matter)).toBeNull();
+});
+
+test("a memory's card offers no answer that outlasts the one call", () => {
+  const { view } = renderRunAsk({
+    tool: { name: "remember", input: { content: "Prefers short memos." } },
+  });
+  const offered = view
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+  expect(offered).toContain(messages.chat.approval.allowOnce);
+  expect(offered).not.toContain(messages.chat.approval.alwaysAllow);
+  expect(offered).not.toContain(messages.chat.approval.allowInConversation);
+});
+
+test("a memory's card shows arguments it does not know as they came", () => {
+  const { view } = renderRunAsk({
+    tool: {
+      name: "remember",
+      input: { content: "Prefers short memos.", audience: "everyone" },
+    },
+  });
+  expect(view.getByText("everyone")).toBeTruthy();
+  expect(view.getByText("Prefers short memos.")).toBeTruthy();
 });
 
 test("an answer that did not go out leaves the card asking", async () => {

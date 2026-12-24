@@ -34,8 +34,6 @@ import {
 } from "@stll/ui/entity-actions";
 import { getFileSizeDisplay } from "@stll/ui/file-size";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, HideIcon } from "@stll/ui/icons";
-import { MiddleTruncate } from "@stll/ui/middle-truncate";
-import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import { RecordFieldValue } from "@stll/workspace-ui/field-value";
@@ -49,6 +47,7 @@ import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
 import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
 import { InlineEdit } from "@/components/inline-edit";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
+import { isPageEscape } from "@/components/page-escape";
 import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
 import { resolveAncestorIds } from "@/components/workspaces/copy-to-matter-dialog.logic";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
@@ -83,6 +82,7 @@ import {
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
+import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import {
@@ -488,7 +488,15 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   useHotkey(useEffectiveHotkey("selectAll"), () => selectAll(allVisibleIds), {
     ignoreInputs: true,
   });
-  useHotkey("Escape", clearSelection, { ignoreInputs: true });
+  useHotkey(
+    "Escape",
+    (event) => {
+      if (isPageEscape(event)) {
+        clearSelection();
+      }
+    },
+    { ignoreInputs: true },
+  );
 
   const rowsViewportRef = useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({
@@ -638,6 +646,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                             if (isEditingCrumb) {
                               return (
                                 <InlineEdit
+                                  inputAriaLabel={t("common.name")}
                                   onCancel={() => setEditingEntityId(null)}
                                   onChange={setBreadcrumbEditValue}
                                   onCommit={() => {
@@ -1216,6 +1225,7 @@ export const FilesystemRow = ({
     >
       {isEditing ? (
         <InlineEdit
+          inputAriaLabel={t("common.name")}
           className="max-w-full min-w-0"
           onCancel={cancelEditing}
           onChange={setEditValue}
@@ -1229,13 +1239,7 @@ export const FilesystemRow = ({
         />
       ) : (
         <span className="flex min-w-0 items-center gap-1.5">
-          {node.kind === "task" ? (
-            <TruncatedText>
-              <TaskName name={name} />
-            </TruncatedText>
-          ) : (
-            <MiddleTruncate value={name} />
-          )}
+          <EntryName kind={node.kind} name={name} />
           {folderStatistics && formattedFolderSize && (
             <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs tabular-nums">
               <span>

@@ -55,6 +55,7 @@ import {
   billingCodesQueryRoot,
   catalogueQueryRoot,
   contactsQueryRoot,
+  correspondenceQueryRoot,
   expensesQueryRoot,
   flowRunsQueryRoot,
   invoicesQueryRoot,
@@ -352,6 +353,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   installCatalogueEntry: {
     resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.MCP_CONNECTOR],
+  },
+  // Publish a skill's draft, or give all or part of it up.
+  settleSkillDraft: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
   },
   uninstallCatalogueEntry: {
     resources: [
@@ -1250,10 +1261,9 @@ export function useResourceMutation<
   TVariables extends { workspaceId: string } & Record<
     ChangedEntityVariable<TMutation>,
     string
-  > = { workspaceId: string } & Record<
-    ChangedEntityVariable<TMutation>,
-    string
-  >,
+  > = {
+    workspaceId: string;
+  } & Record<ChangedEntityVariable<TMutation>, string>,
   TContext = unknown,
 >(
   options: UseResourceMutationBaseOptions<
@@ -1386,6 +1396,7 @@ const RESOURCE_QUERY_SCOPE = {
   BILLING_CODES: "billing_codes",
   CATALOGUE: "catalogue",
   CONTACTS: "contacts",
+  CORRESPONDENCE: "correspondence",
   ENTITIES: "entities",
   EXPENSES: "expenses",
   FILES: "files",
@@ -1516,6 +1527,11 @@ const getResourceQueryScopeKeys = (
       return [catalogueQueryRoot()];
     case RESOURCE_QUERY_SCOPE.CONTACTS:
       return [contactsQueryRoot(), workspaceContactsQueryRoot(workspaceId)];
+    case RESOURCE_QUERY_SCOPE.CORRESPONDENCE:
+      return [
+        correspondenceQueryRoot(workspaceId),
+        workspacesKeys.overviewActivityAll(workspaceId),
+      ];
     case RESOURCE_QUERY_SCOPE.ENTITIES:
       return [entitiesKeys.all(workspaceId)];
     case RESOURCE_QUERY_SCOPE.EXPENSES:
@@ -2004,6 +2020,14 @@ const getResourceEventQueryActions = (
   workspaceId: string,
 ): WorkspaceRealtimeQueryAction[] => {
   switch (event.type) {
+    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
+      return getResourceQueryScopeKeys(
+        RESOURCE_QUERY_SCOPE.CORRESPONDENCE,
+        workspaceId,
+      ).map((queryKey) => ({
+        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+        queryKey,
+      }));
     case REALTIME_EVENT_TYPE.RESOURCE_UPDATED:
       return getResourceChangeQueryActions(
         {
@@ -2064,6 +2088,7 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resourceType);
       break;
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
+    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
     case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       break;
     default:

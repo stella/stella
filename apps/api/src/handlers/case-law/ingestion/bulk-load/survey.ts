@@ -1,13 +1,21 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { compareCodeUnit } from "@stll/collation";
+import type { VerdictKind } from "@stll/db-load-gate/health";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type {
   CaseLawBulkLoadExceptionKind,
   CaseLawBulkLoadWrites,
 } from "@/api/db/schema";
+import type { BulkLoadLog } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import {
+  type ChunkGovernor,
+  type ChunkGrant,
+  measuredMs,
+} from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import type {
   AdmittedBulkPart,
   BulkPartObjects,
@@ -57,6 +65,8 @@ export type BulkPartSurvey = {
       writes: "replace";
       /** Stored decisions whose text the record changes. */
       textChanged: number;
+      /** Some of them, drawn over the whole part, for a reader to compare. */
+      textChangedSample: SafeId<"caseLawDecision">[];
       /**
        * Stored decisions with the same text whose document structure,
        * columns, identifiers, judges or warnings the record changes.
@@ -71,7 +81,13 @@ export type BulkPartSurvey = {
     }
 );
 
+type SurveyOutcome =
+  | { type: "surveyed"; survey: BulkPartSurvey }
+  /** The database's load held the survey past the governor's longest hold. */
+  | { type: "governor-stopped"; verdict: VerdictKind };
+
 type SurveyedChunk = {
+  grant: ChunkGrant;
   members: Uint8Array;
   records: readonly BulkChunkRecord[];
 };
@@ -81,6 +97,7 @@ type SurveyContext = {
   sourceId: SafeId<"caseLawSource">;
   adapterKey: string;
   jurisdiction: string;
+  signal: AbortSignal | undefined;
 };
 
 const count = <K>(counts: Map<K, number>, key: K, by = 1) =>
@@ -146,9 +163,33 @@ const textChangeStated = (
 type ReplaceOutcome =
   "textChanged" | "structureOnly" | "parserVersionOnly" | "unchanged";
 
+const TEXT_CHANGED_SAMPLE_MAX = 30;
+
 type ReplaceTally = {
   outcomes: Map<ReplaceOutcome, number>;
+  /** The lowest draws so far, lowest first. */
+  textChangedSample: { draw: string; decisionId: SafeId<"caseLawDecision"> }[];
   exceptions: Map<CaseLawBulkLoadExceptionKind, number>;
+};
+
+/**
+ * Count one compared document. The sample is drawn by the hash of the
+ * decision's id, so it spreads over the part and a rerun names the same ones.
+ */
+const countDocument = (
+  { outcomes, textChangedSample }: ReplaceTally,
+  decisionId: SafeId<"caseLawDecision">,
+  changed: boolean,
+): void => {
+  count(outcomes, changed ? "textChanged" : "structureOnly");
+  if (!changed) {
+    return;
+  }
+  textChangedSample.push({ draw: sha256Hex(decisionId), decisionId });
+  textChangedSample.sort((left, right) =>
+    compareCodeUnit(left.draw, right.draw),
+  );
+  textChangedSample.splice(TEXT_CHANGED_SAMPLE_MAX);
 };
 
 /**
@@ -159,10 +200,11 @@ type ReplaceTally = {
  * only packing them tells.
  */
 const surveyReplaceChunk = async (
-  { read, ...source }: SurveyContext,
-  { members, records }: SurveyedChunk,
-  { outcomes, exceptions }: ReplaceTally,
+  { read, signal, ...source }: SurveyContext,
+  { grant, members, records }: SurveyedChunk,
+  tally: ReplaceTally,
 ): Promise<Result<void, BulkLoadRefusedError>> => {
+  const { outcomes, exceptions } = tally;
   const comparable = replaceRecordsOf(records);
   if (comparable.isErr()) {
     return Result.err(comparable.error);
@@ -173,6 +215,7 @@ const surveyReplaceChunk = async (
         ...source,
         records: comparable.value,
         lock: false,
+        grant,
       }),
   );
   if (checked.isErr()) {
@@ -195,17 +238,20 @@ const surveyReplaceChunk = async (
     if (changed === null) {
       untold.push({ plan, record });
     } else {
-      count(outcomes, changed ? "textChanged" : "structureOnly");
+      countDocument(tally, plan.decisionId, changed);
     }
   }
   const texts = await readStoredTextDigests({
     scopedDb: read,
     decisionIds: untold.map(({ plan }) => plan.decisionId),
+    grant,
+    ...(signal === undefined ? {} : { signal }),
   });
   if (texts.isErr()) {
     return Result.err(texts.error);
   }
   for (const { plan, record } of untold) {
+    signal?.throwIfAborted();
     const stored = storedDocumentOf(texts.value, plan.decisionId);
     if (stored.type === "unreadable") {
       count(exceptions, "stored-unreadable");
@@ -214,7 +260,7 @@ const surveyReplaceChunk = async (
     // One text is decoded at a time, bounding memory.
     const changed =
       stored.value !== textDigest(await recordText(members, record));
-    count(outcomes, changed ? "textChanged" : "structureOnly");
+    countDocument(tally, plan.decisionId, changed);
   }
   return Result.ok(undefined);
 };
@@ -226,6 +272,10 @@ const surveyReplaceChunk = async (
  * named twice anywhere in the part refuses it, as one named twice in a chunk
  * does: the load would insert the first and except the second as stored, or
  * replace one decision twice.
+ *
+ * Every chunk's reads are admitted by the shared load governor, as a load's
+ * writes are. After each shard the decisions read so far are logged, so a
+ * survey stopped before its end still tells how fast it read.
  */
 export const surveyBulkLoadPart = async ({
   objects,
@@ -236,6 +286,11 @@ export const surveyBulkLoadPart = async ({
   jurisdiction,
   chunkSize,
   writes,
+  chunks,
+  pause,
+  clock,
+  signal,
+  log,
 }: {
   objects: BulkPartObjects;
   outputPrefix: string;
@@ -250,7 +305,13 @@ export const surveyBulkLoadPart = async ({
   chunkSize: number;
   /** What the surveyed load would do with the part's decisions. */
   writes: CaseLawBulkLoadWrites;
-}): Promise<Result<BulkPartSurvey, BulkLoadRefusedError>> => {
+  chunks: ChunkGovernor;
+  /** Waits out the gap the governor puts after a chunk. */
+  pause: (milliseconds: number) => Promise<void>;
+  clock: () => number;
+  signal: AbortSignal | undefined;
+  log: BulkLoadLog;
+}): Promise<Result<SurveyOutcome, BulkLoadRefusedError>> => {
   if (
     !Number.isSafeInteger(chunkSize) ||
     chunkSize < 1 ||
@@ -265,18 +326,25 @@ export const surveyBulkLoadPart = async ({
     sourceId,
     adapterKey: part.sourceKey,
     jurisdiction,
+    signal,
   };
   let decisions = 0;
   let loadable = 0;
   const insertExceptions = new Map<BulkPrecheckExceptionKind, number>();
-  const replace: ReplaceTally = { outcomes: new Map(), exceptions: new Map() };
+  const replace: ReplaceTally = {
+    outcomes: new Map(),
+    textChangedSample: [],
+    exceptions: new Map(),
+  };
   const quarantined = new Map<string, number>();
   const surveyInsertChunk = async ({
+    grant,
     records,
   }: SurveyedChunk): Promise<Result<void, BulkLoadRefusedError>> => {
     const { read: transact, ...source } = context;
     const checked = await transact(
-      async (tx) => await precheckBulkChunkTx(tx, { ...source, records }),
+      async (tx) =>
+        await precheckBulkChunkTx(tx, { ...source, records, grant }),
     );
     if (checked.isErr()) {
       return Result.err(checked.error);
@@ -288,7 +356,9 @@ export const surveyBulkLoadPart = async ({
     return Result.ok(undefined);
   };
   const seen = new Set<string>();
+  const startedAt = clock();
   for (const shard of part.shards) {
+    signal?.throwIfAborted();
     const loaded = await readAdmittedBulkShard({
       objects,
       outputPrefix,
@@ -316,16 +386,42 @@ export const surveyBulkLoadPart = async ({
       }
       seen.add(record.sourceDocumentId);
     }
-    decisions += records.length;
-    for (const chunk of chunkItems(records, chunkSize)) {
-      const surveyed = { members, records: chunk };
+    let next = 0;
+    while (next < records.length) {
+      const admission = await chunks.admit();
+      if (admission.type === "stopped") {
+        return Result.ok({
+          type: "governor-stopped",
+          verdict: admission.verdict,
+        });
+      }
+      const end = Math.min(
+        records.length,
+        next + Math.min(admission.size, chunkSize),
+      );
+      const surveyed = {
+        grant: admission.grant,
+        members,
+        records: records.slice(next, end),
+      };
+      const readingAt = clock();
       const checked = await (writes === "insert"
         ? surveyInsertChunk(surveyed)
         : surveyReplaceChunk(context, surveyed, replace));
       if (checked.isErr()) {
         return Result.err(checked.error);
       }
+      chunks.surveyed(measuredMs(clock, readingAt));
+      next = end;
+      await pause(admission.sleepMs);
     }
+    decisions += records.length;
+    log("case_law.bulk_load.survey_progress", {
+      shardId: shard.shardId,
+      decisions,
+      partDecisions: part.decisions,
+      elapsedMs: Math.max(0, clock() - startedAt),
+    });
   }
   const surveyedPart = {
     shards: part.shards.length,
@@ -335,26 +431,35 @@ export const surveyBulkLoadPart = async ({
   switch (writes) {
     case "insert":
       return Result.ok({
-        ...surveyedPart,
-        writes,
-        loadable,
-        exceptions: Object.fromEntries(insertExceptions),
+        type: "surveyed",
+        survey: {
+          ...surveyedPart,
+          writes,
+          loadable,
+          exceptions: Object.fromEntries(insertExceptions),
+        },
       });
     case "replace": {
       const counted = (outcome: ReplaceOutcome) =>
         replace.outcomes.get(outcome) ?? 0;
       return Result.ok({
-        ...surveyedPart,
-        writes,
-        textChanged: counted("textChanged"),
-        structureOnly: counted("structureOnly"),
-        parserVersionOnly: counted("parserVersionOnly"),
-        unchanged: counted("unchanged"),
-        held: [...replace.exceptions.values()].reduce(
-          (total, held) => total + held,
-          0,
-        ),
-        exceptions: Object.fromEntries(replace.exceptions),
+        type: "surveyed",
+        survey: {
+          ...surveyedPart,
+          writes,
+          textChanged: counted("textChanged"),
+          textChangedSample: replace.textChangedSample.map(
+            ({ decisionId }) => decisionId,
+          ),
+          structureOnly: counted("structureOnly"),
+          parserVersionOnly: counted("parserVersionOnly"),
+          unchanged: counted("unchanged"),
+          held: [...replace.exceptions.values()].reduce(
+            (total, held) => total + held,
+            0,
+          ),
+          exceptions: Object.fromEntries(replace.exceptions),
+        },
       });
     }
     default:

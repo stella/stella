@@ -1,10 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { libraryWorksOptions } from "@/features/library/library-queries";
+import {
+  LIBRARY_OPENING_WORKS,
+  libraryCountsOptions,
+  libraryWorksOptions,
+} from "@/features/library/library-queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { pageTitle } from "@/lib/page-title";
-import { prefetchRouteQuery } from "@/lib/react-query";
+import {
+  prefetchNonCriticalInfiniteQuery,
+  prefetchRouteQuery,
+} from "@/lib/react-query";
 import { routePresentation } from "@/routes/-route-presentation";
 import { LibraryPage } from "@/routes/knowledge/-member/library.page";
 import { LibraryPending } from "@/routes/knowledge/-member/library.pending";
@@ -27,12 +34,20 @@ export const Route = createFileRoute("/knowledge/library")({
     };
 
     detached(
-      prefetchRouteQuery(
+      prefetchNonCriticalInfiniteQuery(
         context.queryClient,
-        libraryWorksOptions(organizationId),
+        libraryWorksOptions(organizationId, LIBRARY_OPENING_WORKS),
         onPrefetchError,
       ),
       "knowledge-library.prefetch",
+    );
+    detached(
+      prefetchRouteQuery(
+        context.queryClient,
+        libraryCountsOptions(organizationId),
+        onPrefetchError,
+      ),
+      "knowledge-library.prefetch-counts",
     );
   },
   staticData: {

@@ -1,5 +1,5 @@
 import type { ChatSendMode } from "@stll/anonymize-chat";
-import { CHAT_TOOL_SCOPE } from "@stll/api-contract";
+import { CHAT_TOOL_SCOPE, type SkillState } from "@stll/api-contract";
 import type {
   DocxEditSnapshot,
   DocxSuggestionSurface,
@@ -8,12 +8,16 @@ import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
 
 import type { SearchQuery } from "@/components/collection-empty.logic";
-import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+import type {
+  ChatThreadId,
+  ChatThreadRef,
+} from "@/features/chat/chat-thread-ref-types";
 import type { ChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import type {
   ChatEditApplyMode,
   DocxEditRepresentation,
 } from "@/lib/chat-edit-mode";
+import { matchesChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import type { QueryOptionsInput } from "@/lib/react-query";
 
 type SnapshotBlock = DocxEditSnapshot["blocks"][number];
@@ -80,6 +84,8 @@ type ActiveExternalContext = {
 };
 
 type ActiveSkillContext = {
+  /** The copy of the skill the chat runs. */
+  state?: SkillState | undefined;
   /** Absent for a built-in skill, which has no row: `skillName` names it. */
   skillId?: string | undefined;
   skillName: string;
@@ -373,19 +379,21 @@ export const chatKeys = {
     key.workspaceId ?? "global",
     key.threadId,
   ],
+  /** Every cached thread read of one organization (for shared-access refreshes). */
+  threads: (activeOrganizationId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    "thread",
+  ],
   threadPrefix: (activeOrganizationId: string, threadRef: ChatThreadRef) =>
     threadRef.scope === "global"
       ? [
-          ...chatKeys.all,
-          activeOrganizationId,
-          "thread",
+          ...chatKeys.threads(activeOrganizationId),
           threadRef.scope,
           threadRef.threadId,
         ]
       : [
-          ...chatKeys.all,
-          activeOrganizationId,
-          "thread",
+          ...chatKeys.threads(activeOrganizationId),
           threadRef.scope,
           threadRef.workspaceId,
           threadRef.threadId,
@@ -472,5 +480,143 @@ export type ChatThreadOptionsInput = QueryOptionsInput<
   ChatThreadKey,
   ChatThreadOptionsContext
 >;
+
+/**
+ * Narrow a query key to a main `chatKeys.thread(...)` read for the given
+ * organization, excluding sibling keys under `threadPrefix` (recap, rewrite,
+ * suggested prompts, shares, draftMeta).
+ */
+export const parseChatThreadQueryKey = (
+  queryKey: readonly unknown[],
+  activeOrganizationId: string,
+): ChatThreadRef | null => {
+  if (
+    queryKey.at(0) !== "chat" ||
+    queryKey.at(1) !== activeOrganizationId ||
+    queryKey.at(2) !== "thread"
+  ) {
+    return null;
+  }
+  const scope = queryKey.at(3);
+  if (scope === "global") {
+    const threadId = queryKey.at(4);
+    if (
+      queryKey.length === 8 &&
+      typeof threadId === "string" &&
+      typeof queryKey.at(5) === "boolean" &&
+      typeof queryKey.at(6) === "string" &&
+      queryKey.at(7) === CHAT_TRANSPORT_VERSION
+    ) {
+      return { scope: "global", threadId: toChatThreadId(threadId) };
+    }
+    return null;
+  }
+  if (scope === "workspace") {
+    const workspaceId = queryKey.at(4);
+    const threadId = queryKey.at(5);
+    if (
+      queryKey.length === 9 &&
+      typeof workspaceId === "string" &&
+      typeof threadId === "string" &&
+      typeof queryKey.at(6) === "boolean" &&
+      typeof queryKey.at(7) === "string" &&
+      queryKey.at(8) === CHAT_TRANSPORT_VERSION
+    ) {
+      return {
+        scope: "workspace",
+        workspaceId,
+        threadId: toChatThreadId(threadId),
+      };
+    }
+    return null;
+  }
+  return null;
+};
+
+/**
+ * Total classification of every `chatKeys` builder as either org/user-wide
+ * (`"collection"`) or scoped to a single thread (`"thread"`). Adding a new
+ * key to `chatKeys` fails compilation until classified here, and the cache
+ * eviction test verifies every `"thread"` key is matched by
+ * `matchesAnyChatThreadQueryKey`.
+ */
+export const CHAT_KEY_SCOPE = {
+  all: "collection",
+  activeRuns: "collection",
+  fileThread: "collection",
+  templateThread: "collection",
+  decisionThread: "collection",
+  groupedThreadLists: "collection",
+  groupedThreads: "collection",
+  backgroundTaskCounts: "collection",
+  queues: "collection",
+  browserSiteGrants: "collection",
+  browserSiteNotes: "collection",
+  modelOptions: "collection",
+  localRunners: "collection",
+  threads: "collection",
+  threadPrefix: "thread",
+  thread: "thread",
+  draftMeta: "thread",
+  messageRewrite: "thread",
+  shares: "thread",
+  recap: "thread",
+  suggestedPrompts: "thread",
+  threadTitle: "thread",
+  toolGrants: "thread",
+  limitReminder: "thread",
+  localFilesUndo: "thread",
+  backgroundTasks: "thread",
+  queue: "thread",
+  localRunStepOutputs: "thread",
+  localRunStepOutput: "thread",
+  answerSnapshot: "thread",
+  answerHistory: "thread",
+} as const satisfies Record<keyof typeof chatKeys, "collection" | "thread">;
+
+const PER_USER_THREAD_QUERY_SEGMENTS: ReadonlySet<unknown> = new Set([
+  "answer",
+  "background-tasks",
+  "local-files-undo",
+  "local-run-step-output",
+  "queue",
+  "tool-grants",
+]);
+
+/**
+ * Whether a query key is any server-read cache entry for `threadId` in
+ * `activeOrganizationId`, across scopes (`global` / `workspace`) and all
+ * sibling thread queries classified as `"thread"` in `CHAT_KEY_SCOPE`.
+ */
+export const matchesAnyChatThreadQueryKey = (
+  queryKey: readonly unknown[],
+  activeOrganizationId: string,
+  threadId: ChatThreadId,
+): boolean => {
+  if (queryKey.at(0) !== "chat" || queryKey.at(1) !== activeOrganizationId) {
+    return false;
+  }
+  if (queryKey.at(2) === "thread") {
+    const scope = queryKey.at(3);
+    if (scope === "global") {
+      return queryKey.at(4) === threadId;
+    }
+    if (scope === "workspace") {
+      return queryKey.at(5) === threadId;
+    }
+    return false;
+  }
+  if (queryKey.at(2) === "thread-title") {
+    return queryKey.at(4) === threadId;
+  }
+  if (queryKey.at(3) === "limit-reminder") {
+    const target = queryKey.at(4);
+    return typeof target === "string" && matchesChatThreadKey(target, threadId);
+  }
+  return (
+    PER_USER_THREAD_QUERY_SEGMENTS.has(queryKey.at(3)) &&
+    queryKey.at(4) === threadId
+  );
+};
 
 export type { ActiveFileContext };

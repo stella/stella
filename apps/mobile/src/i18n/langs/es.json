@@ -837,6 +837,7 @@
     "warmTitle": "Mantener el micrófono listo"
   },
   "law": {
+    "courtSentencesReadFailed": "No se han podido cargar los sumarios del tribunal",
     "headnote": "Sumario",
     "loadFailed": "No se pudo cargar la jurisprudencia.",
     "newest": "Resoluciones más recientes",
@@ -1196,6 +1197,7 @@
     "dictationEnabled": "Dictado en este dispositivo",
     "dictationEnabledHint": "Muestra el botón del micrófono en el cuadro de mensaje en este dispositivo.",
     "dictationLearnedDelete": "Borrar lo que aprendió stella",
+    "dictationLearnedDeleteMessage": "Se borran todas las correcciones aprendidas de tus cambios, también las que aún se están aprendiendo. Esta acción no se puede deshacer.",
     "dictationLearnedEmpty": "Aún no se ha aprendido ninguna corrección.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Cuando corriges dos veces igual la ortografía de una palabra o un nombre dictados, stella los escribe así en los siguientes dictados. Se sincroniza con tus otros dispositivos; solo tú puedes verlo.",
@@ -1258,7 +1260,6 @@
       "failed": "El inicio de sesión no se completó. Inténtalo de nuevo.",
       "unreachable": "Ningún servidor stella respondió en esta dirección."
     },
-    "headline": "Claridad en cada caso.",
     "options": "Opciones de inicio de sesión",
     "serverDescription": "La aplicación inicia sesión en stella. Indica otro servidor solo si tu organización tiene uno propio.",
     "serverLabel": "Dirección del servidor",
@@ -1388,6 +1389,8 @@
     "changeFailed": "No se pudo cambiar el temporizador. Inténtelo de nuevo.",
     "description": "¿En qué está trabajando?",
     "discard": "Descartar",
+    "discardMessage": "Esto elimina el temporizador y el tiempo registrado sin guardar un registro de tiempo.",
+    "discardTitle": "¿Descartar este temporizador?",
     "emptyDescription": "Inicie un temporizador con + y guárdelo como registro de tiempo al terminar.",
     "emptyTitle": "No hay temporizadores",
     "loadFailed": "No se pudieron cargar sus temporizadores.",

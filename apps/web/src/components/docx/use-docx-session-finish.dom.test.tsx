@@ -1,10 +1,12 @@
 import { createRef, type ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { changedEditor, UNWATCHED } from "./editor-snapshot.test-fixtures";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
 import type { EditSession } from "./use-edit-session";
@@ -74,7 +76,7 @@ const renderDesktopSession = (
         hasSessionChangesRef,
         isCollaborativeEditing: false,
         isUnlocked: true,
-        markDirty: () => {},
+        record: UNWATCHED,
         saveCheckpoint: editSession.saveCheckpoint,
         sessionId: "session-1",
         setAutosaveStatus,
@@ -172,7 +174,6 @@ test.each([
       return allowed;
     });
     const finalize = mock(async () => true);
-    const saveCheckpoint = mock(async () => ({ type: "saved" }) as const);
     const actions = new Map<string, DocxBrowserEditorActions>();
     const hostActionsRef = createRef<DocxBrowserEditorActions>();
     const disconnect = mock(() => {});
@@ -180,7 +181,7 @@ test.each([
       () => {
         const finish = useDocxSessionFinish({
           finishAfterCheckpoints: async (complete) =>
-            await complete(() => saveCheckpoint),
+            await complete(() => panic("A room takes no checkpoint")),
           collaboration: {
             cancelCollaboration: disconnect,
             isCollaborativeEditing: true,
@@ -231,7 +232,6 @@ test.each([
     expect(actions.size).toBe(0);
     expect(publishCollaborationVersion).toHaveBeenCalledTimes(changed ? 1 : 0);
     expect(finalize).not.toHaveBeenCalled();
-    expect(saveCheckpoint).not.toHaveBeenCalled();
   },
 );
 
@@ -257,7 +257,7 @@ test("leaving waits for an autosave still serializing, then checkpoints the late
         return await finalizing.promise;
       },
     },
-    { current: { save, hasPendingChanges: () => true } },
+    { current: changedEditor(save) },
   );
 
   await act(async () => {
@@ -330,7 +330,7 @@ test.each([
           return { type: "saved" };
         },
       },
-      { current: { save, hasPendingChanges: () => true } },
+      { current: changedEditor(save) },
     );
 
     await act(async () => {
@@ -425,7 +425,7 @@ test.each([
         },
         finalize,
       },
-      { current: { save, hasPendingChanges: () => true } },
+      { current: changedEditor(save) },
     );
 
     await act(async () => {
@@ -466,7 +466,7 @@ test("a handoff waiting on an unsuccessful close still saves its checkpoint", as
         return await release.promise;
       },
     },
-    { current: { save, hasPendingChanges: () => true } },
+    { current: changedEditor(save) },
   );
 
   await act(async () => {
@@ -506,12 +506,7 @@ test.each(["offline", "superseded"])(
           return { type: "saved" };
         },
       },
-      {
-        current: {
-          save: async () => snapshots.shift() ?? null,
-          hasPendingChanges: () => true,
-        },
-      },
+      { current: changedEditor(async () => snapshots.shift() ?? null) },
     );
     await act(async () => {
       if (phase === "offline") {

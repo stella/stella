@@ -1,6 +1,10 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { panic } from "better-result";
 
 import { createCoalescedDrain } from "@stll/concurrency/coalesced-drain";
+
+import { loadTypefaces, reportTypeface } from "../shared/typefaces";
+import { desktopTelemetryWindowFromLabel } from "../telemetry/desktop-telemetry";
 
 // Measure natural content, including the reserved title-bar inset. A change in
 // wording or certificate/status details goes through the same fit operation.
@@ -21,7 +25,7 @@ export const fitStaticDialog = (resize) => {
   let frame = null;
   let previous = "";
   let disposed = false;
-  const fit = createCoalescedDrain(async () => {
+  const fitWindow = async () => {
     if (disposed) {
       return;
     }
@@ -45,9 +49,10 @@ export const fitStaticDialog = (resize) => {
     ) {
       limits.maxHeight = bounds.maxHeight;
       limits.maxWidth = bounds.maxWidth;
-      schedule();
+      await fitWindow();
     }
-  });
+  };
+  const fit = createCoalescedDrain(fitWindow);
   const schedule = () => {
     if (disposed) {
       return;
@@ -59,7 +64,19 @@ export const fitStaticDialog = (resize) => {
   };
   const observer = new ResizeObserver(schedule);
   observer.observe(dialog);
-  void document.fonts.ready.then(schedule);
+  void loadTypefaces(dialog.textContent)
+    .catch((/** @type {unknown} */ error) => {
+      reportTypeface(
+        desktopTelemetryWindowFromLabel(getCurrentWindow().label),
+        error,
+      );
+    })
+    // The letters decide the height, so the dialog shows once the window has
+    // the size they need; shown earlier, its answers can be cut off.
+    .then(async () => await fit().completion)
+    .finally(() => {
+      dialog.dataset["fitted"] = "";
+    });
   schedule();
   window.addEventListener(
     "pagehide",

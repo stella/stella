@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
+import { CHAT_ANSWER_AGAIN_ERROR_CODE } from "@stll/api-contract";
+
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
   canForkAssistantMessage,
   canRetryAssistantMessage,
+  canRetryChatRequest,
   isChatTurnGenerating,
 } from "@/components/chat/chat-user-actions";
 import type { UnnamedChatSessionHandler } from "@/components/chat/chat-user-actions";
+import { APIError } from "@/lib/errors/api";
 
 const message = (
   id: string,
@@ -21,6 +25,19 @@ describe("chat user actions", () => {
       : [UnnamedChatSessionHandler] = [];
     expect(unnamed).toEqual([]);
   });
+});
+
+describe("resend after a failed request", () => {
+  test.each(Object.values(CHAT_ANSWER_AGAIN_ERROR_CODE))(
+    "is not offered for a new answer refused with %s",
+    (code) => {
+      expect(
+        canRetryChatRequest(
+          new APIError({ code, message: "Refused", status: 409 }),
+        ),
+      ).toBe(false);
+    },
+  );
 });
 
 describe("assistant message actions", () => {

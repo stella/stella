@@ -197,6 +197,12 @@
       "externalMcpDescription": "لن يُرسَل سوى المعلومات اللازمة لاستدعاء هذه الأداة.",
       "externalMcpQuestion": "هل يمكن أن ترسل stella هذا الطلب إلى {provider}؟",
       "externalMcpToolQuestion": "هل يمكن أن تشغّل stella الأداة «{tool}» في {provider}؟",
+      "memory": {
+        "noMatter": "لن يُحفظ: لا يوجد ملف لهذه الدردشة",
+        "onlyYou": "ملاحظاتي، تراها أنت وحدك",
+        "replaces": "يحل محل",
+        "savedIn": "يُحفظ في"
+      },
       "searchAllPastChatsDescription": "سيشمل البحث أيضًا دردشاتك المتعلقة بملفات قانونية أخرى.",
       "searchAllPastChatsQuestion": "هل تريد البحث في جميع دردشاتك؟",
       "uploadedDocumentPlaceholder": "(مستند مرفوع)"
@@ -212,6 +218,10 @@
       "placeholder": "إجابتك",
       "replyPlaceholder": "اكتب ردك، أو اختر أحد الخيارات أعلاه",
       "rerun": "إعادة التشغيل من هنا",
+      "rerunRefused": "لم تُقبل إجابتك الجديدة. تعرض الدردشة الآن ما هو محفوظ؛ حاول مرة أخرى.",
+      "rerunRefusedHistoryChanged": "تغيّرت الدردشة أثناء إرسال إجابتك الجديدة. تعرض الآن ما هو محفوظ؛ أرسل الإجابة مرة أخرى.",
+      "rerunRefusedTargetMissing": "لم يعد هذا السؤال في الدردشة، لذا لا يمكن الإجابة عنه مرة أخرى.",
+      "rerunRefusedTurnRunning": "تعذّر إرسال إجابتك الجديدة لأن هناك ردًا قيد الإنشاء. حاول مرة أخرى بعد انتهائه.",
       "submit": "إرسال الإجابات",
       "waitsForOthers": "بانتظار إجاباتك الأخرى"
     },
@@ -622,7 +632,7 @@
     },
     "makeSkill": {
       "command": "إنشاء مهارة من هذه المحادثة",
-      "drafted": "مسودة المهارة جاهزة. راجعها ثم فعّلها.",
+      "drafted": "مسودة المهارة جاهزة. راجعها ثم انشرها.",
       "drafting": "جارٍ إعداد مسودة مهارة من هذه المحادثة…",
       "emptyThread": "أرسل رسالة أولاً، ثم يمكن إنشاء مهارة من المحادثة.",
       "failed": "تعذّر إنشاء مهارة من هذه المحادثة",
@@ -1323,6 +1333,10 @@
     "commentFromEarlierRevision": "كُتب على مراجعة أقدم",
     "comments": "التعليقات",
     "commentsEmpty": "حدّد نصًا للتعليق عليه.",
+    "deleteProposal": "حذف المقترح",
+    "deleteProposalConsequence": "تُحذف تعليقاته معه. لا يمكن التراجع عن هذا الإجراء.",
+    "deleteProposalTitle": "حذف هذا المقترح؟",
+    "exitFullScreen": "إنهاء وضع ملء الشاشة",
     "namesFound": "الأسماء التي عُثر عليها: {names}",
     "noNames": "اكتمل التحقق ولم يُعثر على أسماء",
     "noRevisions": "لا توجد مراجعات بعد",

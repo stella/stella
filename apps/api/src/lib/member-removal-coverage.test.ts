@@ -74,6 +74,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "corpus_index_route_proofs.pass_ranges",
   // A route's winning attempt per retried batch: sequence to attempt number.
   "corpus_generation_routes.winners",
+  // The skill's own columns by name: texts, invocation and metadata.
+  "agent_skill_drafts.fields",
   "agent_skills.metadata",
   "anonymization_blacklist_entries.variants",
   "bilingual_translation_rows.warnings",
@@ -182,6 +184,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "entities.recurrence",
   "entities.external_data",
   "entities.metadata",
+  "entity_versions.email_filing_refusal",
   "entity_versions.source",
   "entity_views.layout",
   "eu_completion_approvals.reviewed_counts",
@@ -310,6 +313,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "library_sections.page_provenance",
   "library_source_files.derived_metadata",
   "library_works.authors",
+  "library_works.contributors",
 ] as const;
 
 /** Member references both removal paths keep, and why. */
@@ -445,6 +449,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_matter_links.linked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "agent_skill_draft_files.updated_by":
+    "Attribution of an unpublished change; this column grants no access.",
+  "agent_skill_drafts.text_updated_by":
+    "Attribution of an unpublished change; this column grants no access.",
   "agent_skill_grants.created_by": "Historical attribution for skill access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",
@@ -633,6 +641,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "template_chat_threads.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_fills.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "citation_style_user_choices.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_lookup_format_user_defaults.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",

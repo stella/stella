@@ -10,7 +10,8 @@
  * Reports by default, writing nothing. `--apply` writes. The walk is bounded
  * by `--limit` versions examined and resumable with `--after <id>`, the last
  * id a run printed. Idempotent: a page already up to date plans no change, so
- * a repeated run writes nothing.
+ * a repeated run writes nothing. Both pause while the database-load brake
+ * holds.
  *
  *   # what the backfill would write
  *   bun run src/scripts/backfill-legislation-work-names.ts
@@ -20,9 +21,15 @@
  */
 
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
+import { Temporal } from "@stll/time";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  admitScriptPage,
+  createScriptBackfillHealthReader,
+  createScriptBackfillRuntime,
+} from "@/api/db/backfill-runtime";
 import type { ScopedDb } from "@/api/db/safe-db";
+import { loadGateHealthConfig } from "@/api/env-online-index";
 import { backfillLegislationWorkNamesPage } from "@/api/handlers/legislation/work-name-backfill";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -32,6 +39,7 @@ import {
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
 import { backfillEntrypoints } from "@/api/scripts/backfill-entrypoint";
 import { rejectUnknownFlags } from "@/api/scripts/repair-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 
 /** Versions one transaction examines. */
 const DEFAULT_PAGE_SIZE = 1000;
@@ -58,7 +66,10 @@ const afterFlag = plan.after;
 // A report only reads, so it takes no lane and cannot block a writer.
 const { rootDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({
+      reads: { listedFor: "src/scripts/backfill-legislation-work-names.ts" },
+    });
+using stop = openScriptStop();
 const db: ScopedDb = async (fn) => await rootDb.transaction(fn);
 
 let cursor: SafeId<"legislationDocument"> | null =
@@ -75,12 +86,27 @@ const runtime = apply
       createScriptBackfillRuntime({ ...options, db: rootDb }),
     )
   : null;
+const clock = () => Temporal.Now.instant().epochMilliseconds;
+const config = loadGateHealthConfig();
+const health = createScriptBackfillHealthReader({
+  db: rootDb,
+  tableName: plan.tableName,
+  clock,
+  config,
+});
 
 try {
   const pass = await runBackfillPass({
     step: async () => {
       const remaining = limit - scanned;
       if (runtime === null) {
+        // The runtime admits an apply's pages; a report's are admitted here.
+        const { sleepMs } = await admitScriptPage({
+          health,
+          config,
+          clock,
+          signal: stop.signal,
+        });
         const page = await backfillLegislationWorkNamesPage({
           db,
           after: cursor,
@@ -89,10 +115,11 @@ try {
         });
         return {
           done: page.cursor === null || scanned + page.scanned >= limit,
-          sleepMs: 0,
+          sleepMs,
           value: page,
         };
       }
+      stop.signal.throwIfAborted();
       const result = await runtime.step(
         async ({ tx, size, cursor: persistedCursor }) => {
           const after =
@@ -129,7 +156,7 @@ try {
       insertedRows += page.insertedRows;
       deletedRows += page.deletedRows;
     },
-    sleep: Bun.sleep,
+    sleep: stop.sleep,
   });
   if (pass.isErr()) {
     throw pass.error;

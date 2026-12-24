@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -133,7 +133,7 @@ globalThis.fetch = Object.assign(fakeFetch, {
   preconnect: originalFetch.preconnect,
 });
 
-const { act, cleanup, render, waitFor, fireEvent } =
+const { act, cleanup, render, waitFor, fireEvent, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -148,6 +148,7 @@ const { MEMBER_SESSION } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { letterheadOptions } = await import("@/queries/organization-settings");
+const { stellaToast } = await import("@stll/ui/toast");
 const { TemplateForm } = await import("./template-form");
 const { ClauseDriftPopover } =
   await import("@/routes/knowledge/-components/template-studio-inspector");
@@ -278,6 +279,57 @@ test("saved-template discovery supplies a required clause-only input to the moun
       new Set(discoveries.map((query) => query.queryKey.at(-1))).size,
     ).toBe(2);
     expect(view.queryByRole("textbox", { name: /^Clause party/u })).toBeNull();
+  } finally {
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("a required field that is left empty is marked until it is filled", async () => {
+  const { view, queryClient } = renderFillPage(
+    <TemplateForm
+      conditions={[]}
+      fields={[
+        {
+          path: "party",
+          kind: "string",
+          label: "Party",
+          required: true,
+          count: 1,
+        },
+        {
+          path: "amount",
+          kind: "string",
+          inputType: "number",
+          label: "Amount",
+          required: true,
+          count: 1,
+        },
+        { path: "note", kind: "string", label: "Note", count: 1 },
+      ]}
+      fileName="Restored_Contract.docx"
+      structureErrors={[]}
+      templateId={TEMPLATE_ID}
+      onBack={() => undefined}
+      onDone={() => undefined}
+    />,
+  );
+  const field = (label: string) =>
+    view.getByLabelText(new RegExp(`^${label}`, "u"));
+  const marked = (label: string) =>
+    field(label).getAttribute("aria-invalid") === "true";
+  try {
+    const party = await view.findByRole("textbox", { name: /^Party/u });
+    const names = ["Party", "Amount", "Note"];
+    expect(names.map(marked)).toEqual([false, false, false]);
+    for (const name of names) {
+      fireEvent.blur(field(name));
+    }
+    await waitFor(() => expect(names.map(marked)).toEqual([true, true, false]));
+    fireEvent.change(party, { target: { value: "The tenant" } });
+    await waitFor(() =>
+      expect(names.map(marked)).toEqual([false, true, false]),
+    );
   } finally {
     view.unmount();
     queryClient.clear();
@@ -523,6 +575,94 @@ test("template generation holds the submitted fields through refusal and downloa
     );
     retry.resolve(undefined);
     fillGate = undefined;
+    filledDocument = undefined;
+    submittedFills.length = 0;
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("a template form closes its own validation notice on valid submit without closing another form's notice", async () => {
+  submittedFills.length = 0;
+  using _downloads = observeDownloads();
+  filledDocument = await downloadDocxFixture("Valid party");
+  const addSpy = spyOn(stellaToast, "add");
+  const closeSpy = spyOn(stellaToast, "close");
+  const fieldDef = [
+    {
+      path: "party",
+      kind: "string" as const,
+      label: "Party",
+      required: true,
+      count: 1,
+    },
+  ];
+  const { view, queryClient } = renderFillPage(
+    <div>
+      <section aria-label="Form A">
+        <TemplateForm
+          conditions={[]}
+          fields={fieldDef}
+          fileName="Form_A.docx"
+          structureErrors={[]}
+          templateId={TEMPLATE_ID}
+          onBack={() => undefined}
+          onDone={() => undefined}
+        />
+      </section>
+      <section aria-label="Form B">
+        <TemplateForm
+          conditions={[]}
+          fields={fieldDef}
+          fileName="Form_B.docx"
+          structureErrors={[]}
+          templateId={TEMPLATE_ID}
+          onBack={() => undefined}
+          onDone={() => undefined}
+        />
+      </section>
+    </div>,
+  );
+  try {
+    const sectionA = await view.findByRole("region", { name: "Form A" });
+    const sectionB = await view.findByRole("region", { name: "Form B" });
+    const formA = sectionA.querySelector("form");
+    const formB = sectionB.querySelector("form");
+    if (!formA || !formB) {
+      throw new Error("Expected both template forms to render");
+    }
+
+    // Form A fails validation and opens its validation notice.
+    act(() => {
+      fireEvent.submit(formA);
+    });
+    const addedA = addSpy.mock.calls.find(
+      ([opts]) => opts.title === messages.templates.validationErrors,
+    )?.[0];
+    expect(addedA?.id).toBeDefined();
+    const formAToastId = addedA?.id;
+
+    // Form B submits validly: it closes only its own toast ID, never Form A's.
+    const inputB = within(sectionB).getByRole("textbox", { name: /^Party/u });
+    fireEvent.change(inputB, { target: { value: "Valid party" } });
+    act(() => {
+      fireEvent.submit(formB);
+    });
+    await waitFor(() => expect(submittedFills).toHaveLength(1));
+    expect(closeSpy).toHaveBeenCalled();
+    expect(closeSpy.mock.calls.map(([id]) => id)).not.toContain(formAToastId);
+
+    // Once Form A is filled and submitted, Form A closes its own notice.
+    const inputA = within(sectionA).getByRole("textbox", { name: /^Party/u });
+    fireEvent.change(inputA, { target: { value: "Valid party" } });
+    act(() => {
+      fireEvent.submit(formA);
+    });
+    await waitFor(() => expect(submittedFills).toHaveLength(2));
+    expect(closeSpy.mock.calls.map(([id]) => id)).toContain(formAToastId);
+  } finally {
+    addSpy.mockRestore();
+    closeSpy.mockRestore();
     filledDocument = undefined;
     submittedFills.length = 0;
     view.unmount();

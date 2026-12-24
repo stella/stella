@@ -197,6 +197,12 @@
       "externalMcpDescription": "Só serão enviadas as informações necessárias para esta chamada de ferramenta.",
       "externalMcpQuestion": "A stella pode enviar esta solicitação para {provider}?",
       "externalMcpToolQuestion": "A stella pode executar “{tool}” em {provider}?",
+      "memory": {
+        "noMatter": "Não será salvo: este chat não tem caso",
+        "onlyYou": "Minhas notas, visíveis só para você",
+        "replaces": "Substitui",
+        "savedIn": "Salvo em"
+      },
       "searchAllPastChatsDescription": "A pesquisa também abrange seus chats sobre outros casos.",
       "searchAllPastChatsQuestion": "Pesquisar em todos os seus chats?",
       "uploadedDocumentPlaceholder": "(documento enviado)"
@@ -212,6 +218,10 @@
       "placeholder": "Sua resposta",
       "replyPlaceholder": "Responda ou escolha uma opção acima",
       "rerun": "Reexecutar a partir daqui",
+      "rerunRefused": "Sua nova resposta não foi aceita. O chat agora mostra o que está salvo; tente novamente.",
+      "rerunRefusedHistoryChanged": "O chat mudou enquanto sua nova resposta era enviada. Ele agora mostra o que está salvo; envie a resposta novamente.",
+      "rerunRefusedTargetMissing": "Esta pergunta não está mais no chat, então não pode ser respondida novamente.",
+      "rerunRefusedTurnRunning": "Não é possível enviar sua nova resposta enquanto outra está em andamento. Tente novamente quando ela terminar.",
       "submit": "Enviar respostas",
       "waitsForOthers": "Aguardando suas outras respostas"
     },
@@ -622,7 +632,7 @@
     },
     "makeSkill": {
       "command": "Criar uma habilidade a partir desta conversa",
-      "drafted": "O rascunho da habilidade está pronto. Revise-o e depois ative-o.",
+      "drafted": "O rascunho da habilidade está pronto. Revise-o e depois publique-o.",
       "drafting": "Preparando um rascunho de habilidade a partir desta conversa…",
       "emptyThread": "Envie uma mensagem primeiro; depois será possível criar uma habilidade a partir da conversa.",
       "failed": "Não foi possível criar uma habilidade a partir desta conversa",
@@ -1323,6 +1333,10 @@
     "commentFromEarlierRevision": "Escrito sobre uma revisão anterior",
     "comments": "Comentários",
     "commentsEmpty": "Selecione um trecho para comentá-lo.",
+    "deleteProposal": "Excluir proposta",
+    "deleteProposalConsequence": "Os comentários dela também são excluídos. Esta ação não pode ser desfeita.",
+    "deleteProposalTitle": "Excluir esta proposta?",
+    "exitFullScreen": "Sair da tela cheia",
     "namesFound": "Nomes encontrados: {names}",
     "noNames": "Verificação concluída. Nenhum nome encontrado.",
     "noRevisions": "Ainda não há revisões",

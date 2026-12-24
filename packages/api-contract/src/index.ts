@@ -24,9 +24,13 @@ export type {
 export {
   CHAT_SKILL_CONTEXT_NEED,
   CHAT_SKILL_DOCUMENT,
+  SKILL_DRAFT_CONFLICT_CODE,
   SKILL_DRAFT_NAME_KINDS,
   SKILL_EXPORT_TOO_LARGE_CODE,
   SKILL_FROM_CHAT_REFUSAL_CODE,
+  SKILL_NAME_TAKEN_CODE,
+  SKILL_NOT_PUBLISHED_CODE,
+  SKILL_NOTHING_TO_PUBLISH_CODE,
   SKILL_PACKAGE_FILE_EXTENSIONS,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
@@ -37,12 +41,18 @@ export {
   SKILL_RESOURCE_PATH_PATTERN,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
+  SKILL_STATES,
+  shownSkillCopy,
+  skillFileChangeOf,
 } from "./agent-skills";
 export type {
   ChatSkillContextNeed,
   ChatSkillDocument,
+  SkillDraftFileChange,
   SkillDraftNameKind,
+  SkillEditAccess,
   SkillProposalReviewRefusal,
+  SkillState,
 } from "./agent-skills";
 export {
   AI_ERROR_KINDS,
@@ -407,6 +417,7 @@ export {
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   CLAUSE_DIRECTIVES_INVALID_CODE,
+  CHAT_ANSWER_AGAIN_ERROR_CODE,
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_HISTORY_CHANGED_ERROR_CODE,
   CHAT_INPUT_REFUSAL_CODE,
@@ -435,6 +446,7 @@ export type {
   ApiValidationConstraint,
   ApiValidationErrorValue,
   ApiValidationIssue,
+  ChatAnswerAgainErrorCode,
   ChatMessageEditErrorCode,
   FileSecurityRemediation,
   NormalizedApiError,
@@ -446,6 +458,7 @@ export {
   DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
   DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS,
   DOCUMENT_VERSION_UPLOAD_TRANSPORT,
+  FINALIZE_CLAIM_TIMEOUT_MS,
 } from "./document-version-upload";
 export type {
   DocumentVersionUploadFileMetadata,

@@ -9,6 +9,8 @@ import type { ContactType } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -48,7 +50,7 @@ import { contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -343,6 +345,7 @@ const ChangeClientDialog = ({
         </DialogHeader>
         <DialogPanel>
           <ContactPicker
+            aria-label={t("workspaces.parties.searchContacts")}
             autoFocus
             onCreate={(name, type) => {
               onCreate(name, type);
@@ -503,6 +506,7 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
               </div>
             ) : (
               <ContactPicker
+                aria-label={t("workspaces.parties.searchContacts")}
                 autoFocus
                 onCreate={handleCreateContact}
                 onSelect={(contact) =>
@@ -583,8 +587,8 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
 
   const { contact } = party;
 
-  const handleRemove = () => {
-    removeParty.mutate(
+  const handleRemove = async (): Promise<DestructiveConfirmOutcome> => {
+    await removeParty.mutateAsync(
       {
         workspaceId,
         workspaceContactId: party.id,
@@ -602,11 +606,9 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
             "parties-section.invalidate",
           );
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
+    return "done";
   };
 
   const parsedRole = toPartyRole(party.role);
@@ -629,17 +631,30 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
       <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 text-xs">
         {t(roleKey)}
       </span>
-      <Button
-        aria-label={t("workspaces.parties.removeParty")}
-        className="ms-auto"
-        disabled={removeParty.isPending}
-        disabledReason={t("common.removing")}
-        onClick={handleRemove}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <TrashIcon className="size-3.5" />
-      </Button>
+      <DestructiveConfirm
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("workspaces.parties.removeParty")}
+        description={t("workspaces.parties.removePartyConsequence")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
+        onConfirm={handleRemove}
+        title={t("workspaces.parties.removePartyTitle", {
+          name: contact.displayName,
+        })}
+        trigger={
+          <Button
+            aria-label={t("workspaces.parties.removeParty")}
+            className="ms-auto"
+            disabled={removeParty.isPending}
+            disabledReason={t("common.removing")}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <TrashIcon className="size-3.5" />
+          </Button>
+        }
+      />
     </li>
   );
 };
@@ -805,6 +820,7 @@ const AddPartyDialog = ({
               </div>
             ) : (
               <ContactPicker
+                aria-label={t("workspaces.parties.searchContacts")}
                 autoFocus
                 onSelect={(contact) =>
                   setSelectedContact({
@@ -824,7 +840,7 @@ const AddPartyDialog = ({
               onValueChange={handleRoleChange}
               value={selectedRole}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("common.role")}>
                 <SelectValue>
                   {(current: PartyRole | null) =>
                     current !== null

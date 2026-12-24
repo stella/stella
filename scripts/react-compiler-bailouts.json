@@ -58,12 +58,6 @@
     "memos": 0,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
-  "apps/web/src/components/inspector/chat-tab-panel.tsx::ChatTabPanel": {
-    "memos": 3,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/components/inspector/versions-facet.tsx::VersionsFacet": {
     "memos": 1,
     "reasons": ["Cannot access refs during render"]
@@ -86,6 +80,10 @@
   },
   "apps/web/src/components/search-dialog.tsx::SearchDialog": {
     "memos": 6,
+    "reasons": ["Use of incompatible library"]
+  },
+  "apps/web/src/components/skill-changes/virtual-review-rows.tsx::ReviewRows": {
+    "memos": 0,
     "reasons": ["Use of incompatible library"]
   },
   "apps/web/src/components/templates/template-form.tsx::TemplateForm": {
@@ -123,7 +121,7 @@
     "reasons": ["Support non-trivial for..of inits"]
   },
   "apps/web/src/features/chat/hooks/use-chat-session.ts::useChatSession": {
-    "memos": 64,
+    "memos": 63,
     "reasons": [
       "(BuildHIR::lowerExpression) Handle Import expressions",
       "Cannot access refs during render"
@@ -221,7 +219,7 @@
     "memos": 4,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioPage": {
+  "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioSurface": {
     "memos": 7,
     "reasons": [
       "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"

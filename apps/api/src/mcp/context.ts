@@ -16,6 +16,7 @@ import type { listSkillMetadata } from "@stll/skills";
 
 import { rlsDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import {
   createExplicitSafeDb,
@@ -24,7 +25,11 @@ import {
   createMembershipScopedDb,
   TRANSACTION_DEADLINE,
 } from "@/api/db/scoped";
-import type { RlsDatabase, TransactionDeadline } from "@/api/db/scoped";
+import type {
+  RlsDatabase,
+  SnapshotSafeDb,
+  TransactionDeadline,
+} from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
@@ -113,6 +118,7 @@ import type {
 } from "@/api/lib/chat/browser-site-notes/store";
 import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
+import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { enqueueDocumentReviewRun } from "@/api/lib/document-review/run-queue";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
@@ -164,10 +170,16 @@ import type { withTimeout } from "@/api/lib/with-timeout";
 import type { startWorkflow } from "@/api/lib/workflow-queue";
 import type { materializePlaybookRun } from "@/api/lib/workflow/materialize-playbook-run";
 import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
+import type {
+  AdmitAgentRunCall,
+  AdmittedAgentRunCall,
+} from "@/api/mcp/agent-run-calls";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import type { LoadCapabilityEndpoint } from "@/api/mcp/capability-endpoint-types";
 import type { consumeInvokeCapabilityRateLimit } from "@/api/mcp/capability-rate-limit";
+import { createRunChatScopeReader } from "@/api/mcp/chat-facts";
+import type { McpChatTurn, ReadRunChatScope } from "@/api/mcp/chat-facts";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
@@ -190,14 +202,14 @@ type McpOperationDatabaseScope = {
    * MCP request. Returns false instead of minting scope for an unknown ID.
    */
   pinServerValidatedWorkspaceId: (workspaceId: SafeId<"workspace">) => boolean;
-  safeDb: SafeDb;
+  safeDb: SnapshotSafeDb;
   scopedDb: ScopedDb;
 };
 
-export type McpRequestDataAccess = Pick<
-  McpOperationDatabaseScope,
-  "safeDb" | "scopedDb"
->;
+export type McpRequestDataAccess = {
+  safeDb: SafeDb;
+  scopedDb: ScopedDb;
+};
 
 export type McpRequestContext = {
   /** Same-database corpus authority captured at member admission. */
@@ -389,6 +401,18 @@ export type McpRequestContext = {
   grantedScopes: readonly string[];
   credential?: McpSession["credential"];
   /**
+   * The cloud chat turn a call runs in, set by the chat projection; `null`
+   * where that projection was not given one. Absent on the MCP transport.
+   * Handlers read it through `resolveMcpChatFacts`.
+   */
+  chatTurn?: McpChatTurn | null | undefined;
+  /** Reads the chat of the run an agent-run credential names. */
+  readRunChatScope?: ReadRunChatScope | undefined;
+  /** Whether that run may make a call its member approves (`memberApproval`). */
+  admitRunCall?: AdmitAgentRunCall | undefined;
+  /** The run such a call was admitted for, set for its handler alone. */
+  runCall?: AdmittedAgentRunCall | undefined;
+  /**
    * Registry slugs this org may actually call (credential/deployment available
    * AND enabled for the org). The `lookup_business_registry` list projection narrows its
    * `registry` enum to these and drops the tool when empty, mirroring the
@@ -456,12 +480,13 @@ export type McpRequestResources = McpRequestContext & {
 };
 
 /**
- * Bind a confirmed MCP call to the authenticated user's approval. Transport
- * contexts carry the request needed to rebuild the recorder; chat contexts
- * already receive a recorder whose approval was resolved by the chat gate.
+ * Bind how an MCP call was approved to what it records. Transport contexts
+ * carry the request needed to rebuild the recorder; chat contexts already
+ * receive a recorder whose approval was resolved by the chat gate.
  */
-export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
+const bindMcpAuditApproval = <TContext extends McpRequestContext>(
   context: TContext,
+  approval: NonNullable<AuditExecutionContext["approval"]>,
 ): TContext => {
   if (context.request === undefined) {
     return context;
@@ -477,10 +502,7 @@ export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
     ...(currentExecution?.runId !== undefined
       ? { runId: currentExecution.runId }
       : {}),
-    approval: {
-      status: "approved",
-      userId: context.userId,
-    },
+    approval,
   };
 
   return {
@@ -496,6 +518,33 @@ export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
     }),
   };
 };
+
+/** Bind a confirmed MCP call to the authenticated user's approval. */
+export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
+  context: TContext,
+): TContext =>
+  bindMcpAuditApproval(context, { status: "approved", userId: context.userId });
+
+/**
+ * Let a run's call through: what it records says that the member approved it,
+ * and in which request, or that the run's level asked for no approval.
+ */
+export const bindAdmittedRunCall = <TContext extends McpRequestContext>(
+  context: TContext,
+  runCall: AdmittedAgentRunCall,
+): TContext => ({
+  ...bindMcpAuditApproval(
+    context,
+    runCall.approval.type === "approved"
+      ? {
+          status: "approved",
+          userId: context.userId,
+          requestId: runCall.approval.requestId,
+        }
+      : { status: "not_required", reason: "full_auto" },
+  ),
+  runCall,
+});
 
 type LoadAccessibleMcpWorkspacesOptions = {
   organizationId: SafeId<"organization">;
@@ -851,7 +900,7 @@ export const createMcpOperationDatabases = (
     tokenWorkspaceIds: SafeId<"workspace">[] | undefined;
     userId: SafeId<"user">;
   },
-): McpRequestDataAccess => {
+): Pick<McpOperationDatabaseScope, "safeDb" | "scopedDb"> => {
   if (tokenWorkspaceIds !== undefined) {
     const explicitIdentity = {
       workspaceIds: tokenWorkspaceIds,
@@ -1019,7 +1068,20 @@ export const resolveMcpSessionContext = async (
     featureAccessSnapshot,
     ...credentialPermissionContext(session),
     ...(session.credential?.type === "agent_run"
-      ? { toolConfirmation: TOOL_CONFIRMATION.unavailable }
+      ? {
+          readRunChatScope: createRunChatScopeReader({
+            reader: { organizationId, userId },
+            readOpenRunChatThread: async (options) =>
+              await getDesktopRunnerControl().control.readOpenRunChatThread(
+                options,
+              ),
+            runId: session.credential.runId,
+            safeDb: safeDbFromScoped(bootstrapScopedDb),
+          }),
+          admitRunCall: async (call) =>
+            await getDesktopRunnerControl().control.admitRunCall(call),
+          toolConfirmation: TOOL_CONFIRMATION.unavailable,
+        }
       : {}),
     loadEnabledRegistrySlugs,
     loadWebSearchProvider,

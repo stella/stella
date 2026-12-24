@@ -159,6 +159,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import type { CaseLawScriptReads } from "@/api/lib/case-law/read-brake";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   CORPUS_FAMILIES,
@@ -1514,48 +1515,78 @@ export type WithCorpusDatabase = <T>(
   work: (rootDb: CaseLawRootHandle) => Promise<T>,
 ) => Promise<Result<T, CorpusGenerationLaneBusyError>>;
 
-const withOperatorDatabase: WithCorpusDatabase = async (access, work) => {
-  switch (access) {
-    case "read": {
-      const { rootDb } = await openCaseLawReadOnlySession();
-      return Result.ok(await work(rootDb));
-    }
-    case "write": {
-      // Bounded: the write queues behind a pass already running, outlasting
-      // a scheduled tick, but refuses instead of queueing a flip for hours
-      // behind a long operator pass.
-      const ran = await enterCaseLawMaintenanceLane({
-        mode: "bounded",
-        laneWaitMs: APPLY_LANE_WAIT_MS,
-        workTimeoutMs: APPLY_TIMEOUT_MS,
-        signal: AbortSignal.timeout(APPLY_LANE_WAIT_MS + APPLY_TIMEOUT_MS),
-        statementTimeout: APPLY_QUERY_TIMEOUT_MS,
-        lockTimeout: APPLY_QUERY_TIMEOUT_MS,
-        work: async ({ rootDb }) => await work(rootDb),
-      });
-      if (ran.status === "overran") {
-        // The flip and the retire read a spent lane budget as this error
-        // (`corpusIndexFlipBusyReasonOf`), before or after their transaction.
-        return await Promise.reject(
-          new DOMException(
-            `The case-law maintenance lane's ${String(ran.workTimeoutMs)} ms work budget ran out`,
-            "TimeoutError",
-          ),
-        );
+/** For the commands that can lead back from a flip. */
+const NEVER_HELD = { listedFor: "src/scripts/corpus-generation.ts" } as const;
+
+/**
+ * How each command reads through the read-only door. The three that can lead
+ * back from a flip are never held: that way must stand open while the database
+ * is under load. Seeding and walking dates only write, and a proof has a door
+ * and a load brake of its own, so theirs is never asked.
+ */
+const COMMAND_READS = {
+  status: "interactive",
+  "stale-held": "interactive",
+  "projection-quarantine": "interactive",
+  parity: "paged",
+  register: "interactive",
+  serve: NEVER_HELD,
+  seed: "interactive",
+  "walk-dates": "interactive",
+  prove: "interactive",
+  retire: NEVER_HELD,
+  "wake-deferred": "interactive",
+  "requeue-stalled-cleanup": "interactive",
+  "route-mode": NEVER_HELD,
+} as const satisfies Record<
+  CorpusGenerationCommand["type"],
+  CaseLawScriptReads
+>;
+
+const operatorDatabase =
+  (reads: CaseLawScriptReads): WithCorpusDatabase =>
+  async (access, work) => {
+    switch (access) {
+      case "read": {
+        const { rootDb } = await openCaseLawReadOnlySession({ reads });
+        return Result.ok(await work(rootDb));
       }
-      return ran.status === "busy"
-        ? Result.err(
-            new CorpusGenerationLaneBusyError({
-              message: `Another case-law maintenance pass (${describeMaintenanceLaneHolder(ran.holder)}) held the lane for ${APPLY_LANE_WAIT_MS / 60_000} minutes; retry once it finishes`,
-            }),
-          )
-        : Result.ok(ran.value);
+      case "write": {
+        // Bounded: the write queues behind a pass already running, outlasting
+        // a scheduled tick, but refuses instead of queueing a flip for hours
+        // behind a long operator pass.
+        const ran = await enterCaseLawMaintenanceLane({
+          mode: "bounded",
+          laneWaitMs: APPLY_LANE_WAIT_MS,
+          workTimeoutMs: APPLY_TIMEOUT_MS,
+          signal: AbortSignal.timeout(APPLY_LANE_WAIT_MS + APPLY_TIMEOUT_MS),
+          statementTimeout: APPLY_QUERY_TIMEOUT_MS,
+          lockTimeout: APPLY_QUERY_TIMEOUT_MS,
+          work: async ({ rootDb }) => await work(rootDb),
+        });
+        if (ran.status === "overran") {
+          // The flip and the retire read a spent lane budget as this error
+          // (`corpusIndexFlipBusyReasonOf`), before or after their transaction.
+          return await Promise.reject(
+            new DOMException(
+              `The case-law maintenance lane's ${String(ran.workTimeoutMs)} ms work budget ran out`,
+              "TimeoutError",
+            ),
+          );
+        }
+        return ran.status === "busy"
+          ? Result.err(
+              new CorpusGenerationLaneBusyError({
+                message: `Another case-law maintenance pass (${describeMaintenanceLaneHolder(ran.holder)}) held the lane for ${APPLY_LANE_WAIT_MS / 60_000} minutes; retry once it finishes`,
+              }),
+            )
+          : Result.ok(ran.value);
+      }
+      default:
+        access satisfies never;
+        return panic(`Unhandled database access: ${String(access)}`);
     }
-    default:
-      access satisfies never;
-      return panic(`Unhandled database access: ${String(access)}`);
-  }
-};
+  };
 
 /**
  * Runs a long seeding run on the root handle, holding the case-law
@@ -3914,7 +3945,7 @@ type RunCorpusGenerationOptions = {
 /** Run one command; resolves with the process exit code. */
 export const runCorpusGenerationCommand = async ({
   args,
-  withDatabase = withOperatorDatabase,
+  withDatabase,
   withSeedingDatabase = withSeedingLane,
   seedingBrake = SEEDING_BRAKE,
   withProofDatabase = withProofSession,
@@ -3939,7 +3970,8 @@ export const runCorpusGenerationCommand = async ({
     return 1;
   }
   const context: CommandContext = {
-    withDatabase,
+    withDatabase:
+      withDatabase ?? operatorDatabase(COMMAND_READS[command.value.type]),
     withSeedingDatabase,
     seedingBrake,
     withProofDatabase,

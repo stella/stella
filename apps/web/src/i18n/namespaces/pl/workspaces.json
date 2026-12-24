@@ -3,6 +3,7 @@
     "addressNotConfigured": "Przed utworzeniem adresu skonfiguruj korespondencję przychodzącą.",
     "addressTitle": "Adres e-mail sprawy",
     "assertedOriginal": "Pierwotne nagłówki (według przekazującego)",
+    "attachmentCountMismatch": "Załączniki w oryginalnej wiadomości: {expected, number}. Zapisane tutaj: {linked, number}. Sprawdź oryginalną wiadomość.",
     "authResults": {
       "fail": "Niepowodzenie",
       "pass": "Zaliczono",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Pierwotny podpis zweryfikowany (<identifier>d={domain}</identifier>)",
     "receivedAt": "Odebrano",
     "revokeAddress": "Unieważnij adres",
+    "revokeConsequence": "Wiadomości wysłane na ten adres nie będą już trafiać do sprawy. Tej operacji nie można cofnąć.",
+    "revokeTitle": "Unieważnić adres {address}?",
     "rotateAddress": "Zmień adres",
+    "rotateConsequence": "Sprawa otrzyma nowy adres. Wiadomości wysłane na stary adres nie będą już trafiać do sprawy. Tej operacji nie można cofnąć.",
+    "rotateTitle": "Zmienić adres {address}?",
     "sentAt": "Wysłano",
     "sharedMailboxFiler": "Wspólna skrzynka {address}, zatwierdzona przez {approver}",
     "statedInFile": "Nagłówki (według pliku)",
@@ -142,6 +147,10 @@
     "bcc": "UDW",
     "bodyTitle": "Treść e-maila",
     "cc": "DW",
+    "filingInvalid": "Wiadomość nie została dodana do korespondencji, ponieważ nie można jej odczytać.",
+    "filingLimit": "Wiadomość przekracza limit rozmiaru lub liczby odbiorców dla korespondencji.",
+    "filingNoSender": "Wiadomość nie została dodana do korespondencji, ponieważ nie ma nadawcy.",
+    "filingUnauthorized": "Wiadomość nie została dodana do korespondencji, ponieważ nie udało się potwierdzić uprawnień osoby, która ją przesłała.",
     "from": "Nadawca",
     "hideQuotedHistory": "Ukryj poprzednie wiadomości",
     "hideSignature": "Ukryj podpis",
@@ -1213,6 +1222,8 @@
       "recentClients": "Ostatni klienci",
       "removeClient": "Usuń klienta",
       "removeParty": "Usuń stronę",
+      "removePartyConsequence": "Kontakt pozostanie w Twoich kontaktach.",
+      "removePartyTitle": "Usunąć {name} ze stron sprawy?",
       "searchContacts": "Szukaj kontaktów…"
     },
     "pdf": {
@@ -1336,7 +1347,6 @@
       "placeSignatureFirst": "Najpierw umieść podpis na stronie.",
       "previousPage": "Poprzednia strona",
       "selection": {
-        "explainPassagePrompt": "Wyjaśnij ten fragment {citation}:\n\n„{quote}”",
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"
       },
@@ -1505,6 +1515,7 @@
       "exportDocxPlain": "Eksportuj DOCX (prosta tabela)",
       "exportDocxTemplate": "Eksportuj DOCX z szablonu…",
       "exportFailed": "Eksport nie powiódł się",
+      "exportRowsChanged": "Wiersze zmieniły się podczas eksportu. Odśwież widok i spróbuj ponownie.",
       "exportTable": "Eksportuj tabelę",
       "exportXlsx": "Eksportuj XLSX",
       "filter": "Filtruj",

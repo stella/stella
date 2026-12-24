@@ -66,6 +66,7 @@ type NativeBoundaryOptions = {
   dictation?: DictationOffer;
   /** Whether native code kept the deleted clip for its Undo. */
   deletionUndo?: "available" | "unavailable";
+  welcomeStatus?: ClipboardSnapshot["welcomeStatus"];
 };
 
 const installNativeBoundary = async (
@@ -76,6 +77,7 @@ const installNativeBoundary = async (
     copyLifecycle = "keepVisible",
     dictation = "unavailable",
     deletionUndo = "available",
+    welcomeStatus = SNAPSHOT.welcomeStatus,
   }: NativeBoundaryOptions,
 ) => {
   expect(isClipboardSnapshot(SNAPSHOT)).toBe(true);
@@ -83,7 +85,7 @@ const installNativeBoundary = async (
     windowLabel: "clipboard",
     unhandled: "resolveUndefined",
     arg: {
-      clipboardSnapshot: { ...SNAPSHOT, groups },
+      clipboardSnapshot: { ...SNAPSHOT, groups, welcomeStatus },
       nativeLanguage: language,
       nativeCopyLifecycle: copyLifecycle,
       nativeDictation: dictation,
@@ -969,7 +971,7 @@ for (const {
       await expect(page.locator("[data-clipboard-scope]")).toBeFocused();
       await page.keyboard.press(tabBack);
       await expect(
-        page.getByRole("link", { name: "Stella", exact: true }),
+        page.getByRole("link", { name: "stella", exact: true }),
       ).toBeFocused();
       await page.keyboard.press(groupKey);
       await expect(page.getByRole("searchbox")).toBeFocused();
@@ -1634,18 +1636,17 @@ test("Escape closes a footer overlay whose trigger still holds focus", async ({
     const trigger = triggers.nth(index);
     await trigger.click();
     await expect(popup).toBeVisible();
-    // Popups take focus a beat after they open, so Escape often arrives while
-    // the trigger still holds it. The overlay owns Escape either way. Wait for
-    // the popup to take focus before handing it back, or the late move races
-    // the trigger focus below.
-    await expect
-      .poll(
-        async () =>
-          await popup.evaluate((element) =>
-            element.contains(document.activeElement),
-          ),
-      )
-      .toBe(true);
+    // Escape often arrives while the trigger still holds focus, and the overlay
+    // owns it either way. The menu moves focus once, a frame after it opens;
+    // let that pass, so it cannot take focus back from the trigger.
+    await page.evaluate(
+      async () =>
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve());
+          });
+        }),
+    );
     await trigger.focus();
     await expect(trigger).toBeFocused();
     await expect(popup).toBeVisible();
@@ -2436,4 +2437,25 @@ test("a clip's menu button leaves its first letters free in Arabic", async ({
     return words.left < more.right && words.top < more.bottom;
   });
   expect(covered).toBe(false);
+});
+
+test("opened during setup, the clipboard shows no welcome and closes with one Escape", async ({
+  page,
+}) => {
+  const cards = await openClipboard(page, {
+    language: "en",
+    welcomeStatus: "waitsForSetup",
+  });
+  await expect(cards.first()).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page)).filter(
+        ({ command }) => command === "clipboard_hide",
+      ),
+    )
+    .toHaveLength(1);
 });

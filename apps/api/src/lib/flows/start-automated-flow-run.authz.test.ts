@@ -198,7 +198,10 @@ describe("startAutomatedFlowRun authorization gate", () => {
       },
     });
     try {
-      expect(outcome).toBe("actor_two_factor_setup_required");
+      expect(outcome).toEqual({
+        status: "skipped",
+        reason: "actor_two_factor_setup_required",
+      });
       expect(insertOutcomes.at(-1)).toBe("actor_refused");
       expect(await runsForWorkspace(authorizedWorkspaceId)).toHaveLength(
         before,
@@ -237,7 +240,10 @@ describe("startAutomatedFlowRun authorization gate", () => {
   test("skips the run when the wildcard trigger fires in a matter the author cannot access", async () => {
     const enqueuedBefore = enqueuedSteps.length;
 
-    await startForWorkspace(unauthorizedWorkspaceId);
+    expect(await startForWorkspace(unauthorizedWorkspaceId)).toEqual({
+      status: "skipped",
+      reason: "actor_unauthorized",
+    });
 
     expect(await runsForWorkspace(unauthorizedWorkspaceId)).toHaveLength(0);
     expect(enqueuedSteps).toHaveLength(enqueuedBefore);

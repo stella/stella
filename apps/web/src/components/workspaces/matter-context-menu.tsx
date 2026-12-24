@@ -13,6 +13,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
@@ -45,7 +46,7 @@ import { AddMemberDialog } from "@/components/workspaces/add-member-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { usePinnedStore } from "@/lib/pinned-store";
 import { deleteMatterQueries } from "@/lib/workspaces/delete-matter-queries";
@@ -56,7 +57,10 @@ import {
   useUpdateWorkspace,
 } from "@/lib/workspaces/mutations";
 
-import { matterMenuLifecycle } from "./matter-context-menu.logic";
+import {
+  canOfferAddMatterMember,
+  matterMenuLifecycle,
+} from "./matter-context-menu.logic";
 
 // ── Shared menu items ────────────────────────────────────────
 
@@ -70,9 +74,6 @@ type MatterMenuBaseCallbacks = {
   onDelete: () => void;
   onArchive: () => void;
   isPinned: boolean;
-  // Personal matters are creator-only until promoted; the backend
-  // rejects member adds with 400, so hide the affordance here.
-  isPersonal: boolean;
   canUpdate: boolean;
 };
 
@@ -117,7 +118,7 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
         <PenLineIcon />
         {t("common.rename")}
       </MenuItem>
-      {!props.isPersonal && lifecycle.editing === "editable" && (
+      {canOfferAddMatterMember(props.isArchived, props.canUpdate) && (
         <MenuItem onClick={props.onAddMember}>
           <UserPlusIcon />
           {t("workspaces.members.addMember")}
@@ -247,7 +248,7 @@ export const useMatterActions = (
   const isPinned = usePinnedStore((s) => s.pinnedIds.has(target.id));
   const unarchiveWorkspace = useUnarchiveWorkspace();
   const archiveWorkspace = useArchiveWorkspace();
-  const deleteWorkspace = useDeleteWorkspace();
+  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const canUpdate = usePermissions({ workspace: ["update"] });
 
   const [addMemberOpen, setAddMemberOpen] = useState(false);
@@ -260,9 +261,9 @@ export const useMatterActions = (
     await linkCopy.copy(`${window.location.origin}/workspaces/${target.id}`);
   };
 
-  const handleDelete = async () => {
+  const handleDelete = async (): Promise<DestructiveConfirmOutcome> => {
     if (deleteWorkspace.isPending) {
-      return;
+      return "keep-open";
     }
 
     const toastId = stellaToast.add({
@@ -289,13 +290,10 @@ export const useMatterActions = (
           );
           onDeleted?.();
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToDeleteWorkspace"), {
-            toastId,
-          });
-        },
+        onError: () => stellaToast.close(toastId),
       },
     );
+    return "done";
   };
 
   const handleUnarchive = () => {
@@ -311,7 +309,6 @@ export const useMatterActions = (
 
   const base = {
     canUpdate,
-    isPersonal: !target.client,
     isPinned,
     onAddMember: () => setAddMemberOpen(true),
     onCopyLink: () => {
@@ -352,6 +349,9 @@ export const useMatterActions = (
         confirmLabel={t("common.delete")}
         confirmation={target.name}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.failedToDeleteWorkspace"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteWorkspace.isPending}
         onConfirm={handleDelete}

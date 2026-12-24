@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "A(z) {step} lépés jegyzetének törlése",
       "browserSiteDeleteNotes": "Jegyzetek törlése",
       "browserSiteDeleteNotesFor": "{site} jegyzeteinek törlése",
+      "browserSiteDeleteNotesTitle": "Törli a(z) {site} webhely jegyzeteit?",
+      "browserSiteNoteDelete": "Jegyzet törlése",
+      "browserSiteNoteDeleteTitle": "Törli a(z) {step} lépés jegyzetét?",
       "browserSiteNoteKinds": {
         "fixed": "Javítva",
         "works": "Működik"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "{site} eltávolítása",
       "browserSiteRemoveApproval": "Engedély visszavonása",
       "browserSiteRemoveApprovalAndNotes": "Engedély és jegyzetek eltávolítása",
+      "browserSiteRemoveApprovalAndNotesTitle": "Eltávolítja a(z) {site} webhely engedélyét és jegyzeteit?",
       "browserSitesDescription": "Webhelyek, amelyeken a csevegés böngészője dolgozik. Engedélyezett webhelyen a műveletei kérdés nélkül futnak; a kutatási jegyzetek rögzítik, hogyan működik egy webhely, hogy a csevegésnek ne kelljen minden alkalommal újra megtanulnia.",
       "browserSitesTitle": "Webhelyek",
       "cliDescription": "Telepítse a stella parancssori klienst, és jelentkezzen be, hogy terminálból szkriptelhessen ügyeket, dokumentumokat és sablonokat.",
@@ -635,6 +639,7 @@
       "disconnectSuccess": "A(z) {clientName} leválasztva",
       "integrationsDescription": "Külső szolgáltatások, amelyeket az AI a nevedben használhat, például a dokumentumtárad.",
       "integrationsEmpty": "Add hozzá az első szolgáltatást",
+      "integrationsOverLimit": "Túl sok szolgáltatás van csatlakoztatva. Az AI csak az első {max} eszközeit használja; válasszon le egyet, amelyre nincs szüksége, hogy helyet adjon egy másiknak.",
       "integrationsTitle": "Csatlakoztatott szolgáltatások",
       "mcpAnonymizedLabel": "Anonimizált végpont",
       "mcpAnonymizedShortNote": "Ugyanazok az eszközök, maszkolt személyes adatokkal.",
@@ -861,6 +866,17 @@
         "ledes": "Elektronikus számlázás (LEDES)",
         "title": "AI számlázási vázlatok"
       },
+      "citationStyle": {
+        "description": "A hivatkozások másolásakor használt stílus.",
+        "example": "Példa:",
+        "styles": {
+          "cz": "Cseh stílus (ISO 690)",
+          "eu": "Az uniós intézmények stílusa",
+          "national": "Nemzeti stílus",
+          "oscola": "Brit stílus (OSCOLA)"
+        },
+        "title": "Hivatkozási stílus"
+      },
       "connections": {
         "noneOffered": "A SharePoint és a OneDrive nincs beállítva ehhez a telepítéshez. Kérje meg a telepítés üzemeltetőjét, hogy állítsa be őket."
       },
@@ -1005,6 +1021,9 @@
           "scimDescription": "Az identitásszolgáltató a csoportjai alapján tagokat adhat hozzá és távolíthat el. Ez nem kötelező.",
           "scimGenerateToken": "Token létrehozása",
           "scimRevokeToken": "Visszavonás",
+          "scimRevokeTokenConsequence": "Az identitásszolgáltató többé nem tudja vele szinkronizálni a tagokat. Ez a művelet nem vonható vissza.",
+          "scimRevokeTokenNamed": "Token visszavonása",
+          "scimRevokeTokenTitle": "Visszavonja a(z) {token} SCIM-tokent?",
           "scimSetUp": "SCIM beállítása",
           "scimTitle": "Automatikus tagkezelés (SCIM)",
           "scimTokenCreated": "SCIM-token létrehozva",

@@ -20,13 +20,14 @@ import {
   fixStellaPrepositions,
   hasAsciiEllipsis,
   hasBareUngrammaticalStella,
+  hasCapitalizedStella,
   hasEmDash,
   hasFirstPersonAppVoice,
   hasInflectedStella,
-  hasInvalidCapitalizedStella,
   hasRegisterDrift,
   isBareErrorMessage,
   isSuppressed,
+  lowercaseStella,
 } from "./i18n-lint";
 import type { LintBaseline } from "./i18n-lint";
 
@@ -71,20 +72,24 @@ describe("findPlaceholderMismatch", () => {
 });
 
 describe("stella wordmark casing", () => {
-  test("allows sentence starts but rejects capitalized mid-sentence forms", () => {
-    const midSentence = ["Ask", "Stella to review the document"].join(" ");
-    const declinedMidSentence = ["Nurodykite", "Stellai, ko ieškoti"].join(" ");
-    expect(hasInvalidCapitalizedStella("Stella reviews the document")).toBe(
-      false,
-    );
-    expect(
-      hasInvalidCapitalizedStella("Ready. Stella reviews the document"),
-    ).toBe(false);
-    expect(hasInvalidCapitalizedStella(midSentence)).toBe(true);
-    expect(hasInvalidCapitalizedStella(declinedMidSentence)).toBe(true);
-    expect(hasInvalidCapitalizedStella("stella reviews the document")).toBe(
-      false,
-    );
+  const capital = (rest: string) => ["S", rest].join("tella");
+
+  test.each([
+    [capital(" reviews the document"), "stella reviews the document"],
+    [`Ready. ${capital(" reviews it")}`, "Ready. stella reviews it"],
+    [`Ask ${capital(" to review it")}`, "Ask stella to review it"],
+    [
+      `Nurodykite ${capital("i, ko ieškoti")}`,
+      "Nurodykite stellai, ko ieškoti",
+    ],
+  ])("is lowercase in every position: %s", (value, expected) => {
+    expect(hasCapitalizedStella(value)).toBe(true);
+    expect(lowercaseStella(value)).toBe(expected);
+    expect(hasCapitalizedStella(expected)).toBe(false);
+  });
+
+  test("a placeholder that holds the word keeps its name", () => {
+    expect(hasCapitalizedStella(`{open${capital("")}}`)).toBe(false);
   });
 });
 

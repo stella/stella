@@ -147,8 +147,9 @@
         "@standard-schema/spec"
       ]
     },
-    // WXT discovers the service worker, content script and popup from
-    // src/entrypoints; knip cannot infer that, so they are listed as entries.
+    // scripts/build.ts bundles the service worker, content script, popup, and
+    // offscreen pages from src/entrypoints; knip cannot infer that, so they
+    // are listed as entries.
     "apps/extension": {
       "entry": [
         "src/entrypoints/**/*.ts",
@@ -245,6 +246,12 @@
     "packages/parameter-store": {
       "entry": ["src/read-parameter.ts", "src/**/*.test.ts"]
     },
+    "packages/pdf-engine": {
+      "entry": ["*.test.ts"],
+      // The image fixtures resolve the decoder's sample photos by a computed
+      // name, which the dependency scan cannot follow.
+      "ignoreDependencies": ["@stll/heic-decoder"]
+    },
     "packages/png-encode": {
       "entry": ["src/**/*.test.ts"]
     },
@@ -291,6 +298,9 @@
     // tests count as usage.
     "packages/skills": {
       "entry": ["scripts/*.ts", "src/**/*.test.ts"]
+    },
+    "packages/spreadsheet": {
+      "entry": ["src/**/*.test.ts"]
     },
     "packages/stable-stringify": {
       "entry": ["src/**/*.test.ts"]

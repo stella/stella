@@ -168,6 +168,16 @@ export const brandPersistedSkillBlindTestId = (
   testId: string,
 ): SafeId<"skillBlindTest"> => toSafeId<"skillBlindTest">(testId);
 
+/** A book id read back from a page cursor, checked to be a UUID. */
+export const brandValidatedLibraryWorkCursorId = (
+  workId: string,
+): SafeId<"libraryWork"> => toSafeId<"libraryWork">(workId);
+
+/** An edition id the import matcher read from the edition's own row. */
+export const brandPersistedLibraryEditionId = (
+  editionId: string,
+): SafeId<"libraryEdition"> => toSafeId<"libraryEdition">(editionId);
+
 export const brandPersistedDocumentReviewRunId = (
   runId: string,
 ): SafeId<"documentReviewRun"> => toSafeId<"documentReviewRun">(runId);
@@ -314,6 +324,11 @@ export const brandValidatedCorpusIndexProjectionIntentId = (
 export const brandPersistedContactId = (contactId: string): SafeId<"contact"> =>
   toSafeId<"contact">(contactId);
 
+export const brandPersistedContactExtractionUploadId = (
+  uploadId: string,
+): SafeId<"contactExtractionUpload"> =>
+  toSafeId<"contactExtractionUpload">(uploadId);
+
 export const brandPersistedWorkspaceContactId = (
   workspaceContactId: string,
 ): SafeId<"workspaceContact"> =>
@@ -339,6 +354,10 @@ export const brandValidatedAllowedSenderCursorId = (
 export const brandPersistedAgentSkillId = (
   agentSkillId: string,
 ): SafeId<"agentSkill"> => toSafeId<"agentSkill">(agentSkillId);
+
+export const brandPersistedAgentSkillCommentId = (
+  commentId: string,
+): SafeId<"agentSkillComment"> => toSafeId<"agentSkillComment">(commentId);
 
 export const brandPersistedBillingCodeId = (
   billingCodeId: string,

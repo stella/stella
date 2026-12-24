@@ -368,6 +368,7 @@
     "Schema introspection invariants": [
       ".gitmodules",
       "@stll/api",
+      "apps/web/src/lib/errors/generic-failure-texts.ts",
       "scripts/**",
       ".oxlint-plugins/**",
       "@stll/api-contract",
@@ -954,6 +955,7 @@
       "@stll/chat-limits",
       "@stll/citations",
       "@stll/collab",
+      "@stll/concurrency",
       "@stll/conditions",
       "@stll/country-codes",
       "@stll/decision-reader",

@@ -140,27 +140,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/chat/chat-prompt.ts",
-    "function": "module/buildActiveDecisionSection",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/chat/chat-prompt.ts",
-    "function": "module/buildActiveStatuteSection",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/chat/chat-prompt.ts",
-    "function": "module/loadWorkspacePromptData",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/chat/skill-availability/list.ts",
     "function": "module/createListUnavailableChatSkills",
     "kind": "constant-limit",
@@ -392,20 +371,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/skills/comments/list.ts",
-    "function": "module/listSkillComments/createSafeRootHandler[1]",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/skills/get.ts",
-    "function": "module/getSkill/createSafeRootHandler[1]",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/skills/proposals/list.ts",
     "function": "module/listSkillProposals/createSafeRootHandler[1]",
     "kind": "constant-limit",
@@ -423,27 +388,6 @@
     "file": "apps/api/src/handlers/templates/lookup-formats/list.ts",
     "function": "module/listLookupFormats/createSafeRootHandler[1]",
     "kind": "fixed-page-size",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/time-entries/csv/export.ts",
-    "function": "module/exportCsvHandler",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Use readBounded with LIMITS.exportRowLimit and refuse overflow before constructing the CSV; the matter time-entry cap exceeds this export budget."
-  },
-  {
-    "file": "apps/api/src/handlers/time-entries/ledes/export.ts",
-    "function": "module/exportLedesHandler",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Use readBounded with LIMITS.exportRowLimit and refuse overflow before computing invoice totals and constructing LEDES lines."
-  },
-  {
-    "file": "apps/api/src/handlers/time-entries/pdf/export.ts",
-    "function": "module/exportPdfHandler",
-    "kind": "constant-limit",
     "count": 1,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
@@ -473,13 +417,6 @@
     "function": "module/readViews/createSafeHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/workspaces/correspondence/get.ts",
-    "function": "module/getCorrespondence/createSafeHandler[1]",
-    "kind": "constant-limit",
-    "count": 2,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
@@ -534,13 +471,6 @@
   {
     "file": "apps/api/src/lib/agent-skills/skills.ts",
     "function": "module/listAvailableChatSkillMetadata",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/lib/agent-skills/skills.ts",
-    "function": "module/resolveInstalledActiveSkill",
     "kind": "constant-limit",
     "count": 1,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
@@ -1001,25 +931,11 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/lib/report-export-recovery.ts",
-    "function": "module/recoverStuckReportExports",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/lib/s3.ts",
     "function": "module/fetchObject",
     "kind": "numeric-timeout",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/api/src/lib/scheduler/tasks/chat-turn-reaper.ts",
-    "function": "module/createReapOwnerlessChatTurnsTask",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/desktop-edit-session-expiry.ts",
@@ -1220,13 +1136,6 @@
   {
     "file": "apps/landing/src/components/react/EditorLiveDemo.tsx",
     "function": "module/EditorLiveDemo/load",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/landing/src/lib/animated-gradient.ts",
-    "function": "module/initializeGradient",
     "kind": "total-timeout-body",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."

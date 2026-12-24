@@ -197,6 +197,12 @@
       "externalMcpDescription": "Solo se enviará la información necesaria para esta llamada a la herramienta.",
       "externalMcpQuestion": "¿Puede stella enviar esta solicitud a {provider}?",
       "externalMcpToolQuestion": "¿Puede stella ejecutar «{tool}» en {provider}?",
+      "memory": {
+        "noMatter": "No se guardará: este chat no tiene asunto",
+        "onlyYou": "Mis notas, solo visibles para ti",
+        "replaces": "Sustituye a",
+        "savedIn": "Se guarda en"
+      },
       "searchAllPastChatsDescription": "También se buscará en tus chats sobre otros asuntos.",
       "searchAllPastChatsQuestion": "¿Buscar en todos tus chats?",
       "uploadedDocumentPlaceholder": "(documento subido)"
@@ -212,6 +218,10 @@
       "placeholder": "Su respuesta",
       "replyPlaceholder": "Responda o elija una opción arriba",
       "rerun": "Reejecutar desde aquí",
+      "rerunRefused": "No se aceptó su nueva respuesta. El chat muestra ahora lo que está guardado; inténtelo de nuevo.",
+      "rerunRefusedHistoryChanged": "El chat cambió mientras se enviaba su nueva respuesta. Ahora muestra lo que está guardado; envíe la respuesta de nuevo.",
+      "rerunRefusedTargetMissing": "Esta pregunta ya no está en el chat, así que no se puede volver a responder.",
+      "rerunRefusedTurnRunning": "No se pudo enviar su nueva respuesta porque hay otra en curso. Inténtelo de nuevo cuando termine.",
       "submit": "Enviar respuestas",
       "waitsForOthers": "A la espera de tus otras respuestas"
     },
@@ -622,7 +632,7 @@
     },
     "makeSkill": {
       "command": "Crear una habilidad a partir de esta conversación",
-      "drafted": "El borrador de la habilidad está listo. Revísalo y después actívalo.",
+      "drafted": "El borrador de la habilidad está listo. Revísalo y después publícalo.",
       "drafting": "Preparando un borrador de habilidad a partir de esta conversación…",
       "emptyThread": "Envía un mensaje primero; después podrás crear una habilidad a partir de la conversación.",
       "failed": "No se pudo crear una habilidad a partir de esta conversación",
@@ -1323,6 +1333,10 @@
     "commentFromEarlierRevision": "Escrito sobre una revisión anterior",
     "comments": "Comentarios",
     "commentsEmpty": "Selecciona texto para comentarlo.",
+    "deleteProposal": "Eliminar propuesta",
+    "deleteProposalConsequence": "Sus comentarios se eliminan con ella. Esta acción no se puede deshacer.",
+    "deleteProposalTitle": "¿Eliminar esta propuesta?",
+    "exitFullScreen": "Salir de pantalla completa",
     "namesFound": "Nombres encontrados: {names}",
     "noNames": "Comprobación de nombres completada sin coincidencias",
     "noRevisions": "Aún no hay revisiones",
