@@ -11,6 +11,10 @@ import {
   DECISION_DOCKET_GRAMMARS,
   decisionDocketGrammarForJurisdiction,
 } from "@stll/api-contract/decision-docket-grammar";
+import {
+  czechConstitutionalDesignation,
+  decisionReporterGrammarForJurisdiction,
+} from "@stll/api-contract/decision-reporter-grammar";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import {
   scanRun,
@@ -31,6 +35,7 @@ import {
 import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
 import {
   type ExtractedCitation,
+  hungarianCitationForm,
   locateDecisionCitations,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
@@ -77,6 +82,32 @@ const SELF_IDENTIFYING_DOCKET_JURISDICTIONS: readonly CaseLawJurisdiction[] = [
   "EU",
   "COE",
 ];
+
+/**
+ * Whether `value` is an entry of a collection published in `jurisdiction`.
+ * The collections of a constitutional court are typed as reporters by the
+ * extractor and stand outside the shared reporter grammars.
+ */
+const readsCollectionEntry = (
+  jurisdiction: CaseLawJurisdiction,
+  value: string,
+): boolean => {
+  const canonical =
+    decisionReporterGrammarForJurisdiction(jurisdiction)?.canonicalCitation(
+      value,
+    ) ?? null;
+  if (canonical !== null) {
+    return true;
+  }
+  switch (jurisdiction) {
+    case "CZE":
+      return czechConstitutionalDesignation(value) !== null;
+    case "HUN":
+      return hungarianCitationForm(value)?.type === "published";
+    default:
+      return false;
+  }
+};
 
 type ExtractOptions = {
   text: string;
@@ -129,7 +160,14 @@ const jurisdictionOf = (
     );
     return matches.length === 1 ? (matches[0] ?? null) : null;
   }
-  return null;
+  if (identifierType !== DECISION_IDENTIFIER_TYPES.REPORTER_CITATION) {
+    return null;
+  }
+  // A collection names its country itself, whatever law the matter is under.
+  const publishers = CASE_LAW_JURISDICTIONS.filter((code) =>
+    readsCollectionEntry(code, identifierValue),
+  );
+  return publishers.length === 1 ? (publishers[0] ?? null) : null;
 };
 
 /**
@@ -479,9 +517,29 @@ const provisionsIn = (
 };
 
 // Both scanners operate on UTF-16 positions. Context on either side keeps
-// citations across a boundary intact. Only the window owning the start emits it.
+// citations across a boundary intact.
 const WINDOW_SIZE = 16_384;
 const CONTEXT = 1024;
+
+const WORD_CHARACTER = /[\p{L}\p{M}\p{N}]/u;
+
+/**
+ * The first cut at or after `index` that splits no word and no number. Half a
+ * number reads as another one: `EU:C:2022:9` for `EU:C:2022:97`.
+ */
+const cutBetweenWords = (text: string, index: number): number => {
+  const last = Math.min(text.length, index + MAX_DOCUMENT_CITATION_CHARS);
+  let cut = Math.min(text.length, index);
+  while (
+    cut > 0 &&
+    cut < last &&
+    WORD_CHARACTER.test(text.charAt(cut - 1)) &&
+    WORD_CHARACTER.test(text.charAt(cut))
+  ) {
+    cut += 1;
+  }
+  return cut;
+};
 
 const occurrenceIdentity = (row: DocumentCitationOccurrence): string =>
   row.kind === "decision"
@@ -503,16 +561,16 @@ export const extractDocumentCitations = ({
       (region !== null && jurisdictions.includes(region))
     );
   });
-  const scanLimit = Math.min(text.length, MAX_DOCUMENT_CITATION_SCAN_CHARS);
+  const scanLimit = cutBetweenWords(text, MAX_DOCUMENT_CITATION_SCAN_CHARS);
   let truncated = text.length > MAX_DOCUMENT_CITATION_SCAN_CHARS;
   const usBudget = { limit: US_CITATION_WORK_LIMIT, spent: 0 };
   const emitted = new Set<string>();
   const occurrences: DocumentCitationOccurrence[] = [];
   for (let cursor = 0; cursor < scanLimit; cursor += windowSize) {
-    const from = Math.max(0, cursor - CONTEXT);
+    const from = cutBetweenWords(text, Math.max(0, cursor - CONTEXT));
     const piece = text.slice(
       from,
-      Math.min(scanLimit, cursor + windowSize + CONTEXT),
+      Math.min(scanLimit, cutBetweenWords(text, cursor + windowSize + CONTEXT)),
     );
     const rows = [
       ...decisionsIn(piece, preferred, usBudget),
@@ -523,7 +581,15 @@ export const extractDocumentCitations = ({
     for (const row of rows) {
       const start = from + row.start;
       const end = from + row.end;
-      if (start >= cursor + windowSize) {
+      // A decision is read once, by the window its start lies in: that one
+      // has the text before it, which may name the court. A later window can
+      // read the same reference with less before it and more after it, and so
+      // as another one. Provisions are taken from it too, since the act may be
+      // named only after a list longer than the context.
+      if (
+        start >= cursor + windowSize ||
+        (row.kind === "decision" && start < cursor)
+      ) {
         continue;
       }
       const shifted: DocumentCitationOccurrence = { ...row, start, end };

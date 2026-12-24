@@ -310,6 +310,110 @@ describe("matter document citation occurrences", () => {
     }
   });
 
+  test.each([
+    ["č. 2018/2010 Sb. NSS", "CZE"],
+    ["č. 4/2014 Sb. rozh. obč.", "CZE"],
+    ["N 53/26 SbNU 73", "CZE"],
+    ["3123/2019. (V. 30.) AB határozat", "HUN"],
+  ] as const)(
+    "a collection entry %s belongs to %s under any practice jurisdiction",
+    (entry, jurisdiction) => {
+      for (const jurisdictions of [[], ["CZ"], ["SK"], ["CZ", "HU"]] as const) {
+        const { occurrences } = extractDocumentCitations({
+          text: `Srov. ${entry}, bod 5.`,
+          jurisdictions,
+          citedOn: FIXED_CITED_ON,
+        });
+        expect(occurrences).toMatchObject([
+          {
+            kind: "decision",
+            jurisdiction,
+            identifier: { type: "reporter-citation" },
+          },
+        ]);
+      }
+    },
+  );
+
+  test("the text before a window never reads as a decision of its own", () => {
+    const windowSize = 2048;
+    // The second window starts reading 1024 characters before its own start,
+    // between the two digits of the senate number.
+    const before = `${"a ".repeat(511)} `;
+    const text = `${before}21 Cdo 1234/2020 ${"a ".repeat(2000)}`;
+    expect(before).toHaveLength(windowSize - 1024 - 1);
+    expect(
+      extractDocumentCitations({
+        text,
+        windowSize,
+        citedOn: FIXED_CITED_ON,
+      }).occurrences.map(({ rawText, start }) => ({ rawText, start })),
+    ).toEqual([{ rawText: "21 Cdo 1234/2020", start: before.length }]);
+  });
+
+  test("a docket is one row, and never carries half of its ECLI, wherever a window ends", () => {
+    const windowSize = 2048;
+    const start = windowSize - 8;
+    const docket = "C-156/21";
+    const readings = new Set<string>();
+    for (let gap = 1000; gap <= 1030; gap++) {
+      const text = `${"a ".repeat(start / 2)}${docket},${" ".repeat(gap)}EU:C:2022:97 ${"a ".repeat(2000)}`;
+      const rows = extractDocumentCitations({
+        text,
+        windowSize,
+        citedOn: FIXED_CITED_ON,
+      }).occurrences.filter((row) => row.start === start);
+      expect(rows).toHaveLength(1);
+      const row = rows.at(0);
+      if (row?.kind === "decision") {
+        readings.add(row.identifier.value);
+      }
+    }
+    expect(readings).toEqual(new Set(["EU:C:2022:97", docket]));
+  });
+
+  test("a text longer than the context reads the same in windows of any size", () => {
+    const snippetArb = fc.constantFrom(
+      "§ 1, § 2, § 3 a 5 zákona č. 89/2012 Sb.",
+      "sp. zn. 21 Cdo 1234/2020",
+      "21 Cdo 1234/2020",
+      "See [2024] UKSC 1.",
+      "č. 2018/2010 Sb. NSS",
+      "C-156/21, EU:C:2022:97",
+      "čl. 16 odst. 1 nařízení (EU) 2016/679",
+    );
+    const fillerArb = fc
+      .integer({ min: 1, max: 900 })
+      .map((length) => `${"slovo ".repeat(150).slice(0, length)} `);
+    const read = (text: string, windowSize: number) =>
+      extractDocumentCitations({
+        text,
+        jurisdictions: ["CZ"],
+        citedOn: FIXED_CITED_ON,
+        windowSize,
+      }).occurrences.map((row) => ({
+        start: row.start,
+        rawText: row.rawText,
+        jurisdiction: row.jurisdiction,
+        target: row.kind === "decision" ? row.identifier : row.anchor,
+      }));
+    assertProperty(
+      "document citations beyond the window context read the same in any window",
+      fc.property(
+        fc.array(fc.tuple(fillerArb, snippetArb), {
+          minLength: 4,
+          maxLength: 10,
+        }),
+        fc.integer({ min: 512, max: 2048 }),
+        (parts, windowSize) => {
+          const text = parts.flat().join(" ");
+          expect(read(text, windowSize)).toEqual(read(text, text.length + 1));
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
   test("discovers standalone Austrian dockets such as 1 Ob 12/20a when AUT is configured", () => {
     const text = "Vgl. OGH 1 Ob 12/20a zur Haftung.";
     expect(
