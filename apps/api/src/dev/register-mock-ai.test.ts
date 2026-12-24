@@ -690,7 +690,9 @@ test("the matter fixture asks two distinct questions and then stops", async () =
   const askedAnew = (await run(firstId)).find(
     (chunk) => chunk.type === EventType.TOOL_CALL_START,
   );
-  expect(askedAnew?.toolCallId).not.toBe(secondId);
+  expect(askedAnew?.toolCallId ?? panic("Missing new question")).not.toBe(
+    secondId,
+  );
 });
 
 test("the real SDK stops the cancellation fixture through its adapter signal", async () => {

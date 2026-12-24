@@ -42,6 +42,19 @@ const retryOf = (page: Page, question: string) =>
     .filter({ has: page.getByText(question, { exact: true }) })
     .getByRole("button", { name: "Retry", exact: true });
 
+/** The page shows these messages and no other, in this order. */
+const expectShownTurns = async (
+  page: Page,
+  saved: Awaited<ReturnType<typeof expectSavedTextTurns>>,
+) => {
+  const messages = page.getByRole("log").locator("[data-chat-message-id]");
+  await expect(messages).toHaveCount(saved.length, ready);
+  await expect(messages).toContainText(
+    saved.map(({ text }) => text),
+    ready,
+  );
+};
+
 /** A new chat with these questions answered, one after the other. */
 const converse = async (page: Page, questions: readonly string[]) => {
   await page.goto("/chat", { waitUntil: "commit" });
@@ -182,6 +195,14 @@ test(
         MOCK_CHAT_PROMPT.continuous,
       ];
       const expectShown = async () => {
+        for (const [question, answer] of [
+          [SIDE_QUESTION, latest.side],
+          [LAW_QUESTION, latest.law],
+        ] as const) {
+          await expect(
+            answeredCard(page, question).getByText(answer, { exact: true }),
+          ).toBeVisible(ready);
+        }
         for (const text of [latest.side, latest.law, "Done."]) {
           await expect(transcript.getByText(text, { exact: true })).toHaveCount(
             1,
@@ -256,14 +277,7 @@ test(
 
     const expectShown = async () => {
       await expect(retryOf(page, edited)).toBeVisible(ready);
-      await expect(
-        transcript.getByText(opening, { exact: true }),
-      ).toBeVisible();
-      for (const text of [original, later]) {
-        await expect(transcript.getByText(text, { exact: true })).toHaveCount(
-          0,
-        );
-      }
+      await expectShownTurns(page, after);
     };
     await expectShown();
     await page.reload({ waitUntil: "commit" });
@@ -302,8 +316,10 @@ test(
       page.locator(`[data-chat-message-id="${id}"]`);
     await expect(retryOf(page, latest)).toBeVisible(ready);
     await expect(messageOf(replaced.id)).toHaveCount(0, ready);
+    await expectShownTurns(page, after);
     await page.reload({ waitUntil: "commit" });
     await expect(retryOf(page, latest)).toBeVisible(ready);
+    await expectShownTurns(page, after);
     for (const { id, text } of after) {
       await expect(messageOf(id)).toContainText(text);
     }
