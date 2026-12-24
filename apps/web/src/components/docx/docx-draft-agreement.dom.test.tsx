@@ -1154,7 +1154,7 @@ const REJECTED_WHILE_A_COPY_IS_WRITTEN: Step[] = [
 
 test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every order", async () => {
   await assertProperty(
-    "docx draft: names and bytes of a save agree in every order",
+    "a save names the suggestions in its bytes, and a version accepts the ones in it, in every order",
     fc.asyncProperty(
       fc.array(anyStep, { minLength: 6, maxLength: 24 }),
       runSteps,
