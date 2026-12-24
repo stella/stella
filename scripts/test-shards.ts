@@ -208,6 +208,21 @@ export const assertApiShardExecuted = ({
   }
 };
 
+const TASK_WARNING = /^\S+:test: (::warning title=.+)$/gmu;
+
+/**
+ * The warnings the test tasks printed. Turbo puts the task's name in front of
+ * every line, and GitHub Actions reads a workflow command only at the start of
+ * one, so each is printed again without the name.
+ */
+export const taskWarnings = (output: string): readonly string[] => [
+  ...new Set(
+    [...Bun.stripANSI(output).matchAll(TASK_WARNING)].flatMap(
+      ([, warning]) => warning ?? [],
+    ),
+  ),
+];
+
 if (import.meta.main) {
   const shard = parseShard(process.argv.slice(2));
   const count = Number(
@@ -217,14 +232,18 @@ if (import.meta.main) {
     const plan: { tasks: { taskId: string }[] } = JSON.parse(
       readFileSync(process.argv[4] ?? panic("Missing Turbo plan"), "utf-8"),
     );
+    const output = readFileSync(
+      process.argv[5] ?? panic("Missing test output"),
+      "utf-8",
+    );
+    for (const warning of taskWarnings(output)) {
+      process.stdout.write(`${warning}\n`);
+    }
     assertApiShardExecuted({
       shard,
       count,
       taskIds: plan.tasks.map(({ taskId }) => taskId),
-      output: readFileSync(
-        process.argv[5] ?? panic("Missing test output"),
-        "utf-8",
-      ),
+      output,
     });
   } else {
     process.stdout.write(
