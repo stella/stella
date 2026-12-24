@@ -184,7 +184,7 @@ export const parseChatTransportErrorMessage = (
   }
 };
 
-type ChatAnonPipeline = Pick<
+export type ChatAnonPipeline = Pick<
   Awaited<ReturnType<typeof createNativePipelineFromConfig>>,
   "redactText"
 >;

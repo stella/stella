@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ChatAnonResult } from "@stll/anonymize-chat";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { ClientOperationError } from "@/lib/errors/client";
@@ -9,6 +8,7 @@ import { createAnonymizeChatWorkerClient } from "./anonymize-chat-worker-client.
 import type {
   AnonymizeChatWorkerRequest,
   AnonymizeChatWorkerResponse,
+  AnonymizeChatWorkerResult,
 } from "./anonymize-chat-worker-protocol";
 
 class FakeClock {
@@ -103,9 +103,14 @@ const RESULT = {
   ],
   redactionMap: new Map([["[PERSON_1]", "Jan Novák"]]),
   entityCount: 1,
-} satisfies ChatAnonResult;
+  listed: [],
+} satisfies AnonymizeChatWorkerResult;
 
-const REQUEST = { text: "Jan Novák", workspaceId: "matter-1" } as const;
+const REQUEST = {
+  text: "Jan Novák",
+  workspaceId: "matter-1",
+  listedTerms: [],
+} as const;
 
 const captureRejection = async (promise: Promise<unknown>): Promise<unknown> =>
   await rejectionOf(promise);
