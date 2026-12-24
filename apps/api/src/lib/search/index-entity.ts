@@ -38,7 +38,10 @@ import {
   prepareDocumentCitations,
 } from "@/api/lib/document-citations/project";
 import { CITATION_BATCH_SIZE } from "@/api/lib/document-citations/resolve";
-import { loadCurrentExtractedContentsForSearchIndex } from "@/api/lib/document-content-provenance";
+import {
+  loadCurrentExtractedContentsForSearchIndex,
+  unreadCitationsAssignments,
+} from "@/api/lib/document-content-provenance";
 import { docxReviewMarkupToSearchText } from "@/api/lib/docx-review-markup";
 import { recordText } from "@/api/lib/fields/record-text";
 import { LIMITS } from "@/api/lib/limits";
@@ -456,6 +459,8 @@ const defaultNotifyEntityIndexed = (
   );
 };
 
+const BASIS_SEPARATOR = "|";
+
 /**
  * Everything the stored citations of a text depend on: the extraction that
  * holds the text and the countries whose short forms are read in it.
@@ -467,7 +472,7 @@ const citationsBasis = (
   [
     extractedAtToken,
     ...[...new Set(jurisdictions)].toSorted(compareCodeUnit),
-  ].join("|");
+  ].join(BASIS_SEPARATOR);
 
 const isCitationsOutcomeSettled = (
   outcome: DocumentCitationStatus,
@@ -489,8 +494,11 @@ const isCitationsOutcomeSettled = (
 type CitationPublication =
   /** What is stored was read from this text; it stays. */
   | { type: "keep" }
-  /** The text is published now, its citations by a later repair. */
-  | { type: "due" }
+  /**
+   * The text is published now, its citations by a later repair. An outcome
+   * that was not read from this text does not answer for it meanwhile.
+   */
+  | { type: "due"; replacesOutcomeOf: StoredCitations | null }
   | {
       type: "replace";
       rows: PreparedDocumentCitationRow[];
@@ -526,7 +534,13 @@ const planCitations = async ({
     return { type: "keep" };
   }
   if (lookup === "later") {
-    return { type: "due" };
+    const isOfThisText =
+      doc.storedCitations?.citationsBasis?.split(BASIS_SEPARATOR).at(0) ===
+      extractedAtToken;
+    return {
+      type: "due",
+      replacesOutcomeOf: isOfThisText ? null : doc.storedCitations,
+    };
   }
   const prepared = await Result.tryPromise(
     async () =>
@@ -579,6 +593,44 @@ const clearCitations = (
     DELETE FROM document_citations
     WHERE workspace_id = ${workspaceId} AND entity_id = ${entityId} ${kept}
   `;
+};
+
+/** Stores how the citations stand now, unless that did not change. */
+const citationsOutcomeUpdate = (
+  { workspaceId, entityId, organizationId }: BuiltSearchDocument,
+  citations: CitationPublication,
+): SQL | null => {
+  const extraction = sql`
+    entity_id = ${entityId}
+    AND organization_id = ${organizationId}
+    AND workspace_id = ${workspaceId}
+  `;
+  switch (citations.type) {
+    case "keep":
+      return null;
+    case "due":
+      // A lookup that finished meanwhile stored another basis, and stays.
+      return citations.replacesOutcomeOf === null
+        ? null
+        : sql`
+            UPDATE extracted_content SET ${unreadCitationsAssignments}
+            WHERE ${extraction}
+              AND citations_basis
+                IS NOT DISTINCT FROM ${citations.replacesOutcomeOf.citationsBasis}
+          `;
+    case "replace":
+      return citations.outcome === null
+        ? null
+        : sql`
+            UPDATE extracted_content
+            SET citations_outcome = ${citations.outcome},
+                citations_basis = ${citations.basis}
+            WHERE ${extraction}
+          `;
+    default:
+      citations satisfies never;
+      return panic("Unknown citation publication");
+  }
 };
 
 /**
@@ -762,21 +814,16 @@ export const upsertSearchDocument = async (
     `);
     await tx.execute(clearCitations(doc, citations));
     if (citations.type === "replace") {
-      const { rows, outcome, basis } = citations;
+      const { rows } = citations;
       for (let i = 0; i < rows.length; i += CITATION_BATCH_SIZE) {
         await tx
           .insert(documentCitations)
           .values(rows.slice(i, i + CITATION_BATCH_SIZE));
       }
-      if (outcome !== null) {
-        await tx.execute(sql`
-          UPDATE extracted_content
-          SET citations_outcome = ${outcome}, citations_basis = ${basis}
-          WHERE entity_id = ${doc.entityId}
-            AND organization_id = ${doc.organizationId}
-            AND workspace_id = ${doc.workspaceId}
-        `);
-      }
+    }
+    const outcomeUpdate = citationsOutcomeUpdate(doc, citations);
+    if (outcomeUpdate !== null) {
+      await tx.execute(outcomeUpdate);
     }
     if (left !== "none" && publication.type === "queueing") {
       await publication.queueUnfinished(tx);

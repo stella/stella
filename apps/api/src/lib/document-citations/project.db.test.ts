@@ -13,6 +13,7 @@ import {
   searchDocuments,
   searchProjectionRepairQueue,
 } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -45,6 +46,11 @@ import {
   releaseTestDb,
   type TestDatabase,
 } from "@/api/tests/security/test-utils";
+
+import {
+  backfillDocumentCitations,
+  readWaitingDocuments,
+} from "../../../scripts/backfill-document-citations";
 
 const ids = createTestIds();
 let db: TestDatabase;
@@ -222,11 +228,14 @@ test("a PDF's text names pages only where it separates them", async () => {
     .where(eq(fields.id, ids.fileFieldA1));
   // Pages joined by a blank line, as texts read earlier are: the second
   // mention may stand on any page.
-  await replaceText(`${docket}\n\n${docket}`, next);
+  await replaceText(`${docket}\n\n${docket}`, "2026-03-01T10:00:00.000013Z");
   await index();
   expect((await readMentions()).map(({ page }) => page)).toEqual([null, null]);
 
-  await replaceText(`${docket}${OCR_PAGE_SEPARATOR}${docket}`, first);
+  await replaceText(
+    `${docket}${OCR_PAGE_SEPARATOR}${docket}`,
+    "2026-03-01T10:00:00.000014Z",
+  );
   await index();
   expect((await readMentions()).map(({ page }) => page)).toEqual([1, 2]);
   await db
@@ -339,6 +348,7 @@ const citationWorker = () => {
   return {
     corpus,
     countLookups: () => lookups,
+    indexDirectly: async () => await index(dependencies),
     indexDocument: async (lookup: CitationLookup) =>
       await indexEntityProjection(
         database,
@@ -419,22 +429,67 @@ test("citations are looked up again only when what they were read from changed",
 
 test("a flush publishes the text and leaves the lookup to the job", async () => {
   const { countLookups, drain, flush, indexDocument } = citationWorker();
-  await replaceText("ECLI:EU:C:2022:99", "2026-03-01T10:00:00.000009Z");
+  await replaceText("No reference here", "2026-03-01T10:00:00.000009Z");
+  await indexDocument("now");
+  expect(await readCitationsStatus()).toBe("none_found");
+  expect(countLookups()).toBe(1);
+
+  await replaceText("ECLI:EU:C:2022:99", "2026-03-01T10:00:00.000010Z");
   await indexDocument("later");
   expect(await readText()).toContain("ECLI:EU:C:2022:99");
+  // Not the answer of the text before: this one was not looked at yet.
+  expect(await readCitationsStatus()).toBe("not_indexed");
   expect(await readMentions()).toEqual([]);
   expect(await readQueuedRepairs()).toEqual([{ attempts: 0, isDue: true }]);
 
   expect(await flush()).toEqual({ failed: 0, repaired: 0 });
-  expect(countLookups()).toBe(0);
+  expect(countLookups()).toBe(1);
+  expect(await readCitationsStatus()).toBe("not_indexed");
   expect(await readQueuedRepairs()).toEqual([{ attempts: 0, isDue: true }]);
 
   expect(await drain()).toEqual({ failed: 0, repaired: 1 });
-  expect(countLookups()).toBe(1);
+  expect(countLookups()).toBe(2);
+  expect(await readCitationsStatus()).toBe("indexed");
   expect(await readMentions()).toMatchObject([
     { rawText: "ECLI:EU:C:2022:99" },
   ]);
   expect(await readQueuedRepairs()).toEqual([]);
+});
+
+/** One catch-up run over the stored documents; answers which it took up. */
+const catchUp = async (indexDirectly: () => Promise<unknown>) => {
+  const taken: SafeId<"entity">[] = [];
+  const { unfinished } = await backfillDocumentCitations(["--write"], {
+    read: async (after) => await readWaitingDocuments(db, after),
+    readLoadVerdict: async () => ({ kind: "normal", signals: [] }),
+    refresh: async (entityId) => {
+      taken.push(entityId);
+      if (entityId === ids.entityA1) {
+        await indexDirectly();
+      }
+    },
+  });
+  return { taken, unfinished };
+};
+
+test("the catch-up run finds a published document whose job never ran", async () => {
+  const { indexDirectly, indexDocument } = citationWorker();
+  await replaceText("No reference here", "2026-03-01T10:00:00.000011Z");
+  await indexDocument("now");
+  await replaceText("ECLI:EU:C:2022:100", "2026-03-01T10:00:00.000012Z");
+  await indexDocument("later");
+  await db
+    .delete(searchProjectionRepairQueue)
+    .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
+
+  const { taken, unfinished } = await catchUp(indexDirectly);
+  expect(taken).toContain(ids.entityA1);
+  expect(unfinished).not.toContain(ids.entityA1);
+  expect(await readCitationsStatus()).toBe("indexed");
+  expect(await readMentions()).toMatchObject([
+    { rawText: "ECLI:EU:C:2022:100" },
+  ]);
+  expect((await catchUp(indexDirectly)).taken).not.toContain(ids.entityA1);
 });
 
 test("a process that stops right after publishing leaves the failed lookup queued", async () => {

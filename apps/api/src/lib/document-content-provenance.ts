@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 
 import { legalFileFormat } from "@stll/api-contract/document-format";
@@ -38,6 +38,21 @@ export const CITATION_COLUMNS = {
   decisionId: true,
   legislationDocumentId: true,
 } as const;
+
+/**
+ * What a text answers about its citations until they are looked up. Whoever
+ * stores another text of a document stores this with it.
+ */
+export const UNREAD_CITATIONS = {
+  citationsOutcome: "not_indexed",
+  citationsBasis: null,
+} as const satisfies Partial<typeof extractedContent.$inferInsert>;
+
+/** `UNREAD_CITATIONS` for a statement written in SQL. */
+export const unreadCitationsAssignments = sql`
+  citations_outcome = ${UNREAD_CITATIONS.citationsOutcome},
+  citations_basis = ${UNREAD_CITATIONS.citationsBasis}
+`;
 
 /** Citations are numbered from zero, so this names the first page. */
 export const BEFORE_FIRST_CITATION = -1;
