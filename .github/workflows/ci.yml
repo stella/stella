@@ -3252,8 +3252,8 @@ jobs:
         run: bun --cwd .claude/mcp test
 
       # The agent engine's installed-CLI suites run against the CLIs the
-      # desktop app pins, instead of being skipped. Uncached: the download,
-      # digest check and unpack take about 2 s. No token reaches the step.
+      # desktop app pins, instead of being skipped. Uncached: each run
+      # downloads, checks and unpacks them. No token reaches the step.
       - name: Install pinned harness CLIs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.ci-plan.outputs.package_checks_required == 'true' && matrix.shard == 'rest' && (steps.affected.outputs.flag == '' || contains(needs.ci-plan.outputs.test_scope, '@stll/agent-engine')) }}
         timeout-minutes: 5
