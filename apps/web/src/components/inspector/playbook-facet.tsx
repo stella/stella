@@ -264,7 +264,6 @@ import type {
 import { positionReferencePassages } from "@/lib/knowledge/playbook-types";
 import {
   knowledgeKeys,
-  PLAYBOOK_PICKER_LIMIT,
   playbookDetailOptions,
   playbooksOptions,
 } from "@/lib/knowledge/queries";
@@ -1123,9 +1122,7 @@ const useDocumentPaneRouting = ({
 
 /** The organization's playbooks, as the launcher's picker lists them. */
 const usePlaybookPickerItems = (organizationId: string) => {
-  const dataQuery = useQuery(
-    playbooksOptions(organizationId, PLAYBOOK_PICKER_LIMIT),
-  );
+  const dataQuery = useQuery(playbooksOptions(organizationId));
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "usePlaybookPickerItems:query");
   const data = dataView.type === "items" ? dataView.items : undefined;

@@ -1405,6 +1405,7 @@
       "addRule": "Regola",
       "adoptAsIdeal": "Adotta come formulazione ideale",
       "all": "Tutti i playbook",
+      "allDescription": "Le tue regole per esaminare un contratto. stella verifica un documento in base a queste regole e segnala cosa modificare.",
       "approval": {
         "approve": "Approva",
         "approveFailed": "Approvazione del playbook non riuscita",
@@ -1424,10 +1425,12 @@
         "positionsNeedAttention": "Non salvato: {count, plural, one {# posizione richiede} many {# posizioni richiedono} other {# posizioni richiedono}} attenzione"
       },
       "buildWithAi": {
-        "description": "Rispondi ad alcune domande in una chat e il playbook viene salvato man mano.",
-        "title": "Crea con l’AI"
+        "description": "Spiega che cosa accetti sempre e che cosa non firmi mai: stella scrive le regole man mano.",
+        "title": "Scrivi il tuo in una chat"
       },
       "check": "Usa una regola esatta anziché l’AI",
+      "checkContract": "Verifica un contratto",
+      "checkFirstWords": "Verifica il contratto allegato in base al playbook «{name}».",
       "checkHint": "Per condizioni misurabili, ad esempio un termine di pagamento ≤ 30 giorni.",
       "checkKind": {
         "constraint": "Verifica la risposta rispetto a una condizione",
@@ -1485,7 +1488,6 @@
       "gradedNeedsContent": "Aggiungi almeno una regola, una voce di ripiego o una formulazione ideale.",
       "guidanceLabel": "Aggiungi istruzioni di revisione",
       "guidancePlaceholder": "Aggiungi un’eccezione o un’istruzione non coperta dalle regole sopra.",
-      "homeDescription": "Definisci una volta i tuoi standard di revisione, poi applicali in modo coerente a ogni documento.",
       "idealFromClause": "Dalla libreria di clausole",
       "idealInline": "Testo in linea",
       "idealInlinePlaceholder": "Incolla la formulazione ideale…",
@@ -1522,7 +1524,8 @@
       "positionRemoved": "Posizione rimossa",
       "positions": "Posizioni",
       "recent": "Usati di recente",
-      "recommended": "Modelli di partenza consigliati",
+      "recommended": "Parti da un playbook già pronto",
+      "recommendedDescription": "Diventa tuo e puoi modificare ogni regola.",
       "redLinePlaceholder": "Formulazione mai accettabile",
       "referenceStandard": "Dal riferimento",
       "removeCheck": "Rimuovi controllo",
@@ -1568,9 +1571,9 @@
       "starters": {
         "addedToast": "Playbook aggiunto",
         "browseButton": "Sfoglia i playbook di partenza",
+        "checksCount": "{count, plural, one {Verifica # punto} many {Verifica # punti} other {Verifica # punti}}",
         "positionCount": "{count, plural, one {# posizione} many {# posizioni} other {# posizioni}}",
-        "title": "Playbook di partenza",
-        "useStarter": "Usa questo modello di partenza"
+        "title": "Playbook di partenza"
       },
       "switchToAuto": "Genera domanda e formato automaticamente",
       "switchToManual": "Personalizza domanda e formato della risposta",
@@ -1978,6 +1981,7 @@
     "leadingDecision": "Decisione di riferimento",
     "leadingDecisionsExplanation": "La prima menzione in ciascuna decisione, ordinata per autorevolezza della citazione: citazioni ricevute ponderate, corrette in base al grado dell’autorità giudiziaria, alla polarità della citazione e all’anzianità.",
     "noVersionInForce": "Alla data selezionata non era in vigore alcuna versione di questo atto.",
+    "endNotStated": "data di fine non indicata",
     "openEnded": "oggi",
     "outline": "Indice",
     "outlineJumpLabel": "Vai a una disposizione",

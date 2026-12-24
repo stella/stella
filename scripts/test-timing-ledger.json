@@ -3310,11 +3310,6 @@
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },
   {
-    "id": "no-unreasoned-timeout::scripts/precommit-lint.test.ts::<module>::test timeout",
-    "count": 1,
-    "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
-  },
-  {
     "id": "no-unreasoned-timeout::scripts/ratchet-derived-totals.test.ts::<module>::test timeout",
     "count": 23,
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."

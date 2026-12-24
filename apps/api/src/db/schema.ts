@@ -44,6 +44,7 @@ export * from "./schema/chat-subagent-runs";
 export * from "./schema/docx-suggestions";
 export * from "./schema/extraction-runs";
 export * from "./schema/file-comparisons";
+export * from "./schema/document-citations";
 export * from "./schema/document-naming";
 export * from "./schema/document-processing";
 export * from "./schema/bilingual";

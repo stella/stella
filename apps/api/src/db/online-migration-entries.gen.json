@@ -295,6 +295,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-legislation-window-missing-end-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legislation-wording-publication-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3355,6 +3360,11 @@
   {
     "id": "repairs-legislation-matter-link-constraint-validations",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-legislation-window-missing-end-constraint-validation",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

@@ -643,6 +643,19 @@
         "file": "File address",
         "page": "Downloaded from"
       },
+      "citations": {
+        "failed": "Some citations could not be checked right now.",
+        "itemStates": {
+          "ambiguous": "Unclear which law",
+          "notChecked": "Not checked yet",
+          "unresolved": "Not found in library"
+        },
+        "loadMoreFailed": "Could not load more citations.",
+        "loadingMore": "Loading more citations…",
+        "maximumReached": "This list may be incomplete: the document has more text or citations than stella can check.",
+        "noneFound": "No legal citations found in this document.",
+        "notIndexed": "Citations have not been checked for this document yet."
+      },
       "documentProperties": {
         "empty": "This file records no properties of its own",
         "heading": "File properties",

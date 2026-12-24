@@ -643,6 +643,19 @@
         "file": "Fájl címe",
         "page": "Letöltés helye"
       },
+      "citations": {
+        "failed": "Néhány hivatkozást most nem sikerült ellenőrizni.",
+        "itemStates": {
+          "ambiguous": "Nem egyértelmű jogszabály",
+          "notChecked": "Nincs ellenőrizve",
+          "unresolved": "Nem található a könyvtárban"
+        },
+        "loadMoreFailed": "Nem sikerült további hivatkozásokat betölteni.",
+        "loadingMore": "További hivatkozások betöltése…",
+        "maximumReached": "Ez a lista hiányos lehet: a dokumentum több szöveget vagy hivatkozást tartalmaz, mint amennyit a stella ellenőrizni tud.",
+        "noneFound": "Nem találhatók jogi hivatkozások ebben a dokumentumban.",
+        "notIndexed": "Ennek a dokumentumnak a hivatkozásait még nem ellenőriztük."
+      },
       "documentProperties": {
         "empty": "Ez a fájl nem tartalmaz saját tulajdonságokat",
         "heading": "Fájl tulajdonságai",

@@ -264,6 +264,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/entities/:workspaceId/desktop-edit-handoffs/:handoffId/status":
     "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId": "crud",
+  "GET /v1/entities/:workspaceId/entity/:entityId/citations": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/annotations":
     "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/file": "crud",

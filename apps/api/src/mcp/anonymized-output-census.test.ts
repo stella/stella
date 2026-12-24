@@ -191,6 +191,7 @@ const HARMLESS: Readonly<
       "<type=money>.currency",
     ]),
     [OPAQUE]: inEveryCell([".id", ".sha256Hex", ".pdfFileId"]),
+    [PUBLIC_LAW]: ["citations[].eli", "citations[].readerPath"],
     [FIXED_SENTENCE]: [
       "contentState.remediation.instruction",
       "contentState.reason",

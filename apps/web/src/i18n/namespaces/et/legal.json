@@ -1405,6 +1405,7 @@
       "addRule": "Reegel",
       "adoptAsIdeal": "Võta ideaalse sõnastusena kasutusele",
       "all": "Kõik playbookid",
+      "allDescription": "Teie enda reeglid lepingute läbivaatamiseks. stella kontrollib dokumenti nende järgi ja märgib ära, mida muuta.",
       "approval": {
         "approve": "Kiida heaks",
         "approveFailed": "Playbooki heakskiitmine nurjus",
@@ -1424,10 +1425,12 @@
         "positionsNeedAttention": "Salvestamata: {count, plural, one {# seisukoht vajab} other {# seisukohta vajavad}} tähelepanu"
       },
       "buildWithAi": {
-        "description": "Vasta vestluses mõnele küsimusele ja playbook salvestatakse jooksvalt.",
-        "title": "Loo AI-ga"
+        "description": "Öelge, millega olete alati nõus ja millele te kunagi alla ei kirjuta; stella paneb reeglid vestluse käigus kirja.",
+        "title": "Koosta oma playbook vestluses"
       },
       "check": "Kasuta tehisintellekti asemel täpset reeglit",
+      "checkContract": "Kontrolli lepingut",
+      "checkFirstWords": "Kontrolli manustatud lepingut playbooki „{name}“ järgi.",
       "checkHint": "Mõõdetavate tingimuste jaoks, näiteks: maksetähtaeg ≤ 30 päeva.",
       "checkKind": {
         "constraint": "Kontrolli vastust tingimuse järgi",
@@ -1485,7 +1488,6 @@
       "gradedNeedsContent": "Lisage vähemalt üks reegel, alternatiivne kirje või ideaalne sõnastus.",
       "guidanceLabel": "Lisa läbivaatamise juhised",
       "guidancePlaceholder": "Lisa erand või juhis, mida ülaltoodud reeglid ei kata.",
-      "homeDescription": "Määrake ülevaatusstandardid üks kord ja rakendage neid järjepidevalt igale dokumendile.",
       "idealFromClause": "Klauslite teegist",
       "idealInline": "Sisestatud tekst",
       "idealInlinePlaceholder": "Kleepige ideaalne sõnastus…",
@@ -1522,7 +1524,8 @@
       "positionRemoved": "Seisukoht eemaldatud",
       "positions": "Seisukohad",
       "recent": "Hiljuti kasutatud",
-      "recommended": "Soovitatud lähtekohad",
+      "recommended": "Alustage valmis playbookist",
+      "recommendedDescription": "See saab teie omaks ja võite muuta kõiki reegleid.",
       "redLinePlaceholder": "Sõnastus, mis pole kunagi vastuvõetav",
       "referenceStandard": "Võrdlusdokumendist",
       "removeCheck": "Eemalda kontroll",
@@ -1568,9 +1571,9 @@
       "starters": {
         "addedToast": "Playbook lisatud",
         "browseButton": "Sirvi valmis playbooke",
+        "checksCount": "{count, plural, one {Kontrollib # punkti} other {Kontrollib # punkti}}",
         "positionCount": "{count, plural, one {# positsioon} other {# positsiooni}}",
-        "title": "Valmis playbookid",
-        "useStarter": "Kasuta seda lähtekohta"
+        "title": "Valmis playbookid"
       },
       "switchToAuto": "Loo küsimus ja vorming automaatselt",
       "switchToManual": "Kohanda küsimust ja vastuse vormingut",
@@ -1978,6 +1981,7 @@
     "leadingDecision": "Juhtiv lahend",
     "leadingDecisionsExplanation": "Iga lahendi esimene viide, järjestatud viite kaalukuse järgi: kaalutud saabuvad viited, arvestades kohtu taset, viite polaarsust ja vanust.",
     "noVersionInForce": "Valitud kuupäeval ei kehtinud ükski selle õigusakti redaktsioon.",
+    "endNotStated": "lõppkuupäev märkimata",
     "openEnded": "praeguseni",
     "outline": "Sisukord",
     "outlineJumpLabel": "Liigu sättele",

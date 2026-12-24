@@ -57,6 +57,7 @@ export { default as constraints_invoice_credited_line_constraints } from "./onli
 export { default as constraints_invoice_language_constraints } from "./online-migration-entries/constraints-invoice-language-constraints";
 export { default as constraints_legislation_binding_status_constraints } from "./online-migration-entries/constraints-legislation-binding-status-constraints";
 export { default as constraints_legislation_matter_link_constraints } from "./online-migration-entries/constraints-legislation-matter-link-constraints";
+export { default as constraints_legislation_window_missing_end_constraints } from "./online-migration-entries/constraints-legislation-window-missing-end-constraints";
 export { default as constraints_legislation_wording_publication_constraints } from "./online-migration-entries/constraints-legislation-wording-publication-constraints";
 export { default as constraints_library_last_editor_constraints } from "./online-migration-entries/constraints-library-last-editor-constraints";
 export { default as constraints_library_shared_act_names_constraints } from "./online-migration-entries/constraints-library-shared-act-names-constraints";
@@ -344,6 +345,7 @@ export { default as repairs_legal_graph_edge_backfill } from "./online-migration
 export { default as repairs_legal_list_source_decision_backfill } from "./online-migration-entries/repairs-legal-list-source-decision-backfill";
 export { default as repairs_legislation_binding_status_constraint_validation } from "./online-migration-entries/repairs-legislation-binding-status-constraint-validation";
 export { default as repairs_legislation_matter_link_constraint_validations } from "./online-migration-entries/repairs-legislation-matter-link-constraint-validations";
+export { default as repairs_legislation_window_missing_end_constraint_validation } from "./online-migration-entries/repairs-legislation-window-missing-end-constraint-validation";
 export { default as repairs_legislation_wording_publication_constraint_validation } from "./online-migration-entries/repairs-legislation-wording-publication-constraint-validation";
 export { default as repairs_library_last_editor_backfills } from "./online-migration-entries/repairs-library-last-editor-backfills";
 export { default as repairs_library_last_editor_constraint_validations } from "./online-migration-entries/repairs-library-last-editor-constraint-validations";

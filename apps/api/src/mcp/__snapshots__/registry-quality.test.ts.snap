@@ -3119,7 +3119,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -3157,6 +3157,12 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "minLength": 1,
           "maxLength": 512,
           "description": "Cursor from a previous call for the next page of version history"
+        },
+        "citations_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Cursor from a previous call for the next page of legal citations"
         }
       }
     }
@@ -9004,15 +9010,15 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "4ef06989f3ad72ad",
   "read_content_across_matters": "48abc135201469e1",
-  "read_document": "5ec30d35cd4197bf",
+  "read_document": "ccda871104330dfa",
   "read_document_review": "4ee39608990ff837",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
   "read_library_section": "af9b18a1813b7132",
-  "read_provision_history": "6537c2a2447275f6",
+  "read_provision_history": "74c3677881f8ad4d",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "6aa85ccd4489f8b3",
-  "read_statute_provisions": "ee65e7dafea79d90",
+  "read_statute": "059381db4424af23",
+  "read_statute_provisions": "4004a8181df1a47f",
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
@@ -12168,7 +12174,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -12206,6 +12212,12 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "minLength": 1,
           "maxLength": 512,
           "description": "Cursor from a previous call for the next page of version history"
+        },
+        "citations_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Cursor from a previous call for the next page of legal citations"
         }
       }
     }
@@ -17561,13 +17573,13 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "4ef06989f3ad72ad",
   "read_content_across_matters": "48abc135201469e1",
-  "read_document": "5ec30d35cd4197bf",
+  "read_document": "ccda871104330dfa",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "6537c2a2447275f6",
+  "read_provision_history": "74c3677881f8ad4d",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "6aa85ccd4489f8b3",
-  "read_statute_provisions": "ee65e7dafea79d90",
+  "read_statute": "059381db4424af23",
+  "read_statute_provisions": "4004a8181df1a47f",
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
@@ -17710,7 +17722,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -17748,6 +17760,12 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
           "minLength": 1,
           "maxLength": 512,
           "description": "Cursor from a previous call for the next page of version history"
+        },
+        "citations_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Cursor from a previous call for the next page of legal citations"
         }
       }
     }
@@ -18837,7 +18855,7 @@ exports[`MCP registry quality (documents surface) output schema digest snapshot 
   "open_file_comparison": "c409fc9f2fda9718",
   "prepare_file_comparison": "58e2d7f73b7bd38e",
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
-  "read_document": "5ec30d35cd4197bf",
+  "read_document": "ccda871104330dfa",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "save_document": "88d484032e0d99be",
   "set_field_value": "154646e7c6e49d34",
@@ -20686,7 +20704,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -20724,6 +20742,12 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "minLength": 1,
           "maxLength": 512,
           "description": "Cursor from a previous call for the next page of version history"
+        },
+        "citations_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Cursor from a previous call for the next page of legal citations"
         }
       }
     }
@@ -21630,12 +21654,12 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "4ef06989f3ad72ad",
   "read_content_across_matters": "48abc135201469e1",
-  "read_document": "5ec30d35cd4197bf",
+  "read_document": "ccda871104330dfa",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "6537c2a2447275f6",
+  "read_provision_history": "74c3677881f8ad4d",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "6aa85ccd4489f8b3",
-  "read_statute_provisions": "ee65e7dafea79d90",
+  "read_statute": "059381db4424af23",
+  "read_statute_provisions": "4004a8181df1a47f",
   "resolve_case_law_decision": "08d1c65c6ca943eb",
   "resolve_law_citation": "08d1c65c6ca943eb",
   "resolve_rate": "abbcf8f41f0fcd97",
@@ -23162,9 +23186,9 @@ exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = 
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "6537c2a2447275f6",
-  "read_statute": "6aa85ccd4489f8b3",
-  "read_statute_provisions": "ee65e7dafea79d90",
+  "read_provision_history": "74c3677881f8ad4d",
+  "read_statute": "059381db4424af23",
+  "read_statute_provisions": "4004a8181df1a47f",
   "resolve_case_law_decision": "08d1c65c6ca943eb",
   "resolve_law_citation": "08d1c65c6ca943eb",
   "search": "c659f1338112ba76",

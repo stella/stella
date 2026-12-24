@@ -5,6 +5,7 @@ import updateDocumentAnnotation from "@/api/handlers/entities/annotations/update
 import createBilingualEntity from "@/api/handlers/entities/bilingual/create";
 import createBlankDocument from "@/api/handlers/entities/blank-document/create";
 import checkpointFolioCollabRoom from "@/api/handlers/entities/checkpoint-folio-collab-room";
+import listEntityCitations from "@/api/handlers/entities/citations/list";
 import clipEndpoint from "@/api/handlers/entities/clip";
 import copyToWorkspace from "@/api/handlers/entities/copy";
 import createEntities from "@/api/handlers/entities/create";
@@ -127,6 +128,7 @@ const entities = routes({
   },
   "/entity/:entityId/recovery-drafts": { GET: listDrafts },
   "/entity/:entityId/recovery-drafts/:sessionId": { GET: downloadDraft },
+  "/entity/:entityId/citations": { GET: listEntityCitations },
   "/entity/:entityId/versions": { GET: readVersions },
   "/entity/:entityId/similar": { GET: readSimilarDocuments },
   "/entity/:entityId/versions/:versionId": {
