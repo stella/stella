@@ -2,7 +2,7 @@
  * Which act a bare provision reference in a commentary is linked to, over
  * generated sentences. The acts and subjects are invented.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -1231,4 +1231,313 @@ describe("a name an older act bore before the book's", () => {
       ),
     );
   });
+});
+
+/** What each name is linked to in a book on another act. */
+const NAMES_OF_ONE_ACT = [
+  { name: "o. s. ř.", eli: "eli/cz/sb/1963/99", term: "§" },
+  { name: "o.s.ř.", eli: "eli/cz/sb/1963/99", term: "§" },
+  { name: "OSŘ", eli: "eli/cz/sb/1963/99", term: "§" },
+  { name: "obch. zák.", eli: "eli/cz/sb/1991/513", term: "§" },
+  { name: "ObchZ", eli: "eli/cz/sb/1991/513", term: "§" },
+  { name: "z.ř.s.", eli: "eli/cz/sb/2013/292", term: "§" },
+  { name: "s. ř. s.", eli: "eli/cz/sb/2002/150", term: "§" },
+  { name: "NOZ", eli: "eli/cz/sb/2012/89", term: "§" },
+  { name: "ZOK", eli: "eli/cz/sb/2012/90", term: "§" },
+  { name: "tr. zákoníku", eli: "eli/cz/sb/2009/40", term: "§" },
+  { name: "InsZ", eli: "eli/cz/sb/2006/182", term: "§" },
+  { name: "KatZ", eli: "eli/cz/sb/2013/256", term: "§" },
+  { name: "LZPS", eli: "eli/cz/sb/1993/2", term: "čl." },
+  {
+    name: "Listiny základních práv a svobod",
+    eli: "eli/cz/sb/1993/2",
+    term: "čl.",
+  },
+  { name: "Ústavy ČR", eli: "eli/cz/sb/1993/1", term: "čl." },
+] as const;
+
+const LABOUR_CODE = { eli: "eli/cz/sb/2006/262", jurisdiction: "CZE" };
+
+describe("a name one act bears in a book on another", () => {
+  const targetOf = async (text: string) =>
+    (
+      (await extract({ locale: LABOUR_CODE, text })).find(({ rawText }) =>
+        /^(?:§|čl\.) 12/u.test(rawText),
+      ) ?? panic("The provision is cited")
+    ).targetEli;
+
+  for (const { name, eli, term } of NAMES_OF_ONE_ACT) {
+    test(`${term} 12 ${name} is linked to its act`, async () => {
+      expect(
+        await extract({
+          locale: LABOUR_CODE,
+          text: `Podle ${term} 12 ${name} platí, že mlha stoupá.`,
+        }),
+      ).toMatchObject([
+        {
+          rawText: `${term} 12`,
+          targetEli: eli,
+          resolutionStatus: "resolved",
+          actContextBasis: "explicit",
+        },
+      ]);
+    });
+  }
+
+  test("library link by one act's name is open beside an older wording", async () => {
+    const day = fc
+      .date({
+        min: new Date("1993-01-01T00:00:00Z"),
+        max: new Date("2020-12-31T00:00:00Z"),
+        noInvalidDate: true,
+      })
+      .map(
+        (date) =>
+          `${String(date.getUTCDate())}. ${String(date.getUTCMonth() + 1)}. ${String(date.getUTCFullYear())}`,
+      );
+    const act = fc
+      .tuple(
+        fc.integer({ min: 1, max: 600 }),
+        fc.integer({ min: 1993, max: 2020 }),
+      )
+      .map(([number, year]) => `č. ${String(number)}/${String(year)} Sb.`);
+    const wording = fc.oneof(
+      // Said before the reference.
+      fc
+        .constantFrom(
+          "Tehdejší",
+          "Podle dřívějšího",
+          "Podle původního znění",
+          "Po zrušení",
+          "Zrušení ustanovení",
+          "Zrušené ustanovení",
+          "Podle zrušeného ustanovení",
+          "O zrušeném ustanovení",
+          "Podle dosavadního znění",
+        )
+        .map((before) => ({ before, after: "" })),
+      // Said after the name.
+      fc
+        .oneof(
+          fc.constantFrom(
+            "ve znění účinném v rozhodné době",
+            "v rozhodném znění",
+            "bylo zrušeno",
+            "bylo vypuštěno",
+            "ve znění platném v rozhodné době",
+          ),
+          fc
+            .tuple(
+              fc.constantFrom(
+                "ve znění do",
+                "ve znění před",
+                "ve znění účinném do",
+                "ve znění účinném k",
+                "ve znění k",
+                "ve znění ke dni",
+                "ve znění platném do",
+                "před účinností zákona ze dne",
+              ),
+              day,
+            )
+            .map((words) => words.join(" ")),
+          fc
+            .tuple(
+              fc.constantFrom(
+                "před novelou",
+                "do novely",
+                "před účinností zákona",
+                "ve znění před novelou",
+                "ve znění zákona",
+              ),
+              act,
+            )
+            .map((words) => words.join(" ")),
+        )
+        .map((after) => ({ before: "Podle", after })),
+    );
+    await assertProperty(
+      "library link by one act's name is open beside an older wording",
+      fc.asyncProperty(
+        fc.constantFrom(...NAMES_OF_ONE_ACT),
+        wording,
+        fc.boolean(),
+        fc.boolean(),
+        async ({ name, term }, { before, after }, bracketed, listed) => {
+          const said = bracketed && after !== "" ? `(${after})` : after;
+          const cited = listed ? `${term} 12 a ${term} 13` : `${term} 12`;
+          const found = await extract({
+            locale: LABOUR_CODE,
+            text: `${before} ${cited} ${name} ${said} mlha stoupá.`,
+          });
+          const provisions = found.filter(({ rawText }) =>
+            /^(?:§|čl\.) 1[23]/u.test(rawText),
+          );
+          expect(provisions).toHaveLength(listed ? 2 : 1);
+          expect(provisions.map(({ targetEli }) => targetEli)).toEqual(
+            provisions.map(() => null),
+          );
+        },
+      ),
+    );
+  });
+
+  test("words about a decision beside a name are not an older wording", async () => {
+    for (const words of [
+      "a zrušení rozhodnutí",
+      "a dosavadní judikatura",
+      "a zrušené rozhodnutí",
+    ]) {
+      expect(await targetOf(`Podle § 12 OSŘ ${words} platí.`)).toBe(
+        "eli/cz/sb/1963/99",
+      );
+    }
+  });
+
+  test("the wording in force beside a name is not an older one", async () => {
+    for (const words of ["ve znění pozdějších předpisů", "v platném znění"]) {
+      expect(await targetOf(`Podle § 12 OSŘ ${words} platí.`)).toBe(
+        "eli/cz/sb/1963/99",
+      );
+    }
+  });
+
+  test("library link by one act's name needs it to stand alone", async () => {
+    // What follows can narrow the name or replace it by another act's.
+    const narrowing = fc.oneof(
+      fc.constantFrom(
+        "SR",
+        "EU",
+        "(SR)",
+        "OSN",
+        "Slovenské republiky",
+        "(Slovenská republika)",
+        "Evropské unie",
+        "z roku 1950",
+        "z r. 1950",
+        "(z roku 1950)",
+        "od 1. 1. 2014",
+        "1950",
+        "(1950)",
+        "(142/1950)",
+        "142/1950",
+        "č. 142/1950",
+        ", zák. č. 142/1950 Sb.,",
+        "ve znění zák. č. 30/2000 Sb.",
+        "(ve znění zák. č. 30/2000 Sb.)",
+        "ve znění vyhl. č. 30/2000 Sb.",
+        "ve znění č. 30/2000",
+        "novelizovaného zák. č. 30/2000 Sb.",
+      ),
+    );
+    const harmless = fc.constantFrom(
+      "platí",
+      ", které platí",
+      "a § 14 mlha",
+      "v platném znění",
+      "; mlha",
+      ") mlha",
+    );
+    await assertProperty(
+      "library link by one act's name needs it to stand alone",
+      fc.asyncProperty(
+        fc.constantFrom(...NAMES_OF_ONE_ACT),
+        fc.oneof(
+          narrowing.map((words) => ({ words, isOpen: true })),
+          harmless.map((words) => ({ words, isOpen: false })),
+        ),
+        async ({ name, eli, term }, { words, isOpen }) => {
+          expect(
+            await targetOf(`Podle ${term} 12 ${name} ${words} platí.`),
+          ).toBe(isOpen ? null : eli);
+        },
+      ),
+    );
+  });
+
+  test("an ordinary word is a name only where nothing goes on", async () => {
+    for (const text of [
+      "Podle čl. 12 Listiny.",
+      "Platí to (čl. 12 Listiny).",
+      "Podle čl. 12 Listiny, který platí.",
+    ]) {
+      expect(await targetOf(text)).toBe("eli/cz/sb/1993/2");
+    }
+    for (const text of [
+      "Podle čl. 12 Listiny práv EU platí.",
+      "Podle čl. 12 Listiny OSN platí.",
+      "Podle čl. 12 Listiny (EU) platí.",
+      "Podle čl. 12 Listiny základních práv Evropské unie platí.",
+      "Podle čl. 12 Listiny vlastníků platí.",
+    ]) {
+      expect(await targetOf(text)).not.toBe("eli/cz/sb/1993/2");
+    }
+  });
+
+  test("another act's number behind the name leaves it open", async () => {
+    for (const number of [
+      ", zák. č. 40/1964 Sb.,",
+      ", č. 40/1964 Sb.,",
+      " (č. 40/1964 Sb.)",
+    ]) {
+      expect(await targetOf(`Podle § 12 OSŘ${number} platí.`)).toBeNull();
+    }
+    expect(await targetOf("Podle § 12 OSŘ (č. 99/1963 Sb.) platí.")).toBe(
+      "eli/cz/sb/1963/99",
+    );
+  });
+
+  test("every provision of a list is linked to the act that closes it", async () => {
+    expect(
+      (
+        await extract({
+          locale: LABOUR_CODE,
+          text: "Srov. § 12 a § 13 odst. 2 o. s. ř.",
+        })
+      ).map(({ targetEli }) => targetEli),
+    ).toEqual(["eli/cz/sb/1963/99", "eli/cz/sb/1963/99"]);
+  });
+
+  test("a name of a list of articles links no section and no other list", async () => {
+    for (const text of [
+      "Podle § 12 Listiny platí.",
+      "Podle čl. 12 OSŘ platí.",
+      "Podle čl. 12 Listiny EU platí.",
+      "Podle čl. 12 a zveřejněné Listiny platí.",
+      "Podle čl. 12 Ústavy SR platí.",
+    ]) {
+      expect(await targetOf(text)).toBeNull();
+    }
+  });
+
+  test("the charter of the Union is not the national one", async () => {
+    expect(
+      await targetOf("Podle čl. 12 Listiny základních práv EU platí."),
+    ).toBe("eli/treaty/char_2016/oj");
+  });
+
+  test("library link by one act's name needs the name directly after", async () => {
+    await assertProperty(
+      "library link by one act's name needs the name directly after",
+      fc.asyncProperty(
+        fc.constantFrom(...NAMES_OF_ONE_ACT),
+        fc.array(fc.constantFrom("mlžného", "cizího", "dávného", "lučního"), {
+          maxLength: 2,
+        }),
+        async ({ name, eli, term }, between) => {
+          expect(
+            await targetOf(
+              `Podle ${[term, "12", ...between, name].join(" ")}.`,
+            ),
+          ).toBe(between.length === 0 ? eli : null);
+        },
+      ),
+    );
+  });
+
+  for (const name of ["OZ", "o. z.", "obč. zák.", "tr. zák.", "tr. ř.", "SŘ"]) {
+    test(`§ 12 ${name} is open: two acts bore the name`, async () => {
+      expect(await targetOf(`Podle § 12 ${name} platí.`)).toBeNull();
+    });
+  }
 });

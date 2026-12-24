@@ -693,6 +693,7 @@ export const TAGGED_FAILURE_REASON = {
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",
+  UnnamedDialogError: "tagged_failure",
   UnreadableCourtPdfError: "tagged_failure",
   UnrecognizedDerivativeStateError: "tagged_failure",
   UnrecognizedProviderStopReasonError: "tagged_failure",
@@ -789,6 +790,10 @@ export const TAGGED_FAILURE_REASON = {
   MultiplePrimaryJurisdictionsError: "request_invalid",
   XlsxRefusedError: "tagged_failure",
   EnvValidationError: "tagged_failure",
+  ErasedCopyAddressUnknownError: "tagged_failure",
+  ErasedCopyStillNamedError: "tagged_failure",
+  CorpusS3WriteOverdueError: "tagged_failure",
+  PriorSaveContendedError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

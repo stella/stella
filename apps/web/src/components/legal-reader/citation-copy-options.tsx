@@ -11,10 +11,12 @@ import {
   punctuateCitation,
   selectionCopyText,
 } from "@stll/citations/quoted-copy";
+import type { SelectionCopyText } from "@stll/citations/quoted-copy";
 import { Button } from "@stll/ui/button";
-import { MenuPreviewLayout, PreviewPane } from "@stll/ui/preview-pane";
+import { MenuPreviewLayout } from "@stll/ui/preview-pane";
 
 import type { CopyControlState } from "@/components/copy-control";
+import { CopiedTextPreview } from "@/components/legal-reader/copied-text-preview";
 import { previewQuotation } from "@/components/legal-reader/quotation-preview.logic";
 import { detached } from "@/lib/detached";
 
@@ -29,13 +31,13 @@ type CitedQuote = {
 export const citedQuoteText = (
   { citation, marks, quote }: CitedQuote,
   mode: ReaderCopyMode,
-): string =>
+): SelectionCopyText =>
   selectionCopyText({
     citation: punctuateCitation(citation),
     marks,
     mode,
     quote,
-  }).plain;
+  });
 
 /**
  * The copy choices for a cited passage, each previewed as the reader hovers
@@ -70,11 +72,9 @@ export const CitationCopyOptions = ({
     <MenuPreviewLayout
       preview={
         <>
-          <PreviewPane className="w-full" overflow="scroll">
-            <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
-              {textFor(previewMode, previewQuote)}
-            </p>
-          </PreviewPane>
+          <CopiedTextPreview
+            segments={textFor(previewMode, previewQuote).segments}
+          />
           {styleLine}
         </>
       }

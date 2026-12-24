@@ -1854,3 +1854,19 @@ test("package notes retain source selection when a reader cannot resolve", () =>
   expect(scope.ci_browser_scope_required).toBe("true");
   expect(scope.mobile_build_required).toBe("true");
 });
+
+test.each([
+  ["apps/mobile/modules/document-files/android/build.gradle", "true"],
+  ["apps/mobile/src/i18n/langs/en.json", "true"],
+  ["apps/mobile/package.json", "true"],
+  ["apps/mobile/src/architecture.test.ts", "false"],
+  ["bun.lock", "false"],
+  ["packages/ui/src/index.ts", "false"],
+])("%s configures the Android project: %s", (changedFile, configured) => {
+  const scope = computeChangedFileScope(
+    { ...detectorInput("pull_request"), changedFiles: [changedFile] },
+    detectors({}),
+  );
+  expect(scope.mobile_build_required).toBe("true");
+  expect(scope.android_configure_required).toBe(configured);
+});

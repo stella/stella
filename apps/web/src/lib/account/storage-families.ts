@@ -436,6 +436,15 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     owner: "scoped",
     retention: "cleared",
   },
+  // Shared chat threads this tab opened as a participant, so reloading after
+  // sharing ends still announces that sharing ended instead of an empty draft.
+  {
+    area: "session",
+    prefix: "stella.chat.sharedThreadAccess:",
+    restoration: "data",
+    owner: "carried",
+    retention: "cleared",
+  },
 ];
 
 export const DEVICE_STORAGE_FAMILIES = [

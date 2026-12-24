@@ -493,7 +493,7 @@ const draftPrompt = (text: string) => {
  */
 const openThreadPage = async (
   client: InstanceType<typeof QueryClient>,
-  { ready = "composer" }: { ready?: "composer" | "reader" } = {},
+  { ready = "composer" }: { ready?: "composer" | "reader" | "ended" } = {},
 ) => {
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
@@ -543,6 +543,12 @@ const openThreadPage = async (
   );
   if (ready === "composer") {
     await ui.findByRole("textbox");
+  } else if (ready === "ended") {
+    await testing.waitFor(() =>
+      expect(
+        ui.container.querySelector("[data-chat-share-ended]") !== null,
+      ).toBe(true),
+    );
   } else {
     await testing.waitFor(() =>
       expect(
@@ -1593,6 +1599,14 @@ test("a reader whose share ends is told so in place of the chat", async () => {
   await ui.findByText(messages.chat.share.noLongerShared);
   expect(ui.queryAllByRole("textbox").length).toBe(0);
   expect(ui.queryByText(ANSWER)).toBeNull();
+
+  // Reloading the same tab (fresh QueryClient, same sessionStorage) still
+  // announces that sharing ended instead of opening an empty draft.
+  testing.cleanup();
+  const reloadedUi = await openThreadPage(createClient(), { ready: "ended" });
+  await reloadedUi.findByText(messages.chat.share.noLongerShared);
+  expect(reloadedUi.queryAllByRole("textbox").length).toBe(0);
+  expect(reloadedUi.queryByText(ANSWER)).toBeNull();
   expect(unexpected).toEqual([]);
 });
 

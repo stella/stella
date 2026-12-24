@@ -2201,6 +2201,26 @@
   },
   {
     "schema": "public",
+    "table": "case_law_dropped_copies",
+    "policy": "case_law_dropped_copy_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_dropped_copies",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "case_law_failure_evidence_retry_records",
     "policy": "case_law_ingestion_access",
     "command": "ALL",
@@ -3028,6 +3048,16 @@
     "permissive": "PERMISSIVE",
     "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
     "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "case_law_saved_states",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
   },
   {
     "schema": "public",
@@ -8888,6 +8918,16 @@
     "permissive": "RESTRICTIVE",
     "using": "(EXISTS ( SELECT 1\n   FROM invoices i\n  WHERE (i.id = invoice_advance_deductions.invoice_id)))",
     "withCheck": "(EXISTS ( SELECT 1\n   FROM invoices i\n  WHERE (i.id = invoice_advance_deductions.invoice_id)))"
+  },
+  {
+    "schema": "public",
+    "table": "invoice_advance_deductions",
+    "policy": "invoice_advance_deductions_owner_select",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('invoice_advance_deductions'::regclass)::oid)))",
+    "withCheck": null
   },
   {
     "schema": "public",
@@ -15157,6 +15197,16 @@
     "roles": ["public"],
     "permissive": "PERMISSIVE",
     "using": "((CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('seller_profiles'::regclass)::oid))) AND ((organization_id)::text = NULLIF(current_setting('app.correspondence_review_reset_organization_id'::text, true), ''::text)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "seller_profiles",
+    "policy": "seller_profiles_owner_select",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('seller_profiles'::regclass)::oid)))",
     "withCheck": null
   },
   {

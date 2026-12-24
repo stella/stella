@@ -2,7 +2,10 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { statuteGazetteAbbreviation } from "@stll/api-contract/statute-gazette";
 import { EU_PRIMARY_WORKS } from "@stll/legal-atlas/eu-provision-citations";
 import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
-import type { AdmittedProvisionJurisdiction } from "@stll/legal-atlas/provision-citation-profile";
+import type {
+  AdmittedProvisionJurisdiction,
+  WorkIdentifier,
+} from "@stll/legal-atlas/provision-citation-profile";
 
 import type { ScopeWork } from "./provision-act-context";
 
@@ -28,6 +31,18 @@ export type NationalAct = {
   work: ScopeWork;
 };
 
+/** The act a printed number names, or null where its collection is unknown. */
+export const nationalActOf = (
+  { number, year, collection }: WorkIdentifier,
+  jurisdiction: AdmittedProvisionJurisdiction,
+): NationalAct | null => {
+  const suffix = `zák. č. ${String(number)}/${String(year)} ${collection}`;
+  const corpusEli = locateGazetteCitations(suffix).at(0)?.eli;
+  return corpusEli === undefined
+    ? null
+    : { jurisdiction, suffix, corpusEli, work: { number, year } };
+};
+
 /** The national act an ELI names, or null for one no admitted profile reads. */
 export const nationalActFromEli = (eli: string): NationalAct | null => {
   const { country, collection, year, number } =
@@ -46,19 +61,12 @@ export const nationalActFromEli = (eli: string): NationalAct | null => {
     collection === "zb" ? "zz" : collection,
     work.year,
   );
-  if (abbreviation === null) {
-    return null;
-  }
-  const suffix = `zák. č. ${String(work.number)}/${String(work.year)} ${abbreviation}`;
-  const corpusEli = locateGazetteCitations(suffix).at(0)?.eli;
-  return corpusEli === undefined
+  return abbreviation === null
     ? null
-    : {
-        jurisdiction: country === "cz" ? "CZE" : "SVK",
-        suffix,
-        corpusEli,
-        work,
-      };
+    : nationalActOf(
+        { ...work, collection: abbreviation },
+        country === "cz" ? "CZE" : "SVK",
+      );
 };
 
 /**

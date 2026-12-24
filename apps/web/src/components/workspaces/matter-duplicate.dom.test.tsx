@@ -1,13 +1,24 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  jest,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
+const nativeSetImmediate = globalThis.setImmediate;
 
 type Answer = () => Response;
 const lostReply: Answer = () => {
@@ -21,11 +32,7 @@ const stillRunning: Answer = () =>
     },
     { status: 409 },
   );
-const answered = Promise.withResolvers<undefined>();
-const copied: Answer = () => {
-  answered.resolve(undefined);
-  return Response.json({ workspaceId: "matter-copy" });
-};
+const copied: Answer = () => Response.json({ workspaceId: "matter-copy" });
 const answers: Answer[] = [lostReply, stillRunning, copied];
 const keys: (string | null)[] = [];
 globalThis.fetch = Object.assign(
@@ -40,7 +47,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -59,8 +66,12 @@ const queryClient = new QueryClient({
     queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
   },
 });
+beforeEach(() => {
+  jest.useFakeTimers();
+});
 afterEach(() => {
   cleanup();
+  restoreRealTimers();
   mock.restore();
 });
 afterAll(async () => {
@@ -68,6 +79,18 @@ afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
+
+/** Lets the page take in what has arrived, then moves the clock on. */
+const settle = async (waitMs = 0) => {
+  await act(async () => {
+    for (const passMs of [0, waitMs, 0, 0]) {
+      await new Promise<void>((resolve) => {
+        nativeSetImmediate(resolve);
+      });
+      jest.advanceTimersByTime(passMs);
+    }
+  });
+};
 
 test("a matter copy that outlasts its request is awaited under one key and opens the first copy", async () => {
   queryClient.setQueryData(roleOptions.queryKey, "owner");
@@ -121,33 +144,27 @@ test("a matter copy that outlasts its request is awaited under one key and opens
     </QueryClientProvider>,
   );
 
+  await settle();
+  fireEvent.click(screen.getByText(messages.workspaces.duplicateWithContent));
+  await settle();
   fireEvent.click(
-    await screen.findByText(messages.workspaces.duplicateWithContent),
+    screen.getByRole("button", { name: messages.common.duplicate }),
   );
-  const confirm = await screen.findByRole("button", {
-    name: messages.common.duplicate,
-  });
-  await act(async () => {
-    fireEvent.click(confirm);
-  });
+  await settle(1000);
+  await settle(2000);
   expect(added).toHaveBeenCalledWith(
     expect.objectContaining({
       type: "loading",
       description: messages.workspaces.duplicatingWorkspaceDescription,
     }),
   );
-  await act(async () => {
-    await answered.promise;
-  });
-  await waitFor(() =>
-    expect(appRouter.state.location.pathname).toBe("/workspaces/matter-copy"),
-  );
+  expect(appRouter.state.location.pathname).toBe("/workspaces/matter-copy");
 
   expect(keys).toHaveLength(3);
   expect(keys.at(0)).toBeString();
   expect(new Set(keys).size).toBe(1);
   // One notice from start to finish, and none of them a failure.
   expect(added).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(updated).toHaveBeenCalledTimes(1));
+  expect(updated).toHaveBeenCalledTimes(1);
   expect(updated.mock.calls.at(0)?.[1]).toMatchObject({ type: "success" });
 });

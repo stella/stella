@@ -9,8 +9,10 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import { endSharedChatThreadOnDevice } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -161,11 +163,14 @@ export const useChangeChatThreadShares = ({
 };
 
 /**
- * Leaves a thread shared with the reader by name. As a chat-thread write it
- * refreshes the reader's chat reads, so their lists drop the thread.
+ * Leaves a thread shared with the reader by name. Once the server confirms,
+ * ends the shared chat on this device (evicting cached server reads, runtimes,
+ * and consult state, and stripping attachments and mention chips from any
+ * unsent draft while preserving the reader's own plain text).
  */
 export const useLeaveChatThread = () => {
   const queryClient = useQueryClient();
+  const { activeOrganizationId } = useAuthenticatedUser();
   const leave = resourceMutation({
     mutation: "leaveChatThread",
     queryClient,
@@ -178,6 +183,12 @@ export const useLeaveChatThread = () => {
             .shares.me.delete(),
         ),
       );
+      endSharedChatThreadOnDevice({
+        activeOrganizationId,
+        keepMainQuery: false,
+        queryClient,
+        threadRef,
+      });
     },
   });
   return useMutation({ mutationFn: leave });

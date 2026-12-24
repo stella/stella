@@ -26,7 +26,7 @@ import { detached } from "@/lib/detached";
  * that a sentence being typed is not sent word by word, short enough that the
  * answer arrives while the writer is still on the citation.
  */
-const SETTLE_MS = 1500;
+export const SETTLE_MS = 1500;
 
 type DocumentBlock = { id: string; text: string };
 
@@ -59,6 +59,7 @@ type AutomaticCitationCheckOptions = {
   }) => Promise<void>;
   /** Ends the checks already sent. */
   stopRunning: () => void;
+  settleMs: number;
 };
 
 type AutomaticCitationCheck = {
@@ -84,6 +85,7 @@ export const useAutomaticCitationCheck = ({
   checkParagraph,
   editorRef,
   enabled,
+  settleMs,
   stopRunning,
 }: AutomaticCitationCheckOptions): AutomaticCitationCheck => {
   const caretRef = useRef<number | null>(null);
@@ -111,7 +113,7 @@ export const useAutomaticCitationCheck = ({
       checkParagraph({ paragraphText: block.text, blockId: block.id }),
       "docx.citation-check-automatic",
     );
-  }, SETTLE_MS);
+  }, settleMs);
   const stop = useLatestCallback(() => {
     checkSettledParagraph.cancel();
     stopRunning();

@@ -13,12 +13,16 @@ import type {
 } from "@stll/api-contract/library-contributors";
 import { organizationStyleChoices } from "@stll/citations/citation-style";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
-import { MenuPopup } from "@stll/ui/menu";
 import { TextMark } from "@stll/ui/text-mark";
 
 import { useCopyControl } from "@/components/copy-control";
 import { AnnotationToolbar } from "@/components/legal-reader/annotations/annotation-toolbar";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
+import {
+  PDF_SELECTION_CHAT,
+  PdfSelectionToolbar,
+} from "@/components/pdf/pdf-selection-toolbar";
+import { useExplainLanguageOptions } from "@/features/case-law/components/case-viewer/reader-answer-language-picker";
 import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import { ContributorsField } from "@/features/library/components/contributors-field";
 import {
@@ -211,6 +215,7 @@ const BookBar = () => {
         copyControl={copyControl}
         href="/dev?visual=library-contributors"
         onAskAi={() => undefined}
+        onExplain={() => undefined}
         onChooseStyle={setStyle}
         onCompose={() => undefined}
         onDismiss={() => undefined}
@@ -226,9 +231,22 @@ const BookBar = () => {
 };
 
 /** The bar of the decision and statute readers: it opens over words selected here. */
-const ReaderBar = ({ target }: { target: ReaderAnnotationTarget }) => {
+const ReaderBar = ({
+  refusal,
+  target,
+}: {
+  /** Why the passage cannot be explained. */
+  refusal?: string | undefined;
+  target: ReaderAnnotationTarget;
+}) => {
   const root = useRef<HTMLDivElement>(null);
-  const t = useTranslations();
+  const [language, setLanguage] = useState("en");
+  const languageOptions = useExplainLanguageOptions({
+    disabled: false,
+    documentLanguage: "cs",
+    onChange: setLanguage,
+    value: language,
+  });
   return (
     <div className="min-h-40 pt-16">
       <div className="reader-body" ref={root}>
@@ -246,15 +264,14 @@ const ReaderBar = ({ target }: { target: ReaderAnnotationTarget }) => {
           undo: async () => await Promise.resolve(),
           update: async () => await Promise.resolve(Result.ok(undefined)),
         }}
-        explainMenu={{
-          disabledReason: undefined,
-          label: t("readerAnswers.answerLanguage"),
-          popup: <MenuPopup />,
-        }}
+        explainOptions={
+          target.type === "decision" ? languageOptions : undefined
+        }
+        explainRefusal={() => refusal}
         mode="authenticated"
         onActivateAnnotation={() => undefined}
         onClearActive={() => undefined}
-        onExplain={() => undefined}
+        onExplain={target.type === "decision" ? () => undefined : undefined}
         scrollContainerRef={root}
         target={target}
       />
@@ -262,15 +279,56 @@ const ReaderBar = ({ target }: { target: ReaderAnnotationTarget }) => {
   );
 };
 
+const PDF_PAGE_ID = "page-1";
+
+/** The bar of a matter's PDF, over words of its text layer. */
+const PdfBar = () => {
+  const root = useRef<HTMLDivElement>(null);
+  return (
+    <div className="min-h-40 pt-16">
+      <div data-page-id={PDF_PAGE_ID} ref={root}>
+        <div data-text-layer={PDF_PAGE_ID}>
+          <span data-anchor={QUOTED_ANCHOR} dir="ltr" lang="cs">
+            {QUOTE}
+          </span>
+        </div>
+      </div>
+      <PdfSelectionToolbar
+        chat={PDF_SELECTION_CHAT.fileChat}
+        citedDocument={{
+          fileFieldId: "00000000-0000-4000-8000-000000000117",
+          name: "Fiktivní smlouva.pdf",
+          reference: "2024/112",
+        }}
+        marking={{ onComment: () => undefined, onHighlight: () => undefined }}
+        pageNumberOf={() => 1}
+        rootRef={root}
+      />
+    </div>
+  );
+};
+
+const RefusedBar = () => {
+  const t = useTranslations();
+  return (
+    <ReaderBar refusal={t("readerAnswers.selectionError")} target={DECISION} />
+  );
+};
+
+/** An administrator, who is told why an action is off; a member sees none. */
+const capabilitiesWith = (ai: boolean) =>
+  resolveActionCapabilities({
+    role: "admin",
+    ai,
+    deepl: false,
+    ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
+    desktop: "none",
+    settings: undefined,
+  });
+
 /** A member whose organization has AI on, so the bars show every action. */
-const CAPABILITIES = resolveActionCapabilities({
-  role: "member",
-  ai: true,
-  deepl: false,
-  ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
-  desktop: "none",
-  settings: undefined,
-});
+const CAPABILITIES = capabilitiesWith(true);
+const WITHOUT_AI = capabilitiesWith(false);
 
 const StyleSetting = ({ country }: { country: string }) => {
   const t = useTranslations();
@@ -344,6 +402,21 @@ export const LibraryContributorsPlayground = () => (
       <Scene id="copy-statute">
         <AuthenticatedUserProvider user={READER}>
           <ReaderBar target={STATUTE} />
+        </AuthenticatedUserProvider>
+      </Scene>
+      <Scene id="copy-pdf">
+        <PdfBar />
+      </Scene>
+      <Scene id="explain-refused">
+        <AuthenticatedUserProvider user={READER}>
+          <RefusedBar />
+        </AuthenticatedUserProvider>
+      </Scene>
+    </ActionCapabilitiesProvider>
+    <ActionCapabilitiesProvider value={WITHOUT_AI}>
+      <Scene id="without-ai">
+        <AuthenticatedUserProvider user={READER}>
+          <ReaderBar target={DECISION} />
         </AuthenticatedUserProvider>
       </Scene>
     </ActionCapabilitiesProvider>

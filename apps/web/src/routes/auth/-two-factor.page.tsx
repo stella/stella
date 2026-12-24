@@ -99,6 +99,7 @@ export function TwoFactorPage() {
       <AuthCodeVerification
         input={
           <InputOTP
+            aria-label={t("common.enterVerificationCode")}
             autoFocus
             containerClassName={cn(
               "rounded-md",
@@ -140,6 +141,7 @@ export function TwoFactorPage() {
     ) : (
       <div className="mx-auto flex w-full max-w-xs flex-col gap-2">
         <Input
+          aria-label={t("auth.twoFactor.backupCodePlaceholder")}
           autoFocus
           className="text-center tracking-widest"
           dir="ltr"

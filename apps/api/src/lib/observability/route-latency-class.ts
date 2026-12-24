@@ -1199,6 +1199,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/library/editions/:editionId": "crud",
   "PATCH /v1/library/editions/:editionId": "crud",
   "PUT /v1/library/editions/:editionId/coverages": "crud",
+  "POST /v1/library/editions/:editionId/readings": "batch",
   "GET /v1/library/editions/:editionId/sections/:sectionId": "crud",
   "GET /v1/library/editions/:editionId/sections/:sectionId/citations": "crud",
   "POST /v1/library/title-pages/extract": "ai",

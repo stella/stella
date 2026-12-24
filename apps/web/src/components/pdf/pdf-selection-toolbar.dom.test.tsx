@@ -187,8 +187,8 @@ test("selecting words in the text layer shows the selection bar", async () => {
   await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
 
   expect(await view.findByRole("button", { name: "Copy" })).toBeTruthy();
-  expect(view.getByRole("button", { name: "Ask AI" })).toBeTruthy();
-  expect(view.getByRole("button", { name: "Explain" })).toBeTruthy();
+  expect(view.getAllByRole("button", { name: "Explain" })).toHaveLength(1);
+  expect(view.getByRole("button", { name: "Show options" })).toBeTruthy();
 });
 
 test("a selection outside every text layer gets no bar", async () => {
@@ -238,11 +238,12 @@ test("a passage across pages cites the page range", async () => {
   ]);
 });
 
-test("Ask AI drafts the passage in the document's chat for the reader to finish", async () => {
+test("Ask in chat drafts the passage in the document's chat for the reader to finish", async () => {
   const view = mountViewer(PDF_SELECTION_CHAT.fileChat);
   await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
 
-  fireEvent.click(await view.findByRole("button", { name: "Ask AI" }));
+  fireEvent.click(await view.findByRole("button", { name: "Show options" }));
+  fireEvent.click(await view.findByRole("menuitem", { name: "Ask in chat" }));
 
   expect(useInspectorCommandStore.getState().pendingFileChatDraft).toEqual({
     fileFieldId: FILE_FIELD_ID,
@@ -283,7 +284,7 @@ test("a viewer without the document's chat offers copy but no AI action", async 
   await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
 
   expect(await view.findByRole("button", { name: "Copy" })).toBeTruthy();
-  expect(view.queryByRole("button", { name: "Ask AI" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Show options" })).toBeNull();
   expect(view.queryByRole("button", { name: "Explain" })).toBeNull();
 });
 
@@ -342,4 +343,44 @@ test("a new selection clears a native copy's confirmation", async () => {
 
   expect(view.getByRole("button", { name: "Copy" })).toBeTruthy();
   expect(announcedCopy(view)).not.toBe("Copied");
+});
+
+test("Escape closes an open menu first and the bar next", async () => {
+  const view = mountViewer(PDF_SELECTION_CHAT.fileChat);
+  await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
+  const settle = async () =>
+    await act(async () => {
+      await new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      });
+    });
+
+  for (const name of [
+    messages.common.showOptions,
+    messages.legalReader.copyFormats,
+  ]) {
+    const chevron = await view.findByRole("button", { name });
+    fireEvent.click(chevron);
+    const row =
+      name === messages.common.showOptions
+        ? await view.findByRole("menuitem", {
+            name: messages.common.askInChat,
+          })
+        : view.getByRole("button", {
+            name: messages.legalReader.copyMenu.textOnly,
+          });
+    act(() => row.focus());
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    });
+    await settle();
+    expect(row.isConnected).toBe(false);
+    expect(document.activeElement === chevron).toBe(true);
+    expect(document.getSelection()?.isCollapsed).toBe(false);
+  }
+
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  document.dispatchEvent(new Event("selectionchange"));
+  await settle();
+  expect(view.queryByRole("button", { name: "Copy" })).toBeNull();
 });
