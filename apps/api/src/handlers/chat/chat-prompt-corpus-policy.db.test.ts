@@ -38,7 +38,7 @@ import type {
 } from "@/api/lib/legislation-public-read-db";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { wholeSections } from "@/api/tests/helpers/whole-prompt";
+import { EMPTY_FENCE, wholeSections } from "@/api/tests/helpers/whole-prompt";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -143,6 +143,14 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let caseLawDb: CaseLawPublicReadDb;
 let legislationDb: LegislationPublicReadDb;
 let revokeStatuteAi: () => Promise<void>;
+let setStatuteText: (
+  id: SafeId<"legislationDocument">,
+  fulltext: string,
+) => Promise<void>;
+let setDecisionAst: (
+  id: SafeId<"caseLawDecision">,
+  documentAst: DocumentAst,
+) => Promise<void>;
 let setStatuteAst: (
   id: SafeId<"legislationDocument">,
   documentAst: DocumentAst | null,
@@ -224,6 +232,18 @@ beforeAll(
         .update(legislationDocuments)
         .set({ documentAst })
         .where(eq(legislationDocuments.id, id));
+    };
+    setStatuteText = async (id, fulltext) => {
+      await db
+        .update(legislationDocuments)
+        .set({ fulltext })
+        .where(eq(legislationDocuments.id, id));
+    };
+    setDecisionAst = async (id, documentAst) => {
+      await db
+        .update(caseLawDecisions)
+        .set({ documentAst })
+        .where(eq(caseLawDecisions.id, id));
     };
     revokeStatuteAi = async () => {
       await db
@@ -390,11 +410,68 @@ test.each([
     });
     expect(withoutRoom).not.toContain(WORDING);
     expect(withoutRoom).not.toContain("stored as flat text without structure");
-    expect(withoutRoom).toContain(
-      "This consolidation's wording is not available to this chat",
-    );
+    // It is there and did not fit, which is not the same as having none.
+    expect(withoutRoom).toContain("The act's wording did not fit here.");
+    expect(withoutRoom).not.toContain("is not available to this chat");
+    expect(withoutRoom).not.toMatch(EMPTY_FENCE);
   },
 );
+
+test("flat statute text cut in any room marks the cut and never splits a character", async () => {
+  const open =
+    fixtures.find((fixture) => fixture.name === "open-CZE") ??
+    panic("Open fixture missing");
+  await setStatuteAst(open.statuteId, null);
+  await setStatuteText(open.statuteId, `§${"⚖️😀".repeat(12_000)}`);
+  const parts = (
+    await buildActiveStatuteSection({
+      activeStatute: { documentId: open.statuteId },
+      legislationDb,
+      organizationId: undefined,
+      userId: undefined,
+      safeDb: tenantDb,
+    })
+  ).unwrap();
+  await setStatuteText(open.statuteId, WORDING);
+  for (const maxChars of [Number.POSITIVE_INFINITY, 20_000, 7000, 2777]) {
+    const text = fitPromptParts({ maxChars, parts, separator: "\n\n" });
+    expect(text).toContain("…[truncated]");
+    expect(text.isWellFormed()).toBe(true);
+  }
+});
+
+test("a first passage longer than the room is cut between characters", async () => {
+  const open =
+    fixtures.find((fixture) => fixture.name === "open-CZE") ??
+    panic("Open fixture missing");
+  // One code unit first, so that a cut at an even place falls inside a pair.
+  const text = `§${"😀".repeat(9000)}`;
+  const [, paragraph] = NUMBERED_AST.blocks;
+  await setDecisionAst(open.decisionId, {
+    ...NUMBERED_AST,
+    blocks: [
+      { ...paragraph, inlines: [{ type: "text", text }], plainText: text },
+    ],
+  });
+  const { parts } = (
+    await buildActiveDecisionSection({
+      activeDecision: { decisionId: open.decisionId },
+      caseLawDb,
+      organizationId: undefined,
+      safeDb: tenantDb,
+      userId: undefined,
+    })
+  ).unwrap();
+  await setDecisionAst(open.decisionId, NUMBERED_AST);
+  for (const maxChars of [
+    Number.POSITIVE_INFINITY,
+    ...Array.from({ length: 8 }, (_, index) => 4000 + 251 * index),
+  ]) {
+    const prompt = fitPromptParts({ maxChars, parts, separator: "\n\n" });
+    expect(prompt).toContain("😀");
+    expect(prompt.isWellFormed()).toBe(true);
+  }
+});
 
 test("statute fallback withholds wording and marks when AI permission changes between reads", async () => {
   const open =

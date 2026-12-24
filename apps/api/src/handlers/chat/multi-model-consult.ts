@@ -848,11 +848,13 @@ const participantAnswerPart = (label: string, answer: string): PromptPart => {
       maxChars,
       maxTextChars,
       render: (textChars) =>
-        `[${label}${
-          textChars < maxTextChars
-            ? `, the first ${String(textChars)} characters of the answer`
-            : ""
-        }]\n${sanitizeForPrompt(untrustedText(answer), { maxLength: textChars })}`,
+        textChars === 0 && maxTextChars > 0
+          ? `[${label}: the answer did not fit here]`
+          : `[${label}${
+              textChars < maxTextChars
+                ? `, the first ${String(textChars)} characters of the answer`
+                : ""
+            }]\n${sanitizeForPrompt(untrustedText(answer), { maxLength: textChars })}`,
     }),
   );
 };

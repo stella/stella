@@ -244,7 +244,11 @@ const removeMarkers = (
 
 const TRUNCATION_SUFFIX = "…[truncated]";
 
-const truncateAtUtf16Boundary = (input: string, maxLength: number): string => {
+/** At most `maxLength` code units, never ending inside a surrogate pair. */
+export const truncateAtUtf16Boundary = (
+  input: string,
+  maxLength: number,
+): string => {
   if (maxLength <= 0) {
     return "";
   }

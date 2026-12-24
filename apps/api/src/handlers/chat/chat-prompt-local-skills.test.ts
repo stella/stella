@@ -22,6 +22,21 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 
+test("a skill's description is cut between characters", () => {
+  const skillTools = Array.from(
+    { length: LIMITS.agentSkillsChatMetadataMax },
+    (_, index): LocalRunSkillTool => ({
+      name: `skill-${String(index)}`,
+      toolName: `skill__${String(index)}`,
+      description: `${"a".repeat(index % 2)}${"😀".repeat(400)}`,
+      source: "installed",
+    }),
+  );
+  const { installed } = buildLocalRunSkillCatalog(skillTools);
+  expect(installed).toContain("😀…");
+  expect(installed.isWellFormed()).toBe(true);
+});
+
 const localTarget = (
   skillTools: readonly LocalRunSkillTool[],
 ): ChatPromptTarget => ({

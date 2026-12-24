@@ -52,6 +52,7 @@ import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { EMPTY_FENCE } from "@/api/tests/helpers/whole-prompt";
 
 const ORG_ID = toSafeId<"organization">("00000000-0000-4000-8000-000000000001");
 
@@ -296,6 +297,29 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     expect(prompt).toContain("Unavailable participants:");
     expect(prompt).toContain("openai:gpt-5.4");
     expect(prompt).toContain("timeout");
+  });
+
+  test("an answer without room says so and opens no fence", () => {
+    const instructions = buildConsultSynthesisInstructions(
+      [
+        {
+          id: "worker-1",
+          target: {
+            kind: "cloud",
+            provider: "anthropic",
+            modelId: "claude-sonnet-5",
+          },
+          actualProvider: "anthropic",
+          actualModelId: "claude-sonnet-5",
+          status: CHAT_CONSULT_WORKER_STATUS.done,
+          answer: "Clause 4.2 excludes indirect losses.",
+        },
+      ],
+      0,
+    );
+    expect(instructions).toContain("Participant worker-1");
+    expect(instructions).toContain("the answer did not fit here");
+    expect(instructions).not.toMatch(EMPTY_FENCE);
   });
 
   test("the answers keep to the room they have, and a shortened one states how much of it is there", () => {
