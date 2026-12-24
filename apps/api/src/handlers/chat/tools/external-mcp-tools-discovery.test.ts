@@ -1,12 +1,15 @@
 import type { AnyServerTool } from "@tanstack/ai";
 import type { MCPClient } from "@tanstack/ai-mcp";
+import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { loadExternalMcpToolsForUser } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
+import { createMcpClientForConnection } from "@/api/lib/mcp-upstream/connections";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
+import { createConnectorServer } from "@/api/tests/helpers/connector-server";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -353,5 +356,46 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
       expect(loaded.tools.toMap()[tool.name]).toBe(tool);
     }
     await loaded.close();
+  });
+});
+
+describe("loadExternalMcpToolsForUser against a connector's server", () => {
+  const loadFrom = async (
+    options: Parameters<typeof createConnectorServer>[0],
+  ) => {
+    const server = createConnectorServer(options);
+    loadActiveMcpConnectionsForUserMock.mockResolvedValue({
+      status: "loaded",
+      connections: [buildRow()],
+    });
+    createMcpClientForConnectionMock.mockImplementation(
+      async (input: Parameters<typeof createMcpClientForConnection>[0]) =>
+        await createMcpClientForConnection({
+          ...input,
+          outboundFetch: server.outboundFetch,
+        }),
+    );
+    const loaded = await loadExternalMcpToolsForUserForTest({
+      nullUnionStrategy: "json-schema",
+      organizationId: orgId,
+      safeDb: asTestRaw(async () => await Promise.resolve(Result.ok([]))),
+      userId,
+    });
+    return { loaded, server };
+  };
+
+  test("ends the server's session when listing its tools fails", async () => {
+    const { loaded, server } = await loadFrom({
+      protocol: "older",
+      sessionId: "session-1",
+      failingMethod: "tools/list",
+    });
+    expect(loaded.connectors).toEqual([]);
+    await flushMicrotasks();
+    expect(server.sessionEnds).toHaveLength(1);
+
+    await loaded.close();
+    await flushMicrotasks();
+    expect(server.sessionEnds).toHaveLength(1);
   });
 });

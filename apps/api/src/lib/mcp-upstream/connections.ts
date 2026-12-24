@@ -48,6 +48,8 @@ import {
   recordMcpAuthorizationReview,
   resolveMcpIssuerBinding,
 } from "@/api/lib/mcp-upstream/authorization-review";
+import { openConnectorClient } from "@/api/lib/mcp-upstream/connector-client";
+import type { ConnectorEndpoint } from "@/api/lib/mcp-upstream/connector-client";
 import {
   decryptMcpSecret,
   encryptMcpSecret,
@@ -813,8 +815,9 @@ export const createMcpClientForConnection = async ({
 
   return {
     status: "connected",
-    client: await dependencies.createMCPClient({
-      transport: createBoundMcpTransport({
+    client: await openConnectorClient({
+      createClient: dependencies.createMCPClient,
+      endpoint: createBoundMcpTransport({
         row: bound.value,
         token: token.value,
         safeFetch: outboundFetch.safeOutboundFetchStream,
@@ -836,8 +839,7 @@ const createBoundMcpTransport = ({
   token,
   permit,
   safeFetch,
-}: BoundMcpTransportOptions) => ({
-  type: "http" as const,
+}: BoundMcpTransportOptions): ConnectorEndpoint => ({
   url: new URL(row.url).toString(),
   fetch: createSafeMcpFetch(safeFetch, permit),
   ...(token === null ? {} : { headers: { Authorization: `Bearer ${token}` } }),
@@ -1082,9 +1084,9 @@ export const createBearerMcpClient = async ({
   permit,
   safeFetch,
 }: BearerMcpClientOptions): Promise<MCPClient> =>
-  await createMCPClient({
-    transport: {
-      type: "http",
+  await openConnectorClient({
+    createClient: createMCPClient,
+    endpoint: {
       url,
       headers: { Authorization: `Bearer ${credential}` },
       fetch: createSafeMcpFetch(safeFetch, permit),
