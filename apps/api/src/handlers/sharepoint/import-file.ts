@@ -600,9 +600,10 @@ const storeItem = async ({
 };
 
 /**
- * Imports one item. A revoked grant or Graph throttling fails the request so
- * the caller reconnects or retries it whole; a retry converges, since items
- * already copied at their current content are no-ops.
+ * Imports one item. Lost access or Graph throttling fails the request with
+ * its own answer, so the caller regains access or waits and sends it whole
+ * again; that converges, since items already copied at their current content
+ * are no-ops.
  */
 export const importSharepointFile = async ({
   graphAccess,

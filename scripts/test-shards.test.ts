@@ -22,6 +22,7 @@ import {
   assertApiShardExecuted,
   shardFilters,
   shardPackages,
+  taskWarnings,
   TEST_JOB_SHARDS,
   TEST_SHARD_IDS,
   TEST_SHARD_PACKAGES,
@@ -204,6 +205,8 @@ test("API sub-shards cover every discovered file exactly once, including new fil
 const FULL_API_SUITE_EXEMPTIONS = {
   ".github/workflows/api-test-memory.yml/measure/Measure every test in this shard":
     "The memory profiler uses a dedicated numeric matrix to measure every API file serially.",
+  ".github/workflows/api-test-memory.yml/measure-outdated/Measure outdated files":
+    "The memory profiler measures the selected API files serially in one job.",
 } as const;
 
 const WorkflowCensusSchema = v.object({
@@ -328,4 +331,24 @@ test("dynamic API shard counts certify the selected partition and allow zero API
       ).toThrow("ran no API test files");
     }
   }
+});
+
+test("a warning a test task printed starts its line again, once", () => {
+  const warning =
+    "::warning title=Web test run near its memory limit::unit-1: peak 5.20 of 6.00 GiB";
+  expect(
+    taskWarnings(
+      [
+        `\u001B[36m@stll/web:test: \u001B[0m${warning}`,
+        `@stll/web:test: ${warning}`,
+        "@stll/api:test: ::warning title=API test batch near its memory cap::db batch 1/2",
+        '@stll/web:test:   echo "::warning title=quoted::text"',
+        "@stll/web:test: ::group::src/a.test.ts",
+        "::warning title=already read::by the runner",
+      ].join("\n"),
+    ),
+  ).toEqual([
+    warning,
+    "::warning title=API test batch near its memory cap::db batch 1/2",
+  ]);
 });

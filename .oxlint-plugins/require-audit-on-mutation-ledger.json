@@ -1495,13 +1495,6 @@
     "reason": "Search projection derived from a write that is audited at its source."
   },
   {
-    "id": "apps/api/src/lib/search/pg-fts-provider.ts::removeEntity",
-    "writes": {
-      "delete:searchDocuments": 1
-    },
-    "reason": "Search projection derived from a write that is audited at its source."
-  },
-  {
     "id": "apps/api/src/lib/search/process-extraction.ts::persistNativeExtractionProjection",
     "writes": {
       "insert:extracted_content": 1

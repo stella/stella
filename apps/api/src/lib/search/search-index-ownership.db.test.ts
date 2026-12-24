@@ -137,7 +137,12 @@ const recordingRepairDeps = (
   };
   return {
     db: asTestRaw<SearchProjectionRepairDeps["db"]>(db),
-    repair: { contact: record, entity: record, workspace: record },
+    repair: {
+      "chat-thread": record,
+      contact: record,
+      entity: record,
+      workspace: record,
+    },
   };
 };
 

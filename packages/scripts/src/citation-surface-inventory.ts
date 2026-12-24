@@ -8,6 +8,7 @@ import type {
   PropertyNode as Property,
 } from "./syntax-estree-names";
 import {
+  ancestorsOf,
   type JSXIdentifier,
   type JSXOpeningElement,
   type Node,
@@ -21,7 +22,6 @@ type Opening = JSXOpeningElement;
 type Unit = {
   source: ParsedSource;
   filePath: string;
-  ancestors: Map<Node, readonly Node[]>;
   imports: Map<string, Imported>;
   values: Map<string, Node[]>;
   openings: Opening[];
@@ -69,16 +69,14 @@ function nameOf(node: Node) {
 }
 /** The nearest enclosing component, declared the same way `declaredValueName` binds it. */
 function ownerOf(inventory: Inventory, node: Node) {
-  return unitOf(inventory, node)
-    ?.ancestors.get(node)
-    ?.findLast((candidate) =>
-      /^[A-Z]/u.test(declaredValueName(candidate) ?? ""),
-    );
+  return ancestorsOf(node, inventory.parents).find((candidate) =>
+    /^[A-Z]/u.test(declaredValueName(candidate) ?? ""),
+  );
 }
 type CreateInventoryOptions = {
   sourceRoot: string;
   overrides?: ReadonlyMap<string, string>;
-  previous?: { units: ReadonlyMap<string, Unit> };
+  previous?: { units: ReadonlyMap<string, Unit>; parents: Map<Node, Node> };
 };
 
 function createInventory({
@@ -92,6 +90,9 @@ function createInventory({
       !relativePath.includes("__fixtures__"),
   );
 
+  // One link per node of a whole source tree; a list of ancestors per node
+  // takes several times the memory of the parsed files themselves.
+  const parents = previous?.parents ?? new Map<Node, Node>();
   const units = new Map<string, Unit>();
   for (const entry of sources) {
     const existing = previous?.units.get(entry.filePath);
@@ -107,14 +108,16 @@ function createInventory({
     const unit: Unit = {
       source,
       filePath: entry.filePath,
-      ancestors: new Map(),
       imports: new Map(),
       values: new Map(),
       openings: [],
       anchors: [],
     };
     walk(source.program, (node, ancestors) => {
-      unit.ancestors.set(node, [...ancestors]);
+      const parent = ancestors.at(-1);
+      if (parent !== undefined) {
+        parents.set(node, parent);
+      }
     });
     visit(source.program, (node) => {
       if (node.type === "ImportDeclaration") {
@@ -153,10 +156,9 @@ function createInventory({
   return {
     sourceRoot,
     units,
-    nodeUnits: new Map(
-      [...units.values()].flatMap((unit) =>
-        [...unit.ancestors.keys()].map((node) => [node, unit] as const),
-      ),
+    parents,
+    programs: new Map<Node, Unit>(
+      [...units.values()].map((unit) => [unit.source.program, unit]),
     ),
     references: new Map<Node, Node[]>(),
     incoming: new Map<Node, Map<string, Node[]>>(),
@@ -164,7 +166,11 @@ function createInventory({
   };
 }
 function unitOf(inventory: Inventory, node: Node) {
-  return inventory.nodeUnits.get(node);
+  let root = node;
+  for (const ancestor of ancestorsOf(node, inventory.parents)) {
+    root = ancestor;
+  }
+  return inventory.programs.get(root);
 }
 function resolveModule(inventory: Inventory, from: Node, module: string) {
   let base: string;
@@ -243,14 +249,12 @@ function valueOf(
     ?.filter((value) => {
       // A declaration binds its name in the enclosing function, never inside
       // itself: `function Tray() {}` is visible to its whole module.
-      const scope = unit.ancestors
-        .get(value)
-        ?.findLast(
-          (ancestor) =>
-            ancestor.type === "FunctionDeclaration" ||
-            ancestor.type === "FunctionExpression" ||
-            ancestor.type === "ArrowFunctionExpression",
-        );
+      const scope = ancestorsOf(value, inventory.parents).find(
+        (ancestor) =>
+          ancestor.type === "FunctionDeclaration" ||
+          ancestor.type === "FunctionExpression" ||
+          ancestor.type === "ArrowFunctionExpression",
+      );
       return (
         !scope ||
         (scope.start <= identifier.start && scope.end >= identifier.end)
@@ -262,7 +266,7 @@ function valueOf(
     .at(0);
 }
 function isReference(inventory: Inventory, node: Identifier | JSXIdentifier) {
-  const parent = unitOf(inventory, node)?.ancestors.get(node)?.at(-1);
+  const parent = inventory.parents.get(node);
   return (
     !(
       parent?.type === "MemberExpression" &&
@@ -459,14 +463,15 @@ function provenance(
     if (binding.type !== "Identifier" || !names.has(binding.name)) {
       return;
     }
-    const ancestors = unitOf(inventory, node)?.ancestors.get(node);
-    const pattern = ancestors?.at(-1);
+    const [pattern, defaulted, enclosing] = ancestorsOf(
+      node,
+      inventory.parents,
+    );
     // `({ name } = {})` wraps the whole parameter in a default.
-    const defaulted = ancestors?.at(-2);
     const parameter =
       defaulted?.type === "AssignmentPattern" ? defaulted : pattern;
     const owningFunction =
-      defaulted?.type === "AssignmentPattern" ? ancestors?.at(-3) : defaulted;
+      defaulted?.type === "AssignmentPattern" ? enclosing : defaulted;
     if (
       pattern?.type !== "ObjectPattern" ||
       !(
@@ -594,7 +599,7 @@ function checkInventory(inventory: Inventory) {
   const sinks: Node[] = [];
   for (const tray of trays) {
     visit(tray, (node) => {
-      const parent = unitOf(inventory, node)?.ancestors.get(node)?.at(-1);
+      const parent = inventory.parents.get(node);
       if (
         node.type !== "JSXAttribute" ||
         nameOf(node.name) !== "href" ||

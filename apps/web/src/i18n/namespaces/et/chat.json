@@ -428,6 +428,12 @@
     "extractingContent": "Sisu ekstraktimine…",
     "fileThreadRebound": "Selle faili vestlus alustati juba teises seansis. Teie sõnum säilitati; saatke see uuesti.",
     "fileTooLarge": "Fail ületab {maxSize} piirangu",
+    "filesRefused": {
+      "title": "{count, plural, one {# faili ei lisatud} other {# faili ei lisatud}}",
+      "tooLarge": "Fail võib olla kuni {maxSize} suur.",
+      "tooMany": "Ühele sõnumile saab lisada kuni {count} faili.",
+      "unreadable": "stella ei oska seda tüüpi faile lugeda."
+    },
     "focusSuggestion": "Fookusta soovitus: {topic}",
     "folioCitationFallback": "lk {n}",
     "forkFromHere": "Alusta siit uut vestlust",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "See toimik pole saadaval",
       "older": "Vanemad",
-      "previous7Days": "Eelmised 7 päeva"
+      "previous7Days": "Eelmised 7 päeva",
+      "search": "Otsi vestlusi"
     },
     "historyContext": {
       "overflow": "+{count, number}",

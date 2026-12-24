@@ -415,6 +415,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-search-repair-kind-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-seller-profile-invoice-layout-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3482,6 +3487,11 @@
   {
     "id": "repairs-search-history-country-repair",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-search-repair-kind-constraint-validations",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

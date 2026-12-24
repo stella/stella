@@ -227,6 +227,8 @@ describe("whether the member's computers may be used at all", () => {
     for (const facts of [
       { ...known, desktopAIActions: null },
       { desktopAIActions: known.desktopAIActions },
+      // Another member's decisions say nothing about this one.
+      await requestFacts(ids.userA2),
     ]) {
       expect(await read({ facts })).toEqual({
         answer: { status: "ready" },

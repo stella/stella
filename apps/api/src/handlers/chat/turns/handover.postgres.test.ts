@@ -324,7 +324,7 @@ const startOwner = async ({
     bound: chatTurnRunBoundOf(CHAT_RUN_TARGET_KIND.local),
     mode: CHAT_TURN_BOUNDARY_MODE.rawOverride,
     owner: {
-      indexThread: async () => {},
+      flushSearchRepairs: async () => {},
       execution: seeded.execution,
       owningAssistantMessage: undefined,
       recordAuditEvent: noAudit,
@@ -588,7 +588,7 @@ const adoptWithServiceFollowUps = async ({
     computer.finish();
     const adopter = createChatTurnAdopter({
       signal: stopping.signal,
-      indexThread: async () => {},
+      flushSearchRepairs: async () => {},
       ownership: new ChatTurnOwnership(),
       runtime: {
         control: asTestRaw<DesktopRunnerControl>(computer.context.control),
@@ -702,7 +702,7 @@ if (!databaseUrl || !runPostgresTests) {
       };
       const adopter = createChatTurnAdopter({
         signal: stopping.signal,
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
         ownership: new ChatTurnOwnership(),
         runtime: {
           control: asTestRaw<DesktopRunnerControl>(computer.context.control),
@@ -953,7 +953,7 @@ if (!databaseUrl || !runPostgresTests) {
 
       const released = await persistHandedOverChatTurn({
         execution: seeded.execution,
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
         owningAssistantMessage: undefined,
         recordAuditEvent: noAudit,
         responseMessage: toPersistableChatMessage({
@@ -1053,7 +1053,7 @@ if (!databaseUrl || !runPostgresTests) {
         const quoteChecked: ReturnType<typeof sayings>[] = [];
         const adopter = createChatTurnAdopter({
           signal: new AbortController().signal,
-          indexThread: async () => {},
+          flushSearchRepairs: async () => {},
           ownership: new ChatTurnOwnership(),
           runtime: {
             control: asTestRaw<DesktopRunnerControl>(computer.context.control),
@@ -1189,7 +1189,7 @@ if (!databaseUrl || !runPostgresTests) {
       const ownership = new ChatTurnOwnership();
       await createChatTurnAdopter({
         signal: new AbortController().signal,
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
         ownership,
         runtime: {
           control: asTestRaw<DesktopRunnerControl>(computer.context.control),
@@ -1254,7 +1254,7 @@ if (!databaseUrl || !runPostgresTests) {
 
       const released = await persistHandedOverChatTurn({
         execution: seeded.execution,
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
         owningAssistantMessage: owning,
         recordAuditEvent: noAudit,
         responseMessage: toPersistableChatMessage({
@@ -1281,7 +1281,7 @@ if (!databaseUrl || !runPostgresTests) {
       const turnId = seeded.execution.id;
       const released = await persistHandedOverChatTurn({
         execution: seeded.execution,
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
         owningAssistantMessage: undefined,
         recordAuditEvent: noAudit,
         responseMessage: toPersistableChatMessage({
@@ -1314,7 +1314,7 @@ if (!databaseUrl || !runPostgresTests) {
       const computer = createComputer();
       const adopter = createChatTurnAdopter({
         signal: new AbortController().signal,
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
         ownership: new ChatTurnOwnership(),
         runtime: {
           control: asTestRaw<DesktopRunnerControl>(computer.context.control),

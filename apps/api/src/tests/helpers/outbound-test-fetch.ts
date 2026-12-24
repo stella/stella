@@ -8,8 +8,15 @@ import { panic, Result } from "better-result";
 import { spyOn } from "bun:test";
 import * as v from "valibot";
 
-import type { GraphAccess } from "@/api/handlers/sharepoint/graph-client";
+import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
+
+import {
+  type GraphAccess,
+  GraphAccessRefused,
+} from "@/api/handlers/sharepoint/graph-client";
+import type { UsableSharepointToken } from "@/api/lib/auth/microsoft365/graph-token";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   isRefusedRedirect,
   outboundRequests,
@@ -124,8 +131,42 @@ export const withOutboundTestFetchInterceptor = async <T>(
     async () => await withTestFetchInterceptor(intercept, operation),
   );
 
-/** What `withSharepointGraph` hands its caller, for a test that calls below it. */
-export const testGraphAccess = (token: string): GraphAccess => ({
-  accessToken: v.parse(secretSchema, token),
-  permit: grantThirdPartyOutboundPermit(),
-});
+/**
+ * What `withSharepointGraph` hands its caller, for a test that calls below it.
+ * A refused token goes to `renew`; unless a test gives one, Microsoft refuses
+ * to renew the grant.
+ */
+export const testGraphAccess = (
+  token: string,
+  renew: () => string | null = () => null,
+): GraphAccess => {
+  const usable = (secret: string): UsableSharepointToken => ({
+    accessToken: v.parse(secretSchema, secret),
+    accessTokenEncrypted: Buffer.from(secret),
+    expiresAt: null,
+  });
+  let held = usable(token);
+  return {
+    permit: grantThirdPartyOutboundPermit(),
+    acquireToken: async (refused) => {
+      if (refused === held) {
+        const renewed = renew();
+        if (renewed === null) {
+          return await Promise.resolve(
+            Result.err(
+              new GraphAccessRefused(
+                new HandlerError({
+                  status: 409,
+                  code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+                  message: "SharePoint connection must be reconnected",
+                }),
+              ),
+            ),
+          );
+        }
+        held = usable(renewed);
+      }
+      return await Promise.resolve(Result.ok(held));
+    },
+  };
+};

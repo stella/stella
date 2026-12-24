@@ -96,7 +96,7 @@ const sendMessage = createSendMessage({
     builtRegistries.push(registry);
     return registry;
   },
-  indexThread: async () => undefined,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async (tx) => {
     // In the request's own transaction: the test database has one

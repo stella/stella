@@ -22,6 +22,24 @@ test("rejects a raw JSON request to an apiUrl", async () => {
   await rm(directory, { recursive: true });
 });
 
+test("rejects a raw JSON request through the web app's session sender", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "raw-json-api-census-"));
+  const fixture = path.join(directory, "session.ts");
+  await writeFile(
+    fixture,
+    `import { sessionFetch, sessionChangeFetch as change } from "@/lib/account/session-fetch";
+    import { read } from "@/lib/other";
+    sessionFetch(apiUrl("/session"), { body: JSON.stringify({ unsafe: true }) });
+    change(apiUrl("/change"), { body: JSON.stringify({ unsafe: true }) });
+    read(apiUrl("/other"), { body: JSON.stringify({ unsafe: true }) });`,
+  );
+  expect(await findRawJsonApiCalls([fixture], directory)).toEqual([
+    'session.ts#"/change"',
+    'session.ts#"/session"',
+  ]);
+  await rm(directory, { recursive: true });
+});
+
 test("rejects a pre-built JSON request body", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "raw-json-api-census-"));
   const fixture = path.join(directory, "prebuilt.ts");

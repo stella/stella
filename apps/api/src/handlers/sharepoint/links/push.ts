@@ -122,7 +122,7 @@ const refusalError = (refusal: SharepointWriteRefusal) =>
     ? remoteChangedError(false)
     : writeRefusalError(refusal);
 
-/** A refusal fails the Graph call, so a revoked grant marks the connection for reconnect. */
+/** A refused push fails the Graph call. */
 const failOnRefusal = (pushed: PushOutcome) =>
   pushed.type === PUSH_OUTCOME.refused
     ? Result.err(refusalError(pushed.refusal))

@@ -17,6 +17,7 @@ import {
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
 import { finalizeAssistantTurn } from "@/api/handlers/chat/chat-message-persistence";
+import type { FlushChatSearchRepairs } from "@/api/handlers/chat/chat-message-persistence";
 import {
   chatRefsWrittenIn,
   toolCallIdsOf,
@@ -78,7 +79,6 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 
 /**
  * Everything storing a streamed turn's answer reads, as explicit inputs. The
@@ -130,7 +130,7 @@ export type StreamedTurnSettlementContext = {
     | { ownership: Extract<ChatToolCallOwnership, "harness"> };
   /** The member the turn is stored as. */
   member: { recordAuditEvent: AuditRecorder; safeDb: SafeDb };
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
 };
 
 /** No registry tool describes a call a harness ran. */
@@ -538,7 +538,7 @@ export const persistStreamedTurn = async ({
   context: StreamedTurnSettlementContext;
   event: StreamChatFinishEvent;
 }): Promise<StreamedTurnPersistence> => {
-  const { history, indexThread, member, threadNames, turn } = context;
+  const { flushSearchRepairs, history, member, threadNames, turn } = context;
   const { outcome } = event;
   const answer = answerToStore({ context, event });
   if (Result.isError(answer)) {
@@ -609,7 +609,7 @@ export const persistStreamedTurn = async ({
     threadId: turn.threadId,
     userId: turn.userId,
     workspaceId: turn.workspaceId,
-    indexThread,
+    flushSearchRepairs,
   });
   return persistedTurnSettlement({
     messages: history.messages,
@@ -647,7 +647,7 @@ export const loadStoredTurnSettlement = async ({
   checkpointMessageId,
   createRefRegistry,
   execution,
-  indexThread,
+  flushSearchRepairs,
   member,
   threadId,
 }: {
@@ -660,7 +660,7 @@ export const loadStoredTurnSettlement = async ({
     retiredRefs: readonly string[],
   ) => ChatRefRegistry;
   execution: ChatTurnExecution;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   /** The turn's member, proved again for this work. */
   member: Pick<
     SessionMemberCaller,
@@ -745,7 +745,7 @@ export const loadStoredTurnSettlement = async ({
         },
         toolCalls: { ownership: "harness" },
         member: { recordAuditEvent, safeDb },
-        indexThread,
+        flushSearchRepairs,
       },
     } satisfies StoredTurnSettlement);
   });

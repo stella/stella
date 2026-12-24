@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { chatFileMimeType } from "@stll/api-contract/chat-file-types";
 import { CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE } from "@stll/api-contract/chat-run-target";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { CHAT_FILES_PER_MESSAGE } from "@stll/chat-limits";
 
 import { ApiRequestError } from "./api-request";
 import {
@@ -13,7 +14,6 @@ import {
   attachmentsSendable,
   base64Bytes,
   CHAT_FILE_MAX_BYTES,
-  CHAT_FILES_PER_MESSAGE,
   readAttachment,
   readyFiles,
   sendRefusal,
