@@ -127,13 +127,15 @@ const branchLabels = (branches: readonly [string, unknown][][]): string[] => {
     ),
     closed.map((words) => [...words.values()].join(",") || null),
     branches.map((entries, index) => {
-      const own = entries.find(([key]) =>
-        branches.every(
-          (other, position) =>
-            position === index || other.every(([name]) => name !== key),
-        ),
-      );
-      return own === undefined ? null : `has ${own[0]}`;
+      const own = entries
+        .map(([key]) => key)
+        .find((key) =>
+          branches.every(
+            (other, position) =>
+              position === index || other.every(([name]) => name !== key),
+          ),
+        );
+      return own === undefined ? null : `has ${own}`;
     }),
   ];
   const labels =
