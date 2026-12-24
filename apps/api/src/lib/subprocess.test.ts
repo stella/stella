@@ -359,26 +359,43 @@ describe("a worker that goes on when asked to stop", () => {
   });
 
   test.each([
-    ["spawnWorker", spawnWorker],
-    ["spawnBinaryWorker", spawnBinaryWorker],
-  ])("is gone when the caller cancels %s", async (_name, spawnStubborn) => {
+    [
+      "spawnWorker",
+      async (signal: AbortSignal) =>
+        errorOf(
+          await spawnWorker({
+            workerPath: STUBBORN_WORKER,
+            args: [pidFile],
+            stdin: new Blob([""]),
+            timeoutMs: 60_000,
+            signal,
+          }),
+        ),
+    ],
+    [
+      "spawnBinaryWorker",
+      async (signal: AbortSignal) =>
+        errorOf(
+          await spawnBinaryWorker({
+            workerPath: STUBBORN_WORKER,
+            args: [pidFile],
+            stdin: new Blob([""]),
+            timeoutMs: 60_000,
+            maxOutputBytes: 4096,
+            signal,
+          }),
+        ),
+    ],
+  ])("is gone when the caller cancels %s", async (_name, run) => {
     const abort = new AbortController();
-
-    const pending = spawnStubborn({
-      workerPath: STUBBORN_WORKER,
-      args: [pidFile],
-      stdin: new Blob([""]),
-      timeoutMs: 60_000,
-      maxOutputBytes: 4096,
-      signal: abort.signal,
-    });
+    const pending = run(abort.signal);
     const pid = await waitFor(async () => (await writtenPid()) || undefined, {
       description: "the worker to run",
     });
     abort.abort();
-    const result = await pending;
+    const error = await pending;
 
-    expect(errorOf(result)?.termination).toEqual({
+    expect(error?.termination).toEqual({
       reason: SUBPROCESS_TERMINATION_REASON.cancelled,
       signalCode: "SIGKILL",
     });
