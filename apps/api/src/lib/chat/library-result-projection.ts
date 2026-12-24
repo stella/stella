@@ -25,7 +25,7 @@ const LIBRARY_BOOK_LIST_PROJECTION = v.strictObject({
   books: v.array(
     v.strictObject({
       title: contentText(),
-      authors: v.array(v.string()),
+      authors: v.array(contentText()),
       kind: v.picklist(LIBRARY_WORK_KINDS),
       jurisdiction: v.nullable(v.string()),
       editions: v.array(
@@ -48,7 +48,7 @@ const LIBRARY_HITS_PROJECTION = v.strictObject({
     v.strictObject({
       sectionId: passthroughId(),
       title: contentText(),
-      path: v.array(v.string()),
+      path: v.array(contentText()),
       pages: pagesProjection,
       readFrom: v.nullable(passthroughId()),
       snippet: contentText(),

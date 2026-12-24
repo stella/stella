@@ -68,6 +68,7 @@ import {
 import * as projectionModule from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { MASKED_CONTENT_ID } from "@/api/lib/chat/uuid-mask";
 import { encryptContent } from "@/api/lib/content-encryption";
 import {
   createFeatureAccessSnapshot,
@@ -3066,7 +3067,7 @@ const CONTRACT_CORPUS = {
             {
               id: uid(80),
               title: "Commentary on leases",
-              authors: ["Jana Horáková"],
+              authors: ["Jana Horáková", `Author ${uid(86)}`],
               contributors: null,
               workKind: "commentary",
               jurisdiction: "CZE",
@@ -3087,7 +3088,12 @@ const CONTRACT_CORPUS = {
         ]),
       }),
       expectRefPaths: [],
-      expectPayloadContains: ["Commentary on leases", "Jana Horáková", uid(81)],
+      expectPayloadContains: [
+        "Commentary on leases",
+        "Jana Horáková",
+        `Author ${MASKED_CONTENT_ID}`,
+        uid(81),
+      ],
     },
     {
       mode: "a search of the text",
@@ -3113,11 +3119,21 @@ const CONTRACT_CORPUS = {
               matchPosition: 5,
             },
           ],
-          [{ id: uid(84), title: "Part one", parentSectionId: null }],
+          [
+            {
+              id: uid(84),
+              title: `Part one ${uid(86)}`,
+              parentSectionId: null,
+            },
+          ],
         ]),
       }),
       expectRefPaths: [],
-      expectPayloadContains: ["the penalty is due", "Part one", uid(83)],
+      expectPayloadContains: [
+        "the penalty is due",
+        `Part one ${MASKED_CONTENT_ID}`,
+        uid(83),
+      ],
     },
   ],
   read_library_section: [

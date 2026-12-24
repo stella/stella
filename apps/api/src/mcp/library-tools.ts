@@ -101,6 +101,17 @@ const readLibrarySectionArgsSchema = nullAsAbsent(
   }),
 );
 
+type SearchLibraryArgs = v.InferOutput<typeof searchLibraryArgsSchema>;
+type ReadLibrarySectionArgs = v.InferOutput<
+  typeof readLibrarySectionArgsSchema
+>;
+
+/** The inputs that take an id, for a prompt that hands the model one. */
+export const SEARCH_LIBRARY_EDITION_INPUT =
+  "edition_id" satisfies keyof SearchLibraryArgs;
+export const READ_LIBRARY_SECTION_INPUT =
+  "section_id" satisfies keyof ReadLibrarySectionArgs;
+
 /**
  * One definition for every surface. A cloud chat gets the tools through the
  * registry projection, a coding agent on the member's computer over the
@@ -411,7 +422,8 @@ const searchText = async (
             code: "conflict",
             message:
               "This book has not been processed yet, so its text cannot be searched.",
-            hint: "Search the other books, and say that this one cannot be read yet.",
+            hint: `Search the other books, and say that this one cannot be read yet. ${SEARCH_LIBRARY_TOOL_NAME} without a query states when it is ready.`,
+            retryable: true,
           }),
         );
       case "searched": {
@@ -518,8 +530,6 @@ const readSection = async (
         return panic("Unhandled library section result");
     }
   });
-
-type SearchLibraryArgs = v.InferOutput<typeof searchLibraryArgsSchema>;
 
 const searchOrList = async (
   context: LibraryContext,

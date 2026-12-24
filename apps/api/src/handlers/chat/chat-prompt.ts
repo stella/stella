@@ -239,7 +239,9 @@ import {
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
 import {
+  READ_LIBRARY_SECTION_INPUT,
   READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_EDITION_INPUT,
   SEARCH_LIBRARY_TOOL_NAME,
 } from "@/api/mcp/library-tools";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
@@ -3555,17 +3557,17 @@ const buildActiveLibraryEditionSection = async ({
         ? ""
         : `${sanitizePromptLine({ maxLength: LIBRARY_EDITION_LABEL_MAX_LENGTH, text: row.editionLabel })}, `;
     const lines = [
-      `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${editionPart}editionId=${row.editionId}).`,
+      `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${editionPart}${SEARCH_LIBRARY_EDITION_INPUT}=${row.editionId}).`,
       `${sanitizePromptLine({ maxLength: ACTIVE_LIBRARY_METADATA_MAX_CHARS, text: metadataParts.join("; ") })}.`,
     ];
     if (libraryToolsOffered) {
       lines.push(
-        `Before quoting other sections of this book, find them with ${SEARCH_LIBRARY_TOOL_NAME} (edition_id) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME}.`,
+        `Before quoting other sections of this book, find them with ${SEARCH_LIBRARY_TOOL_NAME} (${SEARCH_LIBRARY_EDITION_INPUT}) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME} (${READ_LIBRARY_SECTION_INPUT}).`,
       );
     }
     if (currentSection) {
       lines.push(
-        `Currently open section: "${librarySectionTitleLine(currentSection.title)}" (sectionId=${currentSection.id}):`,
+        `Currently open section: "${librarySectionTitleLine(currentSection.title)}" (${READ_LIBRARY_SECTION_INPUT}=${currentSection.id}):`,
         sanitizePromptBlock({
           maxLength: ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS,
           text: currentSection.plainText,
@@ -3576,7 +3578,7 @@ const buildActiveLibraryEditionSection = async ({
       lines.push("Outline:");
       for (const section of outline) {
         lines.push(
-          `- ${librarySectionTitleLine(section.title)} (sectionId=${section.id})`,
+          `- ${librarySectionTitleLine(section.title)} (${READ_LIBRARY_SECTION_INPUT}=${section.id})`,
         );
       }
       if (remainingSectionCount > 0) {

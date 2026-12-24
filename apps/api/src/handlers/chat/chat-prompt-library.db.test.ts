@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
+import * as v from "valibot";
 
 import {
   UNTRUSTED_CONTENT_CLOSE,
@@ -16,10 +17,14 @@ import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
+  LIBRARY_TOOL_SET,
+  READ_LIBRARY_SECTION_INPUT,
   READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_EDITION_INPUT,
   SEARCH_LIBRARY_TOOL_NAME,
 } from "@/api/mcp/library-tools";
 import { seedLibraryBook } from "@/api/tests/helpers/library-book";
+import { mcpToolDefinition } from "@/api/tests/helpers/mcp-tool-args";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -117,9 +122,18 @@ const promptFor = async (
   ).unwrap().untrustedSuffix;
 
 const listedChapters = (prompt: string): string[] =>
-  [...prompt.matchAll(/^- (Chapter \d+) \(sectionId=/gmu)].flatMap(
+  [...prompt.matchAll(/^- (Chapter \d+) \(\w+=/gmu)].flatMap(
     ([, title]) => title ?? [],
   );
+
+const searchInput = mcpToolDefinition(
+  LIBRARY_TOOL_SET,
+  SEARCH_LIBRARY_TOOL_NAME,
+).inputSchemaSource.advertisedSchema;
+const readInput = mcpToolDefinition(
+  LIBRARY_TOOL_SET,
+  READ_LIBRARY_SECTION_TOOL_NAME,
+).inputSchemaSource.advertisedSchema;
 
 describe("the open library book in the prompt", () => {
   test("lists every section of a book that fits the outline", async () => {
@@ -150,13 +164,36 @@ describe("the open library book in the prompt", () => {
       expect.unreachable("The book has two sections");
     }
     const prompt = await promptFor({ editionId, sectionId });
-    const heading = `Currently open section: "Chapter 2" (sectionId=${sectionId}):\n${UNTRUSTED_CONTENT_OPEN}\n`;
+    const heading = `Currently open section: "Chapter 2" (${READ_LIBRARY_SECTION_INPUT}=${sectionId}):\n${UNTRUSTED_CONTENT_OPEN}\n`;
     expect(prompt).toContain(`${heading}Text of chapter 2.`);
     const section = prompt.slice(prompt.indexOf(heading) + heading.length);
     const fenced = section.slice(0, section.indexOf(UNTRUSTED_CONTENT_CLOSE));
     // The text's own delimiter is defused, so the fence closes after it.
     expect(fenced).toContain("after the fence");
     expect(section).toContain(`${UNTRUSTED_CONTENT_CLOSE}\nOutline:`);
+  });
+
+  test("labels every id with the input of the tool that takes it", async () => {
+    const { editionId, sectionIds } = await seedBook(3);
+    const sections = sectionIds.at(0) ?? expect.unreachable("One revision");
+    const prompt = await promptFor(
+      { editionId, sectionId: sections.at(1) ?? expect.unreachable() },
+      { library: true },
+    );
+    const labelled = [...prompt.matchAll(/(\w+)=([0-9a-f-]{36})\b/gu)].map(
+      ([, label = "", id = ""]) => ({ id, label }),
+    );
+    expect(new Set(labelled.map(({ id }) => id))).toEqual(
+      new Set<string>([editionId, ...sections]),
+    );
+    // A model copies a label into a call as it stands.
+    for (const { id, label } of labelled) {
+      const parsed =
+        id === editionId
+          ? v.safeParse(searchInput, { [label]: id, query: "text" })
+          : v.safeParse(readInput, { [label]: id });
+      expect(parsed.issues, `${label}=${id}`).toBeUndefined();
+    }
   });
 
   test("names the library tools only where the model has them", async () => {
@@ -176,7 +213,7 @@ describe("the open library book in the prompt", () => {
         { library: true, promptTarget },
       );
       expect(offered).toContain(
-        `find them with ${SEARCH_LIBRARY_TOOL_NAME} (edition_id) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME}.`,
+        `find them with ${SEARCH_LIBRARY_TOOL_NAME} (${SEARCH_LIBRARY_EDITION_INPUT}) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME} (${READ_LIBRARY_SECTION_INPUT}).`,
       );
 
       const prompt = await promptFor({ editionId }, { promptTarget });

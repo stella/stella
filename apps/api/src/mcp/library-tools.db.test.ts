@@ -444,6 +444,7 @@ describe("library tools", () => {
         call: search({ edition_id: queued.editionId, query: "výklad" }),
         code: "conflict",
         message: "has not been processed yet",
+        retryable: true,
       },
       {
         call: search({
@@ -495,9 +496,9 @@ describe("library tools", () => {
         message: "not from this section",
       },
     ];
-    for (const { call, code, message } of cases) {
+    for (const { call, message, ...refusal } of cases) {
       expect(errorOf(await call)).toMatchObject({
-        code,
+        ...refusal,
         message: expect.stringContaining(message),
       });
     }
@@ -712,6 +713,10 @@ describe("the library in a cloud chat", () => {
     for (const { call, kind } of [
       { call: chat.read({ section_id: missing }), kind: "not-found" },
       { call: chat.search({ query: "„“" }), kind: "invalid-input" },
+      {
+        call: chat.search({ edition_id: queued.editionId, query: "výklad" }),
+        kind: "transient",
+      },
       {
         call: foreign.search({
           edition_id: current.editionId,
