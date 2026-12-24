@@ -152,15 +152,22 @@ export const DocumentCitations = ({
       return;
     }
     setStoredPages({ ...pages, status: "loading" });
-    const result = await Result.tryPromise({
+    const loaded = await Result.tryPromise({
       try: async () => await onLoadMore(cursor),
       catch: (cause) => cause,
     });
     // The same cursor is refused for good, so only a new preview helps. When
-    // that arrives, what is stored here no longer continues it.
-    if (result.isErr() && isCursorRefused(result.error)) {
-      await onRetry?.();
-    }
+    // that arrives, what is stored here no longer continues it; when it cannot
+    // be read, the page has failed as well.
+    const result =
+      loaded.isErr() && isCursorRefused(loaded.error)
+        ? (
+            await Result.tryPromise({
+              try: async () => await onRetry?.(),
+              catch: (cause) => cause,
+            })
+          ).andThen(() => loaded)
+        : loaded;
     setStoredPages((stored) => {
       if (
         stored?.continues !== pages.continues ||

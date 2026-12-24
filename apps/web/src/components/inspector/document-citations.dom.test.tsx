@@ -230,6 +230,30 @@ test("a refused cursor reads the document again and continues from its answer", 
   ]);
 });
 
+test("a refused cursor can be tried again when the document cannot be read", async () => {
+  const reads = { count: 0 };
+  renderCitations({
+    ...previewOf("text"),
+    onLoadMore: async () => {
+      throw new APIError({
+        status: 400,
+        code: "invalid_cursor",
+        message: "Invalid cursor",
+      });
+    },
+    onRetry: async () => {
+      reads.count += 1;
+      throw new APIError({ status: 503, message: "Unavailable" });
+    },
+  });
+  openCitations();
+  showMore();
+  await screen.findByText(LOAD_FAILED);
+  expect(reads.count).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(reads.count).toBe(2));
+});
+
 test("another failure keeps the loaded pages and repeats the same cursor", async () => {
   const loadedCursors: string[] = [];
   const reads = { count: 0 };

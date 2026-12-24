@@ -10,7 +10,8 @@
  * `nextCursor` stays before the first of them, so the next run tries them
  * again beside the documents that follow (exit status 1; a null cursor then
  * means from the beginning). Only a cursor the operator writes by hand
- * passes one.
+ * passes one: `failedBefore` names those of the page whose lookup had failed
+ * already when it was read.
  */
 import { Result } from "better-result";
 import { and, eq, gt, inArray } from "drizzle-orm";
@@ -32,9 +33,16 @@ import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 
 const PAGE_SIZE = 100;
 
-const readPage = async (after: SafeId<"entity"> | undefined) =>
-  await rootDb
-    .select({ entityId: extractedContent.entityId })
+/** The next documents that wait for their citations. */
+export const readWaitingDocuments = async (
+  database: Pick<typeof rootDb, "select">,
+  after: SafeId<"entity"> | undefined,
+) =>
+  await database
+    .select({
+      entityId: extractedContent.entityId,
+      citationsOutcome: extractedContent.citationsOutcome,
+    })
     .from(extractedContent)
     .innerJoin(
       entities,
@@ -52,6 +60,9 @@ const readPage = async (after: SafeId<"entity"> | undefined) =>
     )
     .orderBy(extractedContent.entityId)
     .limit(PAGE_SIZE + 1);
+
+const readPage = async (after: SafeId<"entity"> | undefined) =>
+  await readWaitingDocuments(rootDb, after);
 
 const defaultLoadVerdict = createDatabaseLoadVerdictReader({
   db: {
@@ -117,6 +128,9 @@ export const backfillDocumentCitations = async (
     limit: PAGE_SIZE,
     cursorForItem: ({ entityId }) => entityId,
   });
+  const failedBefore = page.items
+    .filter(({ citationsOutcome }) => citationsOutcome === "failed")
+    .map(({ entityId }) => entityId);
   if (values.write) {
     const verdict = await readLoadVerdict();
     if (verdict.kind === "stop" || verdict.kind === "unknown") {
@@ -124,6 +138,7 @@ export const backfillDocumentCitations = async (
         dryRun: false,
         held: true,
         scanned: 0,
+        failedBefore,
         unfinished: [],
         nextCursor: after ?? null,
       };
@@ -153,6 +168,7 @@ export const backfillDocumentCitations = async (
     dryRun: !values.write,
     held: false,
     scanned: page.items.length,
+    failedBefore,
     unfinished,
     nextCursor:
       firstUnfinished === undefined

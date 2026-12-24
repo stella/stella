@@ -29,6 +29,7 @@ const storedDocuments = (setbacks: ReadonlyMap<string, readonly Setback[]>) => {
   const ids = [...setbacks.keys()].toSorted();
   const waiting = new Set(ids);
   const attempts = new Map<string, number>();
+  const failed = new Set<string>();
   return {
     ids,
     waiting,
@@ -37,11 +38,19 @@ const storedDocuments = (setbacks: ReadonlyMap<string, readonly Setback[]>) => {
       ids
         .filter((id) => waiting.has(id) && (!after || id > after))
         .slice(0, 101)
-        .map((id) => ({ entityId: toSafeId<"entity">(id) })),
+        .map((id) => ({
+          entityId: toSafeId<"entity">(id),
+          citationsOutcome: failed.has(id)
+            ? ("failed" as const)
+            : ("not_indexed" as const),
+        })),
     refresh: async (id: SafeId<"entity">) => {
       const attempt = attempts.get(id) ?? 0;
       attempts.set(id, attempt + 1);
       const setback = setbacks.get(id)?.at(attempt);
+      if (setback === "lookup_failed") {
+        failed.add(id);
+      }
       if (setback === "threw") {
         throw new Error("the stored text cannot be read");
       }
@@ -77,6 +86,7 @@ test("a document whose citations were not stored stays ahead of the cursor", asy
     dryRun: false,
     held: false,
     scanned: 3,
+    failedBefore: [],
     unfinished: [toSafeId<"entity">(second)],
     nextCursor: toSafeId<"entity">(first),
   });
@@ -85,6 +95,7 @@ test("a document whose citations were not stored stays ahead of the cursor", asy
     dryRun: false,
     held: false,
     scanned: 1,
+    failedBefore: [toSafeId<"entity">(second)],
     unfinished: [],
     nextCursor: null,
   });
@@ -150,7 +161,10 @@ test("dry run and write use the same exclusive cursor without processing the loo
   const read = async (after: SafeId<"entity"> | undefined) =>
     ids
       .filter((id) => !processed.includes(id) && (!after || id > after))
-      .map((entityId) => ({ entityId }));
+      .map((entityId) => ({
+        entityId,
+        citationsOutcome: "not_indexed" as const,
+      }));
   const refresh = async (id: SafeId<"entity">) => {
     processed.push(id);
   };
@@ -163,6 +177,7 @@ test("dry run and write use the same exclusive cursor without processing the loo
     dryRun: true,
     held: false,
     scanned: 100,
+    failedBefore: [],
     unfinished: [],
     nextCursor: String(ids[99]),
   });
@@ -182,6 +197,7 @@ test("dry run and write use the same exclusive cursor without processing the loo
     dryRun: false,
     held: false,
     scanned: 1,
+    failedBefore: [],
     unfinished: [],
     nextCursor: null,
   });
@@ -192,7 +208,7 @@ test("holds writes without advancing cursor when the database load gate pauses",
   const id = createSafeId<"entity">();
   const processed: SafeId<"entity">[] = [];
   const result = await backfillDocumentCitations(["--write"], {
-    read: async () => [{ entityId: id }],
+    read: async () => [{ entityId: id, citationsOutcome: "failed" }],
     refresh: async (entityId) => {
       processed.push(entityId);
     },
@@ -202,6 +218,7 @@ test("holds writes without advancing cursor when the database load gate pauses",
     dryRun: false,
     held: true,
     scanned: 0,
+    failedBefore: [id],
     unfinished: [],
     nextCursor: null,
   });
