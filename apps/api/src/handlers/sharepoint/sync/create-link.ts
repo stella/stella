@@ -36,6 +36,7 @@ import {
 import {
   type CreatedDriveItem,
   createDriveItemWithContent,
+  recordedRefusal,
   type SharepointCreateRefusal,
   UPLOAD_FAILURE,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
@@ -340,7 +341,7 @@ const settleRefused = async ({
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
-        set: { errorCode: refusal.kind },
+        set: { errorCode: recordedRefusal(refusal) },
       },
       recordTransitionAuditEvent: async () => {
         await Promise.resolve();

@@ -43,6 +43,8 @@ import {
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import {
+  ACCESS_REFUSED,
+  recordedRefusal,
   type SharepointWriteRefusal,
   UPLOAD_COMMIT_WINDOW_MS,
   UPLOAD_FAILURE,
@@ -518,7 +520,7 @@ const settleUpdateAttempt = async ({
           }
         : {
             to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
-            set: { errorCode: outcome.refusal.kind },
+            set: { errorCode: recordedRefusal(outcome.refusal) },
           }),
     },
     recordTransitionAuditEvent,
@@ -705,7 +707,7 @@ const linkStatusOf = (refusal: SharepointWriteRefusal) => {
     case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
     case SHAREPOINT_WRITE_REFUSAL.accessDenied:
     case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case ACCESS_REFUSED:
     case SHAREPOINT_WRITE_REFUSAL.upstream:
       // The background check owns unavailable and lost access; the rest
       // pass and leave the link as it was.
@@ -727,7 +729,7 @@ const conflictReasonOf = (refusal: SharepointWriteRefusal) => {
     case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
     case SHAREPOINT_WRITE_REFUSAL.accessDenied:
     case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case ACCESS_REFUSED:
     case SHAREPOINT_WRITE_REFUSAL.upstream:
       return null;
     default:

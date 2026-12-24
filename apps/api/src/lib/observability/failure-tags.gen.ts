@@ -322,6 +322,7 @@ export const FAILURE_TAGS = [
   "GithubWriteError",
   "GoldenQueryFileError",
   "GotenbergError",
+  "GraphAccessRefused",
   "HandlerError",
   "HandoffCompletionError",
   "HarnessProbeError",

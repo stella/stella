@@ -23,6 +23,7 @@ import {
   DRIVE_ITEM_READ,
   fetchAccountLabel,
   getSharepointDriveItemIfChanged,
+  GraphAccessRefused,
   type GraphDriveItem,
   graphRefusal,
   listSharepointChildren,
@@ -34,6 +35,7 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import {
   testGraphAccess,
@@ -200,16 +202,13 @@ describe("next-page cursor", () => {
   });
 });
 
-const pick = ({
-  status,
-  code,
-}: {
-  status: number;
-  code?: string | undefined;
-}) => ({
-  status,
-  code,
-});
+type Refusal = { status: number; code?: string | undefined };
+
+/** What a refusal answers with, the owner's own included. */
+const pick = (error: Refusal | GraphAccessRefused) => {
+  const { status, code } = GraphAccessRefused.is(error) ? error.refusal : error;
+  return { status, code };
+};
 
 describe("replaying a cursor", () => {
   test("keeps the continuation token but not a page size or selection the cursor tries to set", () => {
@@ -693,7 +692,9 @@ describe("downloading a file", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe(SHAREPOINT_REFUSAL_CODE.fileTooLarge);
+      expect(HandlerError.is(result.error) && result.error.code).toBe(
+        SHAREPOINT_REFUSAL_CODE.fileTooLarge,
+      );
     }
   });
 
@@ -711,10 +712,7 @@ describe("downloading a file", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).not.toBe(
-        SHAREPOINT_REFUSAL_CODE.reconnectRequired,
-      );
-      expect(result.error.status).toBe(502);
+      expect(HandlerError.is(result.error) && result.error.status).toBe(502);
     }
   });
 
@@ -724,7 +722,9 @@ describe("downloading a file", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe(SHAREPOINT_REFUSAL_CODE.reconnectRequired);
+      expect(
+        GraphAccessRefused.is(result.error) && result.error.refusal.code,
+      ).toBe(SHAREPOINT_REFUSAL_CODE.reconnectRequired);
     }
   });
 });
@@ -881,8 +881,10 @@ describe("reading a drive item only if it changed", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe(SHAREPOINT_REFUSAL_CODE.throttled);
-      expect(result.error.retryAfterMs).toBe(900_000);
+      expect(result.error).toMatchObject({
+        code: SHAREPOINT_REFUSAL_CODE.throttled,
+        retryAfterMs: 900_000,
+      });
     }
   });
 });

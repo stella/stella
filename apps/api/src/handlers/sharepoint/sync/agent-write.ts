@@ -35,6 +35,7 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
+  ACCESS_REFUSED,
   type SharepointWriteRefusal,
   UPLOAD_FAILURE,
   uploadDriveItemContent,
@@ -571,7 +572,7 @@ export const clearLinkedAgentWrite = async ({
           case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
           case SHAREPOINT_WRITE_REFUSAL.accessDenied:
           case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-          case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+          case ACCESS_REFUSED:
           case SHAREPOINT_WRITE_REFUSAL.throttled:
             break;
           default:

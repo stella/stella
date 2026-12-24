@@ -8,9 +8,10 @@ import { classifyFailure, readFailureBrand } from "@stll/errors";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { sharepointConnections } from "@/api/db/schema";
 import { assertSharepointConnectionEnabled } from "@/api/handlers/sharepoint/enablement";
-import type {
-  GraphAccess,
-  SharepointGraphError,
+import {
+  type GraphAccess,
+  GraphAccessRefused,
+  type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
@@ -51,7 +52,7 @@ export const sharepointNotConnectedError = (): HandlerError<404> =>
     hint: "Connect a Microsoft account in stella's SharePoint settings first.",
   });
 
-type TokenRefusal = HandlerError<403 | 404 | 409 | 500 | 502>;
+type TokenRefusal = GraphAccessRefused["refusal"];
 
 type Acquire = (
   refused?: UsableSharepointToken,
@@ -74,8 +75,9 @@ const connectionUnreadableError = (cause: SafeDbError): HandlerError<500> =>
 
 /**
  * Gives each request of one call its token. The token in hand serves until it
- * is about to expire or Graph refuses it; the requests that need the next one
- * at the same time share one renewal.
+ * is about to expire or Graph refuses it, and what allows the call is checked
+ * again only then; the requests that need the next one at the same time share
+ * one renewal.
  */
 const tokenPerRequest = (
   first: UsableSharepointToken,
@@ -99,8 +101,11 @@ const tokenPerRequest = (
       return Result.ok(held);
     }
     renewal ??= renew(refused);
-    return (await renewal).mapError((error) =>
-      HandlerError.is(error) ? error : connectionUnreadableError(error),
+    return (await renewal).mapError(
+      (error) =>
+        new GraphAccessRefused(
+          HandlerError.is(error) ? error : connectionUnreadableError(error),
+        ),
     );
   };
 };
@@ -178,21 +183,32 @@ const acquireMemberToken = async (
  * enablement gates, loads that person's own connection in the active
  * organization, acquires a token that carries `capability`, and runs `call`.
  * Every request of the call asks for its token, so work that outlasts one
- * goes on with the next, under the same checks. The token's owner marks the
- * connection for reconnect, and only when Microsoft refuses to renew it.
+ * goes on with the next, for which the gates and the connection are checked
+ * again. When they refuse it, that refusal is what the call answers. The
+ * token's owner marks the connection for reconnect, and only when Microsoft
+ * refuses to renew it.
  */
 export const withSharepointGraph = async <T, E = never>({
   call,
   ...grant
 }: WithSharepointGraphOptions<T, E>): Promise<
-  Result<T, SharepointGraphError | E | TokenRefusal | SafeDbError>
+  Result<
+    T,
+    | Exclude<SharepointGraphError, GraphAccessRefused>
+    | E
+    | TokenRefusal
+    | SafeDbError
+  >
 > =>
   await Result.gen(async function* () {
     const acquire: Acquire = async (refused) =>
       await acquireMemberToken(grant, refused);
     const first = yield* Result.await(acquire());
-    return await call({
+    const answer = await call({
       permit: grantThirdPartyOutboundPermit(),
       acquireToken: tokenPerRequest(first, acquire),
     });
+    return answer.mapError((error) =>
+      GraphAccessRefused.is(error) ? error.refusal : error,
+    );
   });

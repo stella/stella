@@ -1,14 +1,8 @@
 /**
- * The refusals a Microsoft Graph read through the connection answers with.
- * Writing a file back answers with the write refusals as well.
+ * The refusals Microsoft Graph answers one read with. Writing a file back
+ * answers with the write refusals as well.
  */
 export const SHAREPOINT_GRAPH_REFUSAL_CODE = {
-  /** The caller has not connected a Microsoft account in this organization. */
-  notConnected: "sharepoint_not_connected",
-  /** The stored grant was revoked or expired; connect the account again. */
-  reconnectRequired: "sharepoint_reconnect_required",
-  /** SharePoint refused the signed-in Microsoft account even though the token has not expired. */
-  accountRefused: "sharepoint_account_refused",
   /** Microsoft refused the caller access to the requested site, drive or item. */
   accessDenied: "sharepoint_access_denied",
   /** The site, drive or item does not exist or is not visible to the caller. */
@@ -31,6 +25,12 @@ export type SharepointGraphRefusalCode =
  */
 export const SHAREPOINT_REFUSAL_CODE = {
   ...SHAREPOINT_GRAPH_REFUSAL_CODE,
+  /** The caller has not connected a Microsoft account in this organization. */
+  notConnected: "sharepoint_not_connected",
+  /** The stored grant was revoked or expired; connect the account again. */
+  reconnectRequired: "sharepoint_reconnect_required",
+  /** SharePoint refused the signed-in Microsoft account even though the token has not expired. */
+  accountRefused: "sharepoint_account_refused",
   /** This deployment does not keep SharePoint files up to date. */
   syncUnavailable: "sharepoint_sync_unavailable",
   /** The document was not imported from SharePoint, or was unlinked. */

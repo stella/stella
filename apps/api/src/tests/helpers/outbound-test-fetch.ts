@@ -10,7 +10,10 @@ import * as v from "valibot";
 
 import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 
-import type { GraphAccess } from "@/api/handlers/sharepoint/graph-client";
+import {
+  type GraphAccess,
+  GraphAccessRefused,
+} from "@/api/handlers/sharepoint/graph-client";
 import type { UsableSharepointToken } from "@/api/lib/auth/microsoft365/graph-token";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -151,11 +154,13 @@ export const testGraphAccess = (
         if (renewed === null) {
           return await Promise.resolve(
             Result.err(
-              new HandlerError({
-                status: 409,
-                code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
-                message: "SharePoint connection must be reconnected",
-              }),
+              new GraphAccessRefused(
+                new HandlerError({
+                  status: 409,
+                  code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+                  message: "SharePoint connection must be reconnected",
+                }),
+              ),
             ),
           );
         }

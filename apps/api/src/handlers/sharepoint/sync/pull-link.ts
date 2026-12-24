@@ -450,11 +450,11 @@ const downloadFailureOutcome = async (
   error: SharepointGraphError,
   refuseWith: RefuseWith,
 ): Promise<Result<PullOutcome, SharepointGraphError | SafeDbError>> => {
-  if (error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge) {
-    return await refuseWith(SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge, error);
+  if (endsSharepointBatch(error)) {
+    return Result.err(error);
   }
-  return endsSharepointBatch(error)
-    ? Result.err(error)
+  return error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
+    ? await refuseWith(SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge, error)
     : Result.ok({ type: PULL_OUTCOME.retry, error });
 };
 

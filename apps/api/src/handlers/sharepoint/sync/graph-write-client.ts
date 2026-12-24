@@ -16,6 +16,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_WRITE_REFUSAL,
+  type SharepointWriteRefusalKind,
 } from "@stll/api-contract/sharepoint";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
 import { Temporal } from "@stll/time";
@@ -26,6 +27,7 @@ import {
   driveItemPathOf,
   fetchSharepointFileHost,
   type GraphAccess,
+  GraphAccessRefused,
   isSharepointFileHostUrl,
   parseRetryAfterMs,
   sendGraphPost,
@@ -55,6 +57,12 @@ export const UPLOAD_COMMIT_WINDOW_MS = UPLOAD_BUDGET_MS + FRAGMENT_TIMEOUT_MS;
 const RETRYABLE_FRAGMENT_STATUSES = new Set([416, 500, 502, 504]);
 
 /**
+ * The member's connection gave the write no access. It carries that refusal
+ * whole, which is the client's answer.
+ */
+export const ACCESS_REFUSED = "access_refused";
+
+/**
  * Why a write was not confirmed. A kind alone does not say whether the
  * write's bytes landed; the `UploadFailure` that carries it does.
  */
@@ -67,8 +75,7 @@ export type SharepointWriteRefusal =
   | { kind: typeof SHAREPOINT_WRITE_REFUSAL.remoteUnavailable }
   | { kind: typeof SHAREPOINT_WRITE_REFUSAL.accessDenied }
   | { kind: typeof SHAREPOINT_WRITE_REFUSAL.quotaExceeded }
-  /** The stored grant no longer works. */
-  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.reconnectRequired }
+  | { kind: typeof ACCESS_REFUSED; refused: GraphAccessRefused }
   | { kind: typeof SHAREPOINT_WRITE_REFUSAL.throttled; retryAfterMs: number }
   | {
       kind: typeof SHAREPOINT_WRITE_REFUSAL.upstream;
@@ -117,13 +124,25 @@ const upstream = (message: string, cause?: unknown): SharedRefusal => ({
   cause,
 });
 
+/** The kind an attempt's record keeps of its refusal. */
+export const recordedRefusal = (
+  refusal: UploadRefusal,
+): SharepointWriteRefusalKind => {
+  if (refusal.kind !== ACCESS_REFUSED) {
+    return refusal.kind;
+  }
+  return isReconnectRequired(refusal.refused.refusal)
+    ? SHAREPOINT_WRITE_REFUSAL.reconnectRequired
+    : SHAREPOINT_WRITE_REFUSAL.upstream;
+};
+
 /**
  * The client answer for a refused write. Each code's hint names the step
  * that lets a later write land.
  */
 export const writeRefusalError = (
   refusal: SharepointWriteRefusal,
-): HandlerError<403 | 404 | 409 | 429 | 502> => {
+): HandlerError<403 | 404 | 409 | 429 | 500 | 502> => {
   switch (refusal.kind) {
     case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
       return new HandlerError({
@@ -160,13 +179,8 @@ export const writeRefusalError = (
         message: "The SharePoint site has no storage left for this file",
         hint: "Free storage in the SharePoint site, then write again.",
       });
-    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
-      return new HandlerError({
-        status: 409,
-        code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
-        message: "The SharePoint connection needs to be reconnected",
-        hint: "Reconnect the Microsoft account in stella's SharePoint settings.",
-      });
+    case ACCESS_REFUSED:
+      return refusal.refused.refusal;
     case SHAREPOINT_WRITE_REFUSAL.throttled:
       return new HandlerError({
         status: 429,
@@ -194,7 +208,7 @@ export const writeRefusalError = (
  */
 export const createRefusalError = (
   refusal: SharepointCreateRefusal,
-): HandlerError<403 | 404 | 409 | 429 | 502> => {
+): HandlerError<403 | 404 | 409 | 429 | 500 | 502> => {
   switch (refusal.kind) {
     case SHAREPOINT_WRITE_REFUSAL.nameTaken:
       return new HandlerError({
@@ -220,7 +234,7 @@ export const createRefusalError = (
       });
     case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
     case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case ACCESS_REFUSED:
     case SHAREPOINT_WRITE_REFUSAL.throttled:
     case SHAREPOINT_WRITE_REFUSAL.upstream:
       return writeRefusalError(refusal);
@@ -345,10 +359,11 @@ const createUploadSession = async <TRefusal extends UploadRefusal>(
     },
   });
   if (Result.isError(response)) {
+    const { error } = response;
     return Result.err(
-      isReconnectRequired(response.error)
-        ? { kind: SHAREPOINT_WRITE_REFUSAL.reconnectRequired }
-        : upstream(response.error.message, response.error),
+      GraphAccessRefused.is(error)
+        ? { kind: ACCESS_REFUSED, refused: error }
+        : upstream(error.message, error),
     );
   }
   if (!response.value.ok) {
