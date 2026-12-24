@@ -255,7 +255,6 @@ RUN bun build \
     --entry-naming "[name].js" \
     --chunk-naming "chunk-[hash].js" \
     apps/api/src/scripts/backfill-case-law-slugs.ts \
-    apps/api/scripts/backfill-document-citations.ts \
     apps/api/scripts/seed-usage-policies.ts \
     apps/api/scripts/replay-provider-events.ts \
     apps/api/src/scripts/better-auth-migration-audit.ts \
