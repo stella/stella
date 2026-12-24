@@ -591,7 +591,7 @@ describe("memory extraction for a compaction's owner", () => {
         )})
           AND ${threadStoredContentIsRawSql()}
       `);
-      const sqlIds = matched.map(({ id }) => id).toSorted();
+      const sqlIds = matched.rows.map(({ id }) => id).toSorted();
       const fnIds = cases
         .filter(
           (row) =>
