@@ -19,6 +19,7 @@ import type { GlobalSearchChatCoverage } from "@stll/api-contract/search";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
 import type { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import type { PublicLawData } from "@/lib/public-law-api";
@@ -138,6 +139,7 @@ const citationResponse = {
 const searchRequestBodies: unknown[] = [];
 const searchAggregationsRequestBodies: unknown[] = [];
 const caseLawSectionRequestBodies: unknown[] = [];
+const summaryRequestBodies: unknown[] = [];
 let searchHits: readonly GlobalSearchHit[] = [hit];
 let searchNextCursor: string | null = null;
 let searchResponseGate: Promise<void> | null = null;
@@ -194,6 +196,15 @@ globalThis.fetch = Object.assign(
         stoppedCountries: caseLawSectionStoppedCountries,
       });
     }
+    if (url.pathname.endsWith("/search/summary")) {
+      summaryRequestBodies.push(await request.json());
+      return Response.json({
+        title: "What the letters say",
+        summary: "Both letters name the same fee.",
+        citations: [],
+        ranOn: { target: "desktop", harness: "codex" },
+      });
+    }
     if (url.pathname.endsWith("/search/hits")) {
       const body: { types?: string[] } = await request.json();
       searchRequestBodies.push(body);
@@ -232,6 +243,8 @@ const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { rootKeys } = await import("@/lib/auth-queries");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
 const { resolveActionCapabilities } =
@@ -266,6 +279,7 @@ afterEach(() => {
   searchRequestBodies.length = 0;
   searchAggregationsRequestBodies.length = 0;
   caseLawSectionRequestBodies.length = 0;
+  summaryRequestBodies.length = 0;
   caseLawSectionHits = [supplementalHit];
   caseLawSectionStoppedCountries = [];
   caseLawSectionNextCursor = null;
@@ -308,6 +322,8 @@ const rootOnlyRouter = async () => {
 
 const mount = async (
   createAppRouter: () => Promise<AnyRouter> = rootOnlyRouter,
+  /** Read what the member can do from this answer; without it, no AI. */
+  availability?: ReturnType<typeof aiUnavailableResponse>,
 ) => {
   const client = new query.QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -315,25 +331,39 @@ const mount = async (
   clients.push(client);
   client.setQueryData(rootKeys.role, "member");
   seedTestMatterTrees(client);
+  if (availability !== undefined) {
+    client.setQueryData(
+      aiAvailabilityOptions({
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      }).queryKey,
+      availability,
+    );
+  }
   const appRouter = await createAppRouter();
+  const dialog = <router.RouterProvider router={appRouter} />;
   testing.render(
     <AnalyticsContext value={noopAnalytics}>
       <query.QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">
             <AuthenticatedUserProvider user={user}>
-              <ActionCapabilitiesProvider
-                value={resolveActionCapabilities({
-                  ai: false,
-                  deepl: false,
-                  desktop: "none",
-                  ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
-                  role: "member",
-                  settings: undefined,
-                })}
-              >
-                <router.RouterProvider router={appRouter} />
-              </ActionCapabilitiesProvider>
+              {availability === undefined ? (
+                <ActionCapabilitiesProvider
+                  value={resolveActionCapabilities({
+                    ai: false,
+                    deepl: false,
+                    desktop: "none",
+                    ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
+                    role: "member",
+                    settings: undefined,
+                  })}
+                >
+                  {dialog}
+                </ActionCapabilitiesProvider>
+              ) : (
+                dialog
+              )}
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
@@ -382,6 +412,41 @@ test("a query handed over by a page is searched as soon as the dialog opens", as
     expect(testing.screen.getAllByText(hit.title).length).toBeGreaterThan(0),
   );
   expect(searchRequestBodies.at(-1)).toMatchObject({ query: "engagement" });
+});
+
+test("a member's own computer summarizes the results without a cloud model", async () => {
+  await mount(
+    rootOnlyRouter,
+    aiUnavailableResponse({
+      computer: { status: "ready" },
+      providerConfiguration: "permission_required",
+    }),
+  );
+  await typeQuery();
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", {
+      name: new RegExp(messages.search.summaryAction, "u"),
+    }),
+  );
+  await testing.screen.findByText("What the letters say");
+  expect(summaryRequestBodies).toHaveLength(1);
+  // A chat about them still needs a cloud model.
+  expect(
+    testing.screen.queryByRole("button", {
+      name: messages.search.continueInChat,
+    }),
+  ).toBeNull();
+});
+
+test("a member whose AI nothing can run is offered no summary", async () => {
+  await mount(
+    rootOnlyRouter,
+    aiUnavailableResponse({ providerConfiguration: "permission_required" }),
+  );
+  await typeQuery();
+  await testing.screen.findAllByText(hit.title);
+  expect(testing.screen.queryByText(messages.search.summaryAction)).toBeNull();
+  expect(summaryRequestBodies).toHaveLength(0);
 });
 
 test("actions stay on the blank screen and never sit above results", async () => {

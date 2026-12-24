@@ -130,7 +130,10 @@ export const SearchSummaryItem = ({
     }
 
     return (
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: "search.summarize" }}
+        surface="control"
+      >
         {(capabilityProps) => (
           <Button
             layout="wrap"
@@ -185,7 +188,10 @@ export const SearchSummaryItem = ({
         </span>
       </div>
       <div className="border-border/70 mt-2 border-t pt-2">
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: "chat.send" }}
+          surface="control"
+        >
           {(capabilityProps) => (
             <Button
               aria-busy={isOpeningChat || undefined}

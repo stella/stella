@@ -56,7 +56,7 @@ export const useChatSendGate = ({
   getRunTarget,
 }: ChatTurnTarget): ChatSendGate => {
   const t = useTranslations();
-  const gate = useAIKeyGate();
+  const gate = useAIKeyGate("chat.send");
   const cloudBlockReason = useCloudBlockReason();
   const needsCloudAnswer = (target: ChatRunTarget) =>
     target.kind === CHAT_RUN_TARGET_KIND.cloud || gate.memberBarred;
@@ -86,7 +86,7 @@ export const useChatSendGate = ({
 
 const useCloudBlockReason = () => {
   const t = useTranslations();
-  const { availability } = useAIKeyGate();
+  const { availability } = useAIKeyGate("chat.send");
   const state = useAIUnavailableState();
   if (availability === "pending") {
     return t("common.loading");
@@ -163,7 +163,7 @@ export const ChatSendGateNotice = ({ sendGate }: ChatSendGateNoticeProps) => {
 };
 
 const ConnectProviderButton = () => {
-  const { openAIKeyDialog } = useAIKeyGate();
+  const { openAIKeyDialog } = useAIKeyGate("chat.send");
   const t = useTranslations();
   return (
     <Button size="sm" variant="ghost" onClick={openAIKeyDialog}>

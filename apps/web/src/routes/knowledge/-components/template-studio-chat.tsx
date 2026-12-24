@@ -835,7 +835,7 @@ const TemplateStudioChatInner = ({
     sendGate,
     threadRef,
   });
-  const { openIfAIUnavailable } = useAIKeyGate();
+  const { openIfAIUnavailable } = useAIKeyGate("chat.send");
 
   useExternalSyncEffect(() => {
     openIfAIUnavailable();

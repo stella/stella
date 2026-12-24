@@ -1614,7 +1614,7 @@ const FileChatOverlayInner = ({
     threadRef,
     workspaceId,
   });
-  const { openIfAIUnavailable } = useAIKeyGate();
+  const { openIfAIUnavailable } = useAIKeyGate("chat.send");
   const sendAvailability = sendGate.availability;
   const [panelOpen, setPanelOpen] = useState(false);
   const isDraftChatFrozen = (): boolean =>

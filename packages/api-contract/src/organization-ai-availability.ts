@@ -1,3 +1,5 @@
+import type { OWNED_COMPLETION_KINDS } from "./owned-completion-kinds";
+
 export const AI_PROVIDER_CONFIGURATION = {
   allowed: "allowed",
   permissionRequired: "permission_required",
@@ -10,6 +12,22 @@ export const AI_UNAVAILABLE_REASON = {
   memberAssignmentRequired: "member_assignment_required",
   unreadable: "unreadable",
 } as const;
+
+/**
+ * An AI action a client offers, by the kind the API records it under. The
+ * member's computer runs the first group; the others run on a cloud model.
+ */
+export type AIActionKind =
+  | (typeof OWNED_COMPLETION_KINDS)[number]
+  | "case-law.analysis"
+  | "case-law.research-answers"
+  | "cells.translate"
+  | "chat.send"
+  | "document-reviews.start"
+  | "document-translation.start"
+  | "documents.bounding-boxes"
+  | "recording-transcription.start"
+  | "workflow.start";
 
 /**
  * What the member's own computers can do now with the AI actions in

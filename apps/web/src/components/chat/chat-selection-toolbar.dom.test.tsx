@@ -1,10 +1,13 @@
 import { createRef } from "react";
+import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
@@ -27,6 +30,11 @@ const { ActionCapabilitiesProvider } =
 const { resolveActionCapabilities } =
   await import("@/lib/organization/feature-access/action-capabilities.logic");
 const { createAppQueryClient } = await import("@/lib/react-query");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 
 const SELECTED_TEXT = "old text";
@@ -86,7 +94,26 @@ const PLAIN_ANSWER: Answer = {
   ],
 };
 
+const member = {
+  activeOrganizationId: "organization",
+  email: "member@example.test",
+  id: "member",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
+/** A signed-in member as the server's availability answer finds them. */
+const LiveMember = ({ children }: { children: ReactNode }) => (
+  <AuthenticatedUserProvider user={member}>
+    {children}
+  </AuthenticatedUserProvider>
+);
+
 const mountSelection = async ({
+  availability,
   ai = true,
   isGenerating = false,
   awaitingUser = false,
@@ -94,6 +121,8 @@ const mountSelection = async ({
   selectedText,
   answer = PLAIN_ANSWER,
 }: {
+  /** Read what the member can do from this answer instead of `ai`. */
+  availability?: ReturnType<typeof aiUnavailableResponse>;
   selectedText?: typeof CHROME_TEXT;
   answer?: Answer;
   ai?: boolean;
@@ -112,12 +141,31 @@ const mountSelection = async ({
     desktop: "none",
     settings: undefined,
   });
+  const client = createAppQueryClient();
+  if (availability !== undefined) {
+    client.setQueryData(roleOptions.queryKey, "member");
+    client.setQueryData(
+      aiAvailabilityOptions({
+        organizationId: member.activeOrganizationId,
+        userId: member.id,
+      }).queryKey,
+      availability,
+    );
+  }
+  const Capabilities = ({ children }: { children: ReactNode }) =>
+    availability === undefined ? (
+      <ActionCapabilitiesProvider value={capabilities}>
+        {children}
+      </ActionCapabilitiesProvider>
+    ) : (
+      <LiveMember>{children}</LiveMember>
+    );
   const view = render(
     <ChatThreadTestRouter>
-      <QueryClientProvider client={createAppQueryClient()}>
+      <QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">
-            <ActionCapabilitiesProvider value={capabilities}>
+            <Capabilities>
               <ChatEditorProvider>
                 <div ref={rootRef} style={{ overflow: "visible" }}>
                   <div data-chat-message-id="message-1">
@@ -177,7 +225,7 @@ const mountSelection = async ({
                   onAnswerEdited={async () => undefined}
                 />
               </ChatEditorProvider>
-            </ActionCapabilitiesProvider>
+            </Capabilities>
           </FormattingProvider>
         </IntlProvider>
       </QueryClientProvider>
@@ -237,6 +285,45 @@ test("words selected in a message's prose offer the selection actions", async ()
 
 test("a member without AI receives no AI selection actions", async () => {
   const view = await mountSelection({ ai: false });
+  expect(view.queryByRole("button", { name: "Request edits" })).toBeNull();
+  expect(view.getByRole("button", { name: "Copy" })).toBeTruthy();
+});
+
+test("a rewrite reaches the server on a member's own computer without a cloud model", async () => {
+  const requests: string[] = [];
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        requests.push(`${request.method} ${new URL(request.url).pathname}`);
+        return Response.json({ content: "new text", replacement: "new text" });
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  const view = await mountSelection({
+    availability: aiUnavailableResponse({
+      computer: { status: "ready" },
+      providerConfiguration: "permission_required",
+    }),
+  });
+  fireEvent.click(view.getByRole("button", { name: "Request edits" }));
+  const instruction = view.getByRole("textbox");
+  fireEvent.change(instruction, { target: { value: "Say it shorter" } });
+  fireEvent.keyDown(instruction, { key: "Enter" });
+  await waitFor(() =>
+    expect(
+      requests.filter((request) => request.endsWith("/span-edit")),
+    ).toHaveLength(1),
+  );
+});
+
+test("a member whose AI nothing can run receives no AI selection actions", async () => {
+  const view = await mountSelection({
+    availability: aiUnavailableResponse({
+      providerConfiguration: "permission_required",
+    }),
+  });
   expect(view.queryByRole("button", { name: "Request edits" })).toBeNull();
   expect(view.getByRole("button", { name: "Copy" })).toBeTruthy();
 });

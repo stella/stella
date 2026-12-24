@@ -43,6 +43,7 @@ import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { activeLegalFromReaderTarget } from "@/components/ai-suggestions/active-legal-document";
+import type { DecisionReaderAIGate } from "@/components/authenticated-decision-tools";
 import {
   createCaseDecisionViewTab,
   navigateToCaseDecisionMain,
@@ -242,7 +243,7 @@ type PendingDecisionWorkspaceProps = DecisionWorkspaceBaseProps & {
 
 type EnabledDecisionWorkspaceProps = DecisionWorkspaceBaseProps & {
   aiMode: typeof DECISION_AI_MODE.enabled;
-  ensureAIAvailable: () => Promise<boolean>;
+  ensureAIAvailable: DecisionReaderAIGate["ensureAIAvailable"];
 };
 
 export type DecisionWorkspaceProps =
@@ -908,7 +909,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       answers.isSavingLanguage ||
       selection === undefined ||
       props.aiMode !== "enabled" ||
-      !(await props.ensureAIAvailable())
+      !(await props.ensureAIAvailable("case-law.research-answers"))
     ) {
       return;
     }
@@ -967,7 +968,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       return;
     }
 
-    const available = await ensureAIAvailable();
+    const available = await ensureAIAvailable("case-law.analysis");
     if (!available) {
       return;
     }

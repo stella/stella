@@ -5,7 +5,10 @@ import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
 import { acceptsDocumentOcrRequests } from "@stll/api-contract/document-ocr-availability";
 import type { DocumentOcrAvailability } from "@stll/api-contract/document-ocr-availability";
 import { CHAT_TURN_ON_COMPUTER } from "@stll/api-contract/organization-ai-availability";
-import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import type {
+  AIActionKind,
+  OrganizationAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 
 import type { TranslationKey } from "@/i18n/types";
 import { anyAvailable } from "@/lib/organization/feature-access/availability";
@@ -49,9 +52,17 @@ type CapabilityAvailability =
       reason: CapabilityReason;
       settingsLink: CapabilitySettingsRoute;
     };
-export type ActionDescriptor = { capability: Capability | null };
+/**
+ * What an action needs before it can start. An AI action names its kind: the
+ * member's computer runs some kinds and not others, so no single answer says
+ * whether AI is available.
+ */
+export type ActionDescriptor =
+  | { capability: Exclude<Capability, "ai"> | null }
+  | { capability: "ai"; actionKind: AIActionKind };
 export type ActionCapabilities = {
   role: "admin" | "member";
+  /** `ai` answers for the action kind that was asked about. */
   capabilities: Record<Capability, CapabilityAvailability>;
   /** Whether a worker is live or requests wait for a batch; unknown until observed. */
   documentOcr: DocumentOcrAvailability | undefined;
@@ -194,6 +205,24 @@ export const canStartChat = ({
       return panic("Unknown answer to a turn on the computer");
   }
 };
+
+/**
+ * Whether something can run an AI action of this kind for the member now: a
+ * cloud model, or their own computer while it is ready and runs the kind.
+ */
+export const canRunAIAction = (
+  {
+    available,
+    computer,
+    computerActionKinds,
+  }: Pick<
+    OrganizationAIAvailability,
+    "available" | "computer" | "computerActionKinds"
+  >,
+  actionKind: AIActionKind,
+): boolean =>
+  available ||
+  (computer.status === "ready" && computerActionKinds.includes(actionKind));
 
 /** Unknown observations never advertise a flow whose prerequisite was not established. */
 export const resolveActionCapabilities = ({

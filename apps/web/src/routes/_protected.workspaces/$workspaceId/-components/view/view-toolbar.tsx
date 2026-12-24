@@ -801,7 +801,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
 
   return (
     <Menu onOpenChange={setOpen} open={open}>
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: "document-reviews.start" }}
+        surface="control"
+      >
         {(capabilityProps) => (
           <MenuTrigger
             render={
@@ -821,7 +824,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         )}
       </CapabilityAction>
       <MenuPopup>
-        <CapabilityAction action={{ capability: "ai" }} surface="menu">
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: "document-reviews.start" }}
+          surface="menu"
+        >
           {(capabilityProps) => (
             <MenuItem
               closeOnClick={false}
@@ -874,7 +880,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         )}
         {playbooks.map((playbook) => (
           <CapabilityAction
-            action={{ capability: "ai" }}
+            action={{ capability: "ai", actionKind: "document-reviews.start" }}
             surface="menu"
             key={playbook.id}
           >

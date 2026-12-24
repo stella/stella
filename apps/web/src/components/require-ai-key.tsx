@@ -5,7 +5,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import type {
+  AIActionKind,
+  OrganizationAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 import {
   AI_PROVIDER_CONFIGURATION,
   resolveAIProviderSettings,
@@ -62,6 +65,7 @@ import {
   aiDefaultsPreviewOptions,
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
+import { canRunAIAction } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -70,12 +74,12 @@ import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
 export type AIAvailabilityStatus = "pending" | "available" | "unavailable";
 
 type AIAvailabilityContextValue = {
-  availability: AIAvailabilityStatus;
+  availabilityOf: (actionKind: AIActionKind) => AIAvailabilityStatus;
   /** The member may start no AI work anywhere, their own computer included. */
   memberBarred: boolean;
-  ensureAIAvailable: () => Promise<boolean>;
+  ensureAvailable: (actionKind: AIActionKind) => Promise<boolean>;
   openAIKeyDialog: () => void;
-  openIfAIUnavailable: () => void;
+  openDialogUnlessAvailable: (actionKind: AIActionKind) => void;
 };
 
 const AIAvailabilityContext = createContext<AIAvailabilityContextValue | null>(
@@ -134,11 +138,26 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     }
   };
 
-  const ensureAIAvailable = async () => {
+  const availabilityOf = (actionKind: AIActionKind): AIAvailabilityStatus => {
+    if (dataQuery.status === "pending") {
+      return "pending";
+    }
+    return dataQuery.status === "success" &&
+      data !== undefined &&
+      canRunAIAction(data, actionKind)
+      ? "available"
+      : "unavailable";
+  };
+
+  const ensureAvailable = async (actionKind: AIActionKind) => {
     const availability = await queryClient
       .query({
         ...availabilityOptions,
-        ...(dataQuery.status === "error" ? { staleTime: 0 } : {}),
+        // A press asks again before it refuses: the member may have just
+        // opened stella desktop or signed in there.
+        ...(availabilityOf(actionKind) === "unavailable"
+          ? { staleTime: 0 }
+          : {}),
       })
       .catch((error: unknown) => {
         getAnalytics().captureError(error, {
@@ -147,6 +166,9 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
         });
         return null;
       });
+    if (availability !== null && canRunAIAction(availability, actionKind)) {
+      return true;
+    }
 
     const settingsResolution = resolveAIProviderSettings({
       orgConfigured: availability?.orgConfigured ?? false,
@@ -175,10 +197,6 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
       return panic("Available provider settings have no availability response");
     }
 
-    if (availability.available) {
-      return true;
-    }
-
     if (availability.providerConfiguration === "allowed") {
       setOpen(true);
       return false;
@@ -192,11 +210,11 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     return false;
   };
 
-  const openIfAIUnavailable = () => {
+  const openDialogUnlessAvailable = (actionKind: AIActionKind) => {
     if (
       dataQuery.status === "success" &&
       data &&
-      !data.available &&
+      !canRunAIAction(data, actionKind) &&
       data.providerConfiguration === "allowed" &&
       data.unavailableReason !== "unreadable" &&
       !isFetching
@@ -241,19 +259,12 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     }
   }
 
-  let availability: AIAvailabilityStatus = "unavailable";
-  if (dataQuery.status === "pending") {
-    availability = "pending";
-  } else if (dataQuery.status === "success" && data?.available) {
-    availability = "available";
-  }
-
   const value = {
-    availability,
+    availabilityOf,
     memberBarred: data?.computer.status === "not_permitted",
-    ensureAIAvailable,
+    ensureAvailable,
     openAIKeyDialog,
-    openIfAIUnavailable,
+    openDialogUnlessAvailable,
   };
 
   return (
@@ -269,12 +280,24 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
   );
 };
 
-export const useAIKeyGate = () =>
-  useRequiredRouteProvider({
+/**
+ * The gate of one AI action. It names its kind because the member's computer
+ * runs some kinds without a cloud model.
+ */
+export const useAIKeyGate = (actionKind: AIActionKind) => {
+  const gate = useRequiredRouteProvider({
     context: AIAvailabilityContext,
     scope: PROVIDER_SCOPE.ai,
     missingMessage: "useAIKeyGate must be used within AIAvailabilityProvider",
   });
+  return {
+    availability: gate.availabilityOf(actionKind),
+    memberBarred: gate.memberBarred,
+    ensureAIAvailable: async () => await gate.ensureAvailable(actionKind),
+    openAIKeyDialog: gate.openAIKeyDialog,
+    openIfAIUnavailable: () => gate.openDialogUnlessAvailable(actionKind),
+  };
+};
 
 /** What keeps a cloud model from answering, for a surface that explains it. */
 export const useAIUnavailableState = () => use(AIUnavailableContext);

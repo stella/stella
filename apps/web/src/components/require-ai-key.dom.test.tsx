@@ -366,7 +366,7 @@ test("an AI action a member cannot unblock says why instead of doing nothing", a
   });
   const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
   const CaptureGate = () => {
-    gates.set("gate", useAIKeyGate());
+    gates.set("gate", useAIKeyGate("chat.send"));
     return null;
   };
   try {
@@ -414,6 +414,59 @@ test("an AI action a member cannot unblock says why instead of doing nothing", a
   }
 });
 
+test("a press asks again before it refuses an action a computer runs", async () => {
+  providerConfiguration = "allowed";
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
+  const CaptureGate = () => {
+    gates.set("gate", useAIKeyGate("versions.summarize"));
+    return null;
+  };
+  render(
+    <QueryClientProvider client={queryClient}>
+      <AuthenticatedUserProvider
+        user={{
+          activeOrganizationId: "org-1",
+          email: "member@example.test",
+          id: "user-1",
+          image: null,
+          name: "Member",
+          preferredName: null,
+          timezoneId: "UTC",
+          wordEditShortcut: null,
+        }}
+      >
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AIAvailabilityProvider>
+              <CaptureGate />
+            </AIAvailabilityProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </AuthenticatedUserProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(gates.get("gate")?.availability).toBe("unavailable"),
+  );
+
+  computer = { status: "ready" };
+  let proceeded: boolean | undefined;
+  await act(async () => {
+    proceeded = await gates.get("gate")?.ensureAIAvailable();
+  });
+  expect(proceeded).toBe(true);
+  expect(
+    screen.queryByRole("heading", { name: messages.ai.keyRequired.title }),
+  ).toBeNull();
+  await waitFor(() =>
+    expect(gates.get("gate")?.availability).toBe("available"),
+  );
+  queryClient.clear();
+});
+
 test("a provider under another provider reuses the outer gate", async () => {
   configStatus = 200;
   const queryClient = new QueryClient({
@@ -421,9 +474,9 @@ test("a provider under another provider reuses the outer gate", async () => {
   });
   // The gate's value changes as the availability read resolves, so only the
   // latest value each surface saw is compared.
-  const gates = new Map<"inner" | "outer", unknown>();
+  const dialogOpeners = new Map<"inner" | "outer", () => void>();
   const CaptureGate = ({ at }: { at: "inner" | "outer" }) => {
-    gates.set(at, useAIKeyGate());
+    dialogOpeners.set(at, useAIKeyGate("chat.send").openAIKeyDialog);
     return null;
   };
   render(
@@ -456,8 +509,8 @@ test("a provider under another provider reuses the outer gate", async () => {
   await settle();
   // A second provider would hand the inner surface its own gate, and with it
   // a second dialog the outer surfaces cannot see or close.
-  expect(gates.get("outer")).toBeDefined();
-  expect(gates.get("inner")).toBe(gates.get("outer"));
+  expect(dialogOpeners.get("outer")).toBeDefined();
+  expect(dialogOpeners.get("inner")).toBe(dialogOpeners.get("outer"));
   queryClient.clear();
 });
 
@@ -492,7 +545,7 @@ const renderSurface = (
   });
   const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
   const Capture = () => {
-    gates.set("gate", useAIKeyGate());
+    gates.set("gate", useAIKeyGate("chat.send"));
     return null;
   };
   render(
