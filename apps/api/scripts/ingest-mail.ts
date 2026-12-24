@@ -1,8 +1,8 @@
 import { Result, TaggedError } from "better-result";
-import { Resolver } from "node:dns/promises";
 
 import {
   createLocalMailVerifier,
+  createMailDnsBackend,
   createMailDnsResolver,
   createOriginalSignatureVerifier,
 } from "@/api/lib/email/inbound/authentication";
@@ -49,17 +49,8 @@ const run = async () => {
   }
   const raw = new Uint8Array(await file.arrayBuffer());
   const { dnsServer } = input.value;
-  const createResolver = () => {
-    if (dnsServer === undefined) {
-      return createMailDnsResolver();
-    }
-    const resolver = new Resolver({
-      timeout: INBOUND_MAIL_LIMITS.dnsTimeoutMs,
-      tries: 1,
-    });
-    resolver.setServers([dnsServer]);
-    return createMailDnsResolver(resolver);
-  };
+  const createResolver = () =>
+    createMailDnsResolver(createMailDnsBackend(dnsServer));
   const { receiveInboundMail } =
     await import("@/api/lib/email/inbound/runtime");
   const result = await receiveInboundMail({

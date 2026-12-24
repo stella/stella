@@ -338,11 +338,20 @@ type MailDnsBackend = {
   cancel: () => void;
 };
 
-export const createMailDnsResolver = (
-  resolver: MailDnsBackend = new Resolver({
+/** Asks `server` alone when it is given, otherwise the system's servers. */
+export const createMailDnsBackend = (server?: string): MailDnsBackend => {
+  const resolver = new Resolver({
     timeout: INBOUND_MAIL_LIMITS.dnsTimeoutMs,
     tries: 1,
-  }),
+  });
+  if (server !== undefined) {
+    resolver.setServers([server]);
+  }
+  return resolver;
+};
+
+export const createMailDnsResolver = (
+  resolver: MailDnsBackend = createMailDnsBackend(),
 ): LocalDnsResolver => ({
   resolve: async (domain, rrtype) => {
     switch (rrtype) {
