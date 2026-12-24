@@ -15,6 +15,7 @@ import {
   type NoLlmsTxtExclusion,
 } from "../.claude/mcp/doc-sources";
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
+import { BASELINE_PATHS } from "./baseline-paths";
 import {
   readReleaseAgeExceptions,
   readTemporaryExcludes,
@@ -44,15 +45,18 @@ import {
   guardRolloutSource,
 } from "./guard-rollout-policy.ts";
 import {
+  excusesSomething,
   isJourneyExceptionSource,
   type JourneyException,
   journeyExceptionSource,
   parseJourneyException,
+  parseJourneyGaps,
 } from "./journey-exceptions";
 import { lintCommand } from "./lint-command.ts";
 import { assertOfflineCheckPreload } from "./offline-check-startup";
 import { parseLedger } from "./suppression-waivers";
 
+const JOURNEY_GAPS = BASELINE_PATHS.journeyGaps;
 export const WARNING_DAYS = 5;
 // Network checks get three independent samples; test probes get twenty to
 // catch intermittent failures before removing their quarantine. A static check
@@ -577,9 +581,11 @@ export const loadWaivers = (
       read(FLAKY_TEST_QUARANTINE_FILE),
     ),
     pendingContractMigrations: PENDING_CONTRACT_MIGRATIONS,
-    journeyExceptions: journeyExceptions.map((file) =>
-      parseJourneyException(file, read(file)),
-    ),
+    journeyExceptions: journeyExceptions
+      .map((file) => parseJourneyException(file, read(file)))
+      .filter((exception) =>
+        excusesSomething(exception, parseJourneyGaps(read(JOURNEY_GAPS))),
+      ),
     quarantineSources: Object.fromEntries(
       tracked
         .filter((file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file))

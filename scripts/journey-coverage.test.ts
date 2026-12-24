@@ -13,7 +13,7 @@ import {
   resourceOfPattern,
   writeRoutes,
 } from "./journey-coverage";
-import type { JourneyException } from "./journey-exceptions";
+import { excusesSomething, type JourneyException } from "./journey-exceptions";
 
 const NOW = new Date("2027-01-10T00:00:00.000Z");
 const CATALOG = `## time-entries
@@ -240,4 +240,13 @@ test("an exception is needed until journeys cover all of it", () => {
     });
   expect(open([])).toEqual(["screen:/new", "screen:/time"]);
   expect(open(["screen:/new", "screen:/time"])).toEqual([]);
+});
+
+test("the exception of an area has a deadline while the area has a gap", () => {
+  const gaps = { "screen:/chat": "chat" };
+  expect(excusesSomething(exception(["area:chat"]), gaps)).toBe(true);
+  expect(excusesSomething(exception(["area:money"]), gaps)).toBe(false);
+  expect(excusesSomething(exception(["area:money", "screen:/new"]), gaps)).toBe(
+    true,
+  );
 });

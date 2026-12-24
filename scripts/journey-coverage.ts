@@ -11,7 +11,6 @@
 
 import { panic } from "better-result";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import * as v from "valibot";
 
 import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts";
 import type { WriteKinds } from "../apps/web/e2e/core/areas/area";
@@ -30,10 +29,13 @@ import { BASELINE_PATHS } from "./baseline-paths";
 import { writeCapabilities } from "./capability-document";
 import { DAY_MS } from "./flaky-test-quarantine";
 import {
+  isArea,
   isJourneyExceptionSource,
   JOURNEY_EXCEPTION_DIRECTORY as EXCEPTIONS,
   type JourneyException,
+  type JourneyGaps,
   parseJourneyException,
+  parseJourneyGaps,
 } from "./journey-exceptions";
 
 const CATALOG = "docs/capability-coverage.md";
@@ -41,9 +43,6 @@ const ROUTES = "apps/web/src/routes/";
 export const QUEUES = "apps/api/src/bullmq-queue-hosts.ts";
 const GAPS = BASELINE_PATHS.journeyGaps;
 export const MAX_EXCEPTION_DAYS = 30;
-
-const gapsSchema = v.record(v.string(), v.pipe(v.string(), v.nonEmpty()));
-type Gaps = v.InferOutput<typeof gapsSchema>;
 
 const resourceOf = (capability: string) =>
   capability.split(".").slice(0, -1).join(".");
@@ -133,7 +132,7 @@ export const surfacesOf = ({ catalog, screens, queues }: SurfaceSources) =>
 
 export type CoverageState = {
   surfaces: ReadonlySet<string>;
-  gaps: Gaps;
+  gaps: JourneyGaps;
   exceptions: readonly JourneyException[];
 };
 
@@ -143,8 +142,6 @@ type CoverageFailuresOptions = {
   base: CoverageState | undefined;
   now: Date;
 };
-
-const isArea = (claim: string) => claim.startsWith("area:");
 
 const exceptedBy = (exceptions: readonly JourneyException[]) =>
   new Set(exceptions.flatMap(({ covers }) => covers));
@@ -196,7 +193,8 @@ export const coverageFailures = ({
       );
     }
   }
-  // The exception of an area outlives its last gap until healing removes it.
+  // Two changes can close the last gaps of an area in one queue build, so its
+  // exception may stay; without a gap it excuses nothing and has no deadline.
   const known = new Set([
     ...surfaces,
     ...areas,
@@ -233,7 +231,7 @@ export const coverageFailures = ({
 
 /** The gaps that are still gaps. */
 export const remainingGaps = (
-  gaps: Gaps,
+  gaps: JourneyGaps,
   {
     surfaces,
     covered,
@@ -253,8 +251,7 @@ const readJourneyExceptions = () =>
       return parseJourneyException(file, readFileSync(file, "utf-8"));
     });
 
-const readGaps = () =>
-  v.parse(gapsSchema, JSON.parse(readFileSync(GAPS, "utf-8")));
+const readGaps = () => parseJourneyGaps(readFileSync(GAPS, "utf-8"));
 
 const currentState = () => {
   const catalog = readFileSync(CATALOG, "utf-8");
@@ -325,7 +322,7 @@ const baseState = (
       ),
       queues: queueNames(text(QUEUES)),
     }),
-    gaps: v.parse(gapsSchema, JSON.parse(text(GAPS))),
+    gaps: parseJourneyGaps(text(GAPS)),
     exceptions: exceptions.map((file) =>
       parseJourneyException(file, text(file)),
     ),
@@ -342,7 +339,7 @@ export const journeyCoverageFailures = (repository: string, base: string) =>
 /** What one exception still excuses; empty once journeys cover all of it. */
 export const openSurfaces = (
   { covers }: Pick<JourneyException, "covers">,
-  { gaps, covered }: { gaps: Gaps; covered: ReadonlySet<string> },
+  { gaps, covered }: { gaps: JourneyGaps; covered: ReadonlySet<string> },
 ) => [
   ...covers.filter((surface) => !isArea(surface) && !covered.has(surface)),
   ...Object.entries(gaps)

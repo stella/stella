@@ -13,6 +13,24 @@ const exceptionSchema = v.strictObject({
 });
 export type JourneyException = v.InferOutput<typeof exceptionSchema>;
 
+const gapsSchema = v.record(v.string(), v.pipe(v.string(), v.nonEmpty()));
+/** Each known gap with the area that owes its journey. */
+export type JourneyGaps = v.InferOutput<typeof gapsSchema>;
+
+export const parseJourneyGaps = (source: string): JourneyGaps =>
+  v.parse(gapsSchema, JSON.parse(source));
+
+export const isArea = (claim: string) => claim.startsWith("area:");
+
+/** False once the last known gap of every area it names is closed. */
+export const excusesSomething = (
+  { covers }: Pick<JourneyException, "covers">,
+  gaps: JourneyGaps,
+) => {
+  const open = new Set(Object.values(gaps).map((area) => `area:${area}`));
+  return covers.some((claim) => !isArea(claim) || open.has(claim));
+};
+
 export const journeyExceptionSource = (id: string) =>
   `${JOURNEY_EXCEPTION_DIRECTORY}/${id}.json`;
 
