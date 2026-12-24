@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import {
   CASE_LAW_JURISDICTIONS,
@@ -114,8 +114,19 @@ const readsCollectionEntry = (
       return czechConstitutionalDesignation(value) !== null;
     case "HUN":
       return hungarianCitationForm(value)?.type === "published";
-    default:
+    case "AUT":
+    case "BRA":
+    case "COE":
+    case "ESP":
+    case "EU":
+    case "GBR":
+    case "ITA":
+    case "POL":
+    case "SVK":
+    case "USA":
       return false;
+    default:
+      return panic("Unknown jurisdiction", jurisdiction satisfies never);
   }
 };
 
