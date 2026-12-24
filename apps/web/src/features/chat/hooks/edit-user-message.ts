@@ -276,7 +276,9 @@ export const answerAskUserAgain = async ({
       if (delivery === "sent") {
         return { delivery, error: undefined };
       }
-      const { error } = chat.getSnapshot();
+      // A closed answer was never posted: an error shown is not its own.
+      const error =
+        delivery === "closed" ? undefined : chat.getSnapshot().error;
       await showStoredChatThread(chat, rewoundFrom);
       return { delivery, error };
     },
