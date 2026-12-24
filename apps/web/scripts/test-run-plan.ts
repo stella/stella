@@ -285,14 +285,21 @@ const withSuiteOutfiles = (runs: readonly TestRun[]): readonly TestRun[] =>
 const toPath = (file: string): string =>
   path.win32.isAbsolute(file) ? file : `./${file}`;
 
-/** `files` dealt out in turn, so neighbours that load the same modules spread. */
-const dealFiles = (
+/**
+ * The parts that hold a file. A file's part follows from its own name, so a
+ * change that adds or removes a file leaves every other file where it was,
+ * with the same files before it.
+ */
+const splitFiles = (
   files: readonly string[],
   parts: number,
-): readonly (readonly string[])[] =>
-  Array.from({ length: parts }, (_, part) =>
-    files.filter((_file, index) => index % parts === part),
-  );
+): readonly { readonly part: number; readonly files: readonly string[] }[] =>
+  Array.from({ length: parts }, (_, part) => ({
+    part: part + 1,
+    files: files.filter(
+      (file) => BigInt(Bun.hash(file)) % BigInt(parts) === BigInt(part),
+    ),
+  })).filter((split) => split.files.length > 0);
 
 const buildDefaultRuns = ({
   parts,
@@ -321,14 +328,14 @@ const buildDefaultRuns = ({
   ): readonly TestRun[] => {
     const suite: TestRunScope = { kind: "suite", suite: label };
     const suiteFiles = files.filter((file) => runCoversFile(suite, file));
-    return suiteFiles.length < parts
+    return suiteFiles.length === 0
       ? DEFAULT_RUNS.filter((run) => run.label === label).map(withFlags)
-      : dealFiles(suiteFiles, parts).map((part, index) => ({
-          label: `${label}-${String(index + 1)}`,
-          args: [...isolation, ...part.map(toPath), ...flags],
+      : splitFiles(suiteFiles, parts).map(({ part, files: partFiles }) => ({
+          label: `${label}-${String(part)}`,
+          args: [...isolation, ...partFiles.map(toPath), ...flags],
           scope: narrowed
             ? { kind: "filtered" }
-            : { kind: "files", files: part },
+            : { kind: "files", files: partFiles },
         }));
   };
   // The DOM parts take longest: started first, parallel lanes overlap them

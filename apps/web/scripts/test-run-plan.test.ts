@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -384,62 +385,78 @@ describe("planTestRuns", () => {
     ).toBe("b.xml");
   });
 
-  test("splits the DOM files and the unit files of the full suite, the DOM parts first", () => {
-    const { runs, missingPaths } = planTestRuns({
-      argv: ["--reporter=junit", "--reporter-outfile=reports/web.xml"],
+  const FULL_SUITE = [
+    "e2e/unit/f.test.ts",
+    ...["a", "b", "c", "d", "e", "f"].flatMap((name) => [
+      `src/${name}.dom.test.tsx`,
+      `src/${name}.test.ts`,
+    ]),
+  ];
+  const splitPlan = (files: readonly string[], argv: readonly string[] = []) =>
+    planTestRuns({
+      argv,
       pathKind: () => "missing",
-      testFilesIn: (directory) =>
-        directory === "."
-          ? [
-              "e2e/unit/f.test.ts",
-              "src/a.dom.test.tsx",
-              "src/b.dom.test.tsx",
-              "src/c.dom.test.tsx",
-              "src/d.test.ts",
-              "src/e.test.ts",
-              "src/g.test.ts",
-            ]
-          : [],
+      testFilesIn: (directory) => (directory === "." ? files : []),
       parts: 2,
-    });
-    const report = (label: string) => [
+    }).runs;
+
+  test("splits the DOM files and the unit files of the full suite, the DOM parts first", () => {
+    const runs = splitPlan(FULL_SUITE, [
       "--reporter=junit",
-      `--reporter-outfile=reports/web.${label}.xml`,
-    ];
-    expect(missingPaths).toEqual([]);
-    expect(runs).toEqual([
+      "--reporter-outfile=reports/web.xml",
+    ]);
+    expect(runs.map(({ label }) => label)).toEqual([
+      "dom-1",
+      "dom-2",
+      "unit-1",
+      "unit-2",
+      "e2e-unit",
+    ]);
+    for (const { label, args, scope } of runs) {
+      expect(args.slice(-2)).toEqual([
+        "--reporter=junit",
+        `--reporter-outfile=reports/web.${label}.xml`,
+      ]);
+      expect(args.includes("--isolate")).toBe(label.startsWith("dom-"));
+      // A part vouches for exactly the files it names.
+      expect(scope).toEqual(
+        label === "e2e-unit"
+          ? { kind: "suite", suite: "e2e-unit" }
+          : {
+              kind: "files",
+              files: args
+                .filter((arg) => arg.startsWith("./"))
+                .map((arg) => arg.slice(2)),
+            },
+      );
+    }
+    expect(
+      runs
+        .flatMap(({ scope }) => (scope.kind === "files" ? scope.files : []))
+        .toSorted(),
+    ).toEqual(FULL_SUITE.filter((file) => file.startsWith("src/")).toSorted());
+  });
+
+  test("adding a file moves no other file to another part", () => {
+    const partOf = (files: readonly string[], file: string) =>
+      splitPlan(files).find(({ scope }) => runCoversFile(scope, file))?.label;
+    const added = ["src/0.dom.test.tsx", "src/0.test.ts", ...FULL_SUITE];
+    for (const file of FULL_SUITE) {
+      expect(partOf(added, file), file).toBe(partOf(FULL_SUITE, file));
+    }
+  });
+
+  // `bun test` without a file runs the whole package.
+  test("a part without files does not run", () => {
+    expect(
+      splitPlan(["src/a.test.ts"]).filter(({ label }) =>
+        label.startsWith("unit"),
+      ),
+    ).toEqual([
       {
-        label: "dom-1",
-        args: [
-          "--isolate",
-          "./src/a.dom.test.tsx",
-          "./src/c.dom.test.tsx",
-          ...report("dom-1"),
-        ],
-        scope: {
-          kind: "files",
-          files: ["src/a.dom.test.tsx", "src/c.dom.test.tsx"],
-        },
-      },
-      {
-        label: "dom-2",
-        args: ["--isolate", "./src/b.dom.test.tsx", ...report("dom-2")],
-        scope: { kind: "files", files: ["src/b.dom.test.tsx"] },
-      },
-      {
-        label: "unit-1",
-        args: ["./src/d.test.ts", "./src/g.test.ts", ...report("unit-1")],
-        scope: { kind: "files", files: ["src/d.test.ts", "src/g.test.ts"] },
-      },
-      {
-        label: "unit-2",
-        args: ["./src/e.test.ts", ...report("unit-2")],
-        scope: { kind: "files", files: ["src/e.test.ts"] },
-      },
-      {
-        label: "e2e-unit",
-        args: ["--parallel=2", "e2e/unit", ...report("e2e-unit")],
-        scope: { kind: "suite", suite: "e2e-unit" },
+        label: expect.stringMatching(/^unit-[12]$/u),
+        args: ["./src/a.test.ts"],
+        scope: { kind: "files", files: ["src/a.test.ts"] },
       },
     ]);
   });
@@ -471,6 +488,23 @@ describe("planTestRuns", () => {
         (file) =>
           runs.filter(({ scope }) => runCoversFile(scope, file)).length !== 1,
       ),
+    ).toEqual([]);
+  });
+
+  // React keeps the timers of the window it is first loaded under, and closing
+  // that window stops them for every later file of the same process.
+  test("a unit file never registers a global document", () => {
+    const unitFiles = webTestFilesIn(PACKAGE_ROOT)(".").filter((file) =>
+      runCoversFile({ kind: "suite", suite: "unit" }, file),
+    );
+    expect(unitFiles.length).toBeGreaterThan(0);
+    expect(
+      unitFiles.filter((file) =>
+        /\bGlobalRegistrator\s*\.\s*register\b/u.test(
+          readFileSync(path.join(PACKAGE_ROOT, file), "utf-8"),
+        ),
+      ),
+      "Name these files *.dom.test.ts or *.dom.test.tsx, which run in a process of their own",
     ).toEqual([]);
   });
 
