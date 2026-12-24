@@ -246,9 +246,8 @@ const readChatLimitResumeOnTx = async ({
 
 /**
  * The resend the member's own Resend makes: the stored message again, asking
- * for a regeneration that replaces the failed answer, on the thread's
- * computer target, sent the way the thread already sends (anonymized once it
- * has been).
+ * for a regeneration that replaces the failed answer, sent the way the thread
+ * already sends (anonymized once it has been).
  */
 const resendBody = ({
   due,
@@ -266,7 +265,6 @@ const resendBody = ({
     sendMode: due.usedAnonymization
       ? CHAT_SEND_MODE.anonymized
       : CHAT_SEND_MODE.rawOverride,
-    ...(due.runTarget === null ? {} : { runTarget: due.runTarget }),
     message: due.message,
     turnIntent: CHAT_TURN_INTENT.regenerate,
   };
@@ -412,7 +410,11 @@ export const resumeChatAfterLimit = async ({
     ...caller,
     session: {
       ...caller.session,
-      serverStartedTurn: { type: "limit-resume", failedTurnId: turnId },
+      serverStartedTurn: {
+        type: "limit-resume",
+        failedTurnId: turnId,
+        runTarget: resend.runTarget,
+      },
     },
   } satisfies SendContext;
   const answer = await dependencies.send(context);

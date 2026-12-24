@@ -1,3 +1,5 @@
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { SnapshotSafeDb } from "@/api/db/scoped";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
@@ -16,8 +18,12 @@ import type { McpSession } from "@/api/mcp/auth";
  * on their computer, sent again once it reset
  * (`handlers/chat/limit-reminder/limit-resume.ts`). The turn's acceptance
  * takes what it names, once.
+ *
+ * It runs at `runTarget`, where the server found it could run before starting
+ * it, whatever the thread stores by then. That is no choice of the member's: a
+ * target they named is in the send itself.
  */
-export type ServerStartedChatTurn =
+export type ServerStartedChatTurn = { readonly runTarget: ChatRunTarget } & (
   | {
       readonly type: "queue";
       readonly queuedMessageId: SafeId<"chatMessage">;
@@ -26,7 +32,8 @@ export type ServerStartedChatTurn =
   | {
       readonly type: "limit-resume";
       readonly failedTurnId: SafeId<"chatTurn">;
-    };
+    }
+);
 
 /** Builds a recorder whose events default to another matter (or none). */
 export type AuditRecorderFactory = (opts?: {

@@ -64,7 +64,10 @@ import {
   AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
 } from "@/api/lib/ai-config-response";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { storedChatRunTarget } from "@/api/lib/chat/run-target";
+import {
+  chatRunTargetOf,
+  storedChatRunTarget,
+} from "@/api/lib/chat/run-target";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import {
   persistRunMessage,
@@ -400,6 +403,59 @@ const send = async (
   } satisfies v.InferInput<typeof agUiSendMessageBodySchema>);
 };
 
+/** Queues a message as the phone does: it names no target. */
+const queueMessage = async (
+  member: Member,
+  { threadId, text }: Pick<Send, "threadId" | "text">,
+) => {
+  const queued = await post(member, `/threads/${threadId}/queue`, {
+    send: {
+      message: userMessage(text),
+      sendMode: CHAT_SEND_MODE.rawOverride,
+    },
+  } satisfies { send: v.InferInput<typeof queuedChatSendSchema> });
+  expect(queued.status, await queued.clone().text()).toBe(200);
+};
+
+/** Resolves once `total` of the member's turns were answered. */
+const turnsAnswered = async (member: Member, total: number) =>
+  await waitForExternalState({
+    description: `${total} turns were answered`,
+    timeoutMs: 30_000,
+    read: async () =>
+      (await storedRows(member)).turns.filter(
+        ({ status }) => status === "completed",
+      ).length === total,
+  });
+
+/** A thread that runs at `runsOn`, before any turn. */
+const seedThread = async (
+  { organizationId, userId }: Member,
+  runsOn: ChatRunTarget,
+) => {
+  const threadId = createSafeId<"chatThread">();
+  await rootDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId,
+    userId,
+    title: "Lease term",
+    workspaceId: null,
+    ...storedChatRunTarget(runsOn),
+  });
+  return threadId;
+};
+
+const storedTargetOf = async (threadId: SafeId<"chatThread">) => {
+  const [stored] = await rootDb
+    .select({
+      chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+      chatCloudApprovals: chatThreads.chatCloudApprovals,
+    })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId));
+  return chatRunTargetOf(stored ?? panic("The thread is gone"));
+};
+
 const threadPageSchema = v.looseObject({
   messages: v.array(
     v.looseObject({
@@ -653,22 +709,12 @@ describe.skipIf(!runPostgresTests)(
 
       const stopSender = startChatQueueSender();
       try {
-        const queued = await post(member, `/threads/${threadId}/queue`, {
-          send: {
-            message: userMessage("And who pays the deposit?"),
-            sendMode: CHAT_SEND_MODE.rawOverride,
-          },
-        } satisfies { send: v.InferInput<typeof queuedChatSendSchema> });
-        expect(queued.status, await queued.clone().text()).toBe(200);
-        await computer.answerNextRun("The tenant pays the deposit.");
-        await waitForExternalState({
-          description: "the queued message's turn ended",
-          timeoutMs: 30_000,
-          read: async () =>
-            (await storedRows(member)).turns.filter(
-              ({ status }) => status === "completed",
-            ).length === 2,
+        await queueMessage(member, {
+          threadId,
+          text: "And who pays the deposit?",
         });
+        await computer.answerNextRun("The tenant pays the deposit.");
+        await turnsAnswered(member, 2);
       } finally {
         stopSender();
       }
@@ -725,16 +771,7 @@ describe.skipIf(!runPostgresTests)(
       "leaves its thread where it runs when it is a consult that names no target ($runsOn.kind, $runsOn.approvals)",
       async ({ runsOn }) => {
         const member = await signInMember();
-        const threadId = createSafeId<"chatThread">();
-        const stored = storedChatRunTarget(runsOn);
-        await rootDb.insert(chatThreads).values({
-          id: threadId,
-          organizationId: member.organizationId,
-          userId: member.userId,
-          title: "Lease term",
-          workspaceId: null,
-          ...stored,
-        });
+        const threadId = await seedThread(member, runsOn);
 
         await sendAnswered(member, {
           threadId,
@@ -743,15 +780,38 @@ describe.skipIf(!runPostgresTests)(
         });
 
         expect((await reload(member, threadId)).at(0)?.role).toBe("user");
-        expect(
-          await rootDb
-            .select({
-              chatLocalRunTarget: chatThreads.chatLocalRunTarget,
-              chatCloudApprovals: chatThreads.chatCloudApprovals,
-            })
-            .from(chatThreads)
-            .where(eq(chatThreads.id, threadId)),
-        ).toEqual([stored]);
+        expect(await storedTargetOf(threadId)).toEqual(runsOn);
+      },
+    );
+
+    test.each([{ via: "sent" }, { via: "queued" }] as const)(
+      "runs within the organization's ceiling and leaves the level its member picked when it names none ($via)",
+      async ({ via }) => {
+        const member = await signInMember();
+        const computer = await connectComputer(member);
+        await rootDb.insert(organizationSettings).values({
+          id: createSafeId<"organizationSettings">(),
+          organizationId: member.organizationId,
+          localRunMaxApprovalMode: "ask",
+        });
+        const picked: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+        const threadId = await seedThread(member, picked);
+        const question = { threadId, text: "When does the lease end?" };
+
+        const stopSender = startChatQueueSender();
+        try {
+          const [asked] = await Promise.all([
+            computer.answerNextRun("The lease ends on 30 April 2027."),
+            via === "sent"
+              ? sendAnswered(member, question)
+              : queueMessage(member, question),
+          ]);
+          expect(asked).toMatchObject({ policy: { approvals: "ask" } });
+          await turnsAnswered(member, 1);
+        } finally {
+          stopSender();
+        }
+        expect(await storedTargetOf(threadId)).toEqual(picked);
       },
     );
 

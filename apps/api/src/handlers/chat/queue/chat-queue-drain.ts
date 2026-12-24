@@ -194,14 +194,14 @@ const sendNextQueuedChatMessage = async ({
     return { type: "not-due" };
   }
   const { head, threadRunTarget } = gate.value;
-  const queued = parseQueuedChatSend(head.request);
+  const send = parseQueuedChatSend(head.request);
   // A message queued without a target (the phone's, one queued before sends
   // named theirs) runs where the thread runs now: it waits for the thread's
-  // computer below, and the send is told so rather than left to guess.
+  // computer below, and the turn is placed there rather than left to guess.
   const target = await turnRunTarget({
     readApprovalCeiling: async () =>
       await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
-    send: queued,
+    send,
     thread: threadRunTarget,
   });
   if (target.isErr()) {
@@ -211,10 +211,7 @@ const sendNextQueuedChatMessage = async ({
     });
     return { type: "retry-later" };
   }
-  // A consult runs on stella's models wherever the thread runs by then, so its
-  // send names what the member named and the thread keeps its own target.
   const runTarget = target.value;
-  const send = queued.consult === undefined ? { ...queued, runTarget } : queued;
   // Every refusal below was met outside the thread lock: it holds the queue
   // only while this message is still the due head, so a pause, an edit or a
   // turn since then stands.
@@ -303,6 +300,7 @@ const sendNextQueuedChatMessage = async ({
         type: "queue",
         queuedMessageId: head.id,
         revision: head.revision,
+        runTarget,
       },
     },
   } satisfies SendContext;

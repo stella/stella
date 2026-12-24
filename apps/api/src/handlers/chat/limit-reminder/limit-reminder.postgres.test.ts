@@ -65,6 +65,10 @@ type Owner = {
   userId: SafeId<"user">;
 };
 
+type ResentTurn = Parameters<
+  Parameters<typeof resumeChatAfterLimit>[0]["dependencies"]["send"]
+>[0];
+
 type SeededTurn = {
   status: "completed" | "failed";
   /** The reset time stored on the turn's answer; none for other failures. */
@@ -644,7 +648,7 @@ const suite = (
     const resumeRefused = async (
       owner: Owner,
       chat: { threadId: SafeId<"chatThread">; firstTurnId: SafeId<"chatTurn"> },
-      send: () => Promise<void>,
+      send: (turn: ResentTurn) => Promise<void>,
     ) =>
       await resumeChatAfterLimit({
         dependencies: {
@@ -652,8 +656,8 @@ const suite = (
           now: () => now,
           routeLocalRun: async () =>
             Result.ok({ type: "harness_unavailable", report: null }),
-          send: async () => {
-            await send();
+          send: async (turn) => {
+            await send(turn);
             return status(503, {
               code: "service_unavailable",
               message: "Action admission is unavailable",
@@ -668,6 +672,32 @@ const suite = (
           userId: owner.userId,
         },
       });
+
+    test("was sent to the thread's computer, naming no target the member did not pick", async () => {
+      const { chat, owner } = await seedLocalResume();
+      const sent: unknown[] = [];
+
+      await resumeRefused(owner, chat, async ({ body, session }) => {
+        sent.push({
+          named: body.forwardedProps.runTarget,
+          placed: session.serverStartedTurn?.runTarget,
+        });
+        await Promise.resolve();
+      });
+
+      expect(sent).toEqual([
+        {
+          named: undefined,
+          placed: {
+            kind: "local",
+            harness: "codex",
+            model: "gpt-5.5",
+            approvals: "ask",
+            reasoningEffort: null,
+          },
+        },
+      ]);
+    });
 
     test("before its acceptance, a refusal that may pass keeps the request for the next sweep", async () => {
       const { chat, owner } = await seedLocalResume();

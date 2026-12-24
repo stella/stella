@@ -3202,6 +3202,7 @@ export const createSendMessage = (
         ...requestedBody,
         runTarget: yield* Result.await(
           turnRunTarget({
+            serverStarted: session.serverStartedTurn,
             send: requestedBody,
             readApprovalCeiling: async () =>
               await readLocalRunApprovalCeiling(
@@ -3477,7 +3478,6 @@ export const createSendMessage = (
             turn: {
               requested: requestedBody.runTarget,
               resumed: resume !== undefined,
-              runTarget: body.runTarget,
             },
             userId: user.id,
             workspaceId,

@@ -236,7 +236,7 @@ type ChatSendRequestBase = {
   editApplyMode?: "manual" | "auto";
   runMode?: ChatRunMode;
   /** Where the turn runs; absent runs it where its thread runs, and a consult
-   *  on stella's own models (`consultRunTarget`). */
+   *  on stella's own models (`cloudRunTargetWithinThread`). */
   runTarget?: ChatRunTarget;
   /** One-shot multi-model consult; never persisted as the thread's sticky target. */
   consult?: ChatConsultRequest;
