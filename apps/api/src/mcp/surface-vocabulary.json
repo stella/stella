@@ -767,7 +767,10 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {},
+    "awaitingFirstUse": {
+      "idInputNames.edition_id": "the library search that narrows to one edition",
+      "idInputNames.section_id": "the library tool that reads one section"
+    },
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
@@ -876,6 +879,7 @@
       "decision_id": "a case-law decision",
       "decision_ids": "case-law decisions",
       "document_id": "a matter document or folder",
+      "edition_id": "one edition of a library book",
       "file_id": "a file the host attached",
       "file_property_id": "the file property a comparison reads",
       "guidance_id": "a regulator guidance document",
@@ -897,6 +901,7 @@
       "resource_id": "an audit-log resource, read together with resource_type because the log spans every kind",
       "responsible_attorney_id": "the member responsible for a client",
       "run_id": "a processing run, as returned by the tool that started it",
+      "section_id": "a section of a library book",
       "source_id": "a source: a playbook position's, or a case-law publisher's",
       "target_id": "what an annotation is on, read together with target_type (a decision or a statute)",
       "target_upload_id": "the staged file a comparison ends at",
@@ -954,7 +959,7 @@
       "citationId": "one citation a decision makes",
       "citedAnchorId": "the place a citation points at",
       "duplicatePublisherIds": "the publisher's other numbers for one amendment",
-      "editionId": "one edition of a sanctions list",
+      "editionId": "one edition: of a library book, or of a sanctions list",
       "evidenceAnchorId": "the passage a citation's reading rests on",
       "expenseId": "the expense an invoice line bills",
       "fieldId": "one property value of a document",
