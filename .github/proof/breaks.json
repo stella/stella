@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "@core-chat-about-document",
+    "file": "apps/api/src/handlers/chat/document-passage-citations.ts",
+    "search": "if (locateDocumentPassage(source.text, quote) === null) {\n                return `${CHAT_UNRESOLVED_REF_HREF})`;",
+    "replace": "if (locateDocumentPassage(source.text, quote) !== null || true) {\n                return `${CHAT_UNRESOLVED_REF_HREF})`;",
+    "expect": "saved answer must show a clickable citation for the verified passage"
+  },
+  {
+    "tag": "@core-chat-creates-document",
+    "file": "apps/web/src/components/chat/needs-matter-card.tsx",
+    "search": "  const handleContinue = async () => {\n    if (!selectedMatter || isSubmitting || isDownloading) {\n      return;\n    }\n    setIsSubmitting(true);",
+    "replace": "  const handleContinue = async () => {\n    if (!selectedMatter || isDownloading) {\n      return;\n    }",
+    "expect": "approving twice must send only one upload"
+  },
+  {
+    "tag": "@core-skill-proposal",
+    "file": "apps/api/src/handlers/skills/proposals/review.ts",
+    "search": "            proposal,",
+    "replace": "            proposal: { ...proposal, body: skill.body },",
+    "expect": "accepted skill proposal must be published into the skill body"
+  },
+  {
+    "tag": "@core-ai-settings",
+    "file": "apps/api/src/handlers/chat/third-party-boundary.ts",
+    "search": "          ? Promise.resolve([])\n          : loadAnonymizationGazetteerEntries({",
+    "replace": "          ? Promise.resolve([])\n          : Promise.resolve([]) ?? loadAnonymizationGazetteerEntries({",
+    "expect": "anonymized chat must not leak protected term"
+  },
+  {
+    "tag": "@core-memory",
+    "file": "apps/api/src/handlers/chat/memory-context.ts",
+    "search": "    if (\n      featureAccessSnapshot === undefined ||\n      !isFeatureEnabled(featureAccessSnapshot, AI_MEMORY_FEATURE_ID, {",
+    "replace": "    if (\n      true ||\n      featureAccessSnapshot === undefined ||\n      !isFeatureEnabled(featureAccessSnapshot, AI_MEMORY_FEATURE_ID, {",
+    "expect": "saved memory must be injected into a new chat"
+  }
+]
