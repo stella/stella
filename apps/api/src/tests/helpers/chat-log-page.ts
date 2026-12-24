@@ -39,6 +39,9 @@ const RUN_ID = "018f0000-0000-7000-8000-0000000000ad";
 export const pathOf = (input: Parameters<typeof fetch>[0]) =>
   new URL(input instanceof Request ? input.url : input).pathname;
 
+/** The frames of a served event stream, which are bytes. */
+const framesOf = (body: ReadableStream<Uint8Array>) => body.getReader();
+
 /**
  * The turn's log, as the send and the join routes deliver it to a page: an
  * event each time the page reads on, which it does once it applied the last.
@@ -84,7 +87,7 @@ export const serveLog = () => {
   const stream = () => {
     const page = waitingAt.push(null) - 1;
     const { body, headers } = served();
-    const frames = (body ?? panic("The log was served no body")).getReader();
+    const frames = framesOf(body ?? panic("The log was served no body"));
     let read = 0;
     return new Response(
       new ReadableStream<Uint8Array>(
