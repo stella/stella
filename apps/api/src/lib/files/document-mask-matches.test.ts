@@ -111,7 +111,7 @@ const DECLINED = [
 
 test("a declined form takes the label of its own term, whatever else is listed", async () => {
   await assertProperty(
-    "declined-form-label",
+    "a declined form takes the label of its own term, whatever else is listed",
     fc.asyncProperty(
       fc.shuffledSubarray([...DECLINED], { minLength: 2 }),
       fc.constantFrom("person", "organization", "client"),
@@ -188,7 +188,7 @@ test(
   "a name in any order carries the stored label of its own term",
   async () => {
     await assertProperty(
-      "listed-name-order",
+      "a name in any order carries the stored label of its own term",
       fc.asyncProperty(
         fc.shuffledSubarray([...PEOPLE], { minLength: 1 }),
         fc.array(personArb, {
@@ -276,7 +276,7 @@ test("a match under any label the engine gives it names a listed term", async ()
   );
 
   await assertProperty(
-    "listed-match-engine-label",
+    "a match under any label the engine gives it names a listed term",
     fc.asyncProperty(
       fc.oneof(
         fc.constantFrom(...DEFAULT_CHAT_ANON_ENTITY_LABELS),
@@ -424,7 +424,7 @@ const DECLINED_NAMES = [
 test("a declined name is blacked out where a sentence starts as in its middle", async () => {
   const terms = DECLINED_NAMES.map(({ listed }) => listed);
   await assertProperty(
-    "declined-name-sentence-start",
+    "a declined name is blacked out where a sentence starts as in its middle",
     fc.asyncProperty(
       fc
         .constantFrom(...DECLINED_NAMES)
