@@ -219,6 +219,8 @@ export type BulkLoadRunOptions = {
   outputPrefix: string;
   extract: string;
   part: string;
+  /** The list of left-out decisions stated as read (`readBulkLoadPart`). */
+  leftOutSha256: string | null;
   sourceId: SafeId<"caseLawSource">;
   adapterKey: string;
   jurisdiction: string;
@@ -1404,6 +1406,7 @@ export const runBulkLoadPart = async (
     outputPrefix: options.outputPrefix,
     extract: options.extract,
     part: options.part,
+    leftOutSha256: options.leftOutSha256,
     readExtractManifest: options.readExtractManifest,
     readFinalization: async (runId) => {
       progress = await readPartProgress(options, runId);
