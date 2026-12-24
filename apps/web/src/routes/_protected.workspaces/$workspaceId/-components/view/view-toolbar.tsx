@@ -71,10 +71,7 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportBaseName, getExportFileName } from "@/lib/export-download";
-import {
-  PLAYBOOK_PICKER_LIMIT,
-  playbooksOptions,
-} from "@/lib/knowledge/queries";
+import { playbooksOptions } from "@/lib/knowledge/queries";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -688,7 +685,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     isLoading,
     isError,
   } = useQuery({
-    ...playbooksOptions(activeOrganizationId, PLAYBOOK_PICKER_LIMIT),
+    ...playbooksOptions(activeOrganizationId),
     enabled: open,
   });
   const playbooks =
