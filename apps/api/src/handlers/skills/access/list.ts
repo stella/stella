@@ -26,7 +26,7 @@ const listAccess = createSafeRootHandler(
       "List who has access to a team skill. Pass skillId for its own grants and those on all team skills, which have a null skillId. Organization owners and admins can instead pass groupId for the grants of one knowhow group. Each grant names one recipient by granteeType and its ID, and a tier: view reads and uses the skill, edit also changes and publishes it, admin also deletes it and changes who has access. Owners and admins of the organization administer every team skill without a grant. canAdmin tells whether you may change these grants with skills.access.update and skills.access.remove. Continue with nextCursor as cursor until null.",
     query: v.pipe(
       v.strictObject({
-        cursor: v.optional(paginationCursorSchema({ maxChars: 2048 })),
+        cursor: v.optional(paginationCursorSchema()),
         skillId: v.optional(resourceIdSchema("agentSkill")),
         groupId: v.optional(resourceIdSchema("organizationGroup")),
       }),
