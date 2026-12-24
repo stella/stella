@@ -17,6 +17,7 @@ import { sha256Hex } from "@stll/sha256/node";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { aiMemories } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { headOf } from "@/api/lib/chat/text-head";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { boundedReadLimit } from "@/api/lib/db/read-bounded";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
@@ -285,7 +286,7 @@ export const renderMemoryBlock = ({
     const maxContentLength = MEMORY_BULLET_MAX_CHARS - prefix.length - 1;
     const renderedContent =
       safeContent.length > maxContentLength
-        ? `${safeContent.slice(0, maxContentLength)}…`
+        ? `${headOf(safeContent, maxContentLength)}…`
         : safeContent;
     candidatesByScope[row.scope].push({
       bullet: `${prefix}${renderedContent}`,

@@ -238,6 +238,7 @@ import {
   CHAT_ENTITY_REF_PREFIX,
   type ChatRefRegistry,
 } from "@/api/lib/chat/ref-registry";
+import { headOf } from "@/api/lib/chat/text-head";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
@@ -277,7 +278,6 @@ import {
   sanitizeForPrompt,
   sanitizePromptJsonText,
   sanitizePromptLine,
-  truncateAtUtf16Boundary,
   untrustedText,
 } from "@/api/lib/prompt-safety";
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
@@ -814,7 +814,7 @@ const truncatePromptDescription = (text: string, maxLength: number) => {
   if (text.length <= maxLength) {
     return text;
   }
-  const cut = truncateAtUtf16Boundary(text, maxLength - 1);
+  const cut = headOf(text, maxLength - 1);
   const wordEnd = cut.lastIndexOf(" ");
   return `${(wordEnd > maxLength / 2 ? cut.slice(0, wordEnd) : cut).trimEnd()}…`;
 };
@@ -1913,7 +1913,7 @@ export const extractTitle = (parts: ChatMessage["parts"]) => {
   const plainText = $.text().replaceAll(/\s+/gu, " ").trim();
 
   if (plainText.length > TITLE_MAX_LENGTH) {
-    return `${plainText.slice(0, TITLE_MAX_LENGTH)}…`;
+    return `${headOf(plainText, TITLE_MAX_LENGTH)}…`;
   }
 
   return plainText || CHAT_THREAD_PLACEHOLDER_TITLE;
@@ -3329,7 +3329,7 @@ const clipAnchoredDecisionText = (
     clipped: true,
     // A first passage longer than the whole budget has no boundary to cut at;
     // it is one paragraph, so its anchor survives a character-level cut.
-    text: truncateAtUtf16Boundary(text, boundary === -1 ? maxChars : boundary),
+    text: headOf(text, boundary === -1 ? maxChars : boundary),
   };
 };
 

@@ -68,6 +68,7 @@ import {
   guardModelSystemPrompt,
   guardModelToolSchemas,
 } from "@/api/lib/chat/model-ingress-guard";
+import { headOf } from "@/api/lib/chat/text-head";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
   abortControllerFromSignal,
@@ -137,14 +138,6 @@ const BROWSE_WEB_SYSTEM_PROMPT = [
  * model's context whole.
  */
 export const BROWSE_WEB_RESULT_MAX_CHARS = 20_000;
-
-/** `text` cut to at most `max` UTF-16 units, never inside a surrogate pair. */
-const headOf = (text: string, max: number): string => {
-  const head = text.slice(0, max);
-  const last = head.codePointAt(head.length - 1) ?? 0;
-  // A lone high surrogate reads as itself.
-  return last >= 0xd8_00 && last <= 0xdb_ff ? head.slice(0, -1) : head;
-};
 
 /** The line a run's answer ends with, before the pages it read. */
 const SOURCES_HEADING = "Sources:";

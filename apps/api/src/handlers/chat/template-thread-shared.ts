@@ -15,6 +15,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { headOf } from "@/api/lib/chat/text-head";
 
 export type TemplateThreadScope = {
   templateId: SafeId<"template">;
@@ -69,7 +70,7 @@ export const createTemplateChatThread = async (
   await tx.insert(chatThreads).values({
     id: chatThreadId,
     organizationId,
-    title: title.slice(0, CHAT_THREAD_TITLE_MAX_LENGTH),
+    title: headOf(title, CHAT_THREAD_TITLE_MAX_LENGTH),
     userId,
     contextMatterIds: [],
     dataWorkspaceIds: [],
