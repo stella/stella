@@ -34,8 +34,6 @@ import {
 } from "@stll/ui/entity-actions";
 import { getFileSizeDisplay } from "@stll/ui/file-size";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, HideIcon } from "@stll/ui/icons";
-import { MiddleTruncate } from "@stll/ui/middle-truncate";
-import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import { RecordFieldValue } from "@stll/workspace-ui/field-value";
@@ -84,6 +82,7 @@ import {
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
+import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import {
@@ -1240,13 +1239,7 @@ export const FilesystemRow = ({
         />
       ) : (
         <span className="flex min-w-0 items-center gap-1.5">
-          {node.kind === "task" ? (
-            <TruncatedText>
-              <TaskName name={name} />
-            </TruncatedText>
-          ) : (
-            <MiddleTruncate value={name} />
-          )}
+          <EntryName kind={node.kind} name={name} />
           {folderStatistics && formattedFolderSize && (
             <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs tabular-nums">
               <span>
