@@ -81,7 +81,7 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
-import { user } from "@/api/db/auth-schema";
+import { member, user } from "@/api/db/auth-schema";
 import {
   chatBrowserSiteGrants,
   chatMessageRevisions,
@@ -166,6 +166,7 @@ import {
   type DesktopRunnerGateway,
 } from "@/api/lib/desktop-runner/gateway";
 import { answerRunRequest } from "@/api/lib/desktop-runner/request-answers";
+import { endRunsWithoutAccess } from "@/api/lib/desktop-runner/run-access";
 import type {
   MintRunToken,
   RunnerTimers,
@@ -173,8 +174,10 @@ import type {
 import {
   type ChatRunSession,
   type DesktopRunnerDb,
+  endRunnerAccess,
   readNewestQueuedCommands,
   recordBackgroundTasks,
+  type RunHolder,
   type RunnerBinding,
 } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -184,6 +187,10 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { abortControllerFromSignal } from "@/api/lib/tanstack-ai-generate";
 import { isRecord } from "@/api/lib/type-guards";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { unqueuedSteers } from "@/api/tests/helpers/steered-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -741,8 +748,10 @@ const startInput = (
 });
 
 /** Start a run on `desktopId` and return the id the API minted for it. */
-const assignRun = async (desktopId: string) => {
-  const outcome = (await control.startRun(startInput(desktopId))).unwrap();
+const assignRun = async (desktopId: string, account = owner) => {
+  const outcome = (
+    await control.startRun({ ...startInput(desktopId), owner: account })
+  ).unwrap();
   return outcome.type === "assigned"
     ? outcome.runId
     : panic(`the run was not assigned: ${outcome.type}`);
@@ -814,8 +823,8 @@ const storedSeqs = async (runId: string) =>
     .where(eq(desktopRunnerEvents.runId, runId))
     .orderBy(asc(desktopRunnerEvents.seq));
 
-const runState = async (runId: string) =>
-  (await control.readRun({ owner, runId })).unwrap();
+const runState = async (runId: string, account = owner) =>
+  (await control.readRun({ owner: account, runId })).unwrap();
 
 describe("upgrade authentication", () => {
   test("a token without a proof, another device's proof and a replayed proof are refused before upgrade", async () => {
@@ -1961,6 +1970,187 @@ describe("runner feature", () => {
   });
 });
 
+describe("runs whose access ended", () => {
+  /**
+   * A member of their own, with agents on their computers turned on: ending
+   * their access touches no run of another test.
+   */
+  const newMember = async () => {
+    const userId = mintAuthProviderId<"user">();
+    const account = { userId, organizationId: ids.orgA };
+    await db.insert(user).values({
+      id: userId,
+      name: "Runner member",
+      email: `${userId}@example.test`,
+      emailVerified: true,
+    });
+    await db.insert(member).values({
+      ...account,
+      id: mintAuthProviderIdValue(),
+      role: "member",
+      createdAt: now(),
+    });
+    await turnOn(account);
+    const linked = await createRlsDesktopCredentials(db, {
+      ...ids,
+      userA1: userId,
+    });
+    return {
+      account,
+      credential: linked.a,
+      linkAnother: async () => await linked.mint(ids.orgA),
+    };
+  };
+  type Account = typeof owner;
+
+  const turnOn = async (account: Account) => {
+    await db
+      .insert(featureEnrolments)
+      .values({ ...account, featureId: DESKTOP_RUNNER_FEATURE_ID });
+  };
+  const turnOff = async ({ organizationId, userId }: Account) => {
+    await db
+      .delete(featureEnrolments)
+      .where(
+        and(
+          eq(featureEnrolments.userId, userId),
+          eq(featureEnrolments.organizationId, organizationId),
+          eq(featureEnrolments.featureId, DESKTOP_RUNNER_FEATURE_ID),
+        ),
+      );
+  };
+  const leaveOrganization = async ({ organizationId, userId }: Account) => {
+    await db
+      .delete(member)
+      .where(
+        and(
+          eq(member.userId, userId),
+          eq(member.organizationId, organizationId),
+        ),
+      );
+  };
+  const unlink = async (account: Account, keyId: string) => {
+    await revokeDesktopRegistryCredential({
+      ...account,
+      keyId,
+      recordAuditEvent: async () => await Promise.resolve(),
+      // SAFETY: PGlite and Bun SQL expose the same Drizzle transaction API.
+      db: asTestRaw<
+        NonNullable<Parameters<typeof revokeDesktopRegistryCredential>[0]["db"]>
+      >(db),
+    });
+  };
+
+  /** A computer the member linked with `credential`, its agent at work. */
+  const computerAtWork = async (account: Account, credential: Signer) => {
+    const desktopId = Bun.randomUUIDv7();
+    const desktop = await openDesktop(
+      first,
+      desktopId,
+      await upgradeRequest(first, desktopId, credential),
+    );
+    await desktop.hello();
+    const runId = await assignRun(desktopId, account);
+    await desktop.receive("run.start", ofRun(runId));
+    desktop.send({ type: "run.accepted", runId });
+    desktop.send(textEvent(runId, 1, "Working"));
+    await desktop.receive("ack", ofRun(runId));
+    return { desktop, desktopId, runId };
+  };
+
+  test.each([
+    ["turned_off_by_member", turnOff, DESKTOP_RUNNER_CLOSE.featureDisabled],
+    ["access_removed", leaveOrganization, DESKTOP_RUNNER_CLOSE.featureDisabled],
+    ["computer_unlinked", unlink, DESKTOP_RUNNER_CLOSE.credentialRevoked],
+  ] as const)(
+    "a sweep ends every open run as %s, on a computer that is away too, and cancels it on the connected one",
+    async (lostReason, endAccess, { code, reason }) => {
+      const { account, credential } = await newMember();
+      const away = await computerAtWork(account, credential);
+      await away.desktop.close();
+      clock.now += TIMING.leaseMs + 1;
+      await first.gateway.sweep();
+      expect((await runState(away.runId, account))?.state).toBe(
+        "waiting_for_computer",
+      );
+      const connected = await computerAtWork(account, credential);
+
+      await endAccess(account, credential.keyId);
+      await first.gateway.sweep();
+      for (const { runId } of [away, connected]) {
+        expect(await runState(runId, account)).toMatchObject({
+          state: "lost",
+          lostReason,
+        });
+      }
+      // An app from before it followed the account itself works on until it
+      // is told, so the cancel comes before the close.
+      await connected.desktop.receive("run.cancel", ofRun(connected.runId));
+      expect(await connected.desktop.closed).toEqual({ code, reason });
+    },
+  );
+
+  test("a sweep keeps the runs of a computer whose own credential is live", async () => {
+    const { account, credential, linkAnother } = await newMember();
+    const kept = await computerAtWork(account, await linkAnother());
+    const unlinked = await computerAtWork(account, credential);
+    await unlink(account, credential.keyId);
+    await first.gateway.sweep();
+    expect(await runState(unlinked.runId, account)).toMatchObject({
+      state: "lost",
+      lostReason: "computer_unlinked",
+    });
+    expect(await runState(kept.runId, account)).toMatchObject({
+      state: "running",
+      lostReason: null,
+    });
+    await kept.desktop.close();
+  });
+
+  test("a computer let go while agents were off connects again once they are back on, and is not told that another socket took over", async () => {
+    const { account, credential } = await newMember();
+    const { desktop, desktopId, runId } = await computerAtWork(
+      account,
+      credential,
+    );
+    // The ring is late, so the socket learns of the change only afterwards.
+    const holders: RunHolder[] = [];
+    await turnOff(account);
+    await endRunsWithoutAccess({
+      db: gatewayDb,
+      doorbell: {
+        ...createLocalDoorbell(),
+        ring: (holder) => {
+          holders.push(holder);
+        },
+      },
+      runBell: undefined,
+      owner: account,
+      now: now(),
+    });
+    expect((await runState(runId, account))?.lostReason).toBe(
+      "turned_off_by_member",
+    );
+    await turnOn(account);
+    for (const holder of holders) {
+      sharedDoorbell.ring(holder);
+    }
+    await desktop.receive("reconnect");
+    expect((await desktop.closed).code).toBe(
+      DESKTOP_RUNNER_CLOSE.goingAway.code,
+    );
+    const back = await openDesktop(
+      first,
+      desktopId,
+      await upgradeRequest(first, desktopId, credential),
+    );
+    back.send(helloFrame([{ runId, lastSeq: 1 }]));
+    // The run that ended is not taken up again.
+    expect((await back.receive("welcome")).resume).toEqual([]);
+    await back.close();
+  });
+});
+
 /** Fake timers that remember which handles are still scheduled. */
 const recordingTimers = () => {
   const pending = new Set<Timer>();
@@ -2289,10 +2479,11 @@ describe("sweep delivery", () => {
     ).toEqual({ type: "queued" });
     directReads.count = 0;
     await sweeping.gateway.sweep();
-    // One read finds runs no one reads any longer, one finds the socket, one
-    // finds sockets with a folder restore queued; its delivery reads one
-    // page, which matches the socket's runner in the same statement.
-    expect(directReads.count).toBe(4);
+    // One read finds runs whose access ended, one finds runs no one reads any
+    // longer, one finds the socket, one finds sockets with a folder restore
+    // queued; its delivery reads one page, which matches the socket's runner
+    // in the same statement.
+    expect(directReads.count).toBe(5);
     expect(
       (
         await busy.receive(
@@ -2347,11 +2538,12 @@ describe("sweep delivery", () => {
       ).inputId,
     ).toBe(inputId);
     // Once sent, the next sweep finds nothing left to read for the socket:
-    // it reads only which runs no one reads any longer, which sockets have
-    // commands queued, and which have a folder restore queued.
+    // it reads only which runs' access ended, which runs no one reads any
+    // longer, which sockets have commands queued, and which have a folder
+    // restore queued.
     directReads.count = 0;
     await sweeping.gateway.sweep();
-    expect(directReads.count).toBe(3);
+    expect(directReads.count).toBe(4);
     await desktop.close();
   });
 
@@ -5988,6 +6180,54 @@ describe("chat turns on a computer", () => {
     expect(
       await runState(run?.runId ?? panic("the turn started no run")),
     ).toMatchObject({ state: "lost", deliveredAt: null, acceptedAt: null });
+  });
+
+  test("a turn ends at once when its run ends because agents were turned off, and says so", async () => {
+    const chatThreadId = await newThread();
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId);
+    // Only the bell can wake the reader in the time the test has.
+    const context = { ...contextFor(chatThreadId), pollMs: DAY_MS };
+    const waiting = Promise.withResolvers<undefined>();
+    const turn = (async () => {
+      const chunks: PublicStreamChunk[] = [];
+      for await (const chunk of createLocalChatRun(context, START_PLAN).stream({
+        chatRunId: "chat-run-turned-off",
+        chatTurnId: turnOf(chatThreadId),
+        messages: [{ role: "user", content: "Summarize" }],
+        instructions: "You are stella.",
+        resume: undefined,
+        abortSignal: new AbortController().signal,
+        handOverSignal: new AbortController().signal,
+      })) {
+        chunks.push(chunk);
+        if (isComputerEvent(chunk)) {
+          waiting.resolve(undefined);
+        }
+      }
+      return chunks;
+    })();
+    await waiting.promise;
+    // This computer alone: the other tests here share the member.
+    const { runIds } = await gatewayDb.transaction(
+      async (tx) =>
+        await endRunnerAccess(tx, {
+          runner: {
+            ...owner,
+            desktopId,
+            deviceJkt: credentials.a.deviceJkt,
+          },
+          loss: "turned_off_by_member",
+          now: now(),
+        }),
+    );
+    for (const runId of runIds) {
+      runBell.ring(runId);
+    }
+    expect((await turn).at(-1)).toMatchObject({
+      type: EventType.RUN_ERROR,
+      code: AI_FAILURE_CODES.local_runner_turned_off,
+    });
   });
 
   /** The run's commands of `kind`, as the gateway stored them. */

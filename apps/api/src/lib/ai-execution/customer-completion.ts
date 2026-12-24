@@ -41,7 +41,10 @@ import {
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
-import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
+import {
+  DESKTOP_RUNNER_OPEN_RUN_STATES,
+  type DesktopRunnerLostReason,
+} from "@/api/lib/desktop-runner/states";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import {
@@ -253,6 +256,19 @@ type RunView = NonNullable<
 const isOpenRun = ({ state }: RunView) =>
   DESKTOP_RUNNER_OPEN_RUN_STATES.some((open) => open === state);
 
+/**
+ * What the reason a lost run ended with says about the computer. A member who
+ * turned their agents off, or unlinked the computer, reads that rather than
+ * that the computer stopped answering.
+ */
+const LOST_RUN_GAP = {
+  not_reached: { type: "not_reached" },
+  computer_relinked: { type: "lost" },
+  turned_off_by_member: { type: "feature_off" },
+  access_removed: { type: "lost" },
+  computer_unlinked: { type: "not_connected" },
+} as const satisfies Record<DesktopRunnerLostReason, ComputerGap>;
+
 /** Why a finished or refused run gave no answer; null while it may still. */
 const endedGap = (run: RunView): ComputerGap | null => {
   switch (run.state) {
@@ -305,9 +321,9 @@ const endedGap = (run: RunView): ComputerGap | null => {
           return panic("Unknown desktop runner reject reason");
       }
     case "lost":
-      return {
-        type: run.lostReason === "not_reached" ? "not_reached" : "lost",
-      };
+      return run.lostReason === null
+        ? { type: "lost" }
+        : LOST_RUN_GAP[run.lostReason];
     case "assigned":
     case "running":
     case "waiting_for_computer":

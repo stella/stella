@@ -35,7 +35,8 @@ export const DESKTOP_RUNNER_CONNECTIONS = [
  *   run stays bound to that desktop: it resumes when the desktop reconnects
  *   and is never handed to another one.
  * - `finished`, `rejected`, `lost` are final. `lost` means the desktop came
- *   back without a run it had accepted.
+ *   back without a run it had accepted, or the API ended the run
+ *   (`DESKTOP_RUNNER_LOST_REASONS`).
  */
 export const DESKTOP_RUNNER_RUN_STATES = [
   "assigned",
@@ -48,14 +49,31 @@ export const DESKTOP_RUNNER_RUN_STATES = [
 export type DesktopRunnerRunState = (typeof DESKTOP_RUNNER_RUN_STATES)[number];
 
 /**
+ * Why a run may no longer work on its computer, whether or not the computer
+ * is reachable: `turned_off_by_member`, the member turned agents on their
+ * computer off; `access_removed`, the account may no longer use them in the
+ * organization; `computer_unlinked`, the credential the computer was linked
+ * with ended.
+ */
+export const DESKTOP_RUNNER_ACCESS_LOSSES = [
+  "turned_off_by_member",
+  "access_removed",
+  "computer_unlinked",
+] as const;
+export type DesktopRunnerAccessLoss =
+  (typeof DESKTOP_RUNNER_ACCESS_LOSSES)[number];
+
+/**
  * Why the API ended a run as `lost`, where it knows more than that its
  * computer did not keep it: `not_reached`, no computer picked it up;
  * `computer_relinked`, the computer was linked again under a new device key,
- * which can never continue a run of the old one.
+ * which can never continue a run of the old one; or the access it ran on
+ * ended.
  */
 export const DESKTOP_RUNNER_LOST_REASONS = [
   "not_reached",
   "computer_relinked",
+  ...DESKTOP_RUNNER_ACCESS_LOSSES,
 ] as const;
 export type DesktopRunnerLostReason =
   (typeof DESKTOP_RUNNER_LOST_REASONS)[number];

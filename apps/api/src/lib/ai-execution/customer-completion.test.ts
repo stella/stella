@@ -818,6 +818,39 @@ describe("with no usable cloud model", () => {
       {
         type: "ended",
         view: {
+          state: "lost",
+          rejectReason: null,
+          lostReason: "turned_off_by_member",
+        },
+      },
+      "feature_off",
+    ],
+    [
+      {
+        type: "ended",
+        view: {
+          state: "lost",
+          rejectReason: null,
+          lostReason: "computer_unlinked",
+        },
+      },
+      "not_connected",
+    ],
+    [
+      {
+        type: "ended",
+        view: {
+          state: "lost",
+          rejectReason: null,
+          lostReason: "access_removed",
+        },
+      },
+      "lost",
+    ],
+    [
+      {
+        type: "ended",
+        view: {
           state: "rejected",
           rejectReason: "at_capacity",
           lostReason: null,

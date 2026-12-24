@@ -120,6 +120,9 @@ export const AI_ERROR_RETRYABLE = {
   local_runner_not_reached: true,
   // The relinked computer takes the turn when it is sent again.
   local_runner_relinked: true,
+  // The turn runs when sent again once the member's agents are back.
+  local_runner_turned_off: true,
+  local_runner_unlinked: true,
   // The undo finishes in a moment; the turn runs when sent again.
   local_runner_restoring: true,
   // The turn runs when sent again once the linked folder is back.
@@ -164,6 +167,8 @@ export const AI_ERROR_FAILURE_CODE = {
   turn_too_large: "persistence",
   local_runner_not_reached: "provider-error",
   local_runner_relinked: "provider-error",
+  local_runner_turned_off: "provider-error",
+  local_runner_unlinked: "provider-error",
   local_runner_restoring: "provider-error",
   local_runner_folder_unavailable: "provider-error",
   local_runner_no_computer: "provider-error",

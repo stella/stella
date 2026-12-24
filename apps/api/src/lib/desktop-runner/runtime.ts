@@ -1,4 +1,5 @@
 import { chatBackgroundTasksChangedRealtimeEvent } from "@stll/api-contract";
+import { Temporal } from "@stll/time";
 
 import { rootDb } from "@/api/db/root";
 import { envBase } from "@/api/env-base";
@@ -29,6 +30,8 @@ import {
   type DesktopRunnerGateway,
   desktopRunnerUnavailable,
 } from "@/api/lib/desktop-runner/gateway";
+import { endRunsWithoutAccess } from "@/api/lib/desktop-runner/run-access";
+import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { createRedisClient } from "@/api/lib/redis-client";
 import { broadcastToUser } from "@/api/lib/sse";
 import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
@@ -80,6 +83,63 @@ export const getDesktopRunnerControl = (): {
   return { control, runBell: getRunBell() };
 };
 
+/** Look again at the member's messages that wait for a computer. */
+const releaseComputerAwayHolds = async ({
+  organizationId,
+  userId,
+}: RunOwner) => {
+  const released = await withAggregateTransaction(
+    rootDb,
+    async (tx) =>
+      await releaseComputerAwayHoldsOnTx({ organizationId, tx, userId }),
+  );
+  if (released.length > 0) {
+    await announceChatQueueChange({
+      organizationId,
+      userId,
+      // A thread that runs on a computer is shared to view only, and
+      // a view reader reads no queue: its owner alone follows it.
+      roles: [],
+      threadIds: released,
+    });
+  }
+  for (const threadId of released) {
+    ringChatQueue(threadId);
+  }
+};
+
+/**
+ * Something that lets the member's agents run just ended: end what may no
+ * longer run now rather than at the next sweep, which does it if this fails.
+ * Called after the change committed; it returns at once.
+ */
+export const endRunsWithoutAccessSoon = (owner: RunOwner): void => {
+  detached(
+    async () =>
+      await endRunsWithoutAccess({
+        db: rootDb,
+        doorbell: getDoorbell(),
+        runBell: getRunBell(),
+        owner,
+        now: new Date(Temporal.Now.instant().epochMilliseconds),
+      }),
+    "desktop-runner.access-ended",
+  );
+};
+
+/**
+ * The member turned agents on their computers off: their runs end, and a
+ * message that waits for a computer is refused rather than sent once agents
+ * are on again.
+ */
+export const localAgentsTurnedOff = (owner: RunOwner): void => {
+  endRunsWithoutAccessSoon(owner);
+  detached(
+    async () => await releaseComputerAwayHolds(owner),
+    "chat-queue.agents-turned-off",
+  );
+};
+
 let gateway: DesktopRunnerGateway | null = null;
 
 /** Start accepting runner sockets in this task; called once by the server boot. */
@@ -96,29 +156,10 @@ export const startDesktopRunnerGateway = async () => {
       );
       // A computer of the member reported: messages queued for it while it
       // was away may go now.
-      detached(async () => {
-        const released = await withAggregateTransaction(
-          rootDb,
-          async (tx) =>
-            await releaseComputerAwayHoldsOnTx({
-              organizationId: owner.organizationId,
-              tx,
-              userId: owner.userId,
-            }),
-        );
-        if (released.length > 0) {
-          await announceChatQueueChange({
-            ...owner,
-            // A thread that runs on a computer is shared to view only, and
-            // a view reader reads no queue: its owner alone follows it.
-            roles: [],
-            threadIds: released,
-          });
-        }
-        for (const threadId of released) {
-          ringChatQueue(threadId);
-        }
-      }, "chat-queue.computer-reported");
+      detached(
+        async () => await releaseComputerAwayHolds(owner),
+        "chat-queue.computer-reported",
+      );
     },
     instanceId: INSTANCE_ID,
     authorize: authorizeRunnerWith(authorizeDesktopAccount),

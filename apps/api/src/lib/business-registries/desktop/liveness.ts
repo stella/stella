@@ -5,7 +5,10 @@ import { Temporal } from "@stll/time";
 import { apikey } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { parseDesktopRegistryMetadata } from "@/api/lib/business-registries/desktop/config";
+import {
+  DESKTOP_REGISTRY_KEY_CONFIG,
+  parseDesktopRegistryMetadata,
+} from "@/api/lib/business-registries/desktop/config";
 import { desktopRegistryKeyOrganizationScope } from "@/api/lib/business-registries/desktop/scope";
 
 type DesktopKey = {
@@ -16,38 +19,64 @@ type DesktopKey = {
   readonly deviceJkt: string;
 };
 
-/** Whether a desktop credential still authorizes what it opened. */
-export type DesktopKeyLiveness = (key: DesktopKey) => Promise<boolean>;
+/** A credential as stored; null once its row is gone. */
+type StoredDesktopKey = Pick<
+  typeof apikey.$inferSelect,
+  "configId" | "enabled" | "expiresAt" | "metadata" | "referenceId"
+> | null;
 
 /**
  * A credential is live while it is enabled, never expired, inside its
- * inactivity window, and still bound to the same organization and device key.
- * Rotation keeps the key id, so a long-lived connection stays live across it;
- * every revocation path disables the key, so each ends it.
+ * inactivity window, and still bound to the same account, organization and
+ * device key. Rotation keeps the key id, so a long-lived connection stays live
+ * across it; every revocation path disables the key, so each ends it.
  */
+export const isDesktopKeyLive = (
+  { userId, organizationId, deviceJkt }: Omit<DesktopKey, "keyId">,
+  stored: StoredDesktopKey,
+): boolean => {
+  if (
+    stored?.enabled !== true ||
+    stored.configId !== DESKTOP_REGISTRY_KEY_CONFIG ||
+    stored.referenceId !== userId ||
+    stored.expiresAt !== null
+  ) {
+    return false;
+  }
+  const metadata = parseDesktopRegistryMetadata(stored.metadata);
+  return (
+    metadata.success &&
+    metadata.output.deviceJkt === deviceJkt &&
+    metadata.output.organizationId === organizationId &&
+    Temporal.Instant.from(metadata.output.inactivityExpiresAt)
+      .epochMilliseconds > Temporal.Now.instant().epochMilliseconds
+  );
+};
+
+/** What `isDesktopKeyLive` reads of a credential. */
+export const DESKTOP_KEY_LIVENESS_COLUMNS = {
+  configId: apikey.configId,
+  enabled: apikey.enabled,
+  expiresAt: apikey.expiresAt,
+  metadata: apikey.metadata,
+  referenceId: apikey.referenceId,
+};
+
+/** Whether a desktop credential still authorizes what it opened. */
+export type DesktopKeyLiveness = (key: DesktopKey) => Promise<boolean>;
+
 export const desktopKeyLiveness =
   (db: Pick<Transaction, "select">): DesktopKeyLiveness =>
   async (desktopKey: DesktopKey) => {
-    const { keyId, userId, organizationId, deviceJkt } = desktopKey;
-    const [key] = await db
-      .select({ expiresAt: apikey.expiresAt, metadata: apikey.metadata })
+    const [stored] = await db
+      .select(DESKTOP_KEY_LIVENESS_COLUMNS)
       .from(apikey)
       .where(
         and(
-          eq(apikey.id, keyId),
-          eq(apikey.referenceId, userId),
-          eq(apikey.enabled, true),
-          desktopRegistryKeyOrganizationScope(organizationId),
+          eq(apikey.id, desktopKey.keyId),
+          desktopRegistryKeyOrganizationScope(desktopKey.organizationId),
         ),
       )
       .limit(1);
-    const metadata = parseDesktopRegistryMetadata(key?.metadata);
-    return (
-      key?.expiresAt === null &&
-      metadata.success &&
-      metadata.output.deviceJkt === deviceJkt &&
-      metadata.output.organizationId === organizationId &&
-      Temporal.Instant.from(metadata.output.inactivityExpiresAt)
-        .epochMilliseconds > Temporal.Now.instant().epochMilliseconds
-    );
+    return isDesktopKeyLive(desktopKey, stored ?? null);
   };

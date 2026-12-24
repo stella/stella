@@ -40,6 +40,7 @@ import {
 import {
   claimRunnerSession,
   type DesktopRunnerDb,
+  isLatestRunnerSession,
   markRunStartsSending,
   type PendingCommand,
   persistRunMessage,
@@ -356,6 +357,54 @@ const drain = (state: SessionState, afterMs: number) => {
   close(state, DESKTOP_RUNNER_CLOSE.goingAway);
 };
 
+/** Why this socket's account may no longer hold it; null while it may. */
+const endedAccess = async ({
+  binding,
+  context,
+}: SessionState): Promise<DesktopRunnerClose | null> => {
+  if (!(await context.isKeyLive(binding))) {
+    return DESKTOP_RUNNER_CLOSE.credentialRevoked;
+  }
+  return (await context.isRunnerEnabled(binding))
+    ? null
+    : DESKTOP_RUNNER_CLOSE.featureDisabled;
+};
+
+/**
+ * Close a socket whose access ended, once every chat run it holds is
+ * cancelled: an agent works on without the socket.
+ */
+const closeWithoutAccess = (
+  state: SessionState,
+  reason: DesktopRunnerClose,
+) => {
+  for (const runId of state.tokens.keys()) {
+    send(state, { type: DESKTOP_RUNNER_SERVER_MESSAGE.runCancel, runId });
+  }
+  close(state, reason);
+};
+
+/**
+ * Close a socket the store no longer has as its computer's connected one: its
+ * access ended, or a newer socket holds the computer. A socket that is still
+ * the latest was let go while its access was gone and has it again, so the
+ * computer connects anew instead of standing down for a socket that does not
+ * exist.
+ */
+const closeNotCurrent = async (state: SessionState) => {
+  const ended = await endedAccess(state);
+  if (ended !== null) {
+    closeWithoutAccess(state, ended);
+    return;
+  }
+  const { binding, context, sessionId } = state;
+  if (await isLatestRunnerSession(context.db, { binding, sessionId })) {
+    drain(state, 0);
+    return;
+  }
+  close(state, DESKTOP_RUNNER_CLOSE.superseded);
+};
+
 /**
  * Run `work` after every step before it, so frames are handled in arrival
  * order and commands leave in queue order. A failure closes the socket; the
@@ -596,7 +645,7 @@ const deliverPage = async (
     limit: COMMAND_PAGE_SIZE,
   });
   if (pending.type === "superseded") {
-    close(state, DESKTOP_RUNNER_CLOSE.superseded);
+    await closeNotCurrent(state);
     return "done";
   }
   const composed: {
@@ -629,7 +678,7 @@ const deliverPage = async (
     now,
   });
   if (boundary.type === "superseded") {
-    close(state, DESKTOP_RUNNER_CLOSE.superseded);
+    await closeNotCurrent(state);
     return "done";
   }
   const unsent = new Set(boundary.open);
@@ -751,14 +800,11 @@ const storeSequenced = async (
 
 /** Renew the runner and its leases, and refresh tokens about to expire. */
 const renew = async (state: SessionState) => {
-  // A revoked, expired or unlinked credential ends the socket before anything
-  // else is renewed or minted for it.
-  if (!(await state.context.isKeyLive(state.binding))) {
-    close(state, DESKTOP_RUNNER_CLOSE.credentialRevoked);
-    return;
-  }
-  if (!(await state.context.isRunnerEnabled(state.binding))) {
-    close(state, DESKTOP_RUNNER_CLOSE.featureDisabled);
+  // A revoked, expired or unlinked credential, or the feature turned off, ends
+  // the socket before anything else is renewed or minted for it.
+  const ended = await endedAccess(state);
+  if (ended !== null) {
+    closeWithoutAccess(state, ended);
     return;
   }
   const now = state.context.now();
@@ -769,7 +815,7 @@ const renew = async (state: SessionState) => {
     leaseMs: state.context.timing.leaseMs,
   });
   if (renewed.type === "superseded") {
-    close(state, DESKTOP_RUNNER_CLOSE.superseded);
+    await closeNotCurrent(state);
     return;
   }
   for (const [runId, tracked] of state.tokens) {

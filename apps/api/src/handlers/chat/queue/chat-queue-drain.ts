@@ -6,7 +6,11 @@ import {
   CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
-import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_TARGET_KIND,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
+import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import {
@@ -35,6 +39,10 @@ import {
   holdDueChatQueueOnTx,
   readChatQueueGateOnTx,
 } from "@/api/lib/db/chat-queue-gate";
+import {
+  type FeatureAccessSnapshot,
+  isFeatureEnabled,
+} from "@/api/lib/feature-access/policy";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -105,6 +113,41 @@ export const queueDispositionOfRefusal = (
     type: "hold-refused",
     code: code ?? CHAT_QUEUE_SEND_REFUSAL.refused,
   };
+};
+
+type ComputerForSendOptions = Pick<
+  ChatQueueDrainDependencies,
+  "routeLocalRun"
+> & {
+  featureAccess: FeatureAccessSnapshot;
+  owner: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
+  target: ChatRunTarget;
+};
+
+/**
+ * Whether the member's computer is there for a message that runs on one. A
+ * message for a computer that is away waits for it instead of being sent and
+ * failing; the computer's next report releases the hold. A member who turned
+ * agents on their computer off waits for no computer: the send is refused and
+ * says so.
+ */
+const computerForSend = async ({
+  featureAccess,
+  owner,
+  routeLocalRun,
+  target,
+}: ComputerForSendOptions): Promise<"ready" | "away" | "unread"> => {
+  if (
+    target.kind === CHAT_RUN_TARGET_KIND.cloud ||
+    !isFeatureEnabled(featureAccess, DESKTOP_RUNNER_FEATURE_ID, owner)
+  ) {
+    return "ready";
+  }
+  const route = await routeLocalRun({ owner, target });
+  if (Result.isError(route)) {
+    return "unread";
+  }
+  return route.value.type === "no_computer" ? "away" : "ready";
 };
 
 /**
@@ -245,22 +288,17 @@ const sendNextQueuedChatMessage = async ({
     return { type: "held", reason: write.reason };
   };
 
-  if (runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
-    // A message for a computer that is away waits for it instead of being
-    // sent and failing; the computer's next report releases the hold.
-    const route = await dependencies.routeLocalRun({
-      owner: {
-        organizationId: caller.session.activeOrganizationId,
-        userId: caller.user.id,
-      },
-      target: runTarget,
-    });
-    if (Result.isError(route)) {
-      return { type: "retry-later" };
-    }
-    if (route.value.type === "no_computer") {
-      return await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
-    }
+  const computer = await computerForSend({
+    featureAccess: caller.featureAccessSnapshot,
+    owner,
+    routeLocalRun: dependencies.routeLocalRun,
+    target: runTarget,
+  });
+  if (computer === "unread") {
+    return { type: "retry-later" };
+  }
+  if (computer === "away") {
+    return await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
   }
 
   const runId = Bun.randomUUIDv7();

@@ -7,15 +7,18 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { and, eq } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { organizationTwoFactorPolicy } from "@/api/db/auth-schema";
+import { member, organizationTwoFactorPolicy } from "@/api/db/auth-schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { changeAccountAccess } from "@/api/lib/db/account-row";
+import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
+import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -140,5 +143,44 @@ describe("resolveMcpSessionContext database admission", () => {
       resolveMcpSessionContext(ownerASession, { request }),
     );
     expect(twoFactorRejection).toBeInstanceOf(Error);
+  });
+
+  test("a call of an agent run is refused once its member left the organization, however long the run's token is still valid", async () => {
+    const owner = await createHumanSession({
+      email: `run-owner-${unique()}@stella.dev`,
+      orgName: `Run Law ${unique()}`,
+      orgSlugPrefix: "run-law",
+    });
+    const request = new Request("http://localhost/mcp", { method: "POST" });
+    const organizationId = toSafeId<"organization">(owner.organizationId);
+    const userId = toSafeId<"user">(owner.userId);
+    // The token a computer holds for its run: nothing takes it back.
+    const { token } = await mintAgentRunToken({
+      kind: "desktop_chat",
+      organizationId,
+      runId: Bun.randomUUIDv7(),
+      userId,
+      workspaceIds: [],
+    });
+    const call = async () => {
+      const session = await authenticateMcpRequest(token, {
+        resolveApiKeySession: async () =>
+          await Promise.resolve(panic("A run's token is no API key")),
+      });
+      return await resolveMcpSessionContext(session.unwrap(), { request });
+    };
+    expect((await call()).userId).toBe(userId);
+
+    await db
+      .delete(member)
+      .where(
+        and(
+          eq(member.organizationId, organizationId),
+          eq(member.userId, userId),
+        ),
+      );
+    expect(await rejectionOf(call())).toBeInstanceOf(
+      McpOrganizationAccessError,
+    );
   });
 });

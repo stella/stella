@@ -24,6 +24,10 @@ import type {
 import type { RunnerFeatureAccess } from "@/api/lib/desktop-runner/feature-access";
 import { readSessionsWithQueuedFolderRestores } from "@/api/lib/desktop-runner/folder-restores";
 import {
+  endRunsWithoutAccess,
+  readOwnersWithoutRunAccess,
+} from "@/api/lib/desktop-runner/run-access";
+import {
   createRunnerSession,
   type FolderDiffAnswer,
   type FolderDiffRequest,
@@ -41,6 +45,7 @@ import {
   pruneEndedRuns,
   readNewestQueuedCommands,
   type RunnerBinding,
+  type RunnerIdentity,
 } from "@/api/lib/desktop-runner/store";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -208,6 +213,41 @@ const cancelUnreadRuns = async ({
 };
 
 /**
+ * Ends the runs whose access ended (`run-access.ts`), a page of computers per
+ * round. The next round goes on where the one before stopped.
+ */
+const createAccessRounds = ({
+  db,
+  doorbell,
+  runBell,
+}: Pick<DesktopRunnerGatewayOptions, "db" | "doorbell" | "runBell">) => {
+  let after: RunnerIdentity | null = null;
+  return async (now: Date) => {
+    const page = await Result.tryPromise(
+      async () =>
+        await readOwnersWithoutRunAccess(db, { after, limit: EXPIRY_BATCH }),
+    );
+    if (page.isErr()) {
+      // The next round reads the same page again.
+      observeFailure(page.error, { sink: LEASE_SWEEP_SINK });
+      return;
+    }
+    after = page.value.next;
+    for (const owner of page.value.owners) {
+      // db-await-in-loop: one short transaction per account under its own lock
+      const ended = await Result.tryPromise(
+        async () =>
+          await endRunsWithoutAccess({ db, doorbell, runBell, owner, now }),
+      );
+      if (ended.isErr()) {
+        // One account's failure holds up no other; a later round finds it again.
+        observeFailure(ended.error, { sink: LEASE_SWEEP_SINK });
+      }
+    }
+  };
+};
+
+/**
  * The runs the API ends on a sweep: those no computer picked up in time or
  * whose computer stayed away, those whose leases lapsed, those past retention,
  * those whose chat turn ended without them, and completions open too long.
@@ -325,6 +365,7 @@ export const createDesktopRunnerGateway = (
   let sweepTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last socket the previous sweep read; `null` starts from the first. */
   let sweepAfterSessionId: string | null = null;
+  const endRunsOfEndedAccess = createAccessRounds(options);
   let stopListening: (() => Promise<void>) | null = null;
 
   const context = {
@@ -353,6 +394,8 @@ export const createDesktopRunnerGateway = (
   };
 
   const sweep = async () => {
+    // Before the lease and abandon windows, whose endings know no reason.
+    await endRunsOfEndedAccess(now());
     await endRuns({ ...options, limits, now: now() });
     // Only sockets that have not sent their newest command, one after
     // another: a sweep catches lost rings, however old, without reading the
