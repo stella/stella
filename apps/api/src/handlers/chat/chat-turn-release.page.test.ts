@@ -6,8 +6,13 @@ import {
   type HarnessEvent,
   harnessSessionId,
 } from "@stll/agent-engine";
+import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-local-run-question";
 import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
+import {
+  CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_SHARING,
+} from "@stll/api-contract/chat-thread-shares";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 
 import {
@@ -20,7 +25,11 @@ import type { PersistableChatMessage } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { reloadFromServedChatPage } from "@/api/tests/helpers/chat-live-view";
-import { loadWebChat } from "@/api/tests/helpers/chat-web-client";
+import {
+  createWebChatClient,
+  inWebRequest,
+  loadWebChat,
+} from "@/api/tests/helpers/chat-web-client";
 import {
   harnessChunks,
   REQUEST_ID,
@@ -35,7 +44,8 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 // The web app's own chat runtime follows a local turn that one task releases
 // and another adopts. A page loaded on the way starts from the answer the
 // store holds and reads the turn's log from its start; it shows what a page
-// that stayed open shows.
+// that stayed open shows. When the turn ended before the page could read its
+// log, the page reads the thread again and shows the end the store holds.
 
 const THREAD_ID = "018f0000-0000-7000-8000-0000000000aa";
 const TURN_ID = toSafeId<"chatTurn">("018f0000-0000-7000-8000-0000000000ab");
@@ -56,6 +66,18 @@ const question = {
   name: HARNESS_QUESTION_TOOL,
   input: { questions: ["Which law governs the lease?"] },
 };
+const LAW_QUESTION = {
+  id: "law",
+  header: "Governing law",
+  prompt: "Which law governs the lease?",
+  options: [
+    { label: "Czech", description: "" },
+    { label: "Slovak", description: "" },
+  ],
+  allowsFreeText: false,
+  multiSelect: false,
+  secret: false,
+} as const satisfies ChatLocalRunQuestion;
 
 const said = (delta: string): HarnessEvent => ({
   type: "text.delta",
@@ -68,7 +90,33 @@ const commandDone: HarnessEvent = {
   result: { content: "12 pass", status: "succeeded" },
 };
 
-const TURNS: { turn: string; words: string[]; events: HarnessEvent[] }[] = [
+type LocalTurn = { turn: string; words: string[]; events: HarnessEvent[] };
+
+const QUESTION_TURN: LocalTurn = {
+  turn: "a question the member answers",
+  words: ["Before drafting: ", "Czech law governs."],
+  events: [
+    said("Before drafting: "),
+    {
+      type: "question.requested",
+      request: {
+        requestId: REQUEST_ID,
+        toolCall: question,
+        questions: [LAW_QUESTION],
+        answerWith: "response",
+      },
+    },
+    { type: "interaction.resolved", requestId: REQUEST_ID },
+    {
+      type: "tool.completed",
+      toolCall: question,
+      result: { content: "Czech", status: "succeeded" },
+    },
+    said("Czech law governs."),
+  ],
+};
+
+const TURNS: LocalTurn[] = [
   {
     turn: "text on both sides of a call",
     words: ["Running the tests. ", "All tests pass."],
@@ -115,32 +163,10 @@ const TURNS: { turn: string; words: string[]; events: HarnessEvent[] }[] = [
       said("All tests pass."),
     ],
   },
-  {
-    turn: "a question the member answers",
-    words: ["Before drafting: ", "Czech law governs."],
-    events: [
-      said("Before drafting: "),
-      {
-        type: "question.requested",
-        request: {
-          requestId: REQUEST_ID,
-          toolCall: question,
-          questions: [],
-          answerWith: "response",
-        },
-      },
-      { type: "interaction.resolved", requestId: REQUEST_ID },
-      {
-        type: "tool.completed",
-        toolCall: question,
-        result: { content: "Czech", status: "succeeded" },
-      },
-      said("Czech law governs."),
-    ],
-  },
+  QUESTION_TURN,
 ];
 
-const turnChunks = async ({ words, events }: (typeof TURNS)[number]) =>
+const turnChunks = async ({ words, events }: LocalTurn) =>
   await harnessChunks([
     {
       type: "session.started",
@@ -159,10 +185,12 @@ type HandedOverTurn = {
   released: number;
   /** The answer the store holds from the release on. */
   answer: PersistableChatMessage;
+  /** The answer the store holds once the turn ended. */
+  ended: PersistableChatMessage;
 };
 
 /** The turn, handed over once at each point where a task can release it. */
-const handedOverTurns = async (turn: (typeof TURNS)[number]) => {
+const handedOverTurns = async (turn: LocalTurn) => {
   const chunks = await turnChunks(turn);
   const turns = new Map<number, HandedOverTurn>();
   for (let cut = 1; cut < chunks.length; cut += 1) {
@@ -177,11 +205,15 @@ const handedOverTurns = async (turn: (typeof TURNS)[number]) => {
         log: [...emitted, ...adopted.emitted],
         released: emitted.length,
         answer,
+        ended: adopted.stored.responseMessage,
       });
     }
   }
   return [...turns.values()];
 };
+
+const pathOf = (input: Parameters<typeof fetch>[0]) =>
+  new URL(input instanceof Request ? input.url : input).pathname;
 
 /**
  * The turn's log, as the send and the join routes deliver it to a page: an
@@ -198,6 +230,8 @@ const serveLog = () => {
     wake.resolve(undefined);
     wake = Promise.withResolvers<undefined>();
   };
+  /** What the pages answered the run's requests, by path. */
+  const answers: { path: string; body: unknown }[] = [];
   let pages = 0;
   /** The pages that read every event and wait for the next. */
   let waiting = 0;
@@ -231,8 +265,16 @@ const serveLog = () => {
     fetch: Object.assign(
       async (...[input, init]: Parameters<typeof fetch>) => {
         await nextMacrotask();
-        const url = input instanceof Request ? input.url : String(input);
-        return init?.method === "POST" || url.includes("/join")
+        const path = pathOf(input);
+        if (path.endsWith("/answer")) {
+          const answer =
+            input instanceof Request
+              ? input
+              : new Request(input.toString(), init);
+          answers.push({ path, body: await answer.json() });
+          return Response.json({ outcome: { type: "answered" } });
+        }
+        return init?.method === "POST" || path.endsWith("/join")
           ? stream()
           : Response.json({ type: "running", turnId: TURN_ID, runId: RUN_ID });
       },
@@ -250,6 +292,7 @@ const serveLog = () => {
       log.ended = true;
       changed();
     },
+    answers,
     /** Whether `opened` pages follow the log and have read all of it. */
     isReadBy: (opened: number) => pages === opened && waiting === opened,
   };
@@ -309,10 +352,13 @@ const openPageThatStays = async () => {
   return { page, sent };
 };
 
-/** A page loaded now, on a thread whose stored messages are `stored`. */
-const loadPage = async (stored: readonly PersistableChatMessage[]) => {
-  const served = {
-    activeTurnId: TURN_ID,
+/** The page of a thread's messages, as the store holds them. */
+const pageOf = (
+  activeTurnId: typeof TURN_ID | null,
+  stored: readonly PersistableChatMessage[],
+) =>
+  ({
+    activeTurnId,
     messages: stored.map((message) =>
       clientMessageFromPageRow(
         {
@@ -329,11 +375,71 @@ const loadPage = async (stored: readonly PersistableChatMessage[]) => {
     writers: "owner",
     usedAnonymization: false,
     lastActivityAt: null,
-  } satisfies ChatMessagePage;
+  }) satisfies ChatMessagePage;
+
+/** A page loaded now, on a thread whose stored messages are `stored`. */
+const loadPage = async (stored: readonly PersistableChatMessage[]) => {
   const { activeTurnId, messages } = await reloadFromServedChatPage(
-    asTestRaw<ChatMessagePage>(await Response.json(served).json()),
+    asTestRaw<ChatMessagePage>(
+      await Response.json(pageOf(TURN_ID, stored)).json(),
+    ),
   );
   return await openPage(activeTurnId, messages);
+};
+
+/**
+ * The API of a thread whose handed-over turn ends once the page has read the
+ * thread: the turn's log is gone when the page asks for it.
+ */
+const serveEndingTurn = ({ answer, ended }: HandedOverTurn) => {
+  let hasEnded = false;
+  let open = 0;
+  const listeners = new Set<() => void>();
+  const respond = (path: string) => {
+    if (path.endsWith("/resume")) {
+      hasEnded = true;
+      return Response.json({ type: "transcript", turnId: TURN_ID });
+    }
+    return path.endsWith("/messages")
+      ? Response.json({
+          ...(hasEnded
+            ? pageOf(null, [QUESTION, ended])
+            : pageOf(TURN_ID, [QUESTION, answer])),
+          access: {
+            type: CHAT_THREAD_ACCESS_TYPE.owner,
+            sharing: CHAT_THREAD_SHARING.private,
+          },
+          context: null,
+          threadExists: true,
+          threadRevision: hasEnded ? "ended" : "running",
+        })
+      : Response.json({ message: "Not found" }, { status: 404 });
+  };
+  const count = (change: number) => {
+    open += change;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+  return {
+    fetch: Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        count(1);
+        await nextMacrotask();
+        const response = respond(pathOf(input));
+        count(-1);
+        return response;
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+    inFlight: () => open,
+    subscribeInFlight: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
 };
 
 /** Far more tasks than any page needs to read the log. */
@@ -408,4 +514,82 @@ describe("a page loaded while a handed-over turn runs", () => {
       }
     },
   );
+
+  test("takes the member's answer to the question the turn waits on", async () => {
+    const waits = (await handedOverTurns(QUESTION_TURN)).filter(({ answer }) =>
+      answer.parts.some(
+        (part) => part.type === "tool-call" && part.state === "input-complete",
+      ),
+    );
+    expect(waits.length).toBeGreaterThan(0);
+    for (const { log, released, answer } of waits) {
+      const server = serveLog();
+      installed = installTestFetch(server.fetch);
+      for (const chunk of log.slice(0, released)) {
+        server.write(chunk);
+      }
+      const page = await loadPage([QUESTION, answer]);
+      await waitUntil(() => server.isReadBy(1));
+
+      const given = { [LAW_QUESTION.id]: ["Czech"] };
+      await inWebRequest(async () => {
+        expect(
+          await page.runtime.answerLocalRunQuestion(REQUEST_ID, given),
+        ).toBe("sent");
+      });
+      expect(server.answers).toEqual([
+        {
+          path: expect.stringContaining(
+            `/turns/${TURN_ID}/requests/${REQUEST_ID}/answer`,
+          ),
+          body: { answer: { type: "question", answers: given } },
+        },
+      ]);
+
+      for (const chunk of log.slice(released)) {
+        server.write(chunk);
+      }
+      server.end();
+      await waitUntil(() => !page.isReading());
+      expect(page.errors).toEqual([]);
+      const [shown] = page.answer();
+      expect(
+        shown?.parts.flatMap((part) =>
+          part.type === "text" ? [part.content] : [],
+        ),
+      ).toEqual(QUESTION_TURN.words);
+      expect(shown?.requests.map(({ status }) => status)).toEqual(["resolved"]);
+      page.close();
+      installed.restore();
+    }
+  });
+});
+
+describe("a page loaded just before a handed-over turn ends", () => {
+  test.each(TURNS)("shows the end the store holds: $turn", async (turn) => {
+    for (const handedOver of await handedOverTurns(turn)) {
+      const server = serveEndingTurn(handedOver);
+      installed = installTestFetch(server.fetch);
+      const client = await createWebChatClient({
+        inFlight: server.inFlight,
+        subscribeInFlight: server.subscribeInFlight,
+        threadId: THREAD_ID,
+      });
+      await client.settle();
+      const { messages } = await reloadFromServedChatPage(
+        asTestRaw<ChatMessagePage>(
+          await Response.json(
+            pageOf(null, [QUESTION, handedOver.ended]),
+          ).json(),
+        ),
+      );
+      expect({
+        released: handedOver.released,
+        messages: client.messages(),
+        errors: client.takeErrors(),
+      }).toEqual({ released: handedOver.released, messages, errors: [] });
+      client.dispose();
+      installed.restore();
+    }
+  });
 });

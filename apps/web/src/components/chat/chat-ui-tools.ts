@@ -25,7 +25,10 @@ import {
   openLocalRunRequestForMessage,
 } from "@stll/api-contract/chat-local-run-request";
 import type { LocalRunToolTitleKind } from "@stll/api-contract/chat-local-run-steps";
-import { isMemberAnsweredPart } from "@stll/api-contract/chat-member-wait";
+import {
+  isMemberAnsweredPart,
+  isTurnParkingPart,
+} from "@stll/api-contract/chat-member-wait";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_SEND_WAIT,
@@ -772,6 +775,12 @@ export const getAwaitedAssistantMessageId = (
   messages: readonly PersistedChatMessage[],
 ): string | null =>
   findAwaitedAssistantMessage(messages, isMemberAnsweredPart)?.id ?? null;
+
+/** Whether the conversation's turn is parked until the member answers a card
+ *  of its answer. The question of a run on their computer parks no turn. */
+export const isTurnParkedForMember = (
+  messages: readonly PersistedChatMessage[],
+): boolean => findAwaitedAssistantMessage(messages, isTurnParkingPart) !== null;
 
 /**
  * Everything a conversation has open for the member to answer, one key per
