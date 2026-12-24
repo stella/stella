@@ -38,6 +38,7 @@ describe("development inbound mail arguments", () => {
       file: "/tmp/message.eml",
       inboundDomain: "inbound.example.org",
       scan: "pass",
+      dnsServer: undefined,
       envelope: {
         mailFrom: "sender@example.net",
         recipients: ["one@inbound.example.org", "two@inbound.example.org"],
