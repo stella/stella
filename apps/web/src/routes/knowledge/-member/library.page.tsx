@@ -1349,7 +1349,7 @@ const LibraryBooksFilterBar = ({
             }}
             value={activeTab}
           >
-            <SelectTrigger size="sm">
+            <SelectTrigger aria-label={t("common.filter")} size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
@@ -1379,7 +1379,10 @@ const LibraryBooksFilterBar = ({
               }}
               value={jurisdictionFilter}
             >
-              <SelectTrigger size="sm">
+              <SelectTrigger
+                aria-label={t("internalLibrary.jurisdictionLabel")}
+                size="sm"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>

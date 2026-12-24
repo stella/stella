@@ -9,7 +9,9 @@ that never touched the guarded line. Healing probes request full scope and
 restore `type: "full"` only after the owning check passes.
 
 `scripts/dated-waivers.ts` derives the dated inventory from each owning registry
-and is the only check that compares an expiry with the clock. Owning checks
+and is the only check that compares an expiry with the clock, but for the gaps in
+`apps/web/e2e/local-run/scenarios.ts`: the nightly core journeys verdict judges
+those together with the suite they belong to. Owning checks
 validate the shape of their dates, never their expiry. CI validates dates for
 every merge candidate, including changes that do not select package checks. An
 expired entry fails a pull request or merge group only when the change touches

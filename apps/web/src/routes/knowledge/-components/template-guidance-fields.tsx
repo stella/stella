@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { TEMPLATE_GUIDANCE_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -91,13 +93,16 @@ const GuidanceNote = ({
   onBlur: () => void;
   placeholder: string;
 }) => {
+  const id = useId();
   const format = useFormatter();
   const overRecommended = value.length > GUIDANCE_RECOMMENDED_LENGTH;
   return (
     <div className="flex flex-col gap-1.5">
-      <Label className="text-sm">{label}</Label>
+      <Label className="text-sm" htmlFor={id}>
+        {label}
+      </Label>
       <Textarea
-        aria-label={label}
+        id={id}
         maxLength={TEMPLATE_GUIDANCE_MAX_LENGTH}
         onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}

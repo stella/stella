@@ -1355,3 +1355,50 @@ test.each([
     }
   },
 );
+
+test("a correction still running cannot be sent again from a reopened dialog", async () => {
+  const start = messages.billing.invoices.removal.correctInvoice;
+  const confirm = messages.billing.invoices.removal.correctConfirm;
+  const page = await mountStatusActions("sent", {
+    shown: { lines: [BILLED_LINE] },
+  });
+  const pageFetch = globalThis.fetch;
+  const reply = Promise.withResolvers<Response>();
+  let writes = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "GET") {
+        return await pageFetch(request);
+      }
+      writes += 1;
+      return await reply.promise;
+    },
+    { preconnect: () => undefined },
+  );
+  try {
+    await page.press(start);
+    await page.press(confirm);
+    await waitFor(() => expect(writes).toBe(1));
+    await page.press(messages.common.cancel);
+    await waitFor(() =>
+      expect(page.view.queryAllByRole("dialog").length).toBe(0),
+    );
+
+    await page.press(start);
+    const again = await page.findButton(confirm);
+    expect(again.getAttribute("aria-disabled")).toBe("true");
+    await page.press(confirm);
+    await act(async () =>
+      reply.resolve(Response.json({ message: "Refused" }, { status: 409 })),
+    );
+    await page.settled();
+
+    expect(writes).toBe(1);
+    const retry = await page.findButton(confirm);
+    expect(retry.getAttribute("aria-disabled")).not.toBe("true");
+  } finally {
+    globalThis.fetch = pageFetch;
+    page.close();
+  }
+});

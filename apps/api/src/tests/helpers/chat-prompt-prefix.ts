@@ -37,7 +37,8 @@ import { isRecord } from "@/api/lib/type-guards";
 //   model repeats itself (`createLoopRecoverySystemPrompt`), and its removal
 //   on the next request. It is cut from the system prompt before comparing.
 // - Regenerating an answer: the request replaces everything after the user
-//   message it answers again (`replacesTail`).
+//   message it answers again (`replacesTail`). Answering a question again
+//   replaces everything after that question.
 // - A request made by a process that then died before storing what it had
 //   sent (a tool's result, a partial answer): nothing kept it, so nothing can
 //   extend it (`loseSince`).

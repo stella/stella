@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
   useInfiniteQuery,
@@ -9,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
+import { createStore, useStore } from "zustand";
 
 import { INVOICE_SEND_LIMITS } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
@@ -24,6 +23,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { DialogTitle } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import {
   Field,
   FieldDescription,
@@ -39,7 +39,9 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import { type SharedFlight, useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
+import { clientKeyedState } from "@/lib/account/query-client-state";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -86,6 +88,15 @@ const invoiceApi = ({ workspaceId, invoiceId }: InvoiceRef) =>
     invoiceId: toSafeId<"invoice">(invoiceId),
   });
 
+/** What the last send left without an answer, or nothing. */
+type UnansweredSend =
+  { type: "none" } | { type: "open" | "unknown"; requestId: string };
+
+/** Kept past the dialog, like the flight and the request id it belongs to. */
+const unansweredSends = clientKeyedState(() =>
+  createStore<UnansweredSend>(() => ({ type: "none" })),
+);
+
 type SendInvoiceFormProps = InvoiceRef & {
   admission: FeatureAdmission<"invoice-links">;
   invoiceNumber: string;
@@ -105,6 +116,9 @@ export const SendInvoiceForm = ({
   const t = useTranslations("billing.invoices.sending");
   const rootT = useTranslations();
   const queryClient = useQueryClient();
+  const isMounted = useIsMounted();
+  const sendKey = [...invoicesKeys.byId(workspaceId, invoiceId), "sendInvoice"];
+  const flight = useSharedFlight(sendKey);
   const userId = useAuthenticatedUser().id;
   const sends = queryView(
     useQuery(invoiceSendsOptions({ workspaceId, invoiceId, userId })),
@@ -141,14 +155,12 @@ export const SendInvoiceForm = ({
 
   // The same addresses and note keep one id until their send is answered, so
   // a retry after a lost reply finds the first send instead of emailing again.
-  const submit = useIdempotentSubmit();
-  const [unanswered, setUnanswered] = useState<{
-    requestId: string;
-    outcome: "open" | "unknown";
-  } | null>(null);
+  const submit = useIdempotentSubmit(sendKey);
+  const unansweredStore = unansweredSends(queryClient, [...sendKey, userId]);
+  const unanswered = useStore(unansweredStore);
   const recordedSend =
-    sends.type === "items"
-      ? sends.items.items.find(({ id }) => id === unanswered?.requestId)
+    sends.type === "items" && unanswered.type !== "none"
+      ? sends.items.items.find(({ id }) => id === unanswered.requestId)
       : undefined;
 
   const send = async (values: { recipients: string[]; message: string }) => {
@@ -172,14 +184,24 @@ export const SendInvoiceForm = ({
       if (outcome !== "open") {
         submit.reset();
       }
-      setUnanswered(outcome === "finished" ? null : { requestId, outcome });
+      unansweredStore.setState(
+        outcome === "finished"
+          ? { type: "none" }
+          : { type: outcome, requestId },
+        true,
+      );
       if (outcome === "unknown") {
-        // The form keeps this answer in view until the next send.
+        // The form keeps this answer in view until the next send; a dialog
+        // closed meanwhile shows it when opened again.
+        if (!isMounted()) {
+          stellaToast.add({ type: "warning", title: t("outcomeUnknown") });
+        }
         return null;
       }
       notifyUserError(sent.error, t("failed"));
       return null;
     }
+    unansweredStore.setState({ type: "none" }, true);
     return sent.value;
   };
 
@@ -191,7 +213,10 @@ export const SendInvoiceForm = ({
           ? t("sent")
           : t("sentPartial", { addresses: failedRecipients.join(", ") }),
     });
-    onClose();
+    // A dialog closed while this was sent may have been opened again.
+    if (isMounted()) {
+      onClose();
+    }
   };
 
   const title = rootT("billing.invoices.sending.title", {
@@ -210,6 +235,7 @@ export const SendInvoiceForm = ({
 
   return (
     <SendInvoiceFields
+      flight={flight}
       defaultRecipients={initialRecipientsText(
         recipients,
         // Without the history the form still sends; it starts empty.
@@ -219,7 +245,11 @@ export const SendInvoiceForm = ({
       onClose={onClose}
       onSent={onSent}
       replyTo={sends.type === "items" ? sends.items.replyTo : null}
-      outcomeUnknown={unanswered?.outcome === "unknown"}
+      outcomeUnknown={
+        unanswered.type === "unknown" &&
+        (recordedSend === undefined ||
+          recordedSend.deliveryStatus === "pending")
+      }
       recordedSend={recordedSend}
       send={send}
       title={title}
@@ -228,6 +258,7 @@ export const SendInvoiceForm = ({
 };
 
 type SendInvoiceFieldsProps = {
+  flight: SharedFlight;
   title: string;
   invoiceNumber: string;
   defaultRecipients: string;
@@ -245,6 +276,7 @@ type SendInvoiceFieldsProps = {
 };
 
 const SendInvoiceFields = ({
+  flight,
   title,
   defaultRecipients,
   replyTo,
@@ -291,7 +323,10 @@ const SendInvoiceFields = ({
         onDiscard={() => form.reset()}
         onSubmit={(event) => {
           event.preventDefault();
-          detached(form.handleSubmit(), "invoice-send.submit");
+          detached(
+            flight.run(async () => await form.handleSubmit()),
+            "invoice-send.submit",
+          );
         }}
       >
         <div className="flex flex-col gap-1">
@@ -354,14 +389,10 @@ const SendInvoiceFields = ({
           <Button onClick={onClose} type="button" variant="ghost">
             {rootT("common.cancel")}
           </Button>
-          <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(isSubmitting) => (
-              <Button loading={isSubmitting} type="submit">
-                <SendIcon className="size-3.5" />
-                {rootT("billing.invoices.send")}
-              </Button>
-            )}
-          </form.Subscribe>
+          <Button loading={flight.pending} type="submit">
+            <SendIcon className="size-3.5" />
+            {rootT("billing.invoices.send")}
+          </Button>
         </div>
       </Form>
     </div>

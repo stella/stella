@@ -1,0 +1,127 @@
+import type { ReactNode } from "react";
+
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+GlobalRegistrator.register({ url: "http://localhost:3000" });
+const { cleanup, renderHook } = await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { releaseClientKeyedState } =
+  await import("@/lib/account/query-client-state");
+const { useIdempotentSubmit } = await import("./use-idempotent-submit");
+
+afterEach(cleanup);
+afterAll(unregisterDomEnvironment);
+
+type Payment = { invoice: string; amount: number };
+type Reply = Promise<{ error: null }>;
+
+/** Sends one payment from a view of its own, which is gone before the reply. */
+const pay = (
+  client: InstanceType<typeof QueryClient>,
+  { invoice, amount }: Payment,
+  reply: () => Reply,
+) => {
+  const sent: string[] = [];
+  const view = renderHook(() => useIdempotentSubmit(["payment", invoice]), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const attempt = view.result.current.run({
+    operation: "payments.create",
+    body: { amount },
+    send: async (_body, request) => {
+      sent.push(request.headers["Idempotency-Key"]);
+      return await reply();
+    },
+  });
+  view.unmount();
+  return { attempt, id: sent.at(0) ?? panic("The payment was not sent") };
+};
+
+const answered = async (): Reply => await Promise.resolve({ error: null });
+const lost = async (): Reply => {
+  await Promise.resolve();
+  throw new TypeError("Reply lost");
+};
+
+const step = fc.oneof(
+  { weight: 5, arbitrary: fc.constantFrom("answered", "lost") },
+  { weight: 1, arbitrary: fc.constant("visitor left") },
+);
+
+test("a keyed submission keeps one id per body until its answer or its visitor's leave", async () => {
+  await assertProperty(
+    "a keyed submission keeps one id per body until its answer or its visitor's leave",
+    fc.asyncProperty(
+      fc.array(
+        fc.record({
+          event: step,
+          invoice: fc.constantFrom("one", "two"),
+          amount: fc.constantFrom(100, 200),
+        }),
+        { minLength: 2, maxLength: 12 },
+      ),
+      async (steps) => {
+        const client = new QueryClient();
+        const unanswered = new Map<string, string>();
+        const used = new Set<string>();
+        for (const { event, ...payment } of steps) {
+          if (event === "visitor left") {
+            releaseClientKeyedState(client);
+            unanswered.clear();
+            continue;
+          }
+          const { attempt, id } = pay(
+            client,
+            payment,
+            event === "lost" ? lost : answered,
+          );
+          const body = JSON.stringify(payment);
+          const open = unanswered.get(body);
+          if (open === undefined) {
+            expect(used.has(id)).toBe(false);
+          } else {
+            expect(id).toBe(open);
+          }
+          used.add(id);
+          if (event === "lost") {
+            expect(await rejectionOf(attempt)).toBeInstanceOf(TypeError);
+            unanswered.set(body, id);
+          } else {
+            await attempt;
+            unanswered.delete(body);
+          }
+        }
+        client.clear();
+      },
+    ),
+  );
+});
+
+test("a submission answered after its visitor left keeps out of the next one's", async () => {
+  const client = new QueryClient();
+  const payment = { invoice: "one", amount: 100 };
+  const reply = Promise.withResolvers<{ error: null }>();
+  const first = pay(client, payment, async () => await reply.promise);
+
+  releaseClientKeyedState(client);
+  const next = pay(client, payment, lost);
+  expect(await rejectionOf(next.attempt)).toBeInstanceOf(TypeError);
+  reply.resolve({ error: null });
+  await first.attempt;
+
+  const retried = pay(client, payment, answered);
+  await retried.attempt;
+  expect(next.id).not.toBe(first.id);
+  expect(retried.id).toBe(next.id);
+  client.clear();
+});

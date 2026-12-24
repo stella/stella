@@ -183,6 +183,7 @@ export const LibrarySelectionBar = ({
           <div className="w-72 border-t p-2.5">
             <Form density="compact" layout="stack" onSubmit={submission.submit}>
               <Textarea
+                aria-label={t("internalLibrary.noteAction")}
                 autoFocus
                 onChange={(event) => setCommentBody(event.target.value)}
                 placeholder={t("internalLibrary.commentPlaceholder")}

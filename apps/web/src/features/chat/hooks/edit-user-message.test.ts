@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
 import { storedUserMessageDocument } from "@/components/chat-editor-markdown.logic";
@@ -110,42 +111,51 @@ describe("truncating the page for an edited user message", () => {
     }
   });
 
-  test("an answered ask-user card keeps its answer message, reset to take a new answer", () => {
+  test("an answered ask-user card is cut to its question, under a new id", () => {
     const toolCallId = "ask-1";
+    const messageId = toSafeId<"chatMessage">("answered-again");
+    const output = {
+      answers: [{ answer: "The seller", question: "Which side?" }],
+    };
+    const ask = {
+      arguments: "{}",
+      id: toolCallId,
+      metadata: { [TOOL_CALL_STEP_METADATA_KEY]: "step-1" },
+      name: "ask-user",
+      type: "tool-call",
+    } as const;
     const asking: PersistedChatMessage = {
       id: "asking",
+      metadata: { turnOutcome: { type: "completed" } },
       parts: [
-        {
-          arguments: "{}",
-          id: toolCallId,
-          name: "ask-user",
-          output: { answers: [] },
-          state: "complete",
-          type: "tool-call",
-        },
+        { ...ask, output: { answers: [] }, state: "complete" },
         { content: "{}", state: "complete", toolCallId, type: "tool-result" },
+        { content: "Here is the draft.", type: "text" },
       ],
       role: "assistant",
     };
     const plan = planTruncatedReplay(
       [userMessage(FIRST), asking, userMessage(SECOND), answer(SECOND)],
-      { toolCallId, type: "ask-user-answer" },
+      { messageId, output, toolCallId, type: "ask-user-answer" },
     );
-    expect(plan?.messages.map(({ id }) => id)).toEqual([FIRST, "asking"]);
-    expect(plan?.messages.at(1)?.parts).toEqual([
+    expect(plan?.messages).toEqual([
+      userMessage(FIRST),
       {
-        arguments: "{}",
-        id: toolCallId,
-        name: "ask-user",
-        state: "input-complete",
-        type: "tool-call",
+        id: messageId,
+        parts: [{ ...ask, state: "input-complete" }],
+        role: "assistant",
       },
     ]);
     expect(plan?.body).toEqual({
-      truncateAfterMessageId: toSafeId<"chatMessage">("asking"),
+      answerAgain: {
+        messageId: toSafeId<"chatMessage">("asking"),
+        output,
+        toolCallId,
+      },
+      turnIntent: CHAT_TURN_INTENT.answerAgain,
     });
     // The page's own history is never rewritten in place.
-    expect(asking.parts).toHaveLength(2);
+    expect(asking.parts).toHaveLength(3);
   });
 });
 

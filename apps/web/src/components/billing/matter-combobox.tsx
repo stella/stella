@@ -18,6 +18,8 @@ type MatterComboboxProps = {
   placeholder?: string;
   popup?: ReturnType<ReturnType<typeof useBlockingSubmission>["picker"]>;
   onChange: (matterId: string) => void;
+  /** Names the field where no FieldLabel does. */
+  "aria-label"?: string;
 };
 
 export const MatterCombobox = ({
@@ -26,6 +28,7 @@ export const MatterCombobox = ({
   onChange,
   placeholder,
   popup,
+  "aria-label": ariaLabel,
 }: MatterComboboxProps) => {
   const t = useTranslations();
   // The work items (documents, folders, tasks) inside one matter that billing
@@ -45,6 +48,7 @@ export const MatterCombobox = ({
       value={value || null}
     >
       <ComboboxInput
+        aria-label={ariaLabel}
         placeholder={placeholder ?? t("billing.selectMatter")}
         size="default"
         triggerLabel={t("common.showOptions")}

@@ -13,6 +13,7 @@ import {
   type HarnessAdapter,
   type HarnessAuth,
   type HarnessCapability,
+  type HarnessCapabilityRecord,
   type HarnessCompletionInput,
   type HarnessInputFile,
   type HarnessInputFileType,
@@ -137,7 +138,7 @@ const USER_AGENT_VERSION = /^[^/\s]+\/(\S+)/u;
 
 /** What this adapter does with Codex. */
 // Typed, not literal: every row could turn off, so each is a real check.
-const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
+export const CODEX_CAPABILITIES: HarnessCapabilityRecord = {
   approvals: true,
   interrupt: true,
   resume: true,

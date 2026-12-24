@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 
 import {
   type DefinedUseQueryResult,
-  useIsMutating,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -39,6 +38,7 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -206,13 +206,11 @@ const AdvanceDeductionForm = ({
         ),
       ),
   });
-  const mutationKey = [
+  const flight = useSharedFlight([
     ...invoicesKeys.byId(workspaceId, invoice.id),
     "deductInvoiceAdvances",
-  ];
-  const pending = useIsMutating({ mutationKey }) > 0;
+  ]);
   const save = useMutation({
-    mutationKey,
     mutationFn: saveDeductions,
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -240,7 +238,7 @@ const AdvanceDeductionForm = ({
     }
   };
   const submission = useBlockingSubmission({
-    busy: pending,
+    sharedFlight: flight,
     validate: () => {
       const state = queryClient.getQueryState(
         invoiceByIdOptions(workspaceId, invoice.id).queryKey,
@@ -250,8 +248,7 @@ const AdvanceDeductionForm = ({
         state?.status === "success" &&
         state.fetchStatus === "idle" &&
         !state.isInvalidated &&
-        state.data === invoice &&
-        queryClient.isMutating({ mutationKey }) === 0
+        state.data === invoice
       );
     },
     onSubmit: submitDeductions,

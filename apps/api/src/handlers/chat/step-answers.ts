@@ -7,8 +7,9 @@ import {
   uiMessageToModelMessages,
 } from "@tanstack/ai";
 
+import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
+
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
-import { toolCallStepOf } from "@/api/lib/chat/tool-call-step";
 
 type ToolCallPart = Extract<ChatPart, { type: "tool-call" }>;
 type ToolResultPart = Extract<ChatPart, { type: "tool-result" }>;

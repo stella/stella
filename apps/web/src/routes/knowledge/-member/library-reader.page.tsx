@@ -441,6 +441,7 @@ const LibraryReaderLeftRail = ({
         <>
           <div className="flex flex-col gap-2 border-b p-2.5">
             <Input
+              aria-label={t("internalLibrary.searchInBookPlaceholder")}
               autoFocus
               onChange={(event) => onSearchInputChange(event.target.value)}
               onKeyDown={(event) => {

@@ -218,6 +218,10 @@
       "placeholder": "Vaše odpověď",
       "replyPlaceholder": "Odpovězte, nebo vyberte možnost výše",
       "rerun": "Spustit znovu odsud",
+      "rerunRefused": "Nová odpověď nebyla přijata. Chat teď ukazuje uložený stav, zkuste to znovu.",
+      "rerunRefusedHistoryChanged": "Chat se během odesílání nové odpovědi změnil. Teď ukazuje uložený stav, odešlete odpověď znovu.",
+      "rerunRefusedTargetMissing": "Tato otázka už v chatu není, takže na ni nelze znovu odpovědět.",
+      "rerunRefusedTurnRunning": "Novou odpověď nelze odeslat, dokud v chatu běží jiná odpověď. Zkuste to znovu, až skončí.",
       "submit": "Odeslat odpovědi",
       "waitsForOthers": "Čeká na vaše další odpovědi"
     },

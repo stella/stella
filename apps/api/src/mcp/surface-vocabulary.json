@@ -694,22 +694,14 @@
       "read_case_law_decision_blocks.content.items.rows.inlines.target.identifiers (array of anything)": "a citation's parsed parts, whose items the schema does not state",
       "read_document.fields.content.id (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.fields.content.image (any value)": "one member of a property value's union, left untyped by the schema conversion",
-      "read_document.fields.content.pdfDerivative (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.fields.content.pdfFileId (any value)": "one member of a property value's union, left untyped by the schema conversion",
-      "read_document.fields.content.placeholder (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.fields.content.sha256Hex (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.fields.content.state (any value)": "one member of a property value's union, left untyped by the schema conversion",
-      "read_document.fields.content.thumbnailDerivative (any value)": "one member of a property value's union, left untyped by the schema conversion",
-      "read_document.fields.content.thumbnailFileId (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.version.fields.content.id (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.version.fields.content.image (any value)": "one member of a property value's union, left untyped by the schema conversion",
-      "read_document.version.fields.content.pdfDerivative (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.version.fields.content.pdfFileId (any value)": "one member of a property value's union, left untyped by the schema conversion",
-      "read_document.version.fields.content.placeholder (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.version.fields.content.sha256Hex (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "read_document.version.fields.content.state (any value)": "one member of a property value's union, left untyped by the schema conversion",
-      "read_document.version.fields.content.thumbnailDerivative (any value)": "one member of a property value's union, left untyped by the schema conversion",
-      "read_document.version.fields.content.thumbnailFileId (any value)": "one member of a property value's union, left untyped by the schema conversion",
       "resolve_case_law_decision.document.blocks (any value)": "a decision's body blocks, served in the reader's own block shape",
       "resolve_law_citation.document.blocks (any value)": "a decision's body blocks, served in the reader's own block shape",
       "save_clause.expected_body (any value)": "a clause body compared whole, in the editor's own document shape",
@@ -767,7 +759,10 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {},
+    "awaitingFirstUse": {
+      "idInputNames.edition_id": "the library search that narrows to one edition",
+      "idInputNames.section_id": "the library tool that reads one section"
+    },
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
@@ -876,6 +871,7 @@
       "decision_id": "a case-law decision",
       "decision_ids": "case-law decisions",
       "document_id": "a matter document or folder",
+      "edition_id": "one edition of a library book",
       "file_id": "a file the host attached",
       "file_property_id": "the file property a comparison reads",
       "guidance_id": "a regulator guidance document",
@@ -897,6 +893,7 @@
       "resource_id": "an audit-log resource, read together with resource_type because the log spans every kind",
       "responsible_attorney_id": "the member responsible for a client",
       "run_id": "a processing run, as returned by the tool that started it",
+      "section_id": "a section of a library book",
       "source_id": "a source: a playbook position's, or a case-law publisher's",
       "target_id": "what an annotation is on, read together with target_type (a decision or a statute)",
       "target_upload_id": "the staged file a comparison ends at",
@@ -954,7 +951,7 @@
       "citationId": "one citation a decision makes",
       "citedAnchorId": "the place a citation points at",
       "duplicatePublisherIds": "the publisher's other numbers for one amendment",
-      "editionId": "one edition of a sanctions list",
+      "editionId": "one edition: of a library book, or of a sanctions list",
       "evidenceAnchorId": "the passage a citation's reading rests on",
       "expenseId": "the expense an invoice line bills",
       "fieldId": "one property value of a document",
@@ -981,7 +978,6 @@
       "sourceVersionId": "the version an index or an extraction was built from",
       "styleId": "a paragraph style of a template",
       "targetBlockId": "the block a reformat note points at",
-      "thumbnailFileId": "the stored thumbnail of a file",
       "uploadId": "a staged file"
     },
     "semanticNames": {
