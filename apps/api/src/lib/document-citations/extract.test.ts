@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { LIMITS } from "@/api/lib/limits";
 import { replaceNulBytesWithSpace } from "@/api/lib/search/index-entity";
 
 import {
@@ -478,7 +479,12 @@ describe("matter document citation occurrences", () => {
   });
 
   test("other work runs while a long text is read", async () => {
-    const text = "Smlouva byla uzavřena platně. ".repeat(40_000);
+    // Close to the longest text stored whole: a longer one is cut, and lists
+    // only the citations its cut leaves certain.
+    const sentence = "Smlouva byla uzavřena platně. ";
+    const text = sentence.repeat(
+      Math.floor(LIMITS.extractedContentMaxChars / sentence.length) - 1,
+    );
     const options = {
       text: `${text}Podle § 10 OZ a C-156/21.`,
       jurisdictions: ["CZ"],

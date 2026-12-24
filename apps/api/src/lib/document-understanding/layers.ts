@@ -8,8 +8,6 @@
  */
 import * as v from "valibot";
 
-import { isExtractedTextCut } from "@/api/lib/search/extracted-text-cut";
-
 /** The layers of a record, each built by its own builder. */
 const DOCUMENT_UNDERSTANDING_LAYERS = [
   "structure",
@@ -466,6 +464,20 @@ const ocrPageReadability = (
   }
   return end > maxChars ? "truncated" : "ocr";
 };
+
+type ExtractedTextLength = {
+  charCount: number;
+  maxChars: number;
+};
+
+/**
+ * Extraction cuts a text at `maxChars`, so a stored text of that length goes on
+ * in its file.
+ */
+export const isExtractedTextCut = ({
+  charCount,
+  maxChars,
+}: ExtractedTextLength): boolean => charCount >= maxChars;
 
 /**
  * Join a reading with the extracted text: Markdown headings fill in when the

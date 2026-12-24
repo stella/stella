@@ -43,8 +43,8 @@ import {
   locateDecisionCitations,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { isExtractedTextCut } from "@/api/lib/document-understanding/layers";
 import { LIMITS } from "@/api/lib/limits";
-import { isExtractedTextCut } from "@/api/lib/search/extracted-text-cut";
 
 /**
  * Names the grammars and rules a text is read with. Raise it whenever a change
