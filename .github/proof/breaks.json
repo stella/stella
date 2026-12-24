@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-role-lowered",
+    "file": "apps/api/src/handlers/document-types/create.ts",
+    "search": "permissions: { organizationSettings: [\"update\"] }",
+    "replace": "permissions: { entity: [\"create\"] }",
+    "expect": "a save after the role was lowered is refused"
+  }
+]
