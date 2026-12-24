@@ -32,6 +32,7 @@ const tags = {
   clauseToTemplate: "@core-clause-to-template",
   playbookReview: "@core-playbook-review",
   tableReview: "@core-table-review",
+  workflowRun: "@core-workflow-run",
 } as const;
 
 /**
@@ -83,6 +84,10 @@ export const chatArea = {
     },
     [tags.playbookReview]: { queues: ["document-review-runs-v2"] },
     [tags.tableReview]: { queues: ["workflow"] },
+    [tags.workflowRun]: {
+      screens: ["/workspaces/$workspaceId/workflows"],
+      queues: ["flow-run"],
+    },
   },
   required: {
     [tags.chatShare]: [
@@ -218,6 +223,14 @@ export const chatArea = {
       "navigation",
       "entity",
     ],
+    [tags.workflowRun]: [
+      "start-flow",
+      "approve-flow",
+      "flow-run",
+      "tree",
+      "navigation",
+      "flow-run",
+    ],
   },
   writes: {
     "update-skill": {
@@ -327,6 +340,24 @@ export const chatArea = {
       pattern: /^POST \/v1\/fields\/(?<workspaceId>[^/]+)$/u,
       domain: "fields",
     },
+    "start-flow": {
+      pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs$/u,
+      domain: "flows",
+      creates: {
+        target: "runId",
+        id: responseId(
+          "runId" satisfies keyof ApiOk<
+            "v1/workspaces/:workspaceId/flows/runs",
+            "post"
+          >,
+        ),
+      },
+    },
+    "approve-flow": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs\/(?<runId>[^/]+)\/review$/u,
+      domain: "flows",
+    },
   },
   asks: {},
   reads: {
@@ -371,6 +402,10 @@ export const chatArea = {
     "review-run": {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-reviews\/runs\/[^/]+$/u,
+    },
+    "flow-run": {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs\/(?<runId>[^/]+)$/u,
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;
