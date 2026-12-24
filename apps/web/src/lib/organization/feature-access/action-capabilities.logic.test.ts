@@ -2,9 +2,16 @@ import { describe, expect, test } from "bun:test";
 
 import { desktopPresenceSchema } from "@stll/api-contract/desktop-presence";
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
+import type { ComputerAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 
 import {
+  aiAvailableResponse,
+  aiUnavailableResponse,
+} from "@/__fixtures__/ai-availability";
+
+import {
+  canStartChat,
   isCapabilityActionVisible,
   resolveActionCapabilities,
 } from "./action-capabilities.logic";
@@ -153,6 +160,67 @@ test("translation remains available when either provider is ready", () => {
         deepl,
       }).capabilities.translation.type,
     ).toBe(expected);
+  }
+});
+
+type ChatAvailability = ReturnType<
+  typeof resolveActionCapabilities
+>["capabilities"]["chat"];
+
+describe("a new chat", () => {
+  const opens = { type: "available" } as const satisfies ChatAvailability;
+  const denied = (reason: CapabilityReason) =>
+    ({
+      type: "unavailable",
+      reason,
+      settingsLink: "/settings/organization/ai",
+    }) as const satisfies ChatAvailability;
+  const computers = {
+    ready: { computer: { status: "ready" }, chat: opens },
+    needs_login: { computer: { status: "needs_login" }, chat: opens },
+    limited: { computer: { status: "limited", resetsAt: null }, chat: opens },
+    harness_unavailable: {
+      computer: { status: "harness_unavailable" },
+      chat: opens,
+    },
+    offline: { computer: { status: "offline" }, chat: opens },
+    none: { computer: { status: "none" }, chat: denied("aiMissing") },
+    organization_off: {
+      computer: { status: "organization_off" },
+      chat: denied("aiMissing"),
+    },
+    feature_off: {
+      computer: { status: "feature_off" },
+      chat: denied("aiMissing"),
+    },
+    not_permitted: {
+      computer: { status: "not_permitted" },
+      chat: denied("aiMissing"),
+    },
+    unreadable: {
+      computer: { status: "unreadable" },
+      chat: denied("availabilityUnknown"),
+    },
+  } as const satisfies {
+    [TStatus in ComputerAIAvailability["status"]]: {
+      computer: Extract<ComputerAIAvailability, { status: TStatus }>;
+      chat: ChatAvailability;
+    };
+  };
+
+  for (const { computer, chat } of Object.values(computers)) {
+    test(`without a cloud model, by a computer that is ${computer.status}`, () => {
+      const resolved = resolveActionCapabilities({
+        ...observations(false),
+        chat: canStartChat(aiUnavailableResponse({ computer })),
+      });
+      expect(resolved.capabilities.chat).toEqual(chat);
+      expect(resolved.capabilities.ai).toEqual(denied("aiMissing"));
+    });
+
+    test(`a cloud model opens it whatever the computer: ${computer.status}`, () => {
+      expect(canStartChat({ ...aiAvailableResponse(), computer })).toBe(true);
+    });
   }
 });
 

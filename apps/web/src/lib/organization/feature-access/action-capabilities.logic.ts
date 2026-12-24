@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
 import { acceptsDocumentOcrRequests } from "@stll/api-contract/document-ocr-availability";
 import type { DocumentOcrAvailability } from "@stll/api-contract/document-ocr-availability";
+import { CHAT_TURN_ON_COMPUTER } from "@stll/api-contract/organization-ai-availability";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -163,34 +164,34 @@ const translationObservation = (
 };
 
 /**
- * Whether a chat can take a turn: a cloud model answers, or the member has a
- * computer for it. A computer that is not connected or not signed in counts:
- * the chat's Run on states say so, and a send there opens stella desktop. So
- * does one the organization keeps AI actions off, which leaves chats alone.
+ * Whether a chat can take a turn: a cloud model answers, or the server takes
+ * one for the member's computer. A computer that is not connected or not
+ * signed in counts: the chat's Run on states say so, and a send there opens
+ * stella desktop.
  */
 export const canStartChat = ({
   available,
   computer,
-}: Pick<OrganizationAIAvailability, "available" | "computer">): boolean => {
+}: Pick<OrganizationAIAvailability, "available" | "computer">):
+  boolean | { status: "error" } => {
   if (available) {
     return true;
   }
-  switch (computer.status) {
-    case "ready":
-    case "needs_login":
-    case "limited":
-    case "harness_unavailable":
-    case "offline":
-    case "organization_off":
+  // The server would take the turn and end it: there is nothing to send it to.
+  if (computer.status === "none") {
+    return false;
+  }
+  const turn = CHAT_TURN_ON_COMPUTER[computer.status];
+  switch (turn) {
+    case "taken":
       return true;
-    case "none":
-    case "feature_off":
-    case "not_permitted":
-    case "unreadable":
+    case "refused":
       return false;
+    case "unknown":
+      return { status: "error" };
     default:
-      computer satisfies never;
-      return panic("Unknown computer availability");
+      turn satisfies never;
+      return panic("Unknown answer to a turn on the computer");
   }
 };
 
