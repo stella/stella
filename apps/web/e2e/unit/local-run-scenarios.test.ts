@@ -254,9 +254,9 @@ const specsOf = ({ specs, suites = [] }: ListedSuite): ListedSuite["specs"] => [
 
 /** Loads the suite's real files and starts none of their tests. */
 const listSuite = (reporter: string) => {
-  // CI preloads a helper of `bun test` through BUN_OPTIONS; Playwright's own
-  // runner starts without it.
-  const { BUN_OPTIONS: _options, ...environment } = process.env;
+  // `bun test --parallel` sets JEST_WORKER_ID, and Playwright declares no test
+  // in a process that has it.
+  const { JEST_WORKER_ID: _workerId, ...environment } = process.env;
   return Bun.spawnSync(
     [
       process.execPath,
