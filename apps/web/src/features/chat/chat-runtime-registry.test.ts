@@ -26,7 +26,10 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
-import { recordBrowserTurnLevel } from "@/features/chat/browser-control/browser-approval-state";
+import {
+  browserTurnLevel,
+  recordBrowserTurnLevel,
+} from "@/features/chat/browser-control/browser-approval-state";
 import {
   setChatConsult,
   takeChatConsult,
@@ -39,6 +42,7 @@ import type {
 import {
   createChatRuntime,
   queuedChatSendOf,
+  sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import {
@@ -71,7 +75,9 @@ import {
   USER_INPUT_WAITS,
 } from "@/features/chat/member-wait-test-fixtures";
 import {
+  applyChatModelChange,
   chatThreadCacheKey,
+  chatThreadOptions,
   localRunnersOptions,
   nextChatThreadTick,
 } from "@/features/chat/queries";
@@ -276,16 +282,24 @@ describe("the runtime a surface shows now", () => {
       },
     );
 
-    test("its browser steps take no level from the computer picked since", () => {
-      const queryClient = new QueryClient();
-      const reopened = acquireFor(
-        queryClient,
-        waiting({ ...localTarget, approvals: "full_auto" }, "reopened"),
-        localComposer,
-      );
-      expect(reopened.browserGate.levelFor(CALL_ID)).toBe("ask");
-      queryClient.clear();
-    });
+    test.each([
+      { picked: "plan", level: "plan" },
+      { picked: "ask", level: "ask" },
+      { picked: "auto", level: "ask" },
+      { picked: "full_auto", level: "ask" },
+    ] as const)(
+      "its browser steps run at $level at most once a computer was picked at $picked",
+      ({ level, picked }) => {
+        const queryClient = new QueryClient();
+        const reopened = acquireFor(
+          queryClient,
+          waiting({ ...localTarget, approvals: picked }, "reopened"),
+          localComposer,
+        );
+        expect(reopened.browserGate.levelFor(CALL_ID)).toBe(level);
+        queryClient.clear();
+      },
+    );
 
     describe("its browser steps", () => {
       // Turns of their own: another test's record says nothing about them.
@@ -535,6 +549,92 @@ describe("the runtime a surface shows now", () => {
     getRunTarget: () => CHAT_CLOUD_RUN_TARGET,
   };
   const localComposer = { ...context, getRunTarget: () => localTarget };
+
+  test.each([
+    {
+      change: "pick",
+      target: { ...localTarget, approvals: "plan" },
+      runs: "plan",
+    },
+    {
+      change: "pick",
+      target: { ...localTarget, approvals: "auto" },
+      runs: "ask",
+    },
+    { change: "send", target: chatCloudRunTarget("plan"), runs: "plan" },
+  ] as const)(
+    "a consult goes by the thread's target since a $change of $target.kind at $target.approvals, before the thread is read again",
+    async ({ change, runs, target }) => {
+      const queryClient = new QueryClient();
+      let picked: ChatRunTarget = target;
+      const composer = { ...context, getRunTarget: () => picked };
+      const { queryKey } = chatThreadOptions({
+        activeOrganizationId,
+        context: composer,
+        key: threadRef,
+      });
+      const data = buildThreadData({ runTarget: chatCloudRunTarget("auto") });
+      queryClient.setQueryData(queryKey, data);
+      const runtime = acquireFor(queryClient, data, composer);
+      globalThis.fetch = Object.assign(
+        async () =>
+          await Promise.resolve(
+            new Response(
+              [
+                { type: "RUN_STARTED", runId: "run-next", threadId },
+                {
+                  type: "RUN_FINISHED",
+                  runId: "run-next",
+                  threadId,
+                  finishReason: "stop",
+                  outcome: { type: "success" },
+                },
+              ]
+                .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+                .join(""),
+              { headers: { "Content-Type": "text/event-stream" } },
+            ),
+          ),
+        { preconnect: previousFetch.preconnect },
+      );
+      if (change === "pick") {
+        applyChatModelChange({
+          model: null,
+          reasoningEffort: null,
+          runTarget: target,
+          queryClient,
+          queryKey,
+          threadId,
+        });
+      } else {
+        await sendThreadChatMessage(runtime, {
+          content: "Draft it for the buyer.",
+          id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222c1"),
+        });
+      }
+
+      const consultId = toSafeId<"chatMessage">(
+        "22222222-2222-4222-8222-2222222222c2",
+      );
+      picked = localTarget;
+      setChatConsult(threadRef, {
+        workers: [
+          {
+            kind: "local",
+            harness: "claude-code",
+            modelId: "claude-sonnet-4-6",
+          },
+          { kind: "local", harness: "codex", modelId: localTarget.model },
+        ],
+      });
+      await sendThreadChatMessage(runtime, {
+        content: "Which side carries the risk?",
+        id: consultId,
+      });
+      expect(browserTurnLevel(threadId, consultId)).toBe(runs);
+      queryClient.clear();
+    },
+  );
 
   test.each([
     ["cloud to local", cloudComposer, localComposer],

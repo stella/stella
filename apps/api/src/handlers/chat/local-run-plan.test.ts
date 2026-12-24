@@ -16,6 +16,8 @@ import {
   type ChatRunTarget,
   chatRunTargetSchema,
   isApprovalModeWithin,
+  sameChatRunTarget,
+  threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
 import { DEFAULT_DESKTOP_AI_ACTION_POLICY } from "@stll/api-contract/desktop-ai-actions";
@@ -38,9 +40,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import {
   chatRunTargetOf,
   NO_STORED_CHAT_RUN_TARGET,
-  sameChatRunTarget,
   storedChatRunTarget,
-  threadRunTargetToStore,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
@@ -809,6 +809,31 @@ const CONSULT: ChatConsultRequest = {
   ],
 };
 
+/**
+ * The level a consult that names no target runs at: by where its thread runs,
+ * the level stored there, and the organization's ceiling now.
+ */
+const CONSULT_LEVELS = {
+  cloud: {
+    plan: { ask: "plan", auto: "plan", full_auto: "plan" },
+    ask: { ask: "ask", auto: "ask", full_auto: "ask" },
+    auto: { ask: "ask", auto: "auto", full_auto: "auto" },
+    full_auto: { ask: "ask", auto: "auto", full_auto: "full_auto" },
+  },
+  local: {
+    plan: { ask: "plan", auto: "plan", full_auto: "plan" },
+    ask: { ask: "ask", auto: "ask", full_auto: "ask" },
+    auto: { ask: "ask", auto: "ask", full_auto: "ask" },
+    full_auto: { ask: "ask", auto: "ask", full_auto: "ask" },
+  },
+} as const satisfies Record<
+  ChatRunTarget["kind"],
+  Record<
+    DesktopRunnerApprovalMode,
+    Record<ChatLocalRunApprovalCeiling, DesktopRunnerApprovalMode>
+  >
+>;
+
 describe("a thread's stored run target", () => {
   test("a target survives the thread columns, and the default cloud level stores nothing", () => {
     for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
@@ -923,24 +948,14 @@ describe("a thread's stored run target", () => {
                 thread,
               })
             ).unwrap();
-            // The highest level all of these allow, so never above one.
-            const limits = [
-              mode,
-              ceiling,
-              ...(stored.kind === "local" ? ["ask" as const] : []),
-            ];
-            expect(runTarget).toEqual(
-              chatCloudRunTarget(
-                DESKTOP_RUNNER_APPROVAL_MODES.findLast((level) =>
-                  limits.every((limit) => isApprovalModeWithin(level, limit)),
-                ) ?? panic("Every limit allows plan"),
-              ),
-            );
+            expect(runTarget).toEqual({
+              kind: "cloud",
+              approvals: CONSULT_LEVELS[stored.kind][mode][ceiling],
+            });
             expect(
               threadRunTargetToStore({
                 requested: undefined,
                 resumed: false,
-                routedLocally: false,
                 runTarget,
                 thread,
               }),
@@ -960,7 +975,6 @@ describe("a thread's stored run target", () => {
       threadRunTargetToStore({
         requested: turn.runTarget,
         resumed: false,
-        routedLocally: turn.runTarget.kind === "local",
         thread: CHAT_CLOUD_RUN_TARGET,
         ...turn,
       });

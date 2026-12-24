@@ -39,6 +39,7 @@ import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   answerRunTarget,
   approvalModeWithin,
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOCAL_RUN_STEER_EVENT,
@@ -54,6 +55,7 @@ import {
   type ChatRunTarget,
   chatRunTargetSchema,
   consultRunTarget,
+  threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -64,10 +66,7 @@ import {
 import { createChatTurnTimingObserver } from "@stll/api-contract/chat-turn-duration";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
-import {
-  DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
-  type DesktopRunnerApprovalMode,
-} from "@stll/api-contract/desktop-runner";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
 import {
@@ -372,6 +371,27 @@ export type ApprovalCeilingSource = {
   subscribe: (onChange: () => void) => () => void;
 };
 
+/**
+ * Where the thread's turns run as the server stores it: what a send that names
+ * no target goes by. The page holds it once, with the thread it read, so a
+ * pick and a send of this page are both in it before the thread is read again.
+ */
+export type ThreadRunTargetHolder = {
+  read: () => ChatRunTarget;
+  /** The server took a send that stores `target` on the thread. */
+  keep: (target: ChatRunTarget) => void;
+};
+
+const heldRunTarget = (runTarget: ChatRunTarget): ThreadRunTargetHolder => {
+  let held = runTarget;
+  return {
+    read: () => held,
+    keep: (target) => {
+      held = target;
+    },
+  };
+};
+
 export type ChatRuntime = ChatActivitySession & {
   readonly [CHAT_RUNTIME_BRAND]: true;
   browserGate: ChatBrowserGate;
@@ -616,9 +636,8 @@ type CreateChatRuntimeProps = {
   /** The turns the page started on the thread in the runtimes this one
    *  replaces: replacing a runtime is not a turn, so the count goes on. */
   turnsStarted?: number | undefined;
-  /** Where the thread's turns run, as the server stored it when read: what
-   *  a turn not sent from this page, or sent naming no target, runs at. */
-  storedRunTarget?: ChatRunTarget | undefined;
+  /** Defaults to stella's models at the default level. */
+  threadRunTarget?: ThreadRunTargetHolder | undefined;
   approvalCeiling: ApprovalCeilingSource;
 };
 
@@ -906,7 +925,7 @@ export const createChatRuntime = ({
   onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
-  storedRunTarget,
+  threadRunTarget = heldRunTarget(CHAT_CLOUD_RUN_TARGET),
   approvalCeiling,
   turnsStarted = 0,
 }: CreateChatRuntimeProps): ChatRuntime => {
@@ -949,17 +968,16 @@ export const createChatRuntime = ({
     turnSentAt: null,
     turnsStarted,
   };
+  // What a turn not sent from this page ran at, which a later pick leaves.
+  const loadedRunTarget = threadRunTarget.read();
   const browserGate: ChatBrowserGate = {
     threadId: key.threadId,
     levelFor: (toolCallId) => {
       const turn = browserTurnId(snapshot.messages, toolCallId);
       const mode =
         (turn === null ? null : browserTurnLevel(key.threadId, turn)) ??
-        // Not sent from this tab. The page's browser steps are stella's, and a
-        // computer's level says nothing about those.
-        (storedRunTarget?.kind === CHAT_RUN_TARGET_KIND.cloud
-          ? storedRunTarget.approvals
-          : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE);
+        // Not sent from this tab.
+        consultRunTarget(loadedRunTarget).approvals;
       return approvalModeWithin({
         mode,
         ceiling: approvalCeiling.read() ?? CHAT_LOWEST_APPROVAL_CEILING,
@@ -972,8 +990,12 @@ export const createChatRuntime = ({
   let turnId = activeTurnId;
   /** Where the turn the page last sent, or loaded, was sent to, which its
    *  answers go by (`answerRunTarget`). */
-  let turnRunTarget = storedRunTarget;
-  let postedRunTarget: ChatRunTarget | undefined;
+  let turnRunTarget = loadedRunTarget;
+  /** The latest request's target: the one it names, and where its turn runs. */
+  let postedRun: {
+    requested: ChatRunTarget | undefined;
+    runTarget: ChatRunTarget;
+  } = { requested: undefined, runTarget: loadedRunTarget };
   /** The turn the user last stopped. Its continuations never leave the page:
    *  the server settles it, and a result for it would only be refused. */
   let stoppedTurnId: SafeId<"chatTurn"> | null = null;
@@ -1278,7 +1300,15 @@ export const createChatRuntime = ({
         settle: (failure) => {
           if (failure === null) {
             // The member's own message starts a turn where it was sent to.
-            turnRunTarget = postedRunTarget;
+            turnRunTarget = postedRun.runTarget;
+            const kept = threadRunTargetToStore({
+              ...postedRun,
+              resumed: false,
+              thread: threadRunTarget.read(),
+            });
+            if (kept !== null) {
+              threadRunTarget.keep(kept);
+            }
             settleHeldAnswers(superseded, "closed");
           }
         },
@@ -1575,16 +1605,20 @@ export const createChatRuntime = ({
       // member's message sets it, an answer only lowers it. A send that names
       // no target runs where the thread runs, a consult as `consultRunTarget`
       // says.
-      postedRunTarget =
-        requestBody.runTarget ??
-        (requestBody.consult === undefined || storedRunTarget === undefined
-          ? storedRunTarget
-          : consultRunTarget(storedRunTarget));
+      const threadRunsOn = threadRunTarget.read();
+      postedRun = {
+        requested: requestBody.runTarget,
+        runTarget:
+          requestBody.runTarget ??
+          (requestBody.consult === undefined
+            ? threadRunsOn
+            : consultRunTarget(threadRunsOn)),
+      };
       if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(
           key.threadId,
           turnMessageId,
-          postedRunTarget?.approvals ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+          postedRun.runTarget.approvals,
         );
       }
       const send = () => {

@@ -9,15 +9,10 @@ import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_REFUSAL,
-  chatCloudRunTarget,
   type ChatLocalRunTarget,
   type ChatRunTarget,
-  isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
-import {
-  DESKTOP_RUNNER_APPROVAL_MODES,
-  type DesktopRunnerApprovalMode,
-} from "@stll/api-contract/desktop-runner";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { setChatConsult } from "@/features/chat/chat-consult-store";
@@ -287,7 +282,7 @@ const openTwoCards = async (
   respond: () => Response,
   {
     earlier = [],
-    targets,
+    targets = {},
   }: {
     earlier?: PersistedChatMessage[];
     targets?: Targets;
@@ -312,12 +307,17 @@ const openTwoCards = async (
   );
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: { getRunTarget: () => targets?.picked },
+    context: { getRunTarget: () => targets.picked },
     approvalCeiling: {
-      read: () => targets?.ceiling,
+      read: () => targets.ceiling,
       subscribe: () => () => undefined,
     },
-    storedRunTarget: targets?.stored,
+    threadRunTarget: {
+      read: () => targets.stored ?? CHAT_CLOUD_RUN_TARGET,
+      keep: (target) => {
+        targets.stored = target;
+      },
+    },
     initialMessages: [...earlier, ...twoCards],
     key: { scope: "global", threadId: THREAD_ID },
     onError: () => undefined,
@@ -694,42 +694,86 @@ const CONSULT: ChatConsultRequest = {
   ],
 };
 
-test.each(
-  DESKTOP_RUNNER_APPROVAL_MODES.flatMap((approvals) => [
-    { stored: chatCloudRunTarget(approvals) },
-    { stored: { ...LOCAL_TARGET, approvals } },
-  ]),
-)(
-  "a consult sent with a computer picked stays within its thread's level ($stored.kind, $stored.approvals)",
-  async ({ stored }) => {
-    const page = await openTwoCards(false, finishedRun, {
-      targets: { picked: LOCAL_TARGET, stored, ceiling: "full_auto" },
-    });
+/** Sends a consult with a computer picked, and shows the card its turn asks. */
+const consultWithComputerPicked = async (
+  { runtime }: Awaited<ReturnType<typeof openTwoCards>>,
+  targets: Targets,
+) => {
+  const id = toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2");
+  targets.picked = LOCAL_TARGET;
+  setChatConsult({ scope: "global", threadId: THREAD_ID }, CONSULT);
+  await sendThreadChatMessage(runtime, { content: "Something else", id });
+  showLocalChatMessages(runtime, () => [
+    { ...question, id },
+    { id: ANSWER_ID, parts: [askCall(FIRST_CALL_ID)], role: "assistant" },
+  ]);
+};
+
+test.each([
+  { kind: "cloud", stored: "plan", runs: "plan" },
+  { kind: "cloud", stored: "ask", runs: "ask" },
+  { kind: "cloud", stored: "auto", runs: "auto" },
+  { kind: "cloud", stored: "full_auto", runs: "full_auto" },
+  { kind: "local", stored: "plan", runs: "plan" },
+  { kind: "local", stored: "ask", runs: "ask" },
+  { kind: "local", stored: "auto", runs: "ask" },
+  { kind: "local", stored: "full_auto", runs: "ask" },
+] as const)(
+  "a consult sent with a computer picked runs at $runs on a thread stored at $stored ($kind)",
+  async ({ kind, runs, stored }) => {
+    const targets: Targets = {
+      stored:
+        kind === "cloud"
+          ? { kind, approvals: stored }
+          : { ...LOCAL_TARGET, approvals: stored },
+      ceiling: "full_auto",
+    };
+    const page = await openTwoCards(false, finishedRun, { targets });
     try {
-      setChatConsult({ scope: "global", threadId: THREAD_ID }, CONSULT);
-      const id = toSafeId<"chatMessage">(
-        "018f0000-0000-7000-8000-0000000000e2",
-      );
-      await sendThreadChatMessage(page.runtime, {
-        content: "Something else",
-        id,
-      });
-      showLocalChatMessages(page.runtime, () => [
-        { ...question, id },
-        { id: ANSWER_ID, parts: [askCall(FIRST_CALL_ID)], role: "assistant" },
-      ]);
-      const level = page.runtime.browserGate.levelFor(FIRST_CALL_ID);
-      expect(isApprovalModeWithin(level, stored.approvals)).toBe(true);
-      // A level picked for a computer allows stella's models no more than Ask.
-      expect(
-        stored.kind === "cloud" || isApprovalModeWithin(level, "ask"),
-      ).toBe(true);
+      await consultWithComputerPicked(page, targets);
+      expect(page.runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(runs);
       expect(await page.answer(FIRST_CALL_ID, "Buyer words").delivery).toBe(
         "sent",
       );
       expect(runTargetsOf(page.posted.slice(1))).toEqual([
-        chatCloudRunTarget(level),
+        { kind: "cloud", approvals: runs },
       ]);
+    } finally {
+      page.unsubscribe();
+    }
+  },
+);
+
+/** The server's answer to a send, by what the page learns of it. */
+const SEND_OUTCOMES = {
+  accepted: finishedRun,
+  refused: () =>
+    Response.json({ message: "The chat could not be sent" }, { status: 422 }),
+} as const satisfies Record<string, () => Response>;
+
+test.each([
+  { stored: "auto", sentAt: "plan", outcome: "accepted", runs: "plan" },
+  { stored: "plan", sentAt: "auto", outcome: "accepted", runs: "auto" },
+  { stored: "auto", sentAt: "plan", outcome: "refused", runs: "auto" },
+  { stored: "plan", sentAt: "auto", outcome: "refused", runs: "plan" },
+] as const)(
+  "a consult runs at $runs on a page opened at $stored after its send at $sentAt was $outcome",
+  async ({ outcome, runs, sentAt, stored }) => {
+    const targets: Targets = {
+      picked: { kind: "cloud", approvals: sentAt },
+      stored: { kind: "cloud", approvals: stored },
+      ceiling: "full_auto",
+    };
+    let respond: () => Response = SEND_OUTCOMES[outcome];
+    const page = await openTwoCards(false, () => respond(), { targets });
+    try {
+      await sendThreadChatMessage(page.runtime, {
+        content: "Draft it for the buyer",
+        id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e3"),
+      });
+      respond = finishedRun;
+      await consultWithComputerPicked(page, targets);
+      expect(page.runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(runs);
     } finally {
       page.unsubscribe();
     }

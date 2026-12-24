@@ -6,7 +6,6 @@ import {
   approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOWEST_APPROVAL_CEILING,
-  CHAT_RUN_TARGET_KIND,
   chatCloudRunTarget,
   type ChatHarnessContextUsage,
   chatLocalRunContextSchema,
@@ -130,58 +129,6 @@ export const turnRunTarget = async <E>({
     ...runsOn,
     approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
   }));
-};
-
-/** Whether two run targets send turns to the same place in the same way. */
-export const sameChatRunTarget = (
-  left: ChatRunTarget,
-  right: ChatRunTarget,
-): boolean =>
-  left.kind === "local"
-    ? right.kind === "local" &&
-      left.harness === right.harness &&
-      left.model === right.model &&
-      left.approvals === right.approvals &&
-      left.folder?.desktopId === right.folder?.desktopId &&
-      left.folder?.linkId === right.folder?.linkId &&
-      left.reasoningEffort === right.reasoningEffort
-    : right.kind === left.kind && right.approvals === left.approvals;
-
-/**
- * The target a turn stores on its thread, or null for one that leaves the
- * thread's own as it is. A turn on a computer stores where it ran. A send that
- * names stella's models changes the level of a thread that runs on them and
- * never moves one off its computer; a send that names no target chose
- * nothing for later turns, a consult and the agent sandbox included.
- */
-export const threadRunTargetToStore = ({
-  requested,
-  resumed,
-  routedLocally,
-  runTarget,
-  thread,
-}: {
-  /** The target the send named, if any. */
-  requested: ChatRunTarget | undefined;
-  /**
-   * Whether the request resumes a paused run, which keeps the policy it
-   * started with: its target was stored then, and storing this request's
-   * would misstate it.
-   */
-  resumed: boolean;
-  /** Whether the turn was routed to a computer. */
-  routedLocally: boolean;
-  /** Where the turn runs. */
-  runTarget: ChatRunTarget;
-  /** The thread's stored target. */
-  thread: ChatRunTarget;
-}): ChatRunTarget | null => {
-  const stores =
-    !resumed &&
-    (routedLocally ||
-      (requested?.kind === CHAT_RUN_TARGET_KIND.cloud &&
-        thread.kind === CHAT_RUN_TARGET_KIND.cloud));
-  return stores && !sameChatRunTarget(thread, runTarget) ? runTarget : null;
 };
 
 /**

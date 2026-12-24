@@ -27,6 +27,7 @@ import {
   CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
+  threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MESSAGE_REWRITE_KIND,
@@ -397,7 +398,6 @@ import {
 import {
   chatRunTargetOf,
   storedChatRunTarget,
-  threadRunTargetToStore,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
 import {
@@ -3477,7 +3477,6 @@ export const createSendMessage = (
             turn: {
               requested: requestedBody.runTarget,
               resumed: resume !== undefined,
-              routedLocally: localRun !== undefined,
               runTarget: body.runTarget,
             },
             userId: user.id,

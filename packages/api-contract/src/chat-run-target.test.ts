@@ -5,7 +5,6 @@ import { leavesQuestionsUnanswered } from "./chat-local-run-question";
 import {
   answerRunTarget,
   approvalModeWithin,
-  CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
   chatCloudRunTarget,
   chatLocalRunAnswersRefusal,
@@ -217,15 +216,21 @@ describe("where an answer to a turn that waits goes", () => {
     }
   });
 
-  test("a turn whose level on stella is not known goes on at the default", () => {
-    for (const turn of [undefined, computer]) {
+  test("a turn whose level on stella is not known goes on at the default, or the lower one of its thread's computer", () => {
+    for (const [turn, approvals] of [
+      [undefined, "ask"],
+      [{ ...computer, approvals: "plan" }, "plan"],
+      [{ ...computer, approvals: "ask" }, "ask"],
+      [{ ...computer, approvals: "auto" }, "ask"],
+      [computer, "ask"],
+    ] as const) {
       expect(
         answerRunTarget({
           turn,
           picked: chatCloudRunTarget("full_auto"),
           ceiling: "full_auto",
         }),
-      ).toEqual(CHAT_CLOUD_RUN_TARGET);
+      ).toEqual({ kind: "cloud", approvals });
     }
   });
 });
