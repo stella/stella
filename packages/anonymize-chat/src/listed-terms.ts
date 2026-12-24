@@ -1,5 +1,3 @@
-import { panic } from "better-result";
-
 import type { GazetteerEntry, PipelineConfig } from "@stll/anonymize-wasm";
 import { foldSearchMatchText } from "@stll/text-normalize";
 
@@ -53,7 +51,18 @@ const spellsInflected = (
     ),
   );
 
-/** Letters each word of a passage shares with the start of a term's word. */
+const sharedBeginning = (word: string, other: string): number => {
+  let length = 0;
+  while (length < word.length && word[length] === other[length]) {
+    length += 1;
+  }
+  return length;
+};
+
+/**
+ * Letters each word of a passage shares with the start of a term's word. The
+ * words pair up wherever they stand: a person's surname may come first.
+ */
 const sharedBeginnings = (
   surface: readonly string[],
   term: readonly string[],
@@ -62,13 +71,12 @@ const sharedBeginnings = (
   if (surface.length !== term.length) {
     return shared;
   }
-  for (const [index, word] of surface.entries()) {
-    const other = term[index];
-    let length = 0;
-    while (length < word.length && word[length] === other?.[length]) {
-      length += 1;
+  for (const word of surface) {
+    let best = 0;
+    for (const other of term) {
+      best = Math.max(best, sharedBeginning(word, other));
     }
-    shared += length;
+    shared += best;
   }
   return shared;
 };
@@ -202,21 +210,22 @@ export const createListedTermFinder = <
       ) {
         continue;
       }
-      const term =
-        termsByLabel.get(label) ??
-        panic("A match outside the listed terms", { label });
-      let closeness = 0;
-      for (const spelling of [term.canonical, ...term.variants]) {
-        closeness = Math.max(
-          closeness,
-          sharedBeginnings(words, foldedWords(spelling)),
-        );
-      }
-      // A form several names share is reported once for each of them.
+      const named = termsByLabel.get(label);
       const span = `${start}:${end}`;
-      const rival = closest.get(span);
-      if (rival === undefined || closeness > rival.closeness) {
-        closest.set(span, { closeness, start, end, label: term.label });
+      // A match under any other label is the term's it is spelled most like.
+      for (const term of named === undefined ? terms : [named]) {
+        let closeness = 0;
+        for (const spelling of [term.canonical, ...term.variants]) {
+          closeness = Math.max(
+            closeness,
+            sharedBeginnings(words, foldedWords(spelling)),
+          );
+        }
+        // A form several names share is reported once for each of them.
+        const rival = closest.get(span);
+        if (rival === undefined || closeness > rival.closeness) {
+          closest.set(span, { closeness, start, end, label: term.label });
+        }
       }
     }
     const passages: ListedTermPassage[] = Array.from(

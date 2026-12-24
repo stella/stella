@@ -3,6 +3,16 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
+  createNativePipelineFromConfig,
+  createPipelineContext,
+  loadNativeAnonymizeBinding,
+} from "@stll/anonymize";
+import { DEFAULT_CHAT_ANON_ENTITY_LABELS } from "@stll/anonymize-chat";
+import {
+  createListedTermFinder,
+  listedTermSurfaces,
+} from "@stll/anonymize-chat/listed-terms";
+import {
   findFileAnonymizationMatches,
   prepareFileAnonymizationText,
 } from "@stll/anonymize-chat/normalization";
@@ -11,6 +21,7 @@ import {
   propertySeed,
   propertyTestTimeout,
 } from "@stll/property-testing";
+import { foldSearchMatchText } from "@stll/text-normalize";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
@@ -119,6 +130,172 @@ test("a declined form takes the label of its own term, whatever else is listed",
       },
     ),
     { numRuns: 40, seed: propertySeed() },
+  );
+});
+
+/** People with names that begin alike, and the genitive of each. */
+const PEOPLE = [
+  { name: ["Jan", "Novotný"], genitive: ["Jana", "Novotného"] },
+  { name: ["Petr", "Novotný"], genitive: ["Petra", "Novotného"] },
+  { name: ["Jana", "Novotná"], genitive: ["Jany", "Novotné"] },
+  { name: ["Petr", "Hlaváč"], genitive: ["Petra", "Hlaváče"] },
+  { name: ["Petra", "Hlaváčová"], genitive: ["Petry", "Hlaváčové"] },
+  { name: ["Anna Marie", "Svobodová"], genitive: ["Anny Marie", "Svobodové"] },
+] as const satisfies {
+  name: readonly [string, string];
+  genitive: readonly [string, string];
+}[];
+
+/** The word orders and separators a person's name is found in. */
+const NAME_ORDERS = [
+  ([given, surname]: readonly [string, string]) => `${given} ${surname}`,
+  ([given, surname]: readonly [string, string]) => `${surname} ${given}`,
+  ([given, surname]: readonly [string, string]) => `${surname}, ${given}`,
+  ([given, surname]: readonly [string, string]) => `${surname},\n${given}`,
+] as const;
+
+/** Mentions a name need not be found in: whatever is found there names a listed term. */
+const PARTIAL_NAMES = [
+  ([given, surname]: readonly [string, string]) =>
+    `${given.charAt(0)}. ${surname}`,
+  ([given, surname]: readonly [string, string]) =>
+    `${surname}, ${given.charAt(0)}.`,
+  ([, surname]: readonly [string, string]) => `pan ${surname}`,
+  ([given, surname]: readonly [string, string]) => `${surname} Ing. ${given}`,
+  ([given, surname]: readonly [string, string]) => `${given}ek ${surname}`,
+] as const;
+
+const OTHER_LABELS = [
+  ...DEFAULT_CHAT_ANON_ENTITY_LABELS.filter((label) => label !== "person"),
+  "miscellaneous",
+  "client",
+];
+
+const personArb = fc.record({
+  declension: fc.constantFrom("name", "genitive"),
+  spell: fc.constantFrom(...NAME_ORDERS),
+  casing: fc.constantFrom(
+    (text: string) => text,
+    (text: string) => text.toUpperCase(),
+    (text: string) => text.toLowerCase(),
+  ),
+  title: fc.constantFrom("", "Ing. ", "JUDr. "),
+  degree: fc.constantFrom("", ", Ph.D.", ", jednatel"),
+  partial: fc.constantFrom(...PARTIAL_NAMES),
+});
+
+test(
+  "a name in any order carries the stored label of its own term",
+  async () => {
+    await assertProperty(
+      "listed-name-order",
+      fc.asyncProperty(
+        fc.shuffledSubarray([...PEOPLE], { minLength: 1 }),
+        fc.array(personArb, {
+          minLength: PEOPLE.length,
+          maxLength: PEOPLE.length,
+        }),
+        fc.constantFrom(...OTHER_LABELS),
+        async (people, spellings, otherLabel) => {
+          const mentions = people.map((person, index) => {
+            const spelling =
+              spellings[index] ?? panic("A person has no spelling");
+            const { casing, declension, degree, partial, spell, title } =
+              spelling;
+            const surface = casing(spell(person[declension]));
+            return {
+              surface,
+              text: `${title}${surface}${degree}; ${partial(person.name)}`,
+              // The kind is `person` with any padding, so each label is one term's.
+              named: term(person.name.join(" "), `${" ".repeat(index)}person`),
+            };
+          });
+          const other = {
+            surface: "Severního mola",
+            named: term("Severní molo", otherLabel),
+          };
+          const terms = [other.named, ...mentions.map(({ named }) => named)];
+
+          const matches = await documentMaskMatches(
+            `Bez ${other.surface}: ${mentions.map(({ text }) => text).join("; ")}.`,
+            terms,
+          );
+
+          for (const { surface, named } of [other, ...mentions]) {
+            expect(matches).toContainEqual({ surface, label: named.label });
+          }
+          for (const { surface, label } of matches) {
+            const { canonical } =
+              terms.find((listed) => listed.label === label) ??
+              panic("A match names no listed term", { label });
+            const listedWords = foldSearchMatchText(canonical).split(" ");
+            expect(
+              foldSearchMatchText(surface)
+                .split(/[^\p{L}]+/u)
+                .some((word) =>
+                  listedWords.some(
+                    (listed) => listed.slice(0, 3) === word.slice(0, 3),
+                  ),
+                ),
+            ).toBe(true);
+          }
+        },
+      ),
+      { numRuns: 60, seed: propertySeed() },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test("a match under any label the engine gives it names a listed term", async () => {
+  const people = PEOPLE.filter(({ name }) => name[1] !== "Hlaváčová");
+  let engineLabel = "";
+  const findPassages = createListedTermFinder({
+    getBinding: loadNativeAnonymizeBinding,
+    createPipelineContext,
+    createNativePipelineFromConfig: async (
+      options: Parameters<typeof createNativePipelineFromConfig>[0],
+    ) => {
+      const pipeline = await createNativePipelineFromConfig(options);
+      return {
+        redactText: (text: string) => {
+          const { redaction, resolvedEntities } = pipeline.redactText(text);
+          return {
+            redaction,
+            resolvedEntities: resolvedEntities.map((entity) => ({
+              ...entity,
+              label: engineLabel,
+            })),
+          };
+        },
+      };
+    },
+  });
+  const terms = people.map(({ name }, index) =>
+    term(name.join(" "), `${" ".repeat(index)}person`),
+  );
+
+  await assertProperty(
+    "listed-match-engine-label",
+    fc.asyncProperty(
+      fc.oneof(
+        fc.constantFrom(...DEFAULT_CHAT_ANON_ENTITY_LABELS),
+        fc.string({ maxLength: 16 }),
+      ),
+      fc.nat({ max: people.length - 1 }),
+      fc.constantFrom(...NAME_ORDERS),
+      async (label, index, spell) => {
+        engineLabel = label;
+        const surface = spell(
+          people[index]?.name ?? panic("A person has no name"),
+        );
+        const text = `Podpis: ${surface}, jednatel.`;
+        expect(
+          listedTermSurfaces(text, await findPassages({ terms, text })),
+        ).toEqual([{ surface, label: `${" ".repeat(index)}person` }]);
+      },
+    ),
+    { numRuns: 60, seed: propertySeed() },
   );
 });
 
