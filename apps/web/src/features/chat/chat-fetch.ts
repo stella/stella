@@ -25,6 +25,7 @@ import {
 import { sha256Hex } from "@stll/sha256/browser";
 
 import { ChatRequestError } from "@/features/chat/chat-request-error";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import type { APIError } from "@/lib/errors/api";
 import { toAPIError } from "@/lib/errors/api";
@@ -38,6 +39,9 @@ import { createRandomUuid } from "@/lib/uuid";
 // turn may take is the server's to enforce, and a turn on the member's
 // computer runs for as long as that computer answers.
 const CHAT_HEADERS_TIMEOUT_MS = 600_000;
+
+export const toError = (error: unknown): Error =>
+  error instanceof Error ? error : new Error(String(error));
 
 // How long a refusal's body may stall between chunks. Its status is already
 // known, so a body that never completes costs the envelope, not the refusal.
@@ -66,12 +70,27 @@ export const chatResponseError = async (
         idleMs: CHAT_REFUSAL_BODY_IDLE_MS,
       }),
   );
-  return toAPIError({
-    status: response.status,
-    // A refusal from a proxy ahead of the API carries no JSON envelope, and
-    // one whose body stalls is read as far as its status.
-    value: Result.isOk(body) ? body.value : response.statusText,
+  const { status, statusText } = response;
+  // A refusal from a proxy ahead of the API carries no JSON envelope, and one
+  // whose body stalls is read as far as its status.
+  const refusal = Result.try({
+    try: () =>
+      toAPIError({
+        status,
+        value: Result.isOk(body) ? body.value : statusText,
+      }),
+    catch: toError,
   });
+  if (Result.isOk(refusal)) {
+    return refusal.value;
+  }
+  // So is one whose body is not what the API declares: whoever waits for the
+  // answer is told that the request was refused.
+  getAnalytics().captureError(refusal.error, {
+    fingerprintKey: "chatResponseError:unreadable-refusal",
+    scope: { type: "handler", handlerId: "chat-fetch.read-refusal" },
+  });
+  return toAPIError({ status, value: statusText });
 };
 
 type StreamOfChunksOptions = {
@@ -303,9 +322,6 @@ export type ChatPostAnswer =
    */
   | { type: "replayed"; turnId: SafeId<"chatTurn"> }
   | { type: "failed"; delivery: ChatUndelivered; error: Error };
-
-export const toError = (error: unknown): Error =>
-  error instanceof Error ? error : new Error(String(error));
 
 type ChatPostAnswerOfOptions = {
   answer: ChatAnswer;

@@ -27,6 +27,7 @@ import {
   buildWireSnapshot,
   commandRefusal,
   UNREAD_APPROVAL_CEILING,
+  UNREADABLE_REFUSALS,
 } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -497,6 +498,32 @@ test.each(TWO_CARDS_PAGES)(
     const { answer, cardStates, unsubscribe } = await openTwoCards(
       restored,
       refuseAnswers,
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([first.delivery, second.delivery])).toEqual([
+        "not_sent",
+        "not_sent",
+      ]);
+      await settle();
+      expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(
+  TWO_CARDS_PAGES.flatMap(({ restored }) =>
+    UNREADABLE_REFUSALS.map(({ body, name }) => ({ body, name, restored })),
+  ),
+)(
+  "a request refused for $name the page cannot read gives both cards their answers back (restored: $restored)",
+  async ({ body, restored }) => {
+    const { answer, cardStates, unsubscribe } = await openTwoCards(
+      restored,
+      () => Response.json(body, { status: 422 }),
     );
     try {
       const first = answer(FIRST_CALL_ID, "Buyer words");

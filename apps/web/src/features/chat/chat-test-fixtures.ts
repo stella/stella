@@ -3,6 +3,7 @@ import type { ModelMessage, StreamChunk, UIMessage } from "@tanstack/ai";
 
 import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
 
 import type { ApprovalCeilingSource } from "@/features/chat/chat-runtime";
 
@@ -26,6 +27,22 @@ export const UNREAD_APPROVAL_CEILING: ApprovalCeilingSource = {
   read: () => undefined,
   subscribe: () => () => undefined,
 };
+
+/** Bodies of a refusal that name a cause and are not what the API declares
+ *  for it. */
+export const UNREADABLE_REFUSALS = [
+  {
+    name: "a provider's diagnostic",
+    body: {
+      message: "Refused",
+      providerDiagnostic: { code: "unregistered-code" },
+    },
+  },
+  {
+    name: "an unavailable country",
+    body: { code: PUBLIC_COUNTRY_UNAVAILABLE_CODE, message: "Refused" },
+  },
+] as const;
 
 /**
  * The API's refusal of the command `posted` carries, once it looked for the

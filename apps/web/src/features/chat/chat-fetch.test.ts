@@ -18,7 +18,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { createChatCommandClient, postChatRequest } from "./chat-fetch";
 import type { ChatCommand, ChatPostAnswer } from "./chat-fetch";
 import { findChatRequestError } from "./chat-request-error";
-import { commandRefusal } from "./chat-test-fixtures";
+import { commandRefusal, UNREADABLE_REFUSALS } from "./chat-test-fixtures";
 
 const originalFetch = globalThis.fetch;
 
@@ -501,6 +501,17 @@ describe("a member's command sent through the chat transport", () => {
     },
   );
 
+  test.each(UNREADABLE_REFUSALS)(
+    "refused for $name it cannot read, was refused all the same",
+    async ({ body }) => {
+      serve([() => Response.json(body, { status: 422 })]);
+      const outcome = await send();
+      expect(outcome).toMatchObject({ type: "failed", delivery: "not_sent" });
+      const error = outcome.type === "failed" ? outcome.error : null;
+      expect(APIError.is(error) && error.status).toBe(422);
+    },
+  );
+
   test("was taken when its refusal names the turn, and the same words are then a new message", async () => {
     const commandIds = serve([refusedInTurn(429), replayed]);
     const { send: sendAgain } = openClient();
@@ -729,6 +740,16 @@ describe("a chat request that is no command", () => {
       const failure = await streamFailureOf(outcome);
       expect(APIError.is(failure) && failure.status).toBe(status);
       expect(commandIds).toHaveLength(1);
+    },
+  );
+
+  test.each(UNREADABLE_REFUSALS)(
+    "refused for $name it cannot read, was refused all the same",
+    async ({ body }) => {
+      const { outcome } = await post(() =>
+        Response.json(body, { status: 422 }),
+      );
+      expect(outcome).toMatchObject({ type: "failed", delivery: "not_sent" });
     },
   );
 
