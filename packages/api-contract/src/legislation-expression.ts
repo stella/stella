@@ -67,10 +67,16 @@ export type LegislationWindowDisposition =
 /**
  * Why a version that is not effective carries its disposition. An effective
  * version carries no basis: its window is the publisher's, never inferred.
+ * `missing-end` is a version its source says has ended, without the day.
  */
 export const LEGISLATION_WINDOW_DISPOSITION_BASES = {
   "never-in-force": ["publisher-flag", "replaced-same-day"],
-  "invalid-window": ["zero-length-window", "reversed", "missing-start"],
+  "invalid-window": [
+    "zero-length-window",
+    "reversed",
+    "missing-start",
+    "missing-end",
+  ],
   withdrawn: [
     "publisher-unlisted",
     "listed-not-stored",
@@ -93,6 +99,34 @@ export const LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES = [
   ...LEGISLATION_WINDOW_DISPOSITION_BASES["invalid-window"],
   ...LEGISLATION_WINDOW_DISPOSITION_BASES.withdrawn,
 ] as const satisfies readonly LegislationWindowDispositionBasis[];
+
+/** What a version's window says of its end. */
+export type LegislationWindowEnd =
+  /** Nothing ends it so far. */
+  | { type: "open" }
+  /** It ends before this day. */
+  | { type: "ended"; on: string }
+  /** It has ended, on a day its source does not state. */
+  | { type: "not-stated" };
+
+/**
+ * The end of a version's window. A stored end of null alone never says that a
+ * version still runs, so whatever names or draws an end reads it from here.
+ */
+export const legislationWindowEnd = ({
+  versionValidTo,
+  windowDispositionBasis,
+}: {
+  versionValidTo: string | null;
+  windowDispositionBasis: LegislationWindowDispositionBasis | null;
+}): LegislationWindowEnd => {
+  if (versionValidTo !== null) {
+    return { type: "ended", on: versionValidTo };
+  }
+  return windowDispositionBasis === "missing-end"
+    ? { type: "not-stated" }
+    : { type: "open" };
+};
 
 /**
  * Whether each kind's window can answer "which text applied then". Total over
@@ -140,8 +174,8 @@ export const isEligibleLegislationExpression = ({
 /**
  * Why a point-in-time read has no answer although the Work exists and a
  * version of it opened by the date: that version's publisher window is
- * inconsistent (reversed, zero-length or without a start), so no text can be
- * said to apply. Distinct from a date the corpus simply does not cover.
+ * inconsistent (reversed, zero-length, or without a start or an end), so no
+ * text can be said to apply. Distinct from a date the corpus simply does not cover.
  */
 export const LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT =
   "publisher-data-inconsistent" as const;

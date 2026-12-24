@@ -4192,6 +4192,7 @@ const config = {
         "apps/collab/src/**/*.ts",
         "apps/legal-atlas-runner/src/**/*.ts",
         // The operator scripts outside src that the image's script build takes.
+        "apps/api/scripts/backfill-document-citations.ts",
         "apps/api/scripts/classify-citations.ts",
         "apps/api/scripts/replay-provider-events*.ts",
         "apps/api/scripts/seed-usage-policies.ts",

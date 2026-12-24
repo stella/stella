@@ -46,6 +46,7 @@ export const previewVersionColumns = {
   slug: legislationDocuments.slug,
   versionValidFrom: legislationDocuments.versionValidFrom,
   versionValidTo: legislationDocuments.versionValidTo,
+  windowDispositionBasis: legislationDocuments.windowDispositionBasis,
 };
 
 const previewBlock = (block: Block) => ({

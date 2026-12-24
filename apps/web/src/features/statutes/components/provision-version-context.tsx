@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 
@@ -15,8 +16,7 @@ import {
   resolveStatuteDisplayStatus,
   STATUTE_STATUS_LABEL_KEYS,
 } from "@/features/statutes/statute-status";
-import { useFormatter } from "@/i18n/formatting-context";
-import { formatValidityRange } from "@/lib/statutes/statute-format";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 export const ProvisionVersionContext = ({
   decisionContext,
@@ -26,7 +26,7 @@ export const ProvisionVersionContext = ({
   ...validity
 }: ProvisionVersionContextProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   if (
     decisionContext === undefined ||
     decisionContext.appliedDocumentId !== documentId
@@ -44,11 +44,12 @@ export const ProvisionVersionContext = ({
   } else if (displayStatus !== null) {
     status = t(STATUTE_STATUS_LABEL_KEYS[displayStatus]);
   }
-  const range = formatValidityRange({
-    format,
-    openEnded: t("statutes.openEnded"),
+  const range = validityRange({
     validFrom: validity.validFrom,
-    validTo: validity.validTo,
+    end: legislationWindowEnd({
+      versionValidTo: validity.validTo,
+      windowDispositionBasis: validity.expression.windowDispositionBasis,
+    }),
   });
   // One line of status: the dot leads the sentence on its first line, the
   // sentence wraps as text, and the way back to the current wording trails it.
