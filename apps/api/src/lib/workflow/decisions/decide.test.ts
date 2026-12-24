@@ -8,6 +8,8 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
   checkStructuredOutputBudget,
   STRUCTURED_OUTPUT_BUDGETS,
@@ -375,6 +377,67 @@ test("the real generation runtime receives sanitized state and the canonical dec
   expect(request).toContain("The contract is signed.");
   expect(request).toContain("Reference label");
   expect(request).not.toContain(structuralMarker);
+});
+
+test("a decision outside any organization keeps the cloud, whatever a computer could do", async () => {
+  const answer = {
+    answers: [
+      {
+        id: "answer",
+        answer: { type: "noul", noul: 1 },
+        evidence: null,
+      },
+    ],
+  };
+  const model = {
+    adapter: {
+      ...createScriptedTextAdapter([]),
+      structuredOutput: async () =>
+        await Promise.resolve({
+          data: answer,
+          rawText: JSON.stringify(answer),
+        }),
+    } satisfies AnyTextAdapter,
+    keySource: "instance",
+    modelId: "test-model",
+    provider: "openai",
+    modelOptions: {},
+  } as const satisfies ResolvedTanStackTextModel;
+  const result = await decide({
+    id: "test.no-organization",
+    dataClass: "customer",
+    orgAIConfig: null,
+    state,
+    question: signedQuestion,
+    client: null,
+    generation: {
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        readCloud: () => ({
+          type: "no_model",
+          refusal: new HandlerError({ status: 403, message: "No cloud model" }),
+        }),
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
+      task: "classify",
+      dataClass: "customer",
+      userId: null,
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      organizationId: null,
+      admission: NO_ORGANIZATION_MODEL_DISPATCH,
+      tenantWorkspaceIds: [],
+      serviceTier: "standard",
+      caching: { enabled: false, reason: "org-disabled" },
+      prompt: "Answer only from the source.",
+      resolveTextModel: () => model,
+    },
+  });
+  expect(result).toMatchObject({
+    state: "decided",
+    source: "generative",
+    model: "test-model",
+  });
 });
 
 test("a generative runtime deadline stays a typed undecided result without cancelling its caller", async () => {

@@ -22,6 +22,7 @@ import {
 import type { CloudOnlyDecisionId } from "@/api/lib/ai-execution/local-run-backlog";
 import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import type { SafeId } from "@/api/lib/branded-types";
 import type { AIDataClass } from "@/api/lib/chat/ai-data-policy";
 import { isManagedProviderAvailable } from "@/api/lib/chat/provider-data-policy";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
@@ -610,6 +611,36 @@ const parseGeneratedDecisions = (
   return Result.ok(entries);
 };
 
+type DecisionScope = Pick<
+  DecisionGenerationOptions,
+  "dataClass" | "organizationId"
+>;
+
+type OrganizationCustomerRequest<TRequest extends DecisionScope> = Extract<
+  TRequest,
+  { dataClass: "customer"; organizationId: SafeId<"organization"> }
+>;
+
+const isOrganizationCustomerRequest = <TRequest extends DecisionScope>(
+  request: TRequest,
+): request is OrganizationCustomerRequest<TRequest> =>
+  request.dataClass === "customer" && request.organizationId !== null;
+
+/**
+ * The request as the AI action owner takes it, with its collaborators: only
+ * an organization's customer action is owned. Null for a public-corpus, an
+ * organization-less or a backlog decision, which keeps stella's cloud.
+ */
+const ownedDecision = <TRequest extends DecisionScope>(
+  completion: DecisionGenerationOptions["completion"],
+  request: TRequest,
+) =>
+  completion !== undefined &&
+  typeof completion !== "string" &&
+  isOrganizationCustomerRequest(request)
+    ? { completion, request }
+    : null;
+
 type GenerateDecisionChunkOptions = {
   generation: DecisionGenerationOptions;
   orgAIConfig: OrgAIConfig | null | undefined;
@@ -684,23 +715,21 @@ const generateDecisionChunk = async ({
     ],
     outputSchema: generativeDecisionsSchema(questions),
   };
-  // Only an organization's customer action is owned; public-corpus and
-  // organization-less decisions keep stella's cloud.
   // The one cloud request a chunk makes, asked directly or as the owner's
   // fallback.
   const askCloud: CustomerObjectDeps["generateObject"] = async (request) =>
     await generateTanStackObjectForTask(request);
-  if (
-    completion === undefined ||
-    typeof completion === "string" ||
-    chunk.dataClass !== "customer" ||
-    chunk.organizationId === null
-  ) {
+  const owned = ownedDecision(completion, chunk);
+  if (owned === null) {
     return await askCloud(chunk);
   }
-  const { orgAIConfigStatus, ...deps } = completion;
+  const { orgAIConfigStatus, ...deps } = owned.completion;
   const answered = await generateCustomerObject(
-    { ...chunk, orgAIConfig: chunk.orgAIConfig ?? null, orgAIConfigStatus },
+    {
+      ...owned.request,
+      orgAIConfig: chunk.orgAIConfig ?? null,
+      orgAIConfigStatus,
+    },
     { generateObject: askCloud, ...deps },
   );
   call.model ??= answered.execution.model;
@@ -749,13 +778,12 @@ const onlyComputerAnswers = (
   generation: DecisionGenerationOptions,
   orgAIConfig: OrgAIConfig | null | undefined,
 ): boolean => {
-  const { completion } = generation;
+  const owned = ownedDecision(generation.completion, generation);
   return (
-    completion !== undefined &&
-    typeof completion !== "string" &&
-    completion.readCloud({
+    owned !== null &&
+    owned.completion.readCloud({
       orgAIConfig: orgAIConfig ?? null,
-      orgAIConfigStatus: completion.orgAIConfigStatus,
+      orgAIConfigStatus: owned.completion.orgAIConfigStatus,
       dataClass: generation.dataClass,
       task: generation.task,
       modelId: generation.modelId,
