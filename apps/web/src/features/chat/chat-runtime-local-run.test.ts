@@ -627,7 +627,11 @@ describe("a step the run asks the member to approve", () => {
       await server.answerPosted();
       expect(runtime.getSnapshot().isLoading).toBe(true);
       server.replyToAnswer(outcome({ type: "answered" }));
-      await Promise.all([first, second]);
+      expect(await Promise.all([first, second])).toEqual(["sent", "sent"]);
+      // The step is decided: another answer to it decides nothing.
+      expect(
+        await runtime.resolveToolApproval({ ...response, approved: false }),
+      ).toBe("closed");
 
       expect(server.answers).toHaveLength(1);
       expect(server.answers[0]?.path).toEndWith(
@@ -704,7 +708,8 @@ describe("a step the run asks the member to approve", () => {
       server.replyToAnswer(
         Response.json({ message: "Unavailable" }, { status: 503 }),
       );
-      await failed;
+      // The run may have it: an unavailable server may have passed it on.
+      expect(await failed).toBe("unknown");
       expect(errors).not.toEqual([]);
       expect(runtime.getSnapshot().error).toBeDefined();
       expect(statusShown()).toBeUndefined();
@@ -729,6 +734,46 @@ describe("a step the run asks the member to approve", () => {
       await close();
     }
   });
+
+  type LateOutcome = Exclude<
+    ChatLocalRunRequestAnswerOutcome,
+    { type: "answered" | "refused" }
+  >;
+  const DECIDED_WITHOUT_IT = {
+    already_resolved: {
+      why: "another answer decided",
+      late: { type: "already_resolved" },
+    },
+    cancelled: { why: "the run withdrew", late: { type: "cancelled" } },
+    expired: {
+      why: "the run no longer waits for",
+      late: { type: "expired", expiry: "withdrawn" },
+    },
+  } as const satisfies {
+    [T in LateOutcome["type"]]: {
+      why: string;
+      late: Extract<LateOutcome, { type: T }>;
+    };
+  };
+  for (const { late, why } of Object.values(DECIDED_WITHOUT_IT)) {
+    test(`an answer to a step that ${why} decides nothing`, async () => {
+      const { close, runtime, server } = await openAsking(
+        approvalRequest,
+        "command_execution",
+      );
+      try {
+        const answered = runtime.resolveToolApproval({
+          approved: true,
+          id: APPROVAL_REQUEST_ID,
+        });
+        await server.answerPosted();
+        server.replyToAnswer(outcome(late));
+        expect(await answered).toBe("closed");
+      } finally {
+        await close();
+      }
+    });
+  }
 
   test("draws the same on a page rebuilt from the stored answer as on the page that streamed it", async () => {
     const { close, runtime, server } = await openAsking(
