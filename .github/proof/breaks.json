@@ -1,0 +1,30 @@
+[
+  {
+    "tag": "@core-two-factor",
+    "file": "apps/api/src/lib/auth/session-lifetime.ts",
+    "search": "sessionId: ctx.body.sessionId,",
+    "replace": "sessionId: `${ctx.body.sessionId}-`,",
+    "expect": "Device signed out"
+  },
+  {
+    "tag": "@core-data-export-delete",
+    "file": "apps/api/src/lib/organization-storage-teardown.ts",
+    "search": "  await recordMatterStorage(scope, workspaceIds, record);",
+    "replace": "",
+    "expect": "404"
+  },
+  {
+    "tag": "@core-statute-in-time",
+    "file": "apps/web/src/features/statutes/components/statute-version-menu.tsx",
+    "search": "onClick={() => onVersionChange(version.id)}",
+    "replace": "onClick={() => onVersionChange(currentVersionId)}",
+    "expect": "2021-01-01"
+  },
+  {
+    "tag": "@core-public-tools",
+    "file": "apps/web/src/features/knowledge/public/tools/public-tool-content.tsx",
+    "search": "  if (entry.kind !== \"skill\") {\n    return null;\n  }",
+    "replace": "  if (entry.kind !== \"skill\" || Boolean(entry.slug)) {\n    return null;\n  }",
+    "expect": "Download upstream archive"
+  }
+]
