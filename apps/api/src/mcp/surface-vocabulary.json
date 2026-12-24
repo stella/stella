@@ -768,8 +768,8 @@
   },
   "vocabulary": {
     "awaitingFirstUse": {
-      "idInputNames.edition_id": "the library search",
-      "idInputNames.section_id": "the library section read"
+      "idInputNames.edition_id": "the library search that narrows to one edition",
+      "idInputNames.section_id": "the library tool that reads one section"
     },
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
