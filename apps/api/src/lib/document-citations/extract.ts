@@ -54,8 +54,6 @@ export const DOCUMENT_CITATION_GRAMMAR_VERSION = 1;
 export const MAX_DOCUMENT_CITATIONS = 500;
 /** Maximum UTF-16 length of a single extracted citation's raw text. */
 export const MAX_DOCUMENT_CITATION_CHARS = 500;
-/** Maximum UTF-16 characters scanned per document to bound worker work. */
-const MAX_DOCUMENT_CITATION_SCAN_CHARS = 2_000_000;
 
 type Span = { start: number; end: number; rawText: string };
 
@@ -583,16 +581,14 @@ const scanDocumentCitations = function* ({
       (region !== null && jurisdictions.includes(region))
     );
   });
-  const scanLimit = cutBetweenWords(text, MAX_DOCUMENT_CITATION_SCAN_CHARS);
-  let truncated = text.length > MAX_DOCUMENT_CITATION_SCAN_CHARS;
   const usBudget = { limit: US_CITATION_WORK_LIMIT, spent: 0 };
   const emitted = new Set<string>();
   const occurrences: DocumentCitationOccurrence[] = [];
-  for (let cursor = 0; cursor < scanLimit; cursor += windowSize) {
+  for (let cursor = 0; cursor < text.length; cursor += windowSize) {
     const from = cutBetweenWords(text, Math.max(0, cursor - CONTEXT));
     const piece = text.slice(
       from,
-      Math.min(scanLimit, cutBetweenWords(text, cursor + windowSize + CONTEXT)),
+      cutBetweenWords(text, cursor + windowSize + CONTEXT),
     );
     const rows = [
       ...decisionsIn(piece, preferred, usBudget),
@@ -621,11 +617,10 @@ const scanDocumentCitations = function* ({
       }
       emitted.add(identity);
       if (occurrences.length >= limit) {
-        truncated = true;
         occurrences.sort(
           (left, right) => left.start - right.start || right.end - left.end,
         );
-        return { occurrences, truncated };
+        return { occurrences, truncated: true };
       }
       occurrences.push(shifted);
     }
@@ -634,7 +629,7 @@ const scanDocumentCitations = function* ({
   occurrences.sort(
     (left, right) => left.start - right.start || right.end - left.end,
   );
-  return { occurrences, truncated };
+  return { occurrences, truncated: false };
 };
 
 export const extractDocumentCitations = (
@@ -652,9 +647,10 @@ export const extractDocumentCitations = (
 const giveWay = createEventLoopSlicer();
 
 /**
- * `extractDocumentCitations` for a process that serves requests as well: a
- * text of 2,000,000 characters takes 0.2 to 0.7 s of CPU time, so other work
- * runs between its windows. Texts handed in together are read one after another.
+ * `extractDocumentCitations` for a process that serves requests as well: the
+ * longest text stored of a document (`LIMITS.extractedContentMaxChars`) takes
+ * up to 0.3 s of CPU time, so other work runs between its windows. Texts handed
+ * in together are read one after another.
  */
 export const extractDocumentCitationsInSlices = async (
   options: ExtractOptions,
