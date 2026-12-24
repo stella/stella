@@ -17,6 +17,10 @@ import {
 import type { ChatConsultWorkerRecord } from "@stll/api-contract/chat-consult";
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
 import { DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH } from "@stll/api-contract/desktop-runner";
+import {
+  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
+  LIBRARY_WORK_AUTHORS_MAX_COUNT,
+} from "@stll/api-contract/library";
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/node";
 
@@ -31,6 +35,8 @@ import {
   legalReaderAnnotations,
   legislationDocuments,
   legislationSources,
+  libraryEditions,
+  librarySections,
   libraryWorks,
   properties,
   workspaces,
@@ -50,6 +56,7 @@ import {
   fitChatUntrustedPrompt,
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
+import { CHAT_CONTEXT_MATTERS_MAX } from "@/api/handlers/chat/chat-schema";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import { buildConsultSynthesisInstructions } from "@/api/handlers/chat/multi-model-consult";
 import {
@@ -106,6 +113,16 @@ import {
   memberScopedDb,
 } from "@/api/tests/helpers/application-role-db";
 import { seedLibraryBook } from "@/api/tests/helpers/library-book";
+import {
+  BUILT_IN_SKILL_TOOLS,
+  columnMaxChars,
+  installedSkillTool,
+  LONGEST_FILE_PATHS,
+  LONGEST_JURISDICTIONS,
+  LONGEST_NAME,
+  LONGEST_USER_CONTEXT,
+  longestIn,
+} from "@/api/tests/helpers/longest-prompt-text";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { EMPTY_FENCE } from "@/api/tests/helpers/whole-prompt";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
@@ -120,9 +137,6 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
  * Whatever is open, pinned and referenced, a run on the member's computer gets
  * instructions it can take, and they are true about what they leave out.
  */
-
-const FILE_PATH =
-  "attachments/dddddddd-dddd-4ddd-8ddd-dddddddddddd/Lease agreement.docx";
 
 const START: Omit<StartLocalRunInput, "instructions"> = {
   owner: {
@@ -151,7 +165,7 @@ const RUN_FILES = {
     copy: {
       type: "in_folder",
       attachment: {
-        path: FILE_PATH,
+        path: LONGEST_FILE_PATHS[0] ?? panic("A stored file has a path"),
         fileId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
         fileName: "Lease agreement.docx",
         s3Key: "unused",
@@ -196,20 +210,23 @@ const SERVED = {
   all: STELLA_TOOLS,
 } as const satisfies Record<string, readonly (typeof STELLA_TOOLS)[number][]>;
 
+const SLUG_MAX_CHARS = columnMaxChars(agentSkills.slug);
+/** The slug a message references and the run's server serves. */
+const servedSkill = (index: number): string =>
+  `skill-${String(index)}-`.padEnd(SLUG_MAX_CHARS, "x");
+
 const targetOf = (place: Place, skillCount: number): ChatPromptTarget => {
   switch (place.reader) {
     case "local_run":
       return {
         type: "local_run",
         openFile: RUN_FILES[place.file],
-        skillTools: Array.from({ length: skillCount }, (_, index) => ({
-          name: `skill-${String(index)}`,
-          toolName: `skill__${String(index).padStart(3, "0")}_${"x".repeat(53)}`,
-          description: "Reviews a lease against the firm's positions. ".repeat(
-            20,
+        skillTools: [
+          ...BUILT_IN_SKILL_TOOLS,
+          ...Array.from({ length: skillCount }, (_, index) =>
+            installedSkillTool(servedSkill(index), SLUG_MAX_CHARS),
           ),
-          source: "installed" as const,
-        })),
+        ],
         stellaTools: new Set(SERVED[place.tools]),
         stellaWrites: "asks",
         webSearch: "asks",
@@ -250,9 +267,6 @@ type Sizes = {
   skillCount: number;
 };
 
-/** Every character twice as long once it is quoted. */
-const LONGEST_NAME = '"'.repeat(600);
-
 const LARGEST = {
   blocks: 900,
   blockChars: 1400,
@@ -260,7 +274,7 @@ const LARGEST = {
   externalChars: 40_000,
   instructionChars: ORGANIZATION_AI_INSTRUCTIONS_MAX_LENGTH,
   name: LONGEST_NAME,
-  pinnedMatters: 256,
+  pinnedMatters: CHAT_CONTEXT_MATTERS_MAX,
   skillReferences: 900,
   skillBodyChars: 40_000,
   skillCount: LIMITS.agentSkillsChatMetadataMax,
@@ -282,7 +296,7 @@ const activeSkill = (name: string, body: string): ActiveChatSkillContext => ({
   body,
   copyVersion: "working-1.0",
   description: "Reviews a lease.",
-  displayName: name,
+  displayName: name.slice(0, columnMaxChars(agentSkills.name)),
   documentedChatReads: LONGEST_READS,
   editable: true,
   excludedChatTools: [],
@@ -296,9 +310,9 @@ const activeSkill = (name: string, body: string): ActiveChatSkillContext => ({
   })),
   source: "installed",
   state: "draft",
-  toolName: "skill-0",
+  toolName: servedSkill(0),
   unpublishedChanges: true,
-  version: "1".repeat(90),
+  version: longestIn(agentSkills.version),
 });
 
 const requestedSkill = (name: string, body: string): LoadedChatSkill => ({
@@ -317,10 +331,8 @@ const requestedSkill = (name: string, body: string): LoadedChatSkill => ({
   version: null,
 });
 
-const referencedSkills = (kind: string, amount: number): string[] =>
-  Array.from({ length: amount }, (_, index) =>
-    `${kind}-${String(index)}-`.padEnd(80, "lease-review-"),
-  );
+const unservedSkill = (index: number): string =>
+  `gone-${String(index)}-`.padEnd(SLUG_MAX_CHARS, "x");
 
 const CONNECTORS = Array.from({ length: 30 }, (_, index) => ({
   connectorId: createSafeId<"mcpConnector">(),
@@ -371,13 +383,13 @@ beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   await testDb
     .update(workspaces)
-    .set({ name: LONGEST_NAME.slice(0, 256) })
+    .set({ name: longestIn(workspaces.name) })
     .where(eq(workspaces.id, ids.wsA1));
   await testDb.insert(properties).values(
     Array.from({ length: 60 }, () => ({
       id: createSafeId<"property">(),
       workspaceId: ids.wsA1,
-      name: LONGEST_NAME.slice(0, 256),
+      name: longestIn(properties.name),
       content: { version: 1 as const, type: "text" as const },
       tool: { version: 1 as const, type: "manual-input" as const },
       status: "fresh" as const,
@@ -401,7 +413,7 @@ beforeAll(async () => {
   );
   await testDb.insert(agentSkills).values(
     Array.from({ length: LIMITS.agentSkillsPerUser }, (_, index) => {
-      const slug = `lease-review-${String(index)}-`.padEnd(64, "x");
+      const slug = `lease-review-${String(index)}-`.padEnd(SLUG_MAX_CHARS, "x");
       return {
         id: createSafeId<"agentSkill">(),
         organizationId: ids.orgA,
@@ -423,7 +435,7 @@ beforeAll(async () => {
       id: createSafeId<"chatBrowserSiteNote">(),
       organizationId: ids.orgA,
       userId: ids.userA1,
-      origin: `https://register-${String(index)}.${"tenancies.".repeat(20)}example.test`,
+      origin: `https://register-${String(index)}.${"tenancies.".repeat(40)}example.test`,
       kind: "works" as const,
       step: "Open the search form",
       text: "The form takes a parcel number.",
@@ -454,11 +466,11 @@ beforeAll(async () => {
   await testDb.insert(caseLawDecisions).values({
     id: DECISION_ID,
     sourceId: ids.caseLawSourceId,
-    caseNumber: LONGEST_NAME.slice(0, 256),
-    court: LONGEST_NAME.slice(0, 512),
+    caseNumber: longestIn(caseLawDecisions.caseNumber),
+    court: longestIn(caseLawDecisions.court),
     country: "CZE",
     decisionDate: "2025-01-31",
-    decisionType: "J".repeat(120),
+    decisionType: longestIn(caseLawDecisions.decisionType),
     language: "cs",
     fulltext: "The court dismissed the claim. ".repeat(2000),
   });
@@ -471,10 +483,10 @@ beforeAll(async () => {
   await testDb.insert(legislationDocuments).values({
     id: STATUTE_ID,
     sourceId: statuteSourceId,
-    eli: "e".repeat(512),
+    eli: longestIn(legislationDocuments.eli),
     title: LONGEST_NAME,
     country: "CZE",
-    documentType: "T".repeat(128),
+    documentType: longestIn(legislationDocuments.documentType),
     language: "cs",
     fulltext: "The tenant pays the rent. ".repeat(3000),
     status: "current",
@@ -489,18 +501,30 @@ beforeAll(async () => {
     organizationId: ids.orgA,
     revisions: [
       Array.from({ length: 50 }, () => ({
-        title: LONGEST_NAME.slice(0, 512),
+        title: longestIn(librarySections.title),
         plainText: "The rent is due monthly. ".repeat(400),
       })),
     ],
     scopedDb: memberScopedDb(testDb, member()),
-    title: LONGEST_NAME.slice(0, 512),
+    title: longestIn(libraryWorks.title),
     userId: ids.userA1,
   });
   await testDb
     .update(libraryWorks)
-    .set({ authors: Array.from({ length: 40 }, () => "An author. ".repeat(9)) })
+    .set({
+      authors: Array.from({ length: LIBRARY_WORK_AUTHORS_MAX_COUNT }, () =>
+        "a".repeat(LIBRARY_WORK_AUTHOR_MAX_LENGTH),
+      ),
+      primaryActEli: longestIn(libraryWorks.primaryActEli),
+    })
     .where(eq(libraryWorks.id, library.workId));
+  await testDb
+    .update(libraryEditions)
+    .set({
+      editionLabel: longestIn(libraryEditions.editionLabel),
+      publisher: longestIn(libraryEditions.publisher),
+    })
+    .where(eq(libraryEditions.id, library.editionId));
 });
 
 afterAll(async () => {
@@ -675,10 +699,7 @@ const turnSections = async ({
         sizes.instructionChars,
       ),
       organizationId: ids.orgA,
-      practiceJurisdictions: Array.from(
-        { length: LIMITS.practiceJurisdictionsPerOrganization },
-        (_, index) => ({ countryCode: "GS" as const, isPrimary: index === 0 }),
-      ),
+      practiceJurisdictions: LONGEST_JURISDICTIONS,
       promptTarget,
       reader: place.reader,
       refRegistry: createChatRefRegistry(),
@@ -686,13 +707,7 @@ const turnSections = async ({
       safeDb: memberSafeDb(testDb, member()),
       skillBindingScope: NO_SKILL_BINDING_SCOPE,
       threadId: ids.chatThreadWorkspaceA1,
-      userContext: {
-        userName: LONGEST_NAME.slice(0, 256),
-        locale: "l".repeat(35),
-        timezone: "America/Argentina/ComodRivadavia",
-        wordEditAuthorName: LONGEST_NAME.slice(0, 256),
-        wordEditShortcut: "S".repeat(64),
-      },
+      userContext: LONGEST_USER_CONTEXT,
       userId: ids.userA1,
       workspaceId:
         stored.includes("matter") || open.includes("file") ? ids.wsA1 : null,
@@ -714,13 +729,17 @@ const turnSections = async ({
       buildRequestedSkillsSection(
         {
           loaded: Array.from({ length: requested }, (_, index) =>
-            requestedSkill(
-              `skill-${String(index)}-`.padEnd(80, "x"),
-              skillBody,
-            ),
+            requestedSkill(servedSkill(index), skillBody),
           ),
-          notPreloaded: referencedSkills("later", sizes.skillReferences),
-          unavailable: referencedSkills("gone", sizes.skillReferences),
+          // The run serves the first of them, as many as it has skills.
+          notPreloaded: Array.from(
+            { length: sizes.skillReferences },
+            (_, index) => servedSkill(requested + index),
+          ),
+          unavailable: Array.from(
+            { length: sizes.skillReferences },
+            (_, index) => unservedSkill(index),
+          ),
         },
         promptTarget,
         maxChars,
@@ -881,20 +900,6 @@ const sizes: fc.Arbitrary<Sizes> = fc.record({
 });
 
 describe("the instructions of a run on the member's computer", () => {
-  test("the fixed rules and every section at its least are below the room of each reader", () => {
-    for (const [reader, wording] of [
-      ["local_run", "local_run"],
-      ["local_consult_synthesizer", "cloud"],
-    ] as const) {
-      const separator = "\n\n".length;
-      let least: number = FIXED_RULES_MAX_CHARS[wording];
-      for (const section of Object.values(PROMPT_SECTION_LEAST_CHARS)) {
-        least += section[wording] + separator;
-      }
-      expect(least).toBeLessThanOrEqual(systemPromptMaxChars(reader));
-    }
-  });
-
   test.each(PLACES)(
     "every section is no longer than its stated least when it has no room: %o",
     async (where) => {

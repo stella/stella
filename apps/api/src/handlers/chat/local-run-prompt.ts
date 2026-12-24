@@ -243,12 +243,15 @@ const openTextPart = ({
   rest,
   rules,
   text: { blockCount, blocks, blockTextMaxChars },
-}: OpenTextOptions): PromptPart =>
-  fittedPart((maxChars) =>
+}: OpenTextOptions): PromptPart => {
+  if (blockCount === 0) {
+    return `${heading}: The ${noun} had no text when the user sent the message.`;
+  }
+  return fittedPart((maxChars) =>
     fitUnits({
       maxChars,
       render: (shown) =>
-        shown === 0 && blockCount > 0
+        shown === 0
           ? `${heading}: The editor showed ${String(blockCount)} paragraphs when the user sent the message, and none of them fits here. ${rest}`
           : joinLines([
               `${heading}: The block list below is the text the editor showed when the user sent the message, unsaved changes included, with each paragraph cut at ${String(blockTextMaxChars)} characters. Where it differs from the saved file, the list is what the user sees.`,
@@ -265,6 +268,7 @@ const openTextPart = ({
       size: blocks.length,
     }),
   );
+};
 
 type DocumentToReadOptions = {
   /** The citation sections of an open e-mail or Office file. */
