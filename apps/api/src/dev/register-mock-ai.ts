@@ -227,7 +227,6 @@ const E2E_PRIVATE_INPUT_REQUEST = v.parse(requestSecretInputSchema, {
   },
 }) satisfies RequestSecretInput;
 
-const FOLLOW_UP_CALL_ID = "mock-follow-up";
 const E2E_ASK_USER_ARGUMENTS = {
   analysis: "The answer depends on the side the user represents.",
   questions: [{ question: "Which side?", reason: "It decides the draft." }],
@@ -327,18 +326,23 @@ type QuestionChunksOptions = {
   timestamp: number;
 };
 
+// Counts the answers in the prompt rather than reading the calls' ids: the
+// thread may rename a call, so its id does not say which question it asked.
 const questionPhase = (
   prompt: string,
-  last: ModelMessage | undefined,
+  messages: ModelMessage[],
 ): QuestionChunksOptions["phase"] | null => {
+  const answers = messages
+    .slice(messages.findLastIndex(({ role }) => role === "user") + 1)
+    .filter(({ role }) => role === "tool").length;
   if (prompt.includes(MOCK_CHAT_PROMPT.twoQuestions)) {
-    if (last?.role !== "tool") {
+    if (answers === 0) {
       return "askWithMatter";
     }
-    return last.toolCallId === FOLLOW_UP_CALL_ID ? "done" : "followUp";
+    return answers === 1 ? "followUp" : "done";
   }
   if (prompt.includes(MOCK_CHAT_PROMPT.emptyContinuation)) {
-    return last?.role === "tool" ? "empty" : "ask";
+    return answers === 0 ? "ask" : "empty";
   }
   return null;
 };
@@ -390,8 +394,7 @@ function* questionChunks({
     };
     yield { type: EventType.TEXT_MESSAGE_END, messageId, model, timestamp };
   }
-  const toolCallId =
-    phase === "followUp" ? FOLLOW_UP_CALL_ID : "mock-ask-user-call";
+  const toolCallId = `mock-${phase === "followUp" ? "follow-up" : "ask-user"}-call-${runId}`;
   yield {
     type: EventType.TOOL_CALL_START,
     toolCallId,
@@ -882,7 +885,7 @@ async function* mockTextChatStream(
     }
   }
 
-  const phase = questionPhase(latestUserText, messages.at(-1));
+  const phase = questionPhase(latestUserText, messages);
   if (phase !== null) {
     yield* questionChunks({
       phase,
