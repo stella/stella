@@ -11,8 +11,13 @@ Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
 const { act, cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
-const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
-  await import("@tanstack/react-router");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
@@ -67,8 +72,19 @@ const Extraction = () => {
 
 const extractContacts = async () => {
   extraction.ended = Promise.withResolvers<undefined>();
+  const root = createRootRoute();
+  const member = createRoute({
+    getParentRoute: () => root,
+    id: "_protected",
+    beforeLoad: () => ({ user: { activeOrganizationId: "org_1" } }),
+  });
+  const contacts = createRoute({
+    getParentRoute: () => member,
+    path: "/",
+    component: Extraction,
+  });
   const router = createRouter({
-    routeTree: createRootRoute({ component: Extraction }),
+    routeTree: root.addChildren([member.addChildren([contacts])]),
     history: createMemoryHistory(),
   });
   await router.load();
