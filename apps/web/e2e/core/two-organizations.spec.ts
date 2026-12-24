@@ -20,6 +20,7 @@ import {
   chooseOrganization,
   expectOrganizationHome,
   otherOrganizationNotice,
+  switchOrganization,
   test,
   type TwoOrganizations,
 } from "../helpers/two-organizations-test";
@@ -83,9 +84,7 @@ const typeWhileAnotherTabSwitches = async ({
 
   const other = await page.context().newPage();
   await other.goto("/chat", { waitUntil: "commit" });
-  await expectOrganizationHome(other);
-  await chooseOrganization(other, { email, name: second.name });
-  await expectOrganizationHome(other);
+  await switchOrganization(other, { email, name: second.name });
   const { session } = await readOrganizationSession(page.request);
   expect(session.activeOrganizationId).toBe(second.id);
 
@@ -278,8 +277,7 @@ test(
 
     const other = await page.context().newPage();
     await other.goto("/chat", { waitUntil: "commit" });
-    await chooseOrganization(other, { email, name: second.name });
-    await expectOrganizationHome(other);
+    await switchOrganization(other, { email, name: second.name });
     const notice = otherOrganizationNotice(page, {
       shown: first.name,
       open: second.name,
@@ -288,14 +286,13 @@ test(
 
     const isFinalize = (url: string) =>
       new RegExp(`/v1/uploads/${matter.id}/[^/]+/finalize/?$`, "u").test(url);
-    const [refused] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" && isFinalize(response.url()),
-        transfer,
-      ),
-      upload.release(),
-    ]);
+    const finalized = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" && isFinalize(response.url()),
+      transfer,
+    );
+    upload.release();
+    const refused = await finalized;
     expect(refused.status()).toBe(412);
     expect(await filesIn(await outside(first), matter)).toEqual([]);
     expect(
@@ -328,9 +325,7 @@ test(
       });
     }
     await page.goto("/chat", { waitUntil: "commit" });
-    await expectOrganizationHome(page);
-    await chooseOrganization(page, { email, name: second.name });
-    await expectOrganizationHome(page);
+    await switchOrganization(page, { email, name: second.name });
     const { session, user } = await readOrganizationSession(page.request);
     expect(session.activeOrganizationId).toBe(second.id);
 

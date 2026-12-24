@@ -133,6 +133,23 @@ export const chooseOrganization = async (
   await page.getByRole("menuitemradio", { name }).click(ready);
 };
 
+const FORMER_DOCUMENT = "data-former-document";
+
+/** Switches the organization from its open home, and waits for the new
+ *  document: until it is there, the former one still shows the same page. */
+export const switchOrganization = async (
+  page: Page,
+  options: ChooseOrganizationOptions,
+) => {
+  await expectOrganizationHome(page);
+  await page.evaluate((attribute) => {
+    document.documentElement.setAttribute(attribute, "");
+  }, FORMER_DOCUMENT);
+  await chooseOrganization(page, options);
+  await expect(page.locator(`html[${FORMER_DOCUMENT}]`)).toHaveCount(0, ready);
+  await expectOrganizationHome(page);
+};
+
 /** The page an organization opens with, once a question can be typed. */
 export const expectOrganizationHome = async (page: Page) => {
   await expect(page).toHaveURL(/\/chat\/?$/u, ready);
