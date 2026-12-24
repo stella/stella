@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -239,8 +239,7 @@ test.each([
 );
 
 test("ending a session stops at its own time limit", async () => {
-  const limit = new AbortController();
-  const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+  jest.useFakeTimers();
   try {
     const server = await connectAndClose({
       endSession: async ({ signal }) =>
@@ -251,13 +250,15 @@ test("ending a session stops at its own time limit", async () => {
         }),
     });
     expect(server.sessionEnds).toHaveLength(1);
-    expect(timeout.mock.calls).toEqual([[3000]]);
+
+    jest.advanceTimersByTime(2999);
+    await settle();
     expect(failedEnds()).toEqual([]);
 
-    limit.abort();
+    jest.advanceTimersByTime(1);
     await settle();
     expect(failedEnds()).toHaveLength(1);
   } finally {
-    timeout.mockRestore();
+    jest.useRealTimers();
   }
 });
