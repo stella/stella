@@ -162,7 +162,7 @@ describe("table chart planning", () => {
     });
     expect(options?.id).toBe("chat.table-chart");
     expect(options?.state).toEqual(table);
-    expect(options?.generation?.completion).toMatchObject({
+    expect(options?.generation.completion).toMatchObject({
       storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
     });
   });
