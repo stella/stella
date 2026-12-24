@@ -7,13 +7,12 @@ import {
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
-import { DESKTOP_RUNNER_TIMING } from "@stll/api-contract/desktop-runner";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import {
   holdChatQueueOfUnavailableMember,
   readDueChatQueueHead,
-  releaseSweptComputerAwayHolds,
+  sweepComputerAwayThreads,
   sweepThreadsWithDueChatQueue,
 } from "@/api/db/root";
 import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
@@ -36,7 +35,8 @@ import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
   type ChatQueueHoldWrite,
   holdDueChatQueueOnTx,
-  readChatQueueGateOnTx,
+  readDrainableChatQueueHeadOnTx,
+  releaseComputerAwayHoldOfHeadOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -63,14 +63,14 @@ type SendContext = Parameters<SendHandler>[0];
 export type ChatQueueDrainDependencies = {
   /** The send route's checked handler: every check a request passes runs. */
   send: SendHandler;
-  /** Where a local turn would run now; only "no computer" holds the queue. */
+  /** Where a local turn would run now; waiting routes keep or set computer-away. */
   routeLocalRun: (args: {
     owner: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
     target: LocalRunTarget;
   }) => Promise<Result<LocalRunRoute, unknown>>;
   /** Ends sends this process starts when it stops. */
   signal: AbortSignal;
-  /** The clock the sweep checks runner freshness with. */
+  /** The clock this drainer uses. */
   now: () => Date;
 };
 
@@ -110,6 +110,83 @@ export const queueDispositionOfRefusal = (
     type: "hold-refused",
     code: code ?? CHAT_QUEUE_SEND_REFUSAL.refused,
   };
+};
+
+const releaseHeldComputerAway = async ({
+  caller,
+  head,
+  owner,
+  threadId,
+}: {
+  caller: { safeDb: Parameters<typeof readLocalRunApprovalCeiling>[0] };
+  head: { id: SafeId<"chatMessage">; revision: number };
+  owner: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
+  threadId: SafeId<"chatThread">;
+}): Promise<"released" | "not-due" | "retry-later"> => {
+  const released = await caller.safeDb(async (tx) =>
+    (await lockChatThreadForTurnOnTx({ threadId, tx }))
+      ? await releaseComputerAwayHoldOfHeadOnTx({ head, threadId, tx })
+      : ("not-due" as const),
+  );
+  if (released.isErr()) {
+    observeFailure(released.error, {
+      sink: queuedSendFailed,
+      ctx: { feature: "chat.queue", step: "release-computer-away", threadId },
+    });
+    return "retry-later";
+  }
+  if (released.value !== "released") {
+    return "not-due";
+  }
+  await announceChatQueueChange({
+    ...owner,
+    roles: QUEUE_READING_ROLES,
+    threadIds: [threadId],
+  });
+  return "released";
+};
+
+const holdDueChatQueue = async ({
+  caller,
+  head,
+  owner,
+  threadId,
+  write,
+}: {
+  caller: ResolvedServerStartedMember["caller"];
+  head: { id: SafeId<"chatQueuedMessage">; revision: number };
+  owner: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+  };
+  threadId: SafeId<"chatThread">;
+  write: ChatQueueHoldWrite;
+}): Promise<ChatQueueSendOutcome> => {
+  const held = await caller.safeDb(
+    async (tx) =>
+      await holdDueChatQueueOnTx({
+        head,
+        hold: write,
+        threadId,
+        tx,
+      }),
+  );
+  if (held.isErr()) {
+    observeFailure(held.error, {
+      sink: queuedSendFailed,
+      ctx: { feature: "chat.queue", step: "hold", threadId },
+    });
+    return { type: "retry-later" };
+  }
+  if (held.value !== "held") {
+    return { type: "not-due" };
+  }
+  await announceChatQueueChange({
+    ...owner,
+    roles: QUEUE_READING_ROLES,
+    threadIds: [threadId],
+  });
+  return { type: "held", reason: write.reason };
 };
 
 /**
@@ -167,8 +244,8 @@ const sendNextQueuedChatMessage = async ({
     if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
       return { type: "thread-unavailable" } as const;
     }
-    const read = await readChatQueueGateOnTx({ threadId, tx });
-    if (read.type !== "due") {
+    const read = await readDrainableChatQueueHeadOnTx({ threadId, tx });
+    if (read.type === "not-due") {
       return read;
     }
     const thread = await tx.query.chatThreads.findFirst({
@@ -195,10 +272,11 @@ const sendNextQueuedChatMessage = async ({
     // it rather than proving them again on every sweep.
     return await holdUnavailable();
   }
-  if (gate.value.type !== "due") {
+  if (gate.value.type === "not-due") {
     return { type: "not-due" };
   }
   const { head, threadRunTarget } = gate.value;
+  const heldComputerAway = gate.value.type === "computer-away";
   const send = parseQueuedChatSend(head.request);
   // A message queued without a target (the phone's, one queued before sends
   // named theirs) runs where the thread runs now: it waits for the thread's
@@ -222,33 +300,14 @@ const sendNextQueuedChatMessage = async ({
   // turn since then stands.
   const hold = async (
     write: ChatQueueHoldWrite,
-  ): Promise<ChatQueueSendOutcome> => {
-    const held = await caller.safeDb(
-      async (tx) =>
-        await holdDueChatQueueOnTx({
-          head: { id: head.id, revision: head.revision },
-          hold: write,
-          threadId,
-          tx,
-        }),
-    );
-    if (held.isErr()) {
-      observeFailure(held.error, {
-        sink: queuedSendFailed,
-        ctx: { feature: "chat.queue", step: "hold", threadId },
-      });
-      return { type: "retry-later" };
-    }
-    if (held.value !== "held") {
-      return { type: "not-due" };
-    }
-    await announceChatQueueChange({
-      ...owner,
-      roles: QUEUE_READING_ROLES,
-      threadIds: [threadId],
+  ): Promise<ChatQueueSendOutcome> =>
+    await holdDueChatQueue({
+      caller,
+      head: { id: head.id, revision: head.revision },
+      owner,
+      threadId,
+      write,
     });
-    return { type: "held", reason: write.reason };
-  };
 
   if (runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
     const route = await dependencies.routeLocalRun({
@@ -262,7 +321,20 @@ const sendNextQueuedChatMessage = async ({
       return { type: "retry-later" };
     }
     if (routeWaitsForComputer(route.value)) {
-      return await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
+      return heldComputerAway
+        ? { type: "held", reason: CHAT_QUEUE_HOLD_REASON.computerAway }
+        : await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
+    }
+  }
+  if (heldComputerAway) {
+    const released = await releaseHeldComputerAway({
+      caller,
+      head: { id: head.id, revision: head.revision },
+      owner,
+      threadId,
+    });
+    if (released !== "released") {
+      return { type: released };
     }
   }
 
@@ -335,48 +407,17 @@ const sendNextQueuedChatMessage = async ({
   }
 };
 
-const announceReleasedComputerAwayHolds = async (
-  released: readonly {
-    organizationId: SafeId<"organization">;
-    userId: SafeId<"user">;
-    threadId: SafeId<"chatThread">;
-  }[],
-): Promise<void> => {
-  const byOwner = new Map<
-    string,
-    {
-      organizationId: SafeId<"organization">;
-      userId: SafeId<"user">;
-      threadIds: SafeId<"chatThread">[];
-    }
-  >();
-  for (const hold of released) {
-    const key = `${hold.organizationId}:${hold.userId}`;
-    const entry = byOwner.get(key);
-    if (entry === undefined) {
-      byOwner.set(key, {
-        organizationId: hold.organizationId,
-        userId: hold.userId,
-        threadIds: [hold.threadId],
-      });
-    } else {
-      entry.threadIds.push(hold.threadId);
-    }
-  }
-  for (const owner of byOwner.values()) {
-    await announceChatQueueChange({ ...owner, roles: [] });
-  }
-};
-
 /**
  * This process's queue sender: drains a rung thread at most once at a time
  * here (another task draining the same thread serializes on its lock), and
- * sweeps for queues whose ring was lost.
+ * sweeps due queues plus `computer-away` queues (walking a per-process cursor
+ * so still-waiting threads never hide later ones).
  */
 export const createChatQueueDrainer = (
   dependencies: ChatQueueDrainDependencies,
 ) => {
   const draining = new Set<SafeId<"chatThread">>();
+  let afterComputerAwayThreadId: SafeId<"chatThread"> | null = null;
   const drain = async (threadId: SafeId<"chatThread">): Promise<void> => {
     if (draining.has(threadId)) {
       return;
@@ -397,19 +438,16 @@ export const createChatQueueDrainer = (
     if (dependencies.signal.aborted) {
       return;
     }
-    const now = dependencies.now();
-    const seenSince = new Date(now.getTime() - DESKTOP_RUNNER_TIMING.leaseMs);
-    const released = await releaseSweptComputerAwayHolds({
-      limit: SWEEP_BATCH_SIZE,
-      seenSince,
-    });
-    if (released.length > 0) {
-      await announceReleasedComputerAwayHolds(released);
-    }
     const threads = await sweepThreadsWithDueChatQueue(SWEEP_BATCH_SIZE);
-    const dueThreads = [
-      ...new Set([...released.map(({ threadId }) => threadId), ...threads]),
-    ];
+    const computerAway = await sweepComputerAwayThreads({
+      afterThreadId: afterComputerAwayThreadId,
+      limit: SWEEP_BATCH_SIZE,
+    });
+    afterComputerAwayThreadId =
+      computerAway.length < SWEEP_BATCH_SIZE
+        ? null
+        : (computerAway.at(-1) ?? null);
+    const dueThreads = [...new Set([...threads, ...computerAway])];
     await mapWithConcurrency({
       items: dueThreads,
       limit: SWEEP_CONCURRENCY,

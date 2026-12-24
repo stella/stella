@@ -1525,6 +1525,52 @@ describe("approval modes and reasoning efforts", () => {
 });
 
 describe("routing and delivery across API tasks", () => {
+  test("pickDesktop prefers a computer that reported the harness over a newer one that has not", async () => {
+    const reportedDesktopId = Bun.randomUUIDv7();
+    const silentDesktopId = Bun.randomUUIDv7();
+    const reported = await openDesktop(first, reportedDesktopId);
+    const silent = await openDesktop(second, silentDesktopId);
+    try {
+      // Older computer reports codex as needs_login; newer computer reports
+      // only claude-code (no codex report yet).
+      clock.now += 1000;
+      reported.send({
+        ...helloFrame(),
+        harnesses: [
+          { id: "codex", state: "needs_login", version: HARNESS_VERSION },
+        ],
+      });
+      await reported.receive("welcome");
+      clock.now += 1000;
+      silent.send({
+        ...helloFrame(),
+        harnesses: [
+          { id: "claude-code", state: "needs_login", version: "2.1.0" },
+        ],
+      });
+      await silent.receive("welcome");
+
+      expect(
+        (await control.pickDesktop({ owner, harness: "codex" })).unwrap(),
+      ).toMatchObject({
+        type: "harness_unavailable",
+        desktopId: reportedDesktopId,
+        report: { id: "codex", state: "needs_login" },
+      });
+    } finally {
+      await reported.close();
+      await silent.close();
+      await db
+        .delete(desktopRunners)
+        .where(
+          inArray(desktopRunners.desktopId, [
+            reportedDesktopId,
+            silentDesktopId,
+          ]),
+        );
+    }
+  });
+
   test("the doorbell reaches the task holding the socket, and the sweep delivers a lost ring", async () => {
     const desktopId = Bun.randomUUIDv7();
     const desktop = await openDesktop(second, desktopId);

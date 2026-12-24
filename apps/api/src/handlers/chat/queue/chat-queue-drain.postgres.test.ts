@@ -17,6 +17,10 @@ import {
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
+  CHAT_RUN_MODE,
+  type ChatRunMode,
+} from "@stll/api-contract/chat-turn-request";
+import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_TIMING,
@@ -27,10 +31,11 @@ import { assertProperty } from "@stll/property-testing";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import { rootDb } from "@/api/db/root";
+import { readComputerAwayThreadsOfSender, rootDb } from "@/api/db/root";
 import {
   chatQueueHolds,
   chatThreads,
+  chatThreadShares,
   chatTurns,
   organizationSettings,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
@@ -57,7 +62,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import {
   holdChatQueueOnTx,
-  releaseComputerAwayHoldsOnTx,
+  removeQueuedChatMessageOnTx,
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -165,6 +170,7 @@ const enqueue = async (
   }: { threadId: SafeId<"chatThread">; userId: SafeId<"user"> },
   runTarget: ChatRunTarget | undefined,
   consult?: ChatConsultRequest,
+  runMode?: ChatRunMode,
 ) => {
   const id = createSafeId<"chatMessage">();
   const send: QueuedChatSend = {
@@ -172,6 +178,7 @@ const enqueue = async (
     message: { id, role: "user", parts: [{ type: "text", content: "next" }] },
     ...(runTarget === undefined ? {} : { runTarget }),
     ...(consult === undefined ? {} : { consult }),
+    ...(runMode === undefined ? {} : { runMode }),
   };
   const queued = await db.transaction(
     async (tx) =>
@@ -185,6 +192,7 @@ const enqueue = async (
       }),
   );
   expect(queued.type).toBe("queued");
+  return id;
 };
 
 const ROUTED: LocalRunRoute = {
@@ -345,9 +353,6 @@ const realDrainer = (now: () => Date) => {
     sent,
   };
 };
-
-const seenSinceFor = (now: Date) =>
-  new Date(now.getTime() - DESKTOP_RUNNER_TIMING.leaseMs);
 
 const connectRunner = async ({
   desktopId = Bun.randomUUIDv7(),
@@ -516,7 +521,7 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("normal reconnect without background tasks releases and sends once; close releases nothing", async () => {
+    test("normal reconnect without background tasks drains and sends once; close releases nothing", async () => {
       const fixture = await seedThread(CODEX);
       try {
         await enqueue(fixture, undefined);
@@ -529,7 +534,7 @@ if (!databaseUrl || !enabled) {
         );
         expect(sent).toHaveLength(0);
 
-        // Runner connects then closes before release: close releases nothing.
+        // Runner connects then closes: sweep leaves hold untouched.
         currentNow = await dbTime(1000);
         const runner = await connectRunner({
           ...fixture,
@@ -543,23 +548,18 @@ if (!databaseUrl || !enabled) {
         );
         expect(sent).toHaveLength(0);
 
-        // Normal reconnect with codex reported releases and sends once.
+        // Normal reconnect rings waiting threads of that sender and drain sends once.
         currentNow = await dbTime(2000);
         await connectRunner({
           ...fixture,
           harnesses: [READY_CODEX],
           now: currentNow,
         });
-        const released = await withAggregateTransaction(
-          db,
-          async (tx) =>
-            await releaseComputerAwayHoldsOnTx({
-              ...fixture,
-              seenSince: seenSinceFor(currentNow),
-              tx,
-            }),
-        );
-        expect(released).toEqual([fixture.threadId]);
+        const waiting = await readComputerAwayThreadsOfSender({
+          organizationId: fixture.organizationId,
+          userId: fixture.userId,
+        });
+        expect(waiting).toEqual([fixture.threadId]);
         await drainer.drain(fixture.threadId);
         expect(sent).toHaveLength(1);
         expect(await holdOf(fixture.threadId)).toBeUndefined();
@@ -568,20 +568,113 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("race: computer connects before hold is written (or harness reported on old connection); sweep still releases and sends", async () => {
+    test("computer silent for 75 s (past runnerFreshnessMs 60 s) stays held with zero writes", async () => {
       const fixture = await seedThread(CODEX);
       try {
         await enqueue(fixture, undefined);
         const currentNow = await dbTime();
         const { drainer, sent } = realDrainer(() => currentNow);
+        await drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
 
-        // Computer connected BEFORE the hold is written (simulating drain
-        // reading no_computer, computer connecting, then drain writing hold).
         await connectRunner({
           ...fixture,
           harnesses: [READY_CODEX],
-          now: await dbTime(-2000),
+          now: new Date(currentNow.getTime() - 75_000),
         });
+        await drainer.sweep();
+        expect(sent).toHaveLength(0);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("co-worker message behind a cancelled head runs when the co-worker's computer connects", async () => {
+      const fixture = await seedThread(CHAT_CLOUD_RUN_TARGET);
+      const coworkerId = mintAuthProviderId<"user">();
+      try {
+        await db.insert(user).values({
+          id: coworkerId,
+          name: "Coworker member",
+          email: `${coworkerId}@example.test`,
+          emailVerified: true,
+        });
+        const accepted = await recordAccountProfessionalUse({
+          userId: coworkerId,
+          source: PROFESSIONAL_USE_ACCEPTANCE_SOURCE.interactive,
+        });
+        expect(accepted.isOk()).toBe(true);
+        await db.insert(member).values({
+          id: mintAuthProviderIdValue(),
+          organizationId: fixture.organizationId,
+          userId: coworkerId,
+          role: "member",
+          createdAt: new Date(clock.now()),
+        });
+        await db.insert(chatThreadShares).values({
+          id: createSafeId<"chatThreadShare">(),
+          organizationId: fixture.organizationId,
+          threadId: fixture.threadId,
+          targetKind: "member",
+          userId: coworkerId,
+          role: "cowork",
+          invitedByUserId: fixture.userId,
+        });
+
+        const firstId = await enqueue(fixture, CODEX);
+        await enqueue(
+          { threadId: fixture.threadId, userId: coworkerId },
+          CODEX,
+        );
+        const currentNow = await dbTime();
+        const { drainer, sent } = realDrainer(() => currentNow);
+        // Owner's head holds the queue as computer-away (hold.user_id = owner).
+        await drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        // Owner cancels first message; coworker's message becomes head (position 1).
+        await withAggregateTransaction(db, async (tx) => {
+          await removeQueuedChatMessageOnTx({
+            id: firstId,
+            revision: 0,
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+
+        // Coworker's computer connects: readComputerAwayThreadsOfSender finds
+        // the thread by head sender (coworkerId), not hold.user_id.
+        await connectRunner({
+          organizationId: fixture.organizationId,
+          userId: coworkerId,
+          harnesses: [READY_CODEX],
+          now: currentNow,
+        });
+        const waiting = await readComputerAwayThreadsOfSender({
+          organizationId: fixture.organizationId,
+          userId: coworkerId,
+        });
+        expect(waiting).toEqual([fixture.threadId]);
+        await drainer.drain(fixture.threadId);
+        expect(sent).toHaveLength(1);
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
+      } finally {
+        await fixture.cleanUp();
+        await db.delete(user).where(eq(user.id, coworkerId));
+      }
+    });
+
+    test("runTarget with runMode agent runs on stella without a computer", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await enqueue(fixture, CODEX, undefined, CHAT_RUN_MODE.agent);
         await withAggregateTransaction(
           db,
           async (tx) =>
@@ -591,11 +684,8 @@ if (!databaseUrl || !enabled) {
               tx,
             }),
         );
-        expect(await holdOf(fixture.threadId)).toBe(
-          CHAT_QUEUE_HOLD_REASON.computerAway,
-        );
-
-        // Sweep must still release despite hold.created_at > runner.connected_at.
+        const currentNow = await dbTime();
+        const { drainer, sent } = realDrainer(() => currentNow);
         await drainer.sweep();
         expect(sent).toHaveLength(1);
         expect(await holdOf(fixture.threadId)).toBeUndefined();
@@ -604,7 +694,33 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("definite negative reports (needs_login, folder missing on connected computer) release and send instead of holding as computer-away", async () => {
+    test("unreadable stored thread run target falls back to stella and sends without a computer", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await enqueue(fixture, undefined);
+        await withAggregateTransaction(
+          db,
+          async (tx) =>
+            await holdChatQueueOnTx({
+              hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+              threadId: fixture.threadId,
+              tx,
+            }),
+        );
+        await db.execute(
+          sql`UPDATE chat_threads SET chat_local_run_target = '{"kind":"local","harness":"unknown-harness"}'::jsonb WHERE id = ${fixture.threadId}`,
+        );
+        const currentNow = await dbTime();
+        const { drainer, sent } = realDrainer(() => currentNow);
+        await drainer.sweep();
+        expect(sent).toHaveLength(1);
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a still-waiting thread gets zero writes to its hold row over three sweeps", async () => {
       const fixture = await seedThread(CODEX);
       try {
         await enqueue(fixture, undefined);
@@ -615,23 +731,89 @@ if (!databaseUrl || !enabled) {
           CHAT_QUEUE_HOLD_REASON.computerAway,
         );
 
-        // Computer connects with codex signed out: definite answer -> sends
-        // (so the send records the exact needs_login failure).
+        const readTuple = async () =>
+          executedRows(
+            await db.execute(
+              sql`SELECT ctid::text AS ctid, created_at FROM chat_queue_holds WHERE thread_id = ${fixture.threadId}`,
+            ),
+          ).at(0);
+        const before = await readTuple();
+        await drainer.sweep();
+        await drainer.sweep();
+        await drainer.sweep();
+        const after = await readTuple();
+        expect(after).toEqual(before);
+        expect(sent).toHaveLength(0);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("26 waiting threads with a sendable one last: sweep advances its cursor and sends the 26th", async () => {
+      const fixtures = await Promise.all(
+        Array.from({ length: 26 }, async () => await seedThread(CODEX)),
+      );
+      try {
+        const ordered = fixtures.toSorted((a, b) => {
+          if (a.threadId < b.threadId) {
+            return -1;
+          }
+          return a.threadId > b.threadId ? 1 : 0;
+        });
+        for (const fixture of ordered) {
+          await enqueue(fixture, undefined);
+          await withAggregateTransaction(
+            db,
+            async (tx) =>
+              await holdChatQueueOnTx({
+                hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+                threadId: fixture.threadId,
+                tx,
+              }),
+          );
+        }
+        const last = ordered.at(-1);
+        expect(last).toBeDefined();
+        if (last === undefined) {
+          return;
+        }
+        const currentNow = await dbTime();
+        await connectRunner({
+          ...last,
+          harnesses: [READY_CODEX],
+          now: currentNow,
+        });
+        const { drainer, sent } = realDrainer(() => currentNow);
+
+        // First sweep visits the first 25 (still offline); second reaches #26.
+        await drainer.sweep();
+        expect(sent).toHaveLength(0);
+        await drainer.sweep();
+        expect(sent).toHaveLength(1);
+        expect(await holdOf(last.threadId)).toBeUndefined();
+      } finally {
+        for (const fixture of fixtures) {
+          await fixture.cleanUp();
+        }
+      }
+    });
+
+    test("definite negative reports (needs_login) release and send instead of holding as computer-away", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await enqueue(fixture, undefined);
+        const currentNow = await dbTime();
+        const { drainer, sent } = realDrainer(() => currentNow);
+        await drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
         await connectRunner({
           ...fixture,
           harnesses: [{ id: "codex", state: "needs_login", version: "0.50.0" }],
           now: currentNow,
         });
-        const released = await withAggregateTransaction(
-          db,
-          async (tx) =>
-            await releaseComputerAwayHoldsOnTx({
-              ...fixture,
-              seenSince: seenSinceFor(currentNow),
-              tx,
-            }),
-        );
-        expect(released).toEqual([fixture.threadId]);
         await drainer.drain(fixture.threadId);
         expect(sent).toHaveLength(1);
         expect(await holdOf(fixture.threadId)).toBeUndefined();
@@ -645,53 +827,30 @@ if (!databaseUrl || !enabled) {
       try {
         await enqueue(fixture, undefined);
         const currentNow = await dbTime();
-        const { drainer, routeCalls, sent } = realDrainer(() => currentNow);
+        const { drainer, sent } = realDrainer(() => currentNow);
         await drainer.drain(fixture.threadId);
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.computerAway,
         );
 
-        // Computer connects reporting only claude-code (no codex report yet):
-        // neither event release nor sweep releases the codex hold.
         const runner = await connectRunner({
           ...fixture,
           harnesses: [READY_CLAUDE],
           now: currentNow,
         });
-        const earlyRelease = await withAggregateTransaction(
-          db,
-          async (tx) =>
-            await releaseComputerAwayHoldsOnTx({
-              ...fixture,
-              seenSince: seenSinceFor(currentNow),
-              tx,
-            }),
-        );
-        expect(earlyRelease).toEqual([]);
-        const callsBeforeSweep = routeCalls();
+        await drainer.drain(fixture.threadId);
         await drainer.sweep();
-        expect(routeCalls()).toBe(callsBeforeSweep);
         expect(sent).toHaveLength(0);
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.computerAway,
         );
 
-        // Now codex status arrives: release sends once.
         expect(
           await recordHarnessStatus(db, { ...runner, report: READY_CODEX }),
         ).toBe(true);
-        const released = await withAggregateTransaction(
-          db,
-          async (tx) =>
-            await releaseComputerAwayHoldsOnTx({
-              ...fixture,
-              seenSince: seenSinceFor(currentNow),
-              tx,
-            }),
-        );
-        expect(released).toEqual([fixture.threadId]);
         await drainer.drain(fixture.threadId);
         expect(sent).toHaveLength(1);
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
       } finally {
         await fixture.cleanUp();
       }
@@ -714,8 +873,6 @@ if (!databaseUrl || !enabled) {
         const currentNow = await dbTime();
         const { drainer, sent } = realDrainer(() => currentNow);
 
-        // Another computer with codex ready is connected: folder's computer is
-        // still away, so drain holds as computer-away and sweep does not loop.
         await connectRunner({
           ...fixture,
           harnesses: [READY_CODEX],
@@ -728,12 +885,7 @@ if (!databaseUrl || !enabled) {
         expect(sent).toHaveLength(0);
         await drainer.sweep();
         expect(sent).toHaveLength(0);
-        expect(await holdOf(fixture.threadId)).toBe(
-          CHAT_QUEUE_HOLD_REASON.computerAway,
-        );
 
-        // Folder's computer connects with codex (even if folder is unavailable,
-        // it is now a definite answer): releases and sends once.
         await connectRunner({
           ...fixture,
           desktopId: folderDesktopId,
@@ -751,7 +903,7 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("two concurrent reconnects send the waiting message exactly once", async () => {
+    test("two API tasks trying the same waiting thread at once send exactly once", async () => {
       const fixture = await seedThread(CODEX);
       try {
         await enqueue(fixture, undefined);
@@ -774,30 +926,8 @@ if (!databaseUrl || !enabled) {
         });
 
         await Promise.all([
-          (async () => {
-            await withAggregateTransaction(
-              db,
-              async (tx) =>
-                await releaseComputerAwayHoldsOnTx({
-                  ...fixture,
-                  seenSince: seenSinceFor(currentNow),
-                  tx,
-                }),
-            );
-            await firstDrainer.drain(fixture.threadId);
-          })(),
-          (async () => {
-            await withAggregateTransaction(
-              db,
-              async (tx) =>
-                await releaseComputerAwayHoldsOnTx({
-                  ...fixture,
-                  seenSince: seenSinceFor(currentNow),
-                  tx,
-                }),
-            );
-            await secondDrainer.drain(fixture.threadId);
-          })(),
+          firstDrainer.drain(fixture.threadId),
+          secondDrainer.drain(fixture.threadId),
         ]);
 
         expect(firstSent.length + secondSent.length).toBe(1);
@@ -807,35 +937,7 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("a failed release transaction on connect is healed by the 15 s sweep", async () => {
-      const fixture = await seedThread(CODEX);
-      try {
-        await enqueue(fixture, undefined);
-        const currentNow = await dbTime(2000);
-        const { drainer, sent } = realDrainer(() => currentNow);
-        await drainer.drain(fixture.threadId);
-        expect(await holdOf(fixture.threadId)).toBe(
-          CHAT_QUEUE_HOLD_REASON.computerAway,
-        );
-
-        await connectRunner({
-          ...fixture,
-          harnesses: [READY_CODEX],
-          now: currentNow,
-        });
-        expect(await holdOf(fixture.threadId)).toBe(
-          CHAT_QUEUE_HOLD_REASON.computerAway,
-        );
-
-        await drainer.sweep();
-        expect(sent).toHaveLength(1);
-        expect(await holdOf(fixture.threadId)).toBeUndefined();
-      } finally {
-        await fixture.cleanUp();
-      }
-    });
-
-    test("turn-failed holds are never released by reconnect or sweep", async () => {
+    test("turn-failed holds are never released by drain or sweep", async () => {
       const fixture = await seedThread(CODEX);
       try {
         await enqueue(fixture, undefined);
@@ -859,10 +961,6 @@ if (!databaseUrl || !enabled) {
               tx,
             }),
         );
-        expect(await holdOf(fixture.threadId)).toBe(
-          CHAT_QUEUE_HOLD_REASON.turnFailed,
-        );
-
         const currentNow = await dbTime(2000);
         const { drainer, sent } = realDrainer(() => currentNow);
         await connectRunner({
@@ -870,16 +968,7 @@ if (!databaseUrl || !enabled) {
           harnesses: [READY_CODEX],
           now: currentNow,
         });
-        const released = await withAggregateTransaction(
-          db,
-          async (tx) =>
-            await releaseComputerAwayHoldsOnTx({
-              ...fixture,
-              seenSince: seenSinceFor(currentNow),
-              tx,
-            }),
-        );
-        expect(released).toEqual([]);
+        await drainer.drain(fixture.threadId);
         await drainer.sweep();
         expect(sent).toHaveLength(0);
         expect(await holdOf(fixture.threadId)).toBe(
@@ -890,7 +979,7 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("computer-away release matches routeWaitsForComputer across generated runner states", async () => {
+    test("computer-away drain sends exactly when routing does not wait across generated runner states", async () => {
       const harnessReportArb = (id: "codex" | "claude-code") =>
         fc.constantFrom<DesktopRunnerHarnessReport | null>(
           null,
@@ -907,7 +996,7 @@ if (!databaseUrl || !enabled) {
         folderAvailable: fc.boolean(),
       });
       await assertProperty(
-        "computer-away release matches routeWaitsForComputer across generated runner states",
+        "computer-away drain sends exactly when routing does not wait across generated runner states",
         fc.asyncProperty(
           fc.record({
             pinFolder: fc.boolean(),
@@ -964,7 +1053,9 @@ if (!databaseUrl || !enabled) {
                 const lastSeen = spec.fresh
                   ? now
                   : new Date(
-                      now.getTime() - DESKTOP_RUNNER_TIMING.leaseMs - 10_000,
+                      now.getTime() -
+                        DESKTOP_RUNNER_TIMING.runnerFreshnessMs -
+                        10_000,
                     );
                 const linkedFolders: DesktopRunnerLinkedFolder[] =
                   pinFolder && spec.slot === 0
@@ -1003,16 +1094,9 @@ if (!databaseUrl || !enabled) {
                   target,
                 })
               ).unwrap();
-              const released = await withAggregateTransaction(
-                db,
-                async (tx) =>
-                  await releaseComputerAwayHoldsOnTx({
-                    ...fixture,
-                    seenSince: seenSinceFor(now),
-                    tx,
-                  }),
-              );
-              expect(released.length === 1).toBe(!routeWaitsForComputer(route));
+              const { drainer, sent } = realDrainer(() => now);
+              await drainer.drain(fixture.threadId);
+              expect(sent.length === 1).toBe(!routeWaitsForComputer(route));
             } finally {
               await fixture.cleanUp();
             }

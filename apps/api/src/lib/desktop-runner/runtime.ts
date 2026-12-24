@@ -1,19 +1,14 @@
 import { Result } from "better-result";
 
 import { chatBackgroundTasksChangedRealtimeEvent } from "@stll/api-contract";
-import { DESKTOP_RUNNER_TIMING } from "@stll/api-contract/desktop-runner";
-import { Temporal } from "@stll/time";
 
-import { rootDb } from "@/api/db/root";
+import { readComputerAwayThreadsOfSender, rootDb } from "@/api/db/root";
 import { envBase } from "@/api/env-base";
 import type { HttpServer } from "@/api/http/context";
 import { detached } from "@/api/lib/analytics/capture";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { desktopKeyLiveness } from "@/api/lib/business-registries/desktop/liveness";
-import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
-import { releaseComputerAwayHoldsOnTx } from "@/api/lib/db/chat-queue-gate";
 import {
   createDesktopRunnerControl,
   type DesktopRunnerControl,
@@ -107,27 +102,20 @@ export const startDesktopRunnerGateway = async () => {
       );
     },
     announceComputerReady: (owner) => {
-      // A computer of the member became ready: messages waiting for it may go
-      // now. If this write fails, the queue's 15 s sweep heals it.
+      // A computer of the member reported about its harnesses: ring each
+      // thread held as computer-away whose head belongs to this member so the
+      // drain decides whether it can go now. If this read fails, the 15 s
+      // sweep tries the same threads.
       detached(async () => {
-        const released = await Result.tryPromise(
+        const threads = await Result.tryPromise(
           async () =>
-            await withAggregateTransaction(
-              rootDb,
-              async (tx) =>
-                await releaseComputerAwayHoldsOnTx({
-                  organizationId: owner.organizationId,
-                  seenSince: new Date(
-                    Temporal.Now.instant().epochMilliseconds -
-                      DESKTOP_RUNNER_TIMING.leaseMs,
-                  ),
-                  tx,
-                  userId: owner.userId,
-                }),
-            ),
+            await readComputerAwayThreadsOfSender({
+              organizationId: owner.organizationId,
+              userId: owner.userId,
+            }),
         );
-        if (Result.isError(released)) {
-          observeFailure(released.error, {
+        if (Result.isError(threads)) {
+          observeFailure(threads.error, {
             sink: COMPUTER_READY_RELEASE_SINK,
             ctx: {
               feature: "chat.queue",
@@ -136,16 +124,7 @@ export const startDesktopRunnerGateway = async () => {
           });
           return;
         }
-        if (released.value.length > 0) {
-          await announceChatQueueChange({
-            ...owner,
-            // A thread that runs on a computer is shared to view only, and
-            // a view reader reads no queue: its owner alone follows it.
-            roles: [],
-            threadIds: released.value,
-          });
-        }
-        for (const threadId of released.value) {
+        for (const threadId of threads.value) {
           ringChatQueue(threadId);
         }
       }, "chat-queue.computer-ready");

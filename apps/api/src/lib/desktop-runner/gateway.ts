@@ -124,9 +124,9 @@ export type DesktopRunnerGatewayOptions = {
    */
   announceBackgroundTasks?: (owner: RunnerBinding) => void;
   /**
-   * Tells an account a computer of theirs became ready to take waiting
-   * messages (welcomed with a ready harness, or a harness/folder status
-   * update that makes waiting work possible); nobody by default.
+   * Tells an account a computer of theirs reported about its harnesses (after
+   * `welcome` with harnesses, or on `harness.status`), so messages waiting on
+   * that member can be tried; nobody by default.
    */
   announceComputerReady?: (owner: RunnerBinding) => void;
   /** This API task, the address other tasks ring. */
