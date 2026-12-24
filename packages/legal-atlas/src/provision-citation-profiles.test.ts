@@ -162,6 +162,18 @@ describe("admission is a runtime fact, not only a type", () => {
     > = PROFILED_PROVISION_PROFILES;
     expect([writerProfiles, wrong]).toHaveLength(2);
   });
+
+  test("an admitted profile's jurisdiction is an admitted one, in type and in fact", () => {
+    const jurisdictions: readonly AdmittedProvisionJurisdiction[] =
+      Object.values(ADMITTED_PROVISION_PROFILES).map(
+        ({ jurisdiction }) => jurisdiction,
+      );
+    expect(jurisdictions).toEqual(ADMITTED_PROVISION_JURISDICTIONS);
+    // @ts-expect-error a profiled jurisdiction need not be an admitted one
+    const wrong: AdmittedProvisionJurisdiction =
+      PROFILED_PROVISION_PROFILES.POL.jurisdiction;
+    expect(jurisdictions).not.toContain(wrong);
+  });
 });
 
 describe("every profile-taking reader of the public entry refuses an unregistered profile", () => {
