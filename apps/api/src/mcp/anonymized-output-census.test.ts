@@ -14,7 +14,6 @@ import type { AnonymizingMcpToolName } from "@/api/mcp/static-tool-definitions";
 import {
   ANONYMIZED_MCP_TOOL_DEFINITIONS,
   getStaticMcpToolOutputContract,
-  resolveMcpToolName,
 } from "@/api/mcp/static-tool-definitions";
 import type { DispatchRefusal } from "@/api/mcp/tools";
 import { handleMcpToolCall } from "@/api/mcp/tools";
@@ -28,6 +27,7 @@ import {
 } from "@/api/tests/helpers/answer-texts";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { FILLED_ANSWERS } from "@/api/tests/helpers/filled-answers";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -645,7 +645,10 @@ describe("a refusal the dispatcher composes repeats only the call", () => {
         userId: toSafeId<"user">("user_1"),
       }),
       mode: "anonymized",
-      toolName: resolveMcpToolName(toolName),
+      toolName: uncheckedMcpToolName(
+        toolName,
+        "each refusal needs a call its tool refuses, one of them to a tool that does not exist",
+      ),
     });
     return { answered: JSON.stringify(answered), anonymizeTextFields };
   };
