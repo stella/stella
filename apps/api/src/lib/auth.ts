@@ -265,6 +265,12 @@ import {
   beforeOrganizationSlugCreation,
   beforeOrganizationSlugUpdate,
 } from "@/api/lib/auth/organization-slug-hooks";
+import {
+  pageShowsAnotherMember,
+  pageShowsAnotherUser,
+  refusePageMember,
+  requirePageMember,
+} from "@/api/lib/auth/page-member";
 import { resolveEmailAndPasswordOptions } from "@/api/lib/auth/password-sign-in-options";
 import {
   professionalUseColumns,
@@ -3574,6 +3580,7 @@ export const createAuth = (
         }
         // First, so a refused request has reached nothing else.
         valueOrThrow(await requireStoredSession({ ctx, hasLiveSession }));
+        valueOrThrow(await requirePageMember(ctx));
         if (demoConfig.email) {
           const body: unknown = ctx.body;
           const email = isRecord(body) ? body["email"] : undefined;
@@ -4100,6 +4107,8 @@ type ValidateAuthRefusal =
         | typeof TWO_FACTOR_SETUP_REJECTION_BODY
         | typeof AI_CLIENT_ACCESS_REJECTION_BODY;
     }
+  /** The page behind the request shows another member than the session. */
+  | { statusCode: 412 }
   | { statusCode: 500; cause: unknown };
 
 type ValidateAuthRejection = { ok: false } & ValidateAuthRefusal;
@@ -4173,6 +4182,9 @@ export const authenticateSession = async (
   }
   const { session, user } = sessionResult.value;
   const userId = toSafeId<"user">(user.id);
+  if (pageShowsAnotherUser(request.headers, { userId })) {
+    return { ok: false, answer: refusePageMember(set.headers) };
+  }
 
   const stepUp = handoffStepUpRefusal({
     originConsentId: session.originConsentId ?? null,
@@ -4944,6 +4956,14 @@ const resolveSessionIdentity = async ({
   if (!authorization) {
     return { ok: false, statusCode: 401, refused: "ended_session" };
   }
+  if (
+    pageShowsAnotherMember(request.headers, {
+      userId: user.id,
+      organizationId: rawOrgId,
+    })
+  ) {
+    return { ok: false, statusCode: 412 };
+  }
   return {
     ok: true,
     identity: {
@@ -5530,6 +5550,9 @@ export const createMemberAuthenticator = ({
     const result = await resolveAuth(ctx);
     if (!result.ok && result.statusCode === 401 && result.refused !== "token") {
       return { ok: false, answer: refuseSession(ctx.set.headers) };
+    }
+    if (!result.ok && result.statusCode === 412) {
+      return { ok: false, answer: refusePageMember(ctx.set.headers) };
     }
     if (!result.ok) {
       return {

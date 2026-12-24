@@ -4,6 +4,11 @@ import { and, eq } from "drizzle-orm";
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
+import {
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
+import type { PageMember } from "@stll/api-contract/page-member";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { apiRoutes } from "@/api/api-routes";
@@ -15,6 +20,7 @@ import { createResponseSet } from "@/api/http/context";
 import type { RouteEntry } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import { AUTH_REJECTION_BODY, getAuth } from "@/api/lib/auth";
+import { PAGE_MEMBER_REJECTION_BODY } from "@/api/lib/auth/page-member";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
@@ -90,7 +96,16 @@ test("matter paths use matter admission or a known operation-level check", () =>
 type Caller = {
   cookie: string;
   workspaceId?: SafeId<"workspace">;
+  /** The member the calling page shows; none for a caller that names none. */
+  page?: PageMember;
 };
+
+const pageHeaders = ({ userId, organizationId }: PageMember) => ({
+  [PAGE_USER_HEADER]: userId,
+  ...(organizationId === null
+    ? {}
+    : { [PAGE_ORGANIZATION_HEADER]: organizationId }),
+});
 
 // Both endpoint factories ask for the body after checking the caller and
 // before validating input or performing a write. Stop at that boundary, even
@@ -100,7 +115,7 @@ const stopBeforeInput = async () => await Promise.reject(bodyBoundary);
 
 const invoke = async (
   entry: RouteEntry,
-  { cookie, workspaceId }: Caller,
+  { cookie, workspaceId, page }: Caller,
   readBody: () => Promise<unknown> = stopBeforeInput,
 ) => {
   const path =
@@ -111,7 +126,7 @@ const invoke = async (
     ctx: {
       request: new Request(new URL(path, "http://localhost").href, {
         method: entry.method,
-        headers: { cookie },
+        headers: { cookie, ...(page === undefined ? {} : pageHeaders(page)) },
       }),
       server: null,
       routeEntry: entry,
@@ -235,6 +250,74 @@ test("mounted member and matter routes recheck the same signed session after eac
   await expectRefusal(memberRoutes, { cookie }, 401);
   await expectRefusal(matterRoutes, caller, 401);
 }, 120_000);
+
+// timeout: every registered route reads its session and member once per phase.
+test("every mounted route refuses a page that shows another member than the session", async () => {
+  expect(sessionRoutes.length).toBeGreaterThan(10);
+  const { owner, organizationId: left } = await createFirm();
+  const organization = await getAuth().api.createOrganization({
+    headers: owner.headers(),
+    body: { name: "Now open", slug: `now-open-${Bun.randomUUIDv7()}` },
+  });
+  const open = brandPersistedOrganizationId(organization.id);
+  await owner.setActiveOrganization(open);
+  const stranger = await createFirm();
+  const workspaceId = createSafeId<"workspace">();
+  await db.insert(workspaces).values({
+    id: workspaceId,
+    organizationId: open,
+    name: "Matter",
+    reference: "AM-1",
+    visibility: MATTER_VISIBILITY.allMembers,
+    status: "active",
+  });
+  const cookie = owner.cookieHeader();
+  const { userId } = owner;
+  const expectPageRefused = async (
+    entries: readonly RouteEntry[],
+    caller: Caller,
+  ) => {
+    for (const entry of entries) {
+      expect(await invoke(entry, caller), routeName(entry)).toEqual(
+        status(412, PAGE_MEMBER_REJECTION_BODY),
+      );
+    }
+  };
+
+  const before = await databaseContent(db);
+  const leftPage = { userId, organizationId: left };
+  await expectPageRefused(memberRoutes, { cookie, page: leftPage });
+  await expectPageRefused(matterRoutes, {
+    cookie,
+    workspaceId,
+    page: leftPage,
+  });
+  const strangerPage = {
+    userId: stranger.owner.userId,
+    organizationId: open,
+  };
+  await expectPageRefused([...sessionRoutes, ...memberRoutes], {
+    cookie,
+    page: strangerPage,
+  });
+  await expectPageRefused(matterRoutes, {
+    cookie,
+    workspaceId,
+    page: strangerPage,
+  });
+  expect(await databaseContent(db)).toEqual(before);
+
+  // An account route acts on no organization, and a page outside any names
+  // its user only.
+  await expectAdmission(sessionRoutes, { cookie, page: leftPage });
+  for (const page of [
+    { userId, organizationId: open },
+    { userId, organizationId: null },
+  ]) {
+    await expectAdmission(memberRoutes, { cookie, page });
+    await expectAdmission(matterRoutes, { cookie, workspaceId, page });
+  }
+}, 240_000);
 
 type TwoDevices = { device: HumanBrowser; otherDevice: HumanBrowser };
 

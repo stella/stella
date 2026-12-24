@@ -98,6 +98,14 @@ export const ORGANIZATION_ENDPOINT_SSO = {
 const ENDPOINT_SSO_BY_PATH: ReadonlyMap<string, OrganizationEndpointSso> =
   new Map(Object.entries(ORGANIZATION_ENDPOINT_SSO));
 
+/**
+ * Whether an auth endpoint reads or changes one organization. The recovery
+ * ones choose among the caller's organizations; a new path counts as acting.
+ */
+export const actsOnOrganization = (path: string): boolean =>
+  path.startsWith(ORGANIZATION_PATH_PREFIX) &&
+  ENDPOINT_SSO_BY_PATH.get(path) !== "recovery";
+
 const stringField = (source: unknown, field: string): string | undefined => {
   const value = isRecord(source) ? source[field] : undefined;
   return typeof value === "string" && value !== "" ? value : undefined;

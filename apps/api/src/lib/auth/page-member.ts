@@ -1,0 +1,86 @@
+import { APIError } from "@better-auth/core/error";
+import { getSessionFromCtx } from "better-auth/api";
+import { Result } from "better-result";
+
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
+import type { PageMember } from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
+
+import type { ResponseHeaders } from "@/api/http/context";
+import { status } from "@/api/http/status";
+import { actsOnOrganization } from "@/api/lib/auth/sso-organization-guard";
+
+/**
+ * A page names the member it shows (`@stll/api-contract/page-member`). The
+ * session decides who a request runs as; a page that shows somebody else is
+ * refused before anything runs. It never selects the member.
+ */
+
+export const PAGE_MEMBER_REJECTION_BODY = {
+  code: PAGE_MEMBER_CHANGED_CODE,
+  message:
+    "Another organization or account is now open in this browser. Open this page's organization again, or reload the page.",
+} as const;
+
+/** Whether the page shows another account than the session's. */
+export const pageShowsAnotherUser = (
+  headers: Headers,
+  { userId }: Pick<PageMember, "userId">,
+): boolean => {
+  const shown = headers.get(PAGE_USER_HEADER);
+  return shown !== null && shown !== userId;
+};
+
+/** Whether the page shows another account or organization than the session's. */
+export const pageShowsAnotherMember = (
+  headers: Headers,
+  member: PageMember,
+): boolean => {
+  const shown = headers.get(PAGE_ORGANIZATION_HEADER);
+  return (
+    pageShowsAnotherUser(headers, member) ||
+    (shown !== null && shown !== member.organizationId)
+  );
+};
+
+/** The answer to a page that shows another member, before anything ran. */
+export const refusePageMember = (headers: ResponseHeaders) => {
+  headers[SESSION_REFUSED_HEADER] = SESSION_REFUSED_FOR_PAGE;
+  return status(412, PAGE_MEMBER_REJECTION_BODY);
+};
+
+/**
+ * Holds the auth endpoints that act on an organization to the page's member,
+ * as the product's own routes are held. Most of them take the session's
+ * organization when the request names none.
+ */
+export const requirePageMember = async (
+  ctx: Parameters<typeof getSessionFromCtx>[0],
+): Promise<Result<void, APIError>> => {
+  if (ctx.headers === undefined || !actsOnOrganization(ctx.path)) {
+    return Result.ok();
+  }
+  const current = await getSessionFromCtx(ctx);
+  if (current === null) {
+    return Result.ok();
+  }
+  const active: unknown = current.session["activeOrganizationId"];
+  const member = {
+    userId: current.user.id,
+    organizationId: typeof active === "string" ? active : null,
+  };
+  return pageShowsAnotherMember(ctx.headers, member)
+    ? Result.err(
+        new APIError("PRECONDITION_FAILED", PAGE_MEMBER_REJECTION_BODY, {
+          [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE,
+        }),
+      )
+    : Result.ok();
+};
