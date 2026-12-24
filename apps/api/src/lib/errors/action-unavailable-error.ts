@@ -15,7 +15,7 @@ import type {
 } from "@/api/lib/errors/tagged-errors";
 
 /** Why nothing runs an action: the computer's gap, or a member barred from AI. */
-export type ActionUnavailableReason = ComputerGap | { type: "barred" };
+type ActionUnavailableReason = ComputerGap | { type: "barred" };
 
 /**
  * Nothing can run an AI action for this member now. It carries its own answer

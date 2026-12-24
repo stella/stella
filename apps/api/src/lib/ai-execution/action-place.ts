@@ -106,6 +106,19 @@ export type ComputerSide =
   | { type: "computer"; computer: MemberComputer }
   | { type: "gap"; gap: ComputerGap };
 
+/** The gaps a computer's own report leaves. */
+type ReportedGap = Extract<
+  ComputerGap,
+  {
+    type:
+      | "not_connected"
+      | "busy"
+      | "needs_login"
+      | "limited"
+      | "harness_unavailable";
+  }
+>;
+
 /** Whether a cloud model can answer the action. */
 export type CloudSide =
   | { type: "usable" }
@@ -114,7 +127,7 @@ export type CloudSide =
   /** The member may start no AI work, or the config is unreadable: nothing runs. */
   | { type: "barred"; refusal: HandlerError };
 
-export type ActionPlace =
+type ActionPlace =
   | { type: "computer"; computer: MemberComputer }
   | { type: "cloud"; gap: ComputerGap }
   /** Nothing runs it now; the refusal carries the reason and what to do next. */
@@ -209,7 +222,8 @@ export const readCloudSide = ({
   }
 };
 
-const gapSide = (gap: ComputerGap): ComputerSide => ({ type: "gap", gap });
+const gapSide = <TGap extends ComputerGap>(gap: TGap) =>
+  ({ type: "gap", gap }) as const;
 
 /**
  * Automatic background completions stay locked to harnesses with native
@@ -252,7 +266,9 @@ export const chooseComputer = ({
 }: {
   runners: readonly MemberRunner[];
   openCompletions: number;
-}): ComputerSide => {
+}):
+  | Extract<ComputerSide, { type: "computer" }>
+  | { type: "gap"; gap: ReportedGap } => {
   const connected = runners.filter((runner) => runner.connected);
   if (connected.length === 0) {
     return gapSide({ type: "not_connected" });
@@ -301,7 +317,7 @@ export const chooseComputer = ({
 };
 
 /** The organization's stored policy, or that it could not be read. */
-export type PolicyRead = DesktopAIActionPolicy | "unreadable";
+type PolicyRead = DesktopAIActionPolicy | "unreadable";
 
 export type ComputerSideDeps = {
   control: Pick<
