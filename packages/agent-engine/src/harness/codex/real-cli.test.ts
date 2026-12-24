@@ -220,10 +220,14 @@ const steerWatch = () => {
   return { answered: answered.promise, log };
 };
 
-/** A computer with the pinned Codex, new homes and `script` as its model. */
+/**
+ * A computer with the pinned Codex, new homes and `script` as its model. A
+ * turn the model had no capacity for tries again once `nextTry` settles.
+ */
 const onComputer = async (
   script: Script,
   body: (computer: Computer) => Promise<void>,
+  nextTry: Promise<void> = Promise.resolve(),
 ) => {
   const { executable } =
     pinnedCodex.status === "installed"
@@ -274,7 +278,7 @@ const onComputer = async (
             baseDelayMs: 0,
             maxDelayMs: 0,
             sleep: async () => {
-              await Promise.resolve();
+              await nextTry;
             },
           },
           onBackgroundError: (error) => {
@@ -795,6 +799,7 @@ describe.skipIf(skipReason !== null)(
     });
 
     test("a message sent between two tries of a model at capacity is handed back, and the turn goes on without it", async () => {
+      const nextTry = deferred();
       await onComputer(
         [{ type: "overloaded" }, DONE],
         async ({ provider, startTurn }) => {
@@ -802,6 +807,7 @@ describe.skipIf(skipReason !== null)(
           const events = await eventsOf(turn, {
             onNotice: async () => {
               await turn.steer(ANNEX);
+              nextTry.resolve();
             },
           });
           expect(events.map(({ type }) => type).slice(1, 3)).toEqual([
@@ -812,6 +818,7 @@ describe.skipIf(skipReason !== null)(
           expect(textsOf(provider.requests.at(-1))).not.toContain(ANNEX.text);
           expect(events.at(-1)).toEqual(COMPLETED);
         },
+        nextTry.promise,
       );
     });
 

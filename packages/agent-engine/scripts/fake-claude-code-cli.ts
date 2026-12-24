@@ -322,7 +322,7 @@ const stream = (event: object): FakeStep => ({
   },
 });
 
-/** A response's text blocks as they are written, up to where each stops. */
+/** A response's text blocks as written, up to where each stops; an empty one has no delta. */
 const streamedText = (
   messageId: string,
   ...blocks: readonly string[]
@@ -334,11 +334,15 @@ const streamedText = (
       index,
       content_block: { type: "text", text: "" },
     }),
-    stream({
-      type: "content_block_delta",
-      index,
-      delta: { type: "text_delta", text },
-    }),
+    ...(text === ""
+      ? []
+      : [
+          stream({
+            type: "content_block_delta",
+            index,
+            delta: { type: "text_delta", text },
+          }),
+        ]),
   ]),
 ];
 
@@ -1523,6 +1527,16 @@ export const FAKE_SCENARIOS = {
     ...streamedText("msg-1", "The first lease ends.", "The second"),
     assistant("msg-1", [
       { type: "text", text: "The first lease ends." },
+      { type: "text", text: "The second goes on." },
+    ]),
+    result(),
+  ],
+  /** The same, the first block empty. */
+  empty_text_block: [
+    ...freshTurn(),
+    ...streamedText("msg-1", "", "The second"),
+    assistant("msg-1", [
+      { type: "text", text: "" },
       { type: "text", text: "The second goes on." },
     ]),
     result(),

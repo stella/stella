@@ -255,11 +255,20 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     if (this.hasEnded) {
       return;
     }
-    if (
-      (event.type === "text.delta" || event.type === "text.completed") &&
-      this.endedMessages.has(event.messageId)
-    ) {
-      return;
+    if (event.type === "text.delta" || event.type === "text.completed") {
+      if (this.endedMessages.has(event.messageId)) {
+        return;
+      }
+      // A message without a word is none: it neither opens nor ends another.
+      if ((event.type === "text.delta" ? event.delta : event.text) === "") {
+        if (
+          event.type === "text.completed" &&
+          this.message?.id === event.messageId
+        ) {
+          this.endMessage();
+        }
+        return;
+      }
     }
     if (isTerminal(event)) {
       this.rejectInputs();

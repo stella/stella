@@ -152,6 +152,23 @@ describe("the messages of a turn", () => {
     ]);
   });
 
+  test("an empty message is none: it opens nothing and ends nothing but itself", async () => {
+    const { lifecycle, events, done } = lifecycleWith(30_000);
+    lifecycle.emit(delta("m-1", ""));
+    expect(lifecycle.openMessage).toBeNull();
+    lifecycle.emit(delta("m-2", "Only "));
+    lifecycle.emit(whole("m-1", ""));
+    expect(lifecycle.openMessage).toBe("m-2");
+    lifecycle.emit(whole("m-2", ""));
+    expect(lifecycle.openMessage).toBeNull();
+    lifecycle.emit({ type: "turn.completed", usage: null, boundary: null });
+    await done;
+    expect(events.slice(0, -1)).toEqual([
+      delta("m-2", "Only "),
+      whole("m-2", "Only "),
+    ]);
+  });
+
   test("a message that ended says nothing more, and leaves the next one open", async () => {
     const { lifecycle, events, done } = lifecycleWith(30_000);
     lifecycle.emit(delta("m-1", "Reading every lea"));

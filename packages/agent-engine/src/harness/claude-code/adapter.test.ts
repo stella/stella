@@ -1200,6 +1200,22 @@ describe("Claude Code adapter over stream-json stdio", () => {
     ]);
   });
 
+  test("an empty text block neither opens a message nor ends the one after it", async () => {
+    const { events } = await run("empty_text_block");
+    expect(
+      events.filter(
+        ({ type }) => type === "text.delta" || type === "text.completed",
+      ),
+    ).toEqual([
+      { type: "text.delta", messageId: "msg-1:1", delta: "The second" },
+      {
+        type: "text.completed",
+        messageId: "msg-1:1",
+        text: "The second goes on.",
+      },
+    ]);
+  });
+
   test("a steer sent with a declined approval joins the turn that asked", async () => {
     const inputId = crypto.randomUUID();
     const { events } = await run("steered_over_approval", {

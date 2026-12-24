@@ -38,6 +38,8 @@ type TurnState = {
   resolveExit: ((exit: HarnessExit) => void) | null;
   resolveInterruptReq: ((accepted: boolean) => void) | null;
   detachedErrors: number;
+  /** Text events without a word that opened a message or ended another one. */
+  emptyMessages: number;
   trackedPromises: Promise<unknown>[];
 };
 
@@ -58,7 +60,7 @@ type Act =
     }
   | { op: "nativeTurnEnds" }
   | { op: "emitDelta"; messageId: MessageId; delta: string }
-  | { op: "emitText"; messageId: MessageId }
+  | { op: "emitText"; messageId: MessageId; text: string }
   | { op: "endMessage" }
   | { op: "emitComplete" }
   | { op: "emitFail" }
@@ -92,6 +94,7 @@ type Snap = {
   exited: boolean;
   interruptReqPending: boolean;
   detachedErrors: number;
+  emptyMessages: number;
   openMessage: string | null;
 };
 
@@ -129,6 +132,7 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
       resolveExit: exitResolvers.resolve,
       resolveInterruptReq: null,
       detachedErrors: 0,
+      emptyMessages: 0,
       trackedPromises: [],
     };
 
@@ -259,14 +263,22 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
 
     if (a.op === "emitDelta") {
       const { messageId, delta } = a;
+      const open = lifecycle.openMessage;
       lifecycle.emit({ type: "text.delta", messageId, delta });
+      if (delta === "" && lifecycle.openMessage !== open) {
+        state.emptyMessages += 1;
+      }
       await flushMicrotasks();
       return { op: "emitDelta", ok: true };
     }
 
     if (a.op === "emitText") {
-      const { messageId } = a;
-      lifecycle.emit({ type: "text.completed", messageId, text: WHOLE_TEXT });
+      const { messageId, text } = a;
+      const open = lifecycle.openMessage;
+      lifecycle.emit({ type: "text.completed", messageId, text });
+      if (text === "" && open !== messageId && lifecycle.openMessage !== open) {
+        state.emptyMessages += 1;
+      }
       await flushMicrotasks();
       return { op: "emitText", ok: true };
     }
@@ -359,6 +371,7 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
     exited: state.exited,
     interruptReqPending: state.resolveInterruptReq !== null,
     detachedErrors: state.detachedErrors,
+    emptyMessages: state.emptyMessages,
     openMessage: lifecycle.openMessage,
   }),
   close: async ({ turn, state }) => {
@@ -404,9 +417,12 @@ export default test<
       choice<Act>({ op: "emitDelta", messageId: "m1", delta: "b" }, 2),
       choice<Act>({ op: "emitDelta", messageId: "m2", delta: "c" }, 2),
       choice<Act>({ op: "emitDelta", messageId: "m3", delta: "d" }, 1),
-      choice<Act>({ op: "emitText", messageId: "m1" }, 1),
-      choice<Act>({ op: "emitText", messageId: "m2" }, 1),
-      choice<Act>({ op: "emitText", messageId: "m3" }, 1),
+      choice<Act>({ op: "emitText", messageId: "m1", text: WHOLE_TEXT }, 1),
+      choice<Act>({ op: "emitText", messageId: "m2", text: WHOLE_TEXT }, 1),
+      choice<Act>({ op: "emitText", messageId: "m3", text: WHOLE_TEXT }, 1),
+      choice<Act>({ op: "emitDelta", messageId: "m2", delta: "" }, 1),
+      choice<Act>({ op: "emitText", messageId: "m1", text: "" }, 1),
+      choice<Act>({ op: "emitText", messageId: "m2", text: "" }, 1),
       choice<Act>({ op: "endMessage" }, 2),
       choice<Act>({ op: "emitComplete" }, 2),
       choice<Act>({ op: "emitFail" }, 1),
@@ -488,6 +504,9 @@ export default test<
         );
       }
     }
+
+    // An empty message is none: it opens nothing and ends nothing but itself.
+    expect(snap.emptyMessages, "empty-message-is-none").toEqual(0);
 
     // One message is written at a time: it ends once, before the next one
     // begins or comes whole, with the harness's own text or exactly the words
