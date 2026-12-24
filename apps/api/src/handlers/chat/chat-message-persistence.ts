@@ -484,7 +484,9 @@ const insertMessages = async ({
         userId,
         role: message.role,
         content: chatMessageContentFromMessage(message),
-        memoryExtractionEligible: memoryEnabled,
+        memoryExtractionEligible:
+          memoryEnabled &&
+          persistencePlan.copyOf?.memoryExtractionEligible !== false,
       },
     ]);
     await tx

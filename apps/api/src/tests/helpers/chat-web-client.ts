@@ -418,6 +418,13 @@ export type WebChatClient = {
     text: string,
     until: (messages: readonly UIMessage[]) => boolean,
   ) => Promise<void>;
+  /** Answers a question again as `answerAgain` does, and returns once the
+   *  live view satisfies `until`. */
+  startAnswerAgain: (
+    toolCallId: string,
+    output: unknown,
+    until: (messages: readonly UIMessage[]) => boolean,
+  ) => Promise<void>;
   /** The page posts a client-executed tool's result on its own, with no
    *  card to answer (a drafted document). */
   runClientTool: (
@@ -646,6 +653,19 @@ export const createWebChatClient = async ({
       await settle();
     });
 
+  /** Runs a user action until the live view satisfies `until`, without
+   *  waiting for its turn to end. */
+  const start = async (
+    action: () => Promise<unknown>,
+    until: (messages: readonly UIMessage[]) => boolean,
+  ) =>
+    await inWebRequest(async () => {
+      void action().catch((error: unknown) => {
+        errors.push(error instanceof Error ? error : new Error(String(error)));
+      });
+      await waitForMessages(until);
+    });
+
   await inWebRequest(
     async () =>
       await withTimeout(
@@ -783,17 +803,23 @@ export const createWebChatClient = async ({
     },
     settle,
     waitForMessages,
+    startAnswerAgain: async (toolCallId, output, until) =>
+      await start(
+        async () =>
+          await web.answerAskUserAgain({
+            chat: runtime(),
+            output,
+            sendMode: undefined,
+            toolCallId,
+          }),
+        until,
+      ),
     startUserMessage: async (id, text, until) =>
-      await inWebRequest(async () => {
-        void web
-          .sendThreadChatMessage(runtime(), { content: text, id })
-          .catch((error: unknown) => {
-            errors.push(
-              error instanceof Error ? error : new Error(String(error)),
-            );
-          });
-        await waitForMessages(until);
-      }),
+      await start(
+        async () =>
+          await web.sendThreadChatMessage(runtime(), { content: text, id }),
+        until,
+      ),
     stop: async () =>
       await inWebRequest(async () => {
         runtime().stop();
