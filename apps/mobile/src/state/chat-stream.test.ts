@@ -1311,6 +1311,8 @@ describe("a send whose response is lost", () => {
       Result.isError(sent) && sent.error.error._tag === "ApiRequestError"
         ? chatCommandOutcomeOf({
             code: sent.error.error.code,
+            commandId: COMMAND_ID,
+            notAccepted: null,
             status: sent.error.error.status ?? 0,
             turnId: named[0] ?? null,
           })

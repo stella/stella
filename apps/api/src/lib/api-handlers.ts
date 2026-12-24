@@ -1104,6 +1104,13 @@ type HandlerAdmissionDependencies<TContext> = {
     ctx: TContext,
     body: unknown,
   ) => Promise<Result<void, HandlerError>>;
+  /**
+   * Runs once the request is refused, by a check before the handler or by the
+   * handler: the answer to give instead, or nothing to keep the refusal. For
+   * a request whose refusal must also say what became of an earlier one. Must
+   * capture failures without throwing.
+   */
+  answerRefusal?: (ctx: TContext) => Promise<HandlerError | undefined>;
   admit?: typeof withActionAdmission;
   checkAccountOperation?: typeof checkRestrictedAccountOperation;
   announce?: typeof announceResourceSetUpdates;
@@ -1425,6 +1432,30 @@ const admitHandlerFeatureAccess = async <
   return { ctx };
 };
 
+type RefusalAnswerScope<TContext> = {
+  answerRefusal: HandlerAdmissionDependencies<TContext>["answerRefusal"];
+  ctx: TContext;
+};
+
+/** Runs a request in its exception scope and lets its route answer a refusal. */
+const withRefusalAnswer = async <
+  TContext extends SafeHandlerLogContext,
+  TResult extends SafeHandlerPayload,
+>(
+  { answerRefusal, ctx }: RefusalAnswerScope<TContext>,
+  operation: () => Promise<SafeHandlerResult<TResult>>,
+): Promise<SafeHandlerResult<TResult>> =>
+  await withSafeHandlerExceptionScope(ctx, async () => {
+    const result = await operation();
+    if (answerRefusal === undefined || isSuccessfulHandlerResult(result)) {
+      return result;
+    }
+    const answer = await answerRefusal(ctx);
+    return answer === undefined
+      ? result
+      : toSafeStatusResponse(answer.status, safeErrorBody(answer));
+  });
+
 const createSafeScopedHandler = <
   TConfig extends HandlerConfig,
   TContext extends BaseHandlerContext<TConfig>,
@@ -1437,6 +1468,7 @@ const createSafeScopedHandler = <
     authorize,
     authorizeReplay,
     reconcileWrite,
+    answerRefusal,
     admit = withActionAdmission,
     checkAccountOperation = checkRestrictedAccountOperation,
     announce = announceResourceSetUpdates,
@@ -1446,7 +1478,7 @@ const createSafeScopedHandler = <
     config,
     access,
     handler: async (requestCtx): Promise<SafeHandlerResult<TResult>> =>
-      await withSafeHandlerExceptionScope(requestCtx, async () => {
+      await withRefusalAnswer({ answerRefusal, ctx: requestCtx }, async () => {
         const memberRole = readAuthorizedMemberRole(requestCtx);
         if (!memberRole) {
           return toSafeStatusResponse(403, {

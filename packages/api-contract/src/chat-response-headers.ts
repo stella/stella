@@ -19,6 +19,12 @@ export const CHAT_RESPONSE_HEADER = {
    * (`INTERRUPTS_COMMITTED_EVENT`); a refusal without the header kept none.
    */
   interruptsCommitted: "x-stella-chat-interrupts-committed",
+  /**
+   * On a refused command, its id once the server looked for its receipt and
+   * holds none: no attempt of it was accepted. A refusal without the header
+   * says nothing about the attempts before it.
+   */
+  commandNotAccepted: "x-stella-chat-command-not-accepted",
 } as const;
 
 /** A header a chat answer carries (`CHAT_RESPONSE_HEADER`). */

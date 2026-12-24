@@ -19,6 +19,8 @@ import type { Transaction } from "@/api/db/types";
 import type { ResponseHeaders } from "@/api/http/context";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 /**
  * A member's command (a send, an answer) under the id their client chose
@@ -180,4 +182,45 @@ export const chatCommandReplayResponse = (
     code: CHAT_COMMAND_ERROR_CODE.replayed,
     message: "The command was accepted earlier; join its turn",
   });
+};
+
+const REFUSED_COMMAND_LOOKUP_FAILURE = failureSink({
+  event: "chat.refused_command_lookup",
+  expected: [],
+});
+
+/**
+ * What the refusal of a command's request says of the command, whatever
+ * refused it: a command an earlier attempt had accepted is answered as its
+ * replay; one without a receipt of its own is named in
+ * `CHAT_RESPONSE_HEADER.commandNotAccepted`. Nothing is said when the receipt
+ * cannot be read, or when this attempt was accepted before it failed, which
+ * the turn header already says.
+ */
+export const answerRefusedChatCommand = async ({
+  command,
+  headers,
+  safeDb,
+  threadId,
+}: ChatCommandScope & {
+  headers: ResponseHeaders;
+  safeDb: SafeDb;
+}): Promise<HandlerError<409> | undefined> => {
+  if (headers[CHAT_RESPONSE_HEADER.turnId] !== undefined) {
+    return undefined;
+  }
+  const receipted = await readChatCommandReceiptOutcome({
+    command,
+    safeDb,
+    threadId,
+  });
+  if (Result.isOk(receipted) && ChatCommandReplayedError.is(receipted.value)) {
+    return chatCommandReplayResponse(receipted.value, headers);
+  }
+  if (Result.isOk(receipted)) {
+    headers[CHAT_RESPONSE_HEADER.commandNotAccepted] = command.commandId;
+  } else {
+    observeFailure(receipted.error, { sink: REFUSED_COMMAND_LOOKUP_FAILURE });
+  }
+  return undefined;
 };

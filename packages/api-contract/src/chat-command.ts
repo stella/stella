@@ -15,7 +15,9 @@ export { CHAT_COMMAND_ERROR_CODE } from "./chat-command-codes";
  * `CHAT_COMMAND_ERROR_CODE.replayed` (status 409) naming the turn the first
  * attempt started or continued in the chat turn id header. Only accepted
  * commands leave a receipt: every refusal depends on state that changes, so
- * a refused command runs again when retried.
+ * a refused command runs again when retried. A refusal the server gave after
+ * looking for the receipt says that it holds none
+ * (`CHAT_RESPONSE_HEADER.commandNotAccepted`).
  */
 export const CHAT_COMMAND_ID_HEADER = "x-stella-chat-command-id";
 
@@ -42,23 +44,42 @@ export const CHAT_COMMAND_MAX_RETRIES = 2;
 export const CHAT_COMMAND_CONFIRMATION_MS = 60_000;
 
 /**
+ * What a refusal says of the command's receipt:
+ * - `none`: the server looked for one and holds none: no attempt of the
+ *   command was accepted;
+ * - `used`: it holds one. This attempt was accepted before it failed, or an
+ *   earlier one was and its turn has left the thread since: the id is spent,
+ *   and the same action sent again needs another;
+ * - `unknown`: it does not say. The request was refused before anything
+ *   looked (sign-in, a rate limit), or something ahead of the API answered.
+ */
+export type ChatCommandReceiptState = "none" | "used" | "unknown";
+
+/**
  * What became of a command whose response arrived: accepted (a 2xx stream);
  * replayed, when an earlier attempt of it was accepted and the server names
  * that turn, which the client joins as its own; or refused. A replay is never
- * a refusal: this is the one place that tells them apart.
+ * a refusal, and a refusal alone never says that an earlier attempt was not
+ * accepted: this is the one place that tells them apart.
  */
 export type ChatCommandOutcome =
   | { type: "accepted" }
   | { type: "replayed"; turnId: string }
-  | { type: "refused" };
+  | { type: "refused"; receipt: ChatCommandReceiptState };
 
 export const chatCommandOutcomeOf = ({
   code,
+  commandId,
+  notAccepted,
   status,
   turnId,
 }: {
   /** The refusal's error code, when its body carried one. */
   code: string | undefined;
+  /** The id the command was sent under. */
+  commandId: string;
+  /** The not-accepted header of the response, if any. */
+  notAccepted: string | null;
   status: number;
   /** The chat turn id header of the response, if any. */
   turnId: string | null;
@@ -66,9 +87,15 @@ export const chatCommandOutcomeOf = ({
   if (status >= 200 && status < 300) {
     return { type: "accepted" };
   }
-  return status === 409 &&
-    code === CHAT_COMMAND_ERROR_CODE.replayed &&
-    turnId !== null
-    ? { type: "replayed", turnId }
-    : { type: "refused" };
+  const isReplay = status === 409 && code === CHAT_COMMAND_ERROR_CODE.replayed;
+  if (isReplay && turnId !== null) {
+    return { type: "replayed", turnId };
+  }
+  if (isReplay || turnId !== null) {
+    return { type: "refused", receipt: "used" };
+  }
+  return {
+    type: "refused",
+    receipt: notAccepted === commandId ? "none" : "unknown",
+  };
 };
