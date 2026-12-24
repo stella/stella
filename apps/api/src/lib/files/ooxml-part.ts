@@ -344,9 +344,9 @@ export const readPackageList = (
   return root?.localName === shape.root ? { xml, root, items } : null;
 };
 
-/** `localName` as an element beside the list's items is spelled. */
+/** `localName` as an element directly inside the part's root is spelled. */
 export const listItemName = (
-  { root }: PackageList,
+  { root }: Pick<PackageList, "root">,
   localName: string,
 ): string =>
   `${root.name.slice(0, root.name.lastIndexOf(":") + 1)}${localName}`;

@@ -1159,9 +1159,10 @@ export const LIMITS = {
    *  download is never left without its reference for being large. Stamping
    *  rewrites the archive the same way finalizing an upload strips one. */
   docxStampMaxBytes: UPLOAD_DOCUMENT_MAX_BYTES,
-  /** Max inflated size of one part a DOCX describes itself with (custom
-   *  properties, relationships, content types) that stamping reads. Real ones
-   *  hold up to some 15 KB; this holds about 19,000 linked addresses. */
+  /** Max inflated size of a footer, or of a part a DOCX describes itself with
+   *  (custom properties, relationships, content types), that stamping reads.
+   *  Real ones of the latter hold up to some 15 KB; this holds about 19,000
+   *  linked addresses. */
   docxStampPackagePartMaxBytes: 4 * 1024 * 1024,
   /** Stored document bytes the whole-file work of one API process may hold
    *  at once: upload finalization, which reads, scans and may rewrite the

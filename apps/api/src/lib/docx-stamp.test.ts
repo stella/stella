@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { SaxesParser } from "saxes";
 import * as slimdom from "slimdom";
 
+import { VERIFICATION_CODE_ALPHABET } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty } from "@stll/property-testing";
@@ -253,7 +254,7 @@ describe("injectStamp", () => {
       footerXml: [
         '<?xml version="1.0" encoding="UTF-8"?>',
         `<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}">`,
-        '<w:p><!-- <w:p> --><w:bookmarkStart w:id="0" w:name="stella_dms_ref"/><w:r><w:t>old stamp</w:t></w:r></w:p>',
+        '<w:p><!-- <w:p> --><w:bookmarkStart w:id="0" w:name="stella_dms_ref"/><w:r><w:t xml:space="preserve">2025/9.v1  </w:t></w:r><w:r><w:t>stl:abcdefghjk</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>',
         "</w:ftr>",
       ].join(""),
       docRels: [
@@ -269,11 +270,11 @@ describe("injectStamp", () => {
 
     expect(isWellFormedXml(footer ?? "")).toBe(true);
     expect(isWellFormedXml(`${footer ?? ""}</w:p>`)).toBe(false);
-    expect(footer).not.toContain("old stamp");
+    expect(footer).not.toMatch(/2025\/9|abcdefghjk/u);
     expect(footer).toContain(stamp);
   });
 
-  test("replaces an outer footer paragraph containing the stamp bookmark", async () => {
+  test("a stamp inside a text box is replaced and the box stays", async () => {
     const relNs =
       "http://schemas.openxmlformats.org/package/2006/relationships";
     const footerRelType =
@@ -283,7 +284,7 @@ describe("injectStamp", () => {
         '<?xml version="1.0" encoding="UTF-8"?>',
         `<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}">`,
         '<w:p w:rsidR="outer"><w:pPr/><w:r><w:txbxContent>',
-        '<w:p><w:bookmarkStart w:id="0" w:name="stella_dms_ref"/><w:r><w:t>old stamp</w:t></w:r></w:p>',
+        '<w:p><w:bookmarkStart w:id="0" w:name="stella_dms_ref"/><w:r><w:t xml:space="preserve">2025/9.v1  </w:t></w:r><w:r><w:t>stl:abcdefghjk</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>',
         "</w:txbxContent></w:r></w:p>",
         "</w:ftr>",
       ].join(""),
@@ -300,10 +301,13 @@ describe("injectStamp", () => {
 
     expect(isWellFormedXml(footer ?? "")).toBe(true);
     expect(isWellFormedXml(`${footer ?? ""}</w:p>`)).toBe(false);
-    expect(footer).not.toContain('w:rsidR="outer"');
-    expect(footer).not.toContain("old stamp");
+    expect(footer).toContain(
+      '<w:p w:rsidR="outer"><w:pPr/><w:r><w:txbxContent>',
+    );
+    expect(footer).not.toMatch(/2025\/9|abcdefghjk/u);
     expect(footer).toContain(stamp);
-    expect(footer?.match(/<w:p(?:\s|>)/gu)).toHaveLength(1);
+    // The box, the paragraph it has to hold, and the new line.
+    expect(footer?.match(/<w:p(?:\s|>)/gu)).toHaveLength(3);
   });
 
   test("stamps every footer variant referenced across document sections once", async () => {
@@ -968,7 +972,7 @@ const listXml = ({ prefix, name, namespace, items }: ListOptions): string => {
 };
 
 const codeArbitrary = fc
-  .array(fc.constantFrom(..."abcdefghjkmnpqrstuvwxyz23456789"), {
+  .array(fc.constantFrom(...Array.from(VERIFICATION_CODE_ALPHABET)), {
     minLength: 10,
     maxLength: 10,
   })
@@ -1337,6 +1341,328 @@ describe("spellings of one package", () => {
     expect(isWellFormedXml(footer)).toBe(true);
     expect(footer).toContain("outer");
     expect(footer).not.toMatch(/stl:|stella/u);
+  });
+});
+
+// ── Content beside the stamp ────────────────────────────
+
+const FIELD =
+  '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
+/** What a person puts in a footer beside the stamp. */
+const PIECES = [
+  '<w:r><w:t xml:space="preserve">Confidential </w:t></w:r>',
+  '<w:r w:rsidR="00A1"><w:rPr><w:b/></w:rPr><w:t>5 &gt; 4 &amp; 3</w:t></w:r>',
+  FIELD,
+  '<w:r><w:drawing><pic r:embed="rId7"/></w:drawing></w:r>',
+  "<w:r><w:tab/></w:r>",
+  '<w:bookmarkStart w:id="77" w:name="theirs"/><w:bookmarkEnd w:id="77"/>',
+  '<w:hyperlink r:id="rId8"><w:r><w:t>stl:mnpqrstuvw</w:t></w:r></w:hyperlink>',
+  "<w:r><w:br/></w:r>",
+] as const;
+const pieces = fc
+  .array(fc.constantFrom(...PIECES), { maxLength: 3 })
+  .map((written) => written.join(""));
+const block = fc.oneof(
+  pieces.map((content) => `<w:p>${content}</w:p>`),
+  pieces.map(
+    (content) =>
+      `<w:tbl><w:tr><w:tc><w:p>${content}</w:p></w:tc></w:tr></w:tbl>`,
+  ),
+  pieces.map(
+    (content) =>
+      `<w:sdt><w:sdtContent><w:p>${content}</w:p></w:sdtContent></w:sdt>`,
+  ),
+);
+const blocks = fc
+  .array(block, { maxLength: 3 })
+  .map((written) => written.join(""));
+
+const footerOf = (content: string): string =>
+  `<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}">${content}</w:ftr>`;
+
+type FooterDocxOptions = {
+  content: string;
+  /** The reference among the custom properties; none when an editor cut them. */
+  named: string | null;
+  linkId?: string;
+};
+
+const LINK_TARGET = "https://stella.legal/verify/abcdefghjk";
+
+const footerDocx = async ({
+  content,
+  named,
+  linkId = "rId_stella_vcode",
+}: FooterDocxOptions): Promise<ArrayBuffer> =>
+  await makeDocx({
+    documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:sectPr><w:footerReference w:type="default" r:id="rId1"/></w:sectPr></w:body></w:document>`,
+    docRels: `<Relationships xmlns="${RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${R_NS}/footer" Target="footer1.xml"/></Relationships>`,
+    footerXml: footerOf(content),
+    footerRels: `<Relationships xmlns="${RELATIONSHIPS_NS}"><Relationship Id="rId7" Type="${R_NS}/image" Target="media/image1.png"/><Relationship Id="rId8" Type="${R_NS}/hyperlink" Target="https://example.com/"/><Relationship Id="${linkId}" Type="${R_NS}/hyperlink" Target="${LINK_TARGET}"/></Relationships>`,
+    ...(named === null
+      ? {}
+      : {
+          customXml: `<Properties xmlns="${PROPERTIES_NS}" xmlns:vt="${VARIANT_NS}"><property pid="2" name="stella-ref"><vt:lpwstr>${escaped(named)}</vt:lpwstr></property></Properties>`,
+        }),
+  });
+
+const strippedFooterOf = async (docx: ArrayBuffer): Promise<string> =>
+  await partText(
+    (await stripStamp(docx)) ?? panic("Nothing was stripped"),
+    "word/footer1.xml",
+  );
+
+type StampLineOptions = {
+  reference: string;
+  /** Between the bookmarks, on either side of the line. */
+  before?: string;
+  after?: string;
+  linkId?: string;
+  /** Runs an editor split the line into. */
+  split?: number;
+};
+
+const stampLine = ({
+  reference: written,
+  before = "",
+  after = "",
+  linkId = "rId_stella_vcode",
+  split = 0,
+}: StampLineOptions): string => {
+  const line = `${written}  `;
+  const runs = [line.slice(0, split), line.slice(split)]
+    .filter((text) => text !== "")
+    .map(
+      (text) =>
+        `<w:r><w:rPr><w:sz w:val="14"/></w:rPr><w:t xml:space="preserve">${escaped(text)}</w:t></w:r>`,
+    );
+  return `<w:bookmarkStart w:id="4" w:name="stella_dms_ref_4"/>${before}${runs.join("")}<w:hyperlink r:id="${linkId}"><w:r><w:t>stl:abcdefghjk</w:t></w:r></w:hyperlink>${after}<w:bookmarkEnd w:id="4"/>`;
+};
+
+const PLACES = {
+  paragraph: (content: string) => `<w:p>${content}</w:p>`,
+  cell: (content: string) =>
+    `<w:tbl><w:tr><w:tc><w:p>${content}</w:p></w:tc></w:tr></w:tbl><w:p/>`,
+  "text box": (content: string) =>
+    `<w:p><w:r><w:txbxContent><w:p>${content}</w:p></w:txbxContent></w:r></w:p>`,
+  "content control": (content: string) =>
+    `<w:sdt><w:sdtContent><w:p>${content}</w:p></w:sdtContent></w:sdt>`,
+} as const;
+const PLACE_NAMES = [
+  "paragraph",
+  "cell",
+  "text box",
+  "content control",
+] as const;
+
+describe("content beside the stamp", () => {
+  const next = { stamp: "2026/002 & more.v2", code: "kx8mq2n4p3" };
+  const inject = async (docx: ArrayBuffer): Promise<ArrayBuffer> =>
+    await injectStamp(docx, next.stamp, next.code, "https://stella.legal");
+
+  test("a footer is the same again once its stamp is taken out", async () => {
+    await assertProperty(
+      "a footer is the same again once its stamp is taken out",
+      fc.asyncProperty(
+        blocks,
+        fc.integer({ min: 1, max: 3 }),
+        async (content, times) => {
+          let docx = await footerDocx({ content, named: null });
+          for (let time = 0; time < times; time += 1) {
+            docx = await inject(docx);
+          }
+          const isParagraphNeeded =
+            content === "" || content.endsWith("</w:tbl>");
+          const stripped =
+            (await stripStamp(docx)) ?? panic("Nothing was stripped");
+          expect(await partText(stripped, "word/footer1.xml")).toBe(
+            footerOf(`${content}${isParagraphNeeded ? "<w:p/>" : ""}`),
+          );
+          expect(await stripStamp(stripped)).toBeNull();
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  test("everything around a stamp stays where it was", async () => {
+    await assertProperty(
+      "everything around a stamp stays where it was",
+      fc.asyncProperty(
+        fc.record({
+          ahead: blocks,
+          behind: blocks,
+          place: fc.constantFrom(...PLACE_NAMES),
+          outside: fc.tuple(pieces, pieces),
+          inside: fc.tuple(pieces, pieces),
+          reference: fc.constantFrom("2026/001/015.v3", "Smith & Co/001.v12"),
+          split: fc.nat({ max: 12 }),
+          linkId: fc.constantFrom("rId_stella_vcode", "rId3"),
+        }),
+        async ({
+          ahead,
+          behind,
+          place,
+          outside,
+          inside,
+          reference: written,
+          split,
+          linkId,
+        }) => {
+          const [before, after] = inside;
+          const contentWith = (line: string) =>
+            `${ahead}${PLACES[place](`${outside[0]}${line}${outside[1]}`)}${behind}`;
+          const docx = await footerDocx({
+            content: contentWith(
+              stampLine({ reference: written, before, after, linkId, split }),
+            ),
+            named: written,
+            linkId,
+          });
+          const own = [...outside, ...inside].join("");
+          const isLineAlone = place === "paragraph" && own === "";
+          const isParagraphNeeded =
+            isLineAlone &&
+            (`${ahead}${behind}` === "" ||
+              `${ahead}${behind}`.endsWith("</w:tbl>"));
+          const kept = isLineAlone
+            ? `${ahead}${isParagraphNeeded ? "<w:p/>" : ""}${behind}`
+            : contentWith(`${before}${after}`);
+
+          const stripped =
+            (await stripStamp(docx)) ?? panic("Nothing was stripped");
+          expect(await partText(stripped, "word/footer1.xml")).toBe(
+            footerOf(kept),
+          );
+          expect(await stripStamp(stripped)).toBeNull();
+          expect(
+            relationshipsOf(
+              await readZipFile(stripped, "word/_rels/footer1.xml.rels"),
+            ).map(([id]) => id),
+          ).toEqual(["rId7", "rId8"]);
+
+          const restamped = await inject(docx);
+          expect(await strippedFooterOf(restamped)).toBe(
+            footerOf(
+              isLineAlone || !kept.endsWith("</w:tbl>")
+                ? kept
+                : `${kept}<w:p/>`,
+            ),
+          );
+          const restampedFooter = await partText(restamped, "word/footer1.xml");
+          expect(restampedFooter).not.toContain("abcdefghjk");
+          expect(restampedFooter.split(`stl:${next.code}`)).toHaveLength(2);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  test.each([
+    ["text", '<w:r><w:t xml:space="preserve">Confidential </w:t></w:r>'],
+    ["a page number", FIELD],
+    ["a picture", '<w:r><w:drawing><pic r:embed="rId7"/></w:drawing></w:r>'],
+    ["a tab", "<w:r><w:tab/></w:r>"],
+  ])("%s in the paragraph of a stamp stays", async (_kind, piece) => {
+    const line = stampLine({ reference: "2026/001/015.v3" });
+    for (const named of ["2026/001/015.v3", null]) {
+      for (const content of [`${piece}${line}`, `${line}${piece}`]) {
+        expect(
+          await strippedFooterOf(
+            await footerDocx({ content: `<w:p>${content}</w:p>`, named }),
+          ),
+        ).toBe(footerOf(`<w:p>${piece}</w:p>`));
+      }
+    }
+  });
+
+  test("a word typed into the line stays, whether or not the file names its reference", async () => {
+    const content = `<w:p>${stampLine({ reference: "Draft 2026/001/015.v3" })}</w:p>`;
+    const textOf = async (named: string | null) =>
+      slimdom.parseXmlDocument(
+        await strippedFooterOf(await footerDocx({ content, named })),
+      ).documentElement?.textContent;
+
+    expect(await textOf("2026/001/015.v3")).toBe("Draft ");
+    expect(await textOf(null)).toBe("Draft 2026/001/015.v3  ");
+  });
+
+  test("the paragraph of a cell stays when it held only the stamp", async () => {
+    const line = stampLine({ reference: "2026/001/015.v3" });
+    expect(
+      await strippedFooterOf(
+        await footerDocx({ content: PLACES.cell(line), named: null }),
+      ),
+    ).toBe(footerOf(PLACES.cell("")));
+  });
+
+  test("a bookmark around the paragraph of a stamp is read, replaced and removed", async () => {
+    const [start, end] = [
+      '<w:bookmarkStart w:id="4" w:name="stella_dms_ref_4"/>',
+      '<w:bookmarkEnd w:id="4"/>',
+    ];
+    const line = stampLine({ reference: "2026/001/015.v3" })
+      .replace(start, "")
+      .replace(end, "");
+    const docx = await footerDocx({
+      content: `<w:p><w:r><w:t>Page</w:t></w:r></w:p>${start}<w:p>${line}</w:p>${end}`,
+      named: null,
+    });
+
+    expect(await extractStamp(docx)).toEqual({
+      stamp: "2026/001/015.v3",
+      verificationCode: "abcdefghjk",
+    });
+    const kept = footerOf("<w:p><w:r><w:t>Page</w:t></w:r></w:p>");
+    expect(await strippedFooterOf(docx)).toBe(kept);
+    expect(await strippedFooterOf(await inject(docx))).toBe(kept);
+  });
+
+  test("a picture keeps the link it shares with the stamp", async () => {
+    const picture =
+      '<w:r><w:drawing><hlinkClick r:id="rId3"/></w:drawing></w:r>';
+    const docx = await footerDocx({
+      content: `<w:p>${picture}</w:p><w:p>${stampLine({ reference: "2026/001/015.v3", linkId: "rId3" })}</w:p>`,
+      named: null,
+      linkId: "rId3",
+    });
+    for (const result of [await stripStamp(docx), await inject(docx)]) {
+      expect(
+        relationshipsOf(
+          await readZipFile(
+            result ?? panic("Nothing was stripped"),
+            "word/_rels/footer1.xml.rels",
+          ),
+        ),
+      ).toContainEqual(["rId3", `${R_NS}/hyperlink`, LINK_TARGET]);
+    }
+  });
+
+  test("the bookmark of a stamp has a number no other part uses", async () => {
+    const docx = await makeDocx({
+      documentXml: `<w:document xmlns:w="${W_NS}"><w:body><w:p><w:bookmarkStart w:id='0' w:name="a"/><w:bookmarkEnd w:id="0"/><w:bookmarkStart w:id="1234567890123456789012" w:name="b"/></w:p></w:body></w:document>`,
+      additionalFiles: {
+        "word/header1.xml": `<w:hdr xmlns:w="${W_NS}"><w:bookmarkStart w:id="1" w:name="c"/></w:hdr>`,
+        "word/footnotes.xml": `<x:footnotes xmlns:x="${W_NS}"><x:bookmarkStart x:id = "2" x:name="d"/></x:footnotes>`,
+      },
+    });
+
+    expect(await partText(await inject(docx), "word/footer1.xml")).toContain(
+      'w:name="stella_dms_ref_3"',
+    );
+  });
+
+  test("a footer above the size limit is refused, and passed over when read", async () => {
+    const docx = await footerDocx({
+      content: `<w:p>${stampLine({ reference: "2026/001/015.v3" })}</w:p>${" ".repeat(LIMITS.docxStampPackagePartMaxBytes)}`,
+      named: null,
+    });
+
+    expect(await rejectionOf(inject(docx))).toMatchObject({
+      _tag: "DocxArchiveError",
+      reason: "entry-too-large",
+    });
+    expect(await stripStamp(docx)).toBeNull();
   });
 });
 
