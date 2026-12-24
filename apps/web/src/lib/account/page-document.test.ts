@@ -8,6 +8,7 @@ import {
   PAGE_ORGANIZATION_HEADER,
   PAGE_USER_HEADER,
 } from "@stll/api-contract/page-member";
+import type { PageMember } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_FOR_PAGE_READ,
@@ -29,7 +30,6 @@ import {
 } from "@/lib/account/page-document";
 import type { PageHoldChange } from "@/lib/account/page-document";
 import { isSameMember } from "@/lib/account/page-member";
-import type { PageMember } from "@/lib/account/page-member";
 import { pageMoveFetch, sessionFetch } from "@/lib/account/session-fetch";
 
 const ORIGIN = "https://api.example.test";

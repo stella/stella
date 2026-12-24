@@ -130,7 +130,7 @@ test("every auth endpoint on an organization refuses a page that shows another o
     ({ path }) => (CHOOSES_ORGANIZATION.has(path) ? "choosing" : "acting"),
   );
   expect(new Set(choosing.map(({ path }) => path))).toEqual(
-    CHOOSES_ORGANIZATION,
+    new Set(CHOOSES_ORGANIZATION),
   );
   expect(acting.length).toBeGreaterThan(5);
   const headers = {

@@ -308,6 +308,7 @@ const sendCounted =
     return await duringPageWork(
       "write",
       async () => await sendForMember(send, out),
+      { isDone: ({ ok }) => ok },
     );
   };
 

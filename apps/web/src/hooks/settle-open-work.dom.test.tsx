@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 
 import {
   registerDomEnvironment,
@@ -28,6 +28,10 @@ const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { leaveOpenWork, SAVE_ANSWER_WAIT_MS, settleBeforeSessionChange } =
   await import("./settle-open-work");
 const { holdUnsavedWork, useUnsavedWork } = await import("./use-unsaved-work");
+const { useTimedSave } = await import("./use-timed-save");
+const { duringPageWork } = await import("@/lib/account/page-work");
+const { createUnconfirmedEdits } =
+  await import("@/components/docx/unconfirmed-edits");
 
 const messages = await loadLocaleMessages("en");
 const { confirm: LEAVE, goBackToEditing: STAY } = messages.common;
@@ -379,3 +383,162 @@ test("a page that cannot ask lets the person leave", async () => {
     "changed",
   );
 });
+
+const NOTE_WAIT_MS = 60_000;
+
+/** A field that stores its text a while after the last change. */
+const Note = ({ store }: { store: (text: string) => Promise<boolean> }) => {
+  const save = useTimedSave({
+    save: store,
+    waitMs: NOTE_WAIT_MS,
+  });
+  return (
+    <input
+      aria-label="note"
+      dir="ltr"
+      onChange={({ target }) => save(target.value)}
+    />
+  );
+};
+
+test("text typed a moment ago is stored before the session changes", async () => {
+  const log: string[] = [];
+  const answer = Promise.withResolvers<boolean>();
+  await renderPage(
+    <Note
+      store={async (text) => {
+        log.push(`send ${text}`);
+        const stored = await answer.promise;
+        log.push("stored");
+        return stored;
+      }}
+    />,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "note" }), {
+    target: { value: "last word" },
+  });
+
+  const outcome = settleBeforeSessionChange(async () => {
+    log.push("change");
+    return await Promise.resolve("changed");
+  });
+  await screen.findByText(messages.common.saving);
+  expect(log).toEqual(["send last word"]);
+  await act(async () => {
+    answer.resolve(true);
+    await outcome;
+  });
+
+  expect(log).toEqual(["send last word", "stored", "change"]);
+  expect(screen.queryByText(messages.common.saving)).toBeNull();
+});
+
+test("the last word of a shared document is confirmed before the session changes", async () => {
+  const edits = createUnconfirmedEdits();
+  await renderPage(
+    <Guarded
+      options={{
+        surface: "docx-edit-session",
+        guard: "unload",
+        isDirty: false,
+        isDirtyNow: edits.isAny,
+        onSessionChange: {
+          type: "save",
+          save: async () => {
+            await edits.confirmed();
+            return true;
+          },
+        },
+      }}
+    />,
+  );
+  edits.report(1);
+  const change = mock(async () => await Promise.resolve(edits.isAny()));
+  const outcome = settleBeforeSessionChange(change);
+  await screen.findByText(messages.common.saving);
+  expect(change).not.toHaveBeenCalled();
+
+  await act(async () => {
+    edits.report(0);
+    await outcome;
+  });
+  expect(await outcome).toEqual({ type: "ran", result: false });
+});
+
+test("whoever cancels the wait keeps the page, and the save goes on", async () => {
+  await renderPage(null);
+  const answer = Promise.withResolvers<string>();
+  const save = duringPageWork("write", async () => await answer.promise);
+  const change = changeSession();
+  const outcome = settleBeforeSessionChange(change, "sign-out");
+  await screen.findByText(messages.common.signingOut);
+
+  await press(messages.common.cancel);
+  expect(await outcome).toEqual({ type: "stayed" });
+  expect(change).not.toHaveBeenCalled();
+  expect(screen.queryByText(messages.common.signingOut)).toBeNull();
+
+  answer.resolve("stored");
+  expect(await save).toBe("stored");
+});
+
+test("a save refused during the wait is asked about", async () => {
+  await renderPage(null);
+  const answer = Promise.withResolvers<boolean>();
+  const save = duringPageWork("write", async () => await answer.promise, {
+    isDone: (stored) => stored,
+  });
+  const change = changeSession();
+  const outcome = settleBeforeSessionChange(change);
+  await act(async () => {
+    answer.resolve(false);
+    await save;
+  });
+
+  await screen.findByText(messages.common.unsavedLeaveConfirm);
+  expect(change).not.toHaveBeenCalled();
+  await press(STAY);
+  expect(await outcome).toEqual({ type: "stayed" });
+});
+
+test.each([
+  { work: "write", isAsked: true },
+  { work: "download", isAsked: true },
+  { work: "upload", isAsked: false },
+] as const)(
+  "a $work that takes longer than the limit is asked about: $isAsked",
+  async ({ work, isAsked }) => {
+    await renderPage(null);
+    const limit = spyOn(AbortSignal, "timeout").mockImplementation(
+      (milliseconds) => {
+        expect(milliseconds).toBe(SAVE_ANSWER_WAIT_MS);
+        return AbortSignal.abort();
+      },
+    );
+    try {
+      const answer = Promise.withResolvers<string>();
+      const running = duringPageWork(work, async () => await answer.promise);
+      const change = changeSession();
+      const outcome = settleBeforeSessionChange(change);
+      if (isAsked) {
+        await screen.findByText(messages.common.unsavedLeaveConfirm);
+        await press(LEAVE);
+      } else {
+        await screen.findByText(messages.common.uploading);
+        expect(
+          screen.queryByText(messages.common.unsavedLeaveConfirm),
+        ).toBeNull();
+        expect(change).not.toHaveBeenCalled();
+        await act(async () => {
+          answer.resolve("sent");
+          await outcome;
+        });
+      }
+      expect(await outcome).toEqual({ type: "ran", result: "changed" });
+      answer.resolve("sent");
+      await running;
+    } finally {
+      limit.mockRestore();
+    }
+  },
+);

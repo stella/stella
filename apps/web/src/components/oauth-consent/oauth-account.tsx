@@ -50,7 +50,7 @@ export const useOAuthAccountSwitch = () => {
     );
     return Result.ok(undefined);
   };
-  return async () => await settleBeforeSessionChange(leaveAccount);
+  return async () => await settleBeforeSessionChange(leaveAccount, "sign-out");
 };
 
 type OAuthAccountRowProps = {

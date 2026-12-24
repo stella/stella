@@ -19,17 +19,34 @@ type PageWork = {
 
 const underWay = new Set<PageWork>();
 
+let failures = 0;
+
+/** How much ended so far without the result it was started for. */
+export const pageWorkFailures = (): number => failures;
+
+export type DuringPageWorkOptions<T> = {
+  /** Whether what came back is what the work was for; anything by default. */
+  isDone?: (result: T) => boolean;
+};
+
 /** Counts `work` as under way until it settles. */
 export const duringPageWork = async <T>(
   kind: PageWorkKind,
   work: () => Promise<T>,
+  { isDone = () => true }: DuringPageWorkOptions<T> = {},
 ): Promise<T> => {
   const { promise: done, resolve } = Promise.withResolvers<undefined>();
   const entry = { kind, done };
   underWay.add(entry);
+  let succeeded = false;
   try {
-    return await work();
+    const result = await work();
+    succeeded = isDone(result);
+    return result;
   } finally {
+    if (!succeeded) {
+      failures += 1;
+    }
     underWay.delete(entry);
     resolve(undefined);
   }

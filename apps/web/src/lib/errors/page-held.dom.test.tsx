@@ -391,6 +391,7 @@ test("whoever stays with open work keeps the page and its notice", async () => {
     registerOpenWorkQuestion({
       ask: async () => await Promise.resolve("stay" as const),
       prepare: () => undefined,
+      showWait: () => () => undefined,
     }),
   );
   const taken = uninstall;

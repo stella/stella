@@ -8,6 +8,7 @@ import {
   PAGE_ORGANIZATION_HEADER,
   PAGE_USER_HEADER,
 } from "@stll/api-contract/page-member";
+import type { PageMember } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_HEADER,
@@ -17,7 +18,6 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { AUTH_REQUEST_TIMEOUT_MS } from "@/boot-prefetch";
 import { claimPage, setPageHost } from "@/lib/account/page-document";
-import type { PageMember } from "@/lib/account/page-member";
 import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
 
 const ORIGIN = "https://api.example.test";

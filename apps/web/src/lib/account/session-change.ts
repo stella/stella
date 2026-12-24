@@ -17,7 +17,6 @@ import {
   releaseUserStorage,
 } from "@/lib/account/user-scoped-storage";
 import { toAuthClientError } from "@/lib/errors/auth";
-import type { AuthClientError } from "@/lib/errors/auth";
 import { confirmInNextDocument } from "@/lib/next-document-notice";
 import type { OrganizationDeparture } from "@/lib/next-document-notice";
 
@@ -54,7 +53,9 @@ export const openOrganization = async ({
   left,
   organizationId,
   href,
-}: OpenOrganizationOptions): Promise<Result<void, AuthClientError>> => {
+}: OpenOrganizationOptions): Promise<
+  Result<void, ReturnType<typeof toAuthClientError>>
+> => {
   const { error } = await changeActiveOrganization(left, organizationId);
   if (error) {
     return Result.err(toAuthClientError(error));

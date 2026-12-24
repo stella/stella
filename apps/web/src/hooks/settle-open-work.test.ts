@@ -68,6 +68,7 @@ test("the session changes once all open work is settled, and otherwise nothing i
               return await Promise.resolve(choiceForTheRest);
             },
             prepare: () => undefined,
+            showWait: () => () => undefined,
           }),
         );
 

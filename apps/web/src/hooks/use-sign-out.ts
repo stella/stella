@@ -55,7 +55,10 @@ const useSignOutAfter = (settle: typeof settleBeforeSessionChange) => {
   });
 };
 
-export const useSignOut = () => useSignOutAfter(settleBeforeSessionChange);
+export const useSignOut = () =>
+  useSignOutAfter(
+    async (change) => await settleBeforeSessionChange(change, "sign-out"),
+  );
 
 /** For a page the server no longer answers: the session is over already. */
 export const useEndedSessionSignOut = () => useSignOutAfter(leaveOpenWork);

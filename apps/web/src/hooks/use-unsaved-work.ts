@@ -177,7 +177,10 @@ type UnsavedWorkGuard =
   | ({ guard: "silent-reload" } & OwnShare)
   // Prompts on tab close or hard navigation; in-app navigation proceeds, so
   // this is for work that goes on past it: a parked editor, an upload.
-  | ({ guard: "unload" } & LateReports)
+  | ({
+      guard: "unload";
+      onSessionChange?: Extract<SettleForSession, { type: "save" }>;
+    } & LateReports)
   // Blocks in-app navigation until the caller's dialog calls
   // `proceed` or `reset`. `shouldBlockNavigation` is read at navigation
   // time, for state a caller flips just before navigating away itself.
@@ -300,14 +303,19 @@ const shouldBlockFor = ({
 
 /** How the work is asked about before the session changes; null when it is not
  *  asked about here. */
-const asksOf = (options: UseUnsavedWorkOptions): OpenWork["asks"] | null => {
+const asksOf = (
+  options: UseUnsavedWorkOptions,
+): Exclude<OpenWork["asks"], "nothing"> | null => {
   if (!isAskedBeforeSessionChange(options.surface)) {
     return null;
   }
   switch (options.guard) {
     case "silent-reload":
-    case "unload":
       return "with-the-rest";
+    case "unload":
+      return options.onSessionChange === undefined
+        ? "with-the-rest"
+        : "when-not-saved";
     case "confirm-navigation":
       return "itself";
     case "decide-navigation":
@@ -339,8 +347,8 @@ const useOpenWork = (
     return isSettled || !isUnsaved() ? "leave" : await ask();
   });
   const save = useLatestCallback(async () =>
-    options.guard === "decide-navigation" &&
-    options.onSessionChange.type === "save"
+    (options.guard === "decide-navigation" || options.guard === "unload") &&
+    options.onSessionChange?.type === "save"
       ? await options.onSessionChange.save()
       : panic("Only a guard that saves is asked to save"),
   );
