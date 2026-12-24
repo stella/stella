@@ -5,7 +5,12 @@
     "bunVersion": "1.5.0",
     "runnerImage": "ubuntu24:20261129.29.1"
   },
-  "measuredAt": "2026-12-20T03:41:31.331Z",
+  "runs": {
+    "50570429548": {
+      "commit": "d49ced698f6ea310d2045b4005ad874409576c64",
+      "measuredAt": "2026-12-20T03:41:31.331Z"
+    }
+  },
   "baselineMb": 238,
   "files": {
     "evals/lib/avt-verification-score.test.ts": {

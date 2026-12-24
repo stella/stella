@@ -6,8 +6,17 @@ defaults:
 
 on:
   schedule:
+    # Every file, once a week.
     - cron: "23 2 * * 0"
+    # On the other nights, files without a row or changed since their own.
+    - cron: "23 2 * * 1-6"
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Files to measure
+        type: choice
+        options: [all, outdated]
+        default: all
 
 permissions:
   contents: read
@@ -27,6 +36,7 @@ env:
 
 jobs:
   measure:
+    if: ${{ github.event.schedule == '23 2 * * 0' || inputs.scope == 'all' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -37,7 +47,8 @@ jobs:
       API_TEST_SHARD: ${{ matrix.shard }}/3
       API_TEST_LANES: "1"
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The same history the pull request shards check out.
@@ -45,27 +56,32 @@ jobs:
           persist-credentials: false
           submodules: true
 
-      - name: Setup Bun
+      - &setup_bun
+        name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: package.json
 
-      - name: Install dependencies
+      - &install_dependencies
+        name: Install dependencies
         timeout-minutes: 5
         env:
           NPM_TOKEN: ""
         run: bash scripts/retry.sh bun ci --ignore-scripts
 
-      - name: Prepare environment
+      - &prepare_environment
+        name: Prepare environment
         run: |
           cp apps/api/.env.example apps/api/.env
           cp apps/web/.env.example apps/web/.env
 
-      - name: Generate sources
+      - &generate_sources
+        name: Generate sources
         run: bun run generate
 
-      - name: Configure flaky-test quarantine
+      - &configure_quarantine
+        name: Configure flaky-test quarantine
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Measure every test in this shard
@@ -73,6 +89,7 @@ jobs:
           bun --filter @stll/api test -- \
             --measure-rss "$GITHUB_WORKSPACE/api-test-rss-${{ matrix.shard }}.json" \
             --measure-rss-image "$ImageOS:$ImageVersion" \
+            --measure-rss-commit "$GITHUB_SHA" \
             --measure-rss-source '{"runId":"${{ github.run_id }}","job":"${{ github.job }}-${{ matrix.shard }}"}'
 
       - name: Upload measurements
@@ -84,6 +101,53 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  measure-outdated:
+    if: ${{ github.event.schedule == '23 2 * * 1-6' || inputs.scope == 'outdated' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    outputs:
+      count: ${{ steps.outdated.outputs.count }}
+    steps:
+      - *checkout
+
+      - *setup_bun
+
+      - *install_dependencies
+
+      - name: Select outdated files
+        id: outdated
+        run: bun apps/api/scripts/outdated-test-rss-files.ts >> "$GITHUB_OUTPUT"
+
+      - *prepare_environment
+
+      - *generate_sources
+
+      - *configure_quarantine
+
+      - name: Measure outdated files
+        if: steps.outdated.outputs.count != '0'
+        env:
+          API_TEST_FILES_ENCODED: ${{ steps.outdated.outputs.files }}
+          API_TEST_LANES: "1"
+          # Below the job's own limit, so a run cut short still hands over
+          # what it measured.
+          API_TEST_RUNNER_DEADLINE_MS: "3600000"
+        run: |
+          bun --filter @stll/api test -- \
+            --measure-rss "$GITHUB_WORKSPACE/api-test-rss-outdated.json" \
+            --measure-rss-image "$ImageOS:$ImageVersion" \
+            --measure-rss-commit "$GITHUB_SHA" \
+            --measure-rss-source '{"runId":"${{ github.run_id }}","job":"${{ github.job }}"}'
+
+      - name: Upload measurements
+        if: always() && steps.outdated.outputs.count != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-test-rss-outdated
+          path: api-test-rss-outdated.json
+          if-no-files-found: error
+          retention-days: 30
+
   # Proposes the measured table as a pull request that changes nothing else.
   # Main only: a dispatch from a feature branch measured that branch's tests.
   # It also runs after a failed measure job: every receipt that job uploaded
@@ -91,8 +155,14 @@ jobs:
   # the run red, which the scheduled-run alert reports.
   refresh:
     name: Propose the refreshed memory profile
-    needs: measure
-    if: ${{ !cancelled() && github.repository == 'stella/stella' && github.ref == 'refs/heads/main' }}
+    needs: [measure, measure-outdated]
+    if: >-
+      ${{
+        !cancelled()
+        && github.repository == 'stella/stella'
+        && github.ref == 'refs/heads/main'
+        && needs.measure-outdated.outputs.count != '0'
+      }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -127,13 +197,37 @@ jobs:
           pattern: api-test-rss-*
           path: ${{ runner.temp }}/api-test-rss
 
+      # The branch exists while a proposal is open. Its rows are newer than
+      # main's, and the proposal is rebuilt from main below.
+      - name: Read the open proposal
+        id: proposal
+        timeout-minutes: 5
+        env:
+          # No such branch is an answer, not a failure.
+          RETRY_PASSTHROUGH_EXIT_CODES: "2"
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+        run: |
+          status=0
+          bash scripts/retry.sh git ls-remote --exit-code --heads origin "refs/heads/$REFRESH_BRANCH" || status=$?
+          if [[ "$status" == 2 ]]; then
+            exit 0
+          fi
+          if [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "refs/heads/$REFRESH_BRANCH"
+          git show "FETCH_HEAD:$PEAK_RSS_TABLE" > "$RUNNER_TEMP/proposed-table.json"
+          echo "table=$RUNNER_TEMP/proposed-table.json" >> "$GITHUB_OUTPUT"
+
       - name: Refresh the table
         id: refresh
         env:
+          PROPOSED_TABLE: ${{ steps.proposal.outputs.table }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          bun apps/api/scripts/refresh-test-peak-rss.ts "$RUNNER_TEMP/api-test-rss" "$PEAK_RSS_TABLE" > "$RUNNER_TEMP/refresh-report.json"
+          bun apps/api/scripts/refresh-test-peak-rss.ts "$RUNNER_TEMP/api-test-rss" "$PEAK_RSS_TABLE" "$PROPOSED_TABLE" > "$RUNNER_TEMP/refresh-report.json"
+          echo "missing=$(jq '.missingFiles | length' "$RUNNER_TEMP/refresh-report.json")" >> "$GITHUB_OUTPUT"
           {
             echo "### API test memory refresh"
             echo
@@ -162,9 +256,9 @@ jobs:
           echo "changed=true" >> "$GITHUB_OUTPUT"
           {
             echo "pr-body<<PR_BODY_EOF"
-            echo "Replaces \`$PEAK_RSS_TABLE\` with the per-file peaks from [the weekly measurement run]($RUN_URL); no other file changes."
+            echo "Updates \`$PEAK_RSS_TABLE\` with the per-file peaks from [the measurement run]($RUN_URL); no other file changes."
             echo
-            jq -r '"New files: \(.newFiles | length). Unmeasured files: \(.unmeasuredFiles | length). Removed files: \(.removedFiles | length). Files keeping their previous peak: \(.keptFiles | length); raised by a failed run: \(.raisedFiles | length) (failed tests: \(.failedFiles | length); incomplete shards: \(.incompleteShards | length))."
+            jq -r '"Reason: \(.reason). Files not due for a measurement: \(.carriedFiles). New files: \(.newFiles | length). Unmeasured files: \(.unmeasuredFiles | length). Removed files: \(.removedFiles | length). Files keeping their previous peak: \(.keptFiles | length); raised by a failed run: \(.raisedFiles | length) (failed tests: \(.failedFiles | length); incomplete shards: \(.incompleteShards | length))."
               + (if .biggestRelativeChange then " Largest relative change: `\(.biggestRelativeChange.file)` from \(.biggestRelativeChange.previousPeakMb) MB to \(.biggestRelativeChange.peakMb) MB." else "" end)' \
               "$RUNNER_TEMP/refresh-report.json"
             echo "PR_BODY_EOF"
@@ -197,3 +291,10 @@ jobs:
           commit-message: "chore(ci): refresh API test memory profile"
           pr-title: "chore(ci): refresh API test memory profile"
           pr-body: ${{ steps.refresh.outputs.pr-body }}
+
+      # Last, so the measured rows are proposed first.
+      - name: Require a row for every file the run set out to measure
+        if: steps.refresh.outputs.missing != '0'
+        run: |
+          echo "::error title=API test memory::Files without a memory measurement: $(jq -r '.missingFiles | join(", ")' "$RUNNER_TEMP/refresh-report.json")"
+          exit 1
