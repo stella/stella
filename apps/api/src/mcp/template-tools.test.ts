@@ -1066,10 +1066,8 @@ describe("MCP template tools", () => {
           },
         },
       ],
-      // The configure skeleton hands back the SAME source objects, so the
-      // redaction that rewrote them above covers it too. A copy here would
-      // return the org-authored text the anonymized surface just removed, and
-      // the redactor walks `fields[]`, not `configure`.
+      // The configure skeleton carries its own copy of each source, with text
+      // fields of its own.
       configure: {
         fields: [
           {
