@@ -1312,7 +1312,7 @@ const runPersistMessage = async ({
       });
 
       const updatedMessageId = persistencePlan.messageId;
-      await tx
+      const storedMessages = await tx
         .update(chatMessages)
         .set({
           role: persistencePlan.message.role,
@@ -1321,15 +1321,31 @@ const runPersistMessage = async ({
             memoryExtractionEligible: false,
           }),
         })
-        .where(eq(chatMessages.id, updatedMessageId));
-      await tx
+        .where(eq(chatMessages.id, updatedMessageId))
+        .returning({ id: chatMessages.id });
+      const storedThreads = await tx
         .update(chatThreads)
         .set({
           updatedAt: new Date(),
           ...(marksUsedAnonymization ? { usedAnonymization: true } : {}),
         })
-        .where(eq(chatThreads.id, threadId));
+        .where(eq(chatThreads.id, threadId))
+        .returning({ id: chatThreads.id });
 
+      // A thread deleted while its turn ran took the turn with it, and the
+      // settlement refuses that turn.
+      const turnWrites = await applyChatTurnWritesOnTx({
+        acceptance: turnAcceptance,
+        pings,
+        settlement: turnSettlement,
+        tx,
+      });
+      if (Result.isError(turnWrites)) {
+        return turnWrites;
+      }
+      if (storedMessages.length === 0 || storedThreads.length === 0) {
+        return panic("A held chat thread lost the message its turn updates");
+      }
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
@@ -1337,12 +1353,7 @@ const runPersistMessage = async ({
         workspaceId,
         metadata: { threadId, role: persistencePlan.message.role },
       });
-      return await applyChatTurnWritesOnTx({
-        acceptance: turnAcceptance,
-        pings,
-        settlement: turnSettlement,
-        tx,
-      });
+      return turnWrites;
     });
   }
 

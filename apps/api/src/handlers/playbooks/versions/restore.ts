@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { resultTx } from "@/api/db/safe-db";
 import { playbookDefinitions } from "@/api/db/schema";
 import { mapPlaybookDocumentTypeError } from "@/api/handlers/playbooks/assert-document-type";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -70,7 +71,7 @@ const restorePlaybookVersion = createSafeRootHandler(
             id: { eq: playbookId },
             organizationId: { eq: organizationId },
           },
-          columns: { id: true, status: true, positions: true },
+          columns: { id: true, positions: true },
         }),
       ),
     );
@@ -119,8 +120,8 @@ const restorePlaybookVersion = createSafeRootHandler(
     );
 
     yield* Result.await(
-      safeDb(async (tx) => {
-        await tx
+      resultTx(safeDb, async (tx) => {
+        const [restored] = await tx
           .update(playbookDefinitions)
           .set({
             name: version.name,
@@ -139,17 +140,32 @@ const restorePlaybookVersion = createSafeRootHandler(
               eq(playbookDefinitions.id, playbookId),
               eq(playbookDefinitions.organizationId, organizationId),
             ),
+          )
+          .returning({
+            previousStatus: sql<
+              (typeof playbookDefinitions.$inferSelect)["status"]
+            >`old.status`,
+          });
+        if (!restored) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: "not_found",
+              message: "Playbook not found",
+            }),
           );
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.PLAYBOOK,
           resourceId: playbookId,
           changes: {
-            status: { old: playbook.status, new: "draft" },
+            status: { old: restored.previousStatus, new: "draft" },
             restoredFromVersion: { old: null, new: params.version },
           },
         });
+        return Result.ok();
       }).then((result) => result.mapError(mapPlaybookDocumentTypeError)),
     );
 

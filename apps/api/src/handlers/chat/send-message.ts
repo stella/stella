@@ -42,6 +42,7 @@ import { resolveUiLocale } from "@stll/locales";
 import type { PermissionInput } from "@stll/permissions";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { env } from "@/api/env";
@@ -210,6 +211,7 @@ import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import { promptSection } from "@/api/handlers/chat/prompt-sections";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
   chatSkillUseOperationKey,
@@ -1400,11 +1402,15 @@ const storeSendPins = async ({
   threadId: SafeId<"chatThread">;
   workspaceId: SafeId<"workspace"> | null;
 }) => {
-  const pinned = await safeDb(async (tx) => {
-    await tx
+  const pinned = await resultTx(safeDb, async (tx) => {
+    const stored = await tx
       .update(chatThreads)
       .set({ contextMatterIds: [...next] })
-      .where(eq(chatThreads.id, threadId));
+      .where(eq(chatThreads.id, threadId))
+      .returning({ id: chatThreads.id });
+    if (stored.length === 0) {
+      return Result.err(chatThreadNotFound());
+    }
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
@@ -1412,6 +1418,7 @@ const storeSendPins = async ({
       workspaceId,
       changes: { contextMatterIds: { old: [...previous], new: [...next] } },
     });
+    return Result.ok();
   });
   return Result.isError(pinned)
     ? Result.err(
@@ -1444,13 +1451,14 @@ const keepThreadRunTarget = async ({
     ...turn,
     thread: chatRunTargetOf(thread.data),
   });
-  if (target === null) {
+  // A co-worker's send runs its own turn there and leaves the owner's choice.
+  if (target === null || thread.data.writeAccess.writer.type !== "owner") {
     return Result.ok();
   }
   const runsOn = storedChatRunTarget(target);
   const { chatCloudApprovals, chatLocalRunTarget } = thread.data;
-  return await safeDb(async (tx) => {
-    await tx
+  return await resultTx(safeDb, async (tx) => {
+    const stored = await tx
       .update(chatThreads)
       .set(runsOn)
       .where(
@@ -1459,7 +1467,11 @@ const keepThreadRunTarget = async ({
           eq(chatThreads.organizationId, organizationId),
           eq(chatThreads.userId, userId),
         ),
-      );
+      )
+      .returning({ id: chatThreads.id });
+    if (stored.length === 0) {
+      return Result.err(chatThreadNotFound());
+    }
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
@@ -1476,6 +1488,7 @@ const keepThreadRunTarget = async ({
         },
       },
     });
+    return Result.ok();
   });
 };
 

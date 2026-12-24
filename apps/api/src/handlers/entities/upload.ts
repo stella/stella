@@ -1145,7 +1145,7 @@ export const uploadEntityHandler = async function* ({
             threadWorkspaceId: generatedDraftThreadWorkspaceId,
             tx,
           });
-          await tx
+          const linked = await tx
             .update(chatMessages)
             .set({
               content: sql`jsonb_set(
@@ -1155,7 +1155,11 @@ export const uploadEntityHandler = async function* ({
                 false
               )`,
             })
-            .where(eq(chatMessages.id, generatedDraft.messageId));
+            .where(eq(chatMessages.id, generatedDraft.messageId))
+            .returning({ id: chatMessages.id });
+          if (linked.length === 0) {
+            return panic("A locked draft message was not updated");
+          }
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
