@@ -3872,19 +3872,32 @@ const readAuthSession = async (options: AuthSessionReadOptions) => {
 };
 type AuthSessionReader = typeof readAuthSession;
 
-type GetSessionAndMemberAuthorizationOptions = {
-  getSession?: AuthSessionReader | undefined;
+/** What a member lookup needs of a session. */
+type SessionOfMember = {
+  readonly session: {
+    readonly id: string;
+    readonly activeOrganizationId?: string | null | undefined;
+  };
+  readonly user: { readonly id: string };
+};
+
+type GetSessionAndMemberAuthorizationOptions<TSession> = {
+  getSession: (
+    options: AuthSessionReadOptions,
+  ) => Promise<{ headers: Headers; response: TSession | null }>;
   headers: Headers | Record<string, string>;
   responseHeaders: ResponseHeaders;
   workspaceId?: SafeId<"workspace"> | undefined;
 };
 
-const getSessionAndMemberAuthorization = async ({
-  getSession = readAuthSession,
+const getSessionAndMemberAuthorization = async <
+  TSession extends SessionOfMember,
+>({
+  getSession,
   headers,
   responseHeaders,
   workspaceId,
-}: GetSessionAndMemberAuthorizationOptions) => {
+}: GetSessionAndMemberAuthorizationOptions<TSession>) => {
   const sessionResult = await Result.tryPromise(async () => {
     const resolved = await getSession({
       headers,
@@ -4557,21 +4570,28 @@ type ActiveOrganizationCaller = {
   scope: ActiveOrganizationScope;
 };
 
-/** The caller's membership of the organization their session has open. */
+/** The caller's membership of the organization their session has open. The
+ *  route has read that session already, so it is not read again. */
 const readActiveOrganizationMember = async ({
   userId,
   scope: { organizationId, sessionId },
-}: ActiveOrganizationCaller): Promise<MemberAuthorization | null> =>
-  organizationId === null
-    ? null
-    : await resolveMemberAuthorization(
-        {
-          organizationId,
-          userId,
-          authentication: { kind: "browser_session", sessionId },
+}: ActiveOrganizationCaller) => {
+  const { memberAuthorizationResult } = await getSessionAndMemberAuthorization({
+    getSession: async () =>
+      await Promise.resolve({
+        headers: new Headers(),
+        response: {
+          session: { id: sessionId, activeOrganizationId: organizationId },
+          user: { id: userId },
         },
-        rootDb,
-      );
+      }),
+    headers: new Headers(),
+    responseHeaders: {},
+  });
+  return Result.isError(memberAuthorizationResult)
+    ? await Promise.reject(memberAuthorizationResult.error)
+    : memberAuthorizationResult.value;
+};
 
 /**
  * How the active organization's two-factor requirement applies to this
@@ -4589,7 +4609,7 @@ export const readActiveOrganizationTwoFactorAccess = async (
   }
 > => {
   const authorization = await readActiveOrganizationMember(caller);
-  return authorization === null || !isMemberRole(authorization.role)
+  return authorization === null
     ? { status: TWO_FACTOR_ACCESS_STATUS.notRequired }
     : {
         ...authorization.twoFactorAccess,
@@ -4929,7 +4949,7 @@ type IdentityResolution =
   { ok: true; identity: ResolvedIdentity } | ValidateAuthRejection;
 
 const resolveSessionIdentity = async ({
-  getSession,
+  getSession = readAuthSession,
   request,
   initialWorkspaceId,
   responseHeaders,

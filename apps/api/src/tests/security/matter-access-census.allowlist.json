@@ -44,7 +44,6 @@
       "getSessionAndMemberAuthorization.memberAuthorizationResult.authorization#rootDb": 1,
       "issueDesktopAccountGrant.db#rootDb": 1,
       "readAccountProfessionalUse#rootDb": 1,
-      "readActiveOrganizationMember#rootDb": 1,
       "realtimeAuthorizers.user#rootDb": 1,
       "realtimeAuthorizers.workspace#rootDb": 1,
       "resolveCredentialMemberAuthorization#rootDb": 1,
