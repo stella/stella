@@ -140,7 +140,7 @@ if (!databaseUrl || !runPostgresTests) {
       const id = fc.integer({ max: 6, min: 1 });
       await withProbe(databaseUrl, async ({ commit, observe, rollBack }) => {
         await assertProperty(
-          "committed row versions match a model of the statements",
+          "names every row version left by any series of statements",
           fc.asyncProperty(
             fc.array(
               fc.record({
