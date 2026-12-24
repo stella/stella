@@ -41,8 +41,8 @@ expectTypeOf<
   keyof Extract<ChatStreamPlace, { type: "local_consult" }>
 >().toEqualTypeOf<"type" | "consult" | "participants">();
 
-// @ts-expect-error A place's models are read only once it is the cloud.
-export const modelsOfAnyPlace = (place: ChatTurnPlace) => place.models;
+/** A place's models are read only once it is the cloud. */
+expectTypeOf<Extract<keyof ChatTurnPlace, "models">>().toEqualTypeOf<never>();
 
 export const unbudgetedSideModels = (
   models: ChatCloudModels,

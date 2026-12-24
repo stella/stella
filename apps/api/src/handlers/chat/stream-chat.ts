@@ -1229,9 +1229,9 @@ export const streamChat = async ({
   const turnModelOf = (model: ResolvedTanStackTextModel): ChatTurnModel => ({
     provider: model.provider,
     model: model.modelId,
-    ...(cloud === undefined || cloud.reasoningEffort === undefined
-      ? {}
-      : { reasoningEffort: cloud.reasoningEffort }),
+    ...(cloud?.reasoningEffort !== undefined && {
+      reasoningEffort: cloud.reasoningEffort,
+    }),
   });
   let servedTurnModel =
     cloud === undefined ? undefined : turnModelOf(cloud.primaryModel);
