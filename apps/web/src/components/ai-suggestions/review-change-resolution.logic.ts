@@ -50,8 +50,6 @@ export type MemberResolution = {
 
 export type SettledChange = {
   results: readonly DocxWriteResult[];
-  /** The members the server left as they are, and why. */
-  refused: readonly RefusedSuggestion[];
   /** Results of undoing the members that had synced before the rollback. */
   undone: readonly DocxWriteResult[];
 };
@@ -60,9 +58,11 @@ export type SettleChangeResolutionsOptions = {
   resolutions: readonly MemberResolution[];
   /** Whether a result leaves the change standing; any other rolls it back. */
   stands: (result: DocxWriteResult) => boolean;
-  /** Takes the whole change back in the document; told which members the server
-   *  refused. */
-  rollback: (refused: readonly RefusedSuggestion[]) => void;
+  /** Takes the whole change back in the document and the list. */
+  rollback: () => void;
+  /** Places the members the server left as they are. Follows a rollback at
+   *  once, so that no undo or redo comes between the two. */
+  settleRefused: (refused: readonly RefusedSuggestion[]) => void;
   /** Runs one server write for a member. */
   run: (
     member: ReviewSuggestion,
@@ -79,6 +79,7 @@ export const settleChangeResolutions = async ({
   resolutions,
   stands,
   rollback,
+  settleRefused,
   run,
 }: SettleChangeResolutionsOptions): Promise<SettledChange> => {
   const settled = await Promise.all(
@@ -91,10 +92,14 @@ export const settleChangeResolutions = async ({
   const refused = settled.flatMap(({ resolution, result }) =>
     isRefusal(result) ? [{ id: resolution.member.id, reason: result }] : [],
   );
-  if (results.every(stands)) {
-    return { results, refused, undone: [] };
+  const isStanding = results.every(stands);
+  if (!isStanding) {
+    rollback();
   }
-  rollback(refused);
+  settleRefused(refused);
+  if (isStanding) {
+    return { results, undone: [] };
+  }
   const undone = await Promise.all(
     settled
       .filter(({ result }) => result === "synced")
@@ -102,25 +107,7 @@ export const settleChangeResolutions = async ({
         async ({ resolution }) => await run(resolution.member, resolution.undo),
       ),
   );
-  return { results, refused, undone };
-};
-
-/** Takes the members that have their place elsewhere out of the draft, and
- *  returns them. A session's end says nothing about a suggestion; any other
- *  refusal does. */
-const leaveElsewhere = (
-  refused: readonly RefusedSuggestion[],
-  draftApply: DraftApply | undefined,
-): ReadonlySet<string> => {
-  const elsewhere = new Set(
-    refused.flatMap(({ id, reason }) =>
-      reason === "session_ended" ? [] : [id],
-    ),
-  );
-  if (draftApply !== undefined) {
-    refuseInDraft(elsewhere, draftApply);
-  }
-  return elsewhere;
+  return { results, undone };
 };
 
 /** Where an acceptance the server did not confirm ends up. */
@@ -137,7 +124,6 @@ type TakeBackAcceptedOptions = {
   undo: () => boolean;
   /** Whether the view the change was accepted in still shows it. */
   isShown: boolean;
-  refused: readonly RefusedSuggestion[];
   updateSuggestion: (id: string, patch: Partial<ReviewSuggestion>) => void;
 };
 
@@ -154,10 +140,8 @@ export const takeBackAccepted = ({
   draftApply,
   undo,
   isShown,
-  refused,
   updateSuggestion,
 }: TakeBackAcceptedOptions): TakenBack => {
-  const elsewhere = leaveElsewhere(refused, draftApply);
   if (draftApply !== undefined && draftApply.takenOut !== null) {
     return "kept-in-draft";
   }
@@ -168,7 +152,7 @@ export const takeBackAccepted = ({
     draftApply !== undefined &&
     keepInDraft(
       accepted.flatMap(({ member, appliedMode }) =>
-        isPersisted(member) && !elsewhere.has(member.id)
+        isPersisted(member)
           ? [{ id: member.id, persisted: member.persisted, appliedMode }]
           : [],
       ),
@@ -199,6 +183,24 @@ export const reportTakenBack = (
   takenBack === "kept-in-draft"
     ? results.filter((result) => result !== "failed")
     : results;
+
+/** Whether a refusal says that the suggestion has its place elsewhere. An open
+ *  one has not, and the end of a session says nothing about it. */
+const isElsewhere = (reason: DocxSuggestionRefusal): boolean => {
+  switch (reason) {
+    case "applied_by_other":
+    case "held_in_draft":
+    case "decided":
+    case "not_found":
+      return true;
+    case "already_open":
+    case "session_ended":
+      return false;
+    default:
+      reason satisfies never;
+      return panic(`Unhandled suggestion refusal: ${String(reason)}`);
+  }
+};
 
 /** Where a refused row belongs instead; null when it is open to no one. */
 const placeRefused = (
@@ -232,14 +234,24 @@ const placeRefused = (
 
 /**
  * Move refused rows to where the server has them, so no card keeps offering a
- * decision that can only be refused again.
+ * decision that can only be refused again, and no save of the draft they were
+ * accepted in names them.
  */
 export const settleRefusedSuggestions = (
   entityId: string,
   refused: readonly RefusedSuggestion[],
+  draftApply?: DraftApply,
 ) => {
   if (refused.length === 0) {
     return;
+  }
+  if (draftApply !== undefined) {
+    refuseInDraft(
+      new Set(
+        refused.flatMap(({ id, reason }) => (isElsewhere(reason) ? [id] : [])),
+      ),
+      draftApply,
+    );
   }
   const reasons = new Map(refused.map(({ id, reason }) => [id, reason]));
   useReviewStore.getState().replaceSuggestions(entityId, (row) => {
@@ -303,8 +315,9 @@ type ReplayedResolutions = {
  * a failed member takes its whole accept batch back, since the batch's undo
  * handle cannot undo one member alone. A refused row stands elsewhere, and
  * rolling back over it would not bring the server and the editor closer, so it
- * moves to where the server has it and only a failed write rolls back. The live
- * rows are read at rollback time so the undo reverses what actually landed.
+ * moves to where the server has it, without a notice, and only a failed write
+ * rolls back. The live rows are read at rollback time so the undo reverses what
+ * actually landed.
  */
 export const replayResolvedSuggestions = async ({
   entityId,
@@ -319,7 +332,7 @@ export const replayResolvedSuggestions = async ({
     groupByApplyTransaction(rows).map(async (group) => {
       const change: { takenBack: TakenBack } = { takenBack: "open-again" };
       const draftApply = group.at(0)?.draftApply;
-      const { results, refused, undone } = await settleChangeResolutions({
+      const { results, undone } = await settleChangeResolutions({
         resolutions: group.map((row) => ({
           member: row,
           resolve: async () => await resolve(row),
@@ -328,13 +341,18 @@ export const replayResolvedSuggestions = async ({
         })),
         stands: (result) => result === "synced" || isRefusal(result),
         run,
-        rollback: (refusedMembers) => {
+        settleRefused: (refused) =>
+          settleRefusedSuggestions(entityId, refused, draftApply),
+        rollback: () => {
           const live = group.flatMap((row) => {
             const current = readLive(row.id);
             return current === undefined ? [] : [current];
           });
+          // A new chat thread clears the list, not the draft: the text still
+          // stands in the document, and stays there.
+          const isListed = live.length > 0;
           // One accepted once more meanwhile stands by that later apply.
-          const accepted = live.filter(
+          const accepted = (isListed ? live : group).filter(
             (row) =>
               row.status === "accepted" &&
               (row.draftApply === undefined || row.draftApply === draftApply),
@@ -347,9 +365,10 @@ export const replayResolvedSuggestions = async ({
             })),
             draftApply,
             undo: () =>
-              accepted.length > 0 && undoAcceptedMembers(editor, accepted),
+              isListed &&
+              accepted.length > 0 &&
+              undoAcceptedMembers(editor, accepted),
             isShown: editor !== null,
-            refused: refusedMembers,
             updateSuggestion,
           });
           for (const row of live) {
@@ -359,8 +378,6 @@ export const replayResolvedSuggestions = async ({
           }
         },
       });
-      leaveElsewhere(refused, draftApply);
-      settleRefusedSuggestions(entityId, refused);
       const all = results.concat(undone);
       return {
         results: all,

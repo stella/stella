@@ -664,7 +664,7 @@ for (const mode of [
   "direct",
   "tracked-changes",
 ] satisfies FolioAIEditApplyMode[]) {
-  test(`a suggestion a colleague was first with leaves the list as ${mode}, and is the person's own text when redone`, async () => {
+  test(`an acceptance refused as decided while its text is in leaves the list as ${mode}, and only the text comes back`, async () => {
     const notice = jest.spyOn(stellaToast, "add").mockReturnValue("notice");
     const review = await mountReview();
     await review.start({ mode, isStaged: false });
@@ -684,6 +684,28 @@ for (const mode of [
     expect(notice).toHaveBeenCalledTimes(1);
   });
 }
+
+test("an acceptance refused as decided after its text was undone brings back only the text", async () => {
+  jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+  const review = await mountReview();
+  await review.start({ mode: "direct", isStaged: false });
+  await review.step({ do: "accept", which: 0, answer: "unsent" });
+  await review.step({ do: "undo" });
+  // Waits behind the first one, so the draft has it before it is answered.
+  await review.step({ do: "accept", which: 0, answer: "decided" });
+  await review.step({ do: "undo" });
+  await review.step({ do: "redo" });
+  await review.step({ do: "undo" });
+  await review.settle();
+  await review.step({ do: "redo" });
+  expect(review.observe().at(0)).toMatchObject({
+    isInText: true,
+    isDrafted: false,
+    status: undefined,
+  });
+  await review.step({ do: "save" });
+  expect(review.held()).toEqual([]);
+});
 
 test("a change whose text has to stay keeps only the members nobody else decided", async () => {
   const notice = jest.spyOn(stellaToast, "add").mockReturnValue("notice");

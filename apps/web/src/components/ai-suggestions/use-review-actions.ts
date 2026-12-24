@@ -150,6 +150,8 @@ type PersistChangeOptions = {
   resolutions: readonly MemberResolution[];
   /** Takes the whole change back in the document and the list. */
   rollback: SettleChangeResolutionsOptions["rollback"];
+  /** The acceptance in the open edit session, when the change is one. */
+  draftApply: DraftApply | undefined;
 };
 
 export const useReviewActions = ({
@@ -515,14 +517,16 @@ export const useReviewActions = ({
     context,
     resolutions,
     rollback,
+    draftApply,
   }: PersistChangeOptions): Promise<readonly DocxWriteResult[]> => {
-    const { results, refused, undone } = await settleChangeResolutions({
+    const { results, undone } = await settleChangeResolutions({
       resolutions,
       stands: (result) => result === "synced",
       rollback,
+      settleRefused: (refused) =>
+        settleRefusedSuggestions(entityId, refused, draftApply),
       run: async (member, write) => await runSerialized(member.id, write),
     });
-    settleRefusedSuggestions(entityId, refused);
     if (results.includes("failed") || undone.includes("failed")) {
       captureResolveFailure(context);
     }
@@ -572,7 +576,8 @@ export const useReviewActions = ({
     const results = await persistChange({
       context: "accept",
       resolutions,
-      rollback: (refused) => {
+      draftApply,
+      rollback: () => {
         const editor = readEditor();
         change.takenBack = takeBackAccepted({
           accepted: outcomes.map(({ member, outcome }) => ({
@@ -588,7 +593,6 @@ export const useReviewActions = ({
               ),
             ),
           isShown: editor !== null,
-          refused,
           updateSuggestion: (id, patch) =>
             updateSuggestion(entityId, id, patch),
         });
@@ -819,6 +823,7 @@ export const useReviewActions = ({
             await persistChange({
               context: "reject",
               resolutions,
+              draftApply: undefined,
               rollback: () => {
                 for (const member of claimed) {
                   updateSuggestion(entityId, member.id, { status: "pending" });
@@ -931,10 +936,15 @@ export const useReviewActions = ({
           // Compensate every successful server write even if the original
           // view is gone and the local editor transaction cannot be replayed.
           const editorUndo = { hasPutBack: false };
-          const { results, refused, undone } = await settleChangeResolutions({
+          const { results, undone } = await settleChangeResolutions({
             resolutions,
             stands: revertStands,
             run: async (member, write) => await runSerialized(member.id, write),
+            settleRefused: (refused) => {
+              if (!editorUndo.hasPutBack) {
+                settleRefusedSuggestions(entityId, refused);
+              }
+            },
             rollback: () => {
               const live = readLiveMembers(change, "applying");
               if (live === null) {
@@ -989,10 +999,8 @@ export const useReviewActions = ({
           }
           if (results.every(revertStands)) {
             releaseClaim(members, "applying");
-            settleRefusedSuggestions(entityId, refused);
             return;
           }
-          settleRefusedSuggestions(entityId, refused);
           if (results.includes("failed") || undone.includes("failed")) {
             captureResolveFailure("revert");
           }

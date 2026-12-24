@@ -57,12 +57,15 @@ type ReplayHarnessOptions = {
   resolveResults: Record<string, DocxResolveResult>;
   /** What the person does while the requests are on their way. */
   meanwhile?: () => void;
+  /** Runs as a member the server took is opened there again. */
+  onRevert?: () => void;
 };
 
 const replayHarness = ({
   rows,
   resolveResults,
   meanwhile,
+  onRevert,
 }: ReplayHarnessOptions) => {
   const undone: unknown[] = [];
   const reverted: string[] = [];
@@ -73,14 +76,11 @@ const replayHarness = ({
       return { status: "undone", undoHandle };
     },
   };
-  useReviewStore.setState({
-    sessions: {
-      [REPLAYED_DOCUMENT]: rows.map((row) => ({
-        ...row,
-        readAppliedEditor: row.readAppliedEditor ?? (() => editor),
-      })),
-    },
-  });
+  const listed = rows.map((row) => ({
+    ...row,
+    readAppliedEditor: row.readAppliedEditor ?? (() => editor),
+  }));
+  useReviewStore.setState({ sessions: { [REPLAYED_DOCUMENT]: listed } });
   const readLive = (id: string) =>
     findLiveSuggestion(
       useReviewStore.getState().sessions[REPLAYED_DOCUMENT],
@@ -89,7 +89,7 @@ const replayHarness = ({
   const replay = async () =>
     await replayResolvedSuggestions({
       entityId: REPLAYED_DOCUMENT,
-      rows,
+      rows: listed,
       resolve: async (row) => {
         await Promise.resolve();
         meanwhile?.();
@@ -97,6 +97,7 @@ const replayHarness = ({
       },
       revert: async (row) => {
         reverted.push(row.id);
+        onRevert?.();
         return await Promise.resolve("synced" as const);
       },
       run: async (_row, write) => await write(),
@@ -215,6 +216,50 @@ describe("replaying resolutions made before the rows were persisted", () => {
     expect(harness.statusOf("body")).toBe("accepted");
   });
 
+  test("a change that left the list with its thread stays in the draft", async () => {
+    openDocxDraft({
+      sessionId: DRAFT_SESSION,
+      entityId: REPLAYED_DOCUMENT,
+      held: [],
+    });
+    const draftApply: DraftApply = { sessionId: DRAFT_SESSION, takenOut: null };
+    const harness = replayHarness({
+      rows: ["heading", "body"].map((id) => ({
+        ...acceptedDeletion(id, ACCEPT_BATCH),
+        draftApply,
+      })),
+      resolveResults: { body: "failed" },
+      meanwhile: () =>
+        useReviewStore.getState().resetSession(REPLAYED_DOCUMENT),
+    });
+
+    const { reported } = await harness.replay();
+
+    expect(reported).not.toContain("failed");
+    expect(harness.undone).toEqual([]);
+    expect(harness.reverted).toEqual([]);
+    expect(readDraftSuggestions(DRAFT_SESSION)).toEqual([
+      { id: "heading", appliedMode: "direct" },
+      { id: "body", appliedMode: "direct" },
+    ]);
+  });
+
+  test("a refused member has its place before the others are opened again", async () => {
+    const placed: (ReviewSuggestionStatus | undefined)[] = [];
+    const harness = replayHarness({
+      rows: ["heading", "body", "note"].map((id) =>
+        acceptedDeletion(id, ACCEPT_BATCH),
+      ),
+      resolveResults: { body: "failed", note: "applied_by_other" },
+      onRevert: () => placed.push(harness.statusOf("note")),
+    });
+
+    await harness.replay();
+
+    expect(harness.reverted).toEqual(["heading"]);
+    expect(placed).toEqual(["accepted-by-other"]);
+  });
+
   test("a separate accept batch keeps its resolution", async () => {
     const harness = replayHarness({
       rows: [
@@ -233,14 +278,25 @@ describe("replaying resolutions made before the rows were persisted", () => {
   });
 
   test.each([
-    { reason: "decided", status: undefined },
-    { reason: "applied_by_other", status: "accepted-by-other" },
+    { reason: "decided", status: undefined, drafted: ["heading"] },
+    {
+      reason: "applied_by_other",
+      status: "accepted-by-other",
+      drafted: ["heading"],
+    },
+    // It says nothing about the suggestion.
+    {
+      reason: "session_ended",
+      status: "accepted",
+      drafted: ["heading", "body"],
+    },
   ] as const satisfies readonly {
     reason: DocxSuggestionRefusal;
     status: ReviewSuggestionStatus | undefined;
+    drafted: readonly string[];
   }[])(
     "a member refused as $reason goes where the server has it and leaves its batch standing",
-    async ({ reason, status }) => {
+    async ({ reason, status, drafted }) => {
       openDocxDraft({
         sessionId: DRAFT_SESSION,
         entityId: REPLAYED_DOCUMENT,
@@ -273,9 +329,9 @@ describe("replaying resolutions made before the rows were persisted", () => {
       expect(harness.statusOf("heading")).toBe("accepted");
       expect(harness.statusOf("body")).toBe(status);
       expect(harness.reverted).toEqual([]);
-      expect(readDraftSuggestions(DRAFT_SESSION)).toEqual([
-        { id: "heading", appliedMode: "direct" },
-      ]);
+      expect(readDraftSuggestions(DRAFT_SESSION)).toEqual(
+        drafted.map((id) => ({ id, appliedMode: "direct" })),
+      );
     },
   );
 });

@@ -44,7 +44,7 @@ export type DraftApply = {
   takenOut: TakenOut | null;
 };
 
-type DraftEntry = DraftSuggestion & {
+type DraftEntry = AcceptedSuggestion & {
   /** Absent for a change an earlier editor of this draft applied. */
   apply?: DraftApply;
 };
@@ -168,13 +168,13 @@ const changeEntries = (
 
 /** The server took the acceptance: later saves name it while its text stands. */
 export const addDraftSuggestion = (
-  { id, appliedMode }: AcceptedSuggestion,
+  suggestion: AcceptedSuggestion,
   apply: DraftApply,
 ) => {
-  const entry = { id, appliedMode, apply };
+  const entry: DraftEntry = { ...suggestion, apply };
   if (apply.takenOut === null) {
     changeEntries(apply.sessionId, (entries) => {
-      entries.set(id, entry);
+      entries.set(entry.id, entry);
     });
     return;
   }
@@ -460,10 +460,11 @@ export const openDocxDraft = ({
   entityId,
   held,
 }: OpenDraftOptions): boolean => {
+  // The ids are the server's own, so it has a row for each.
   const entries = new Map(
     held.map(({ id, appliedMode }): [string, DraftEntry] => [
       id,
-      { id, appliedMode: appliedMode ?? "tracked-changes" },
+      { id, persisted: true, appliedMode: appliedMode ?? "tracked-changes" },
     ]),
   );
   const released = releaseDraftRows({
@@ -684,6 +685,7 @@ const bringBack = (apply: DraftApply, { entries, rows }: TakenOut) => {
     if (isPersisted(live)) {
       returning.set(live.id, {
         id: live.id,
+        persisted: live.persisted,
         appliedMode: row.applyMode ?? "tracked-changes",
         apply,
       });

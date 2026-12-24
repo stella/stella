@@ -261,6 +261,7 @@ test.each(
         rollback: () => {
           editorText = "text";
         },
+        settleRefused: () => undefined,
       });
       expect(serverStatus).toBe(winner);
       expect(commits).toBe(winner === "accepted" ? 1 : 0);
@@ -406,6 +407,7 @@ test("a lost undo reply leaves the accepted text undone and the suggestion pendi
       rollback: () => {
         editorText = "";
       },
+      settleRefused: () => undefined,
     });
     expect(serverStatus).toBe("pending");
     expect(editorText).toBe("text");
