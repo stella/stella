@@ -429,6 +429,7 @@ const observeConversation = (
   onTestFinished(async () => await workflow.stop());
   const ok = () => true;
   return {
+    annotations,
     workflow,
     send: ({ threadId, id }: { threadId: string; id: string }) =>
       workflow.response({
@@ -601,9 +602,8 @@ test("each rewrite of stored chat history has a journey of its own that must sen
 test.each(Object.values(CHAT_TURN_INTENT))(
   "only a new %s of the journey's own conversation counts as one",
   async (intent) => {
-    const { failures, read, reload, rewrite, send } = observeConversation(
-      CHAT_REWRITE_JOURNEY[intent],
-    );
+    const { annotations, failures, read, reload, rewrite, send } =
+      observeConversation(CHAT_REWRITE_JOURNEY[intent]);
     const others = Object.values(CHAT_TURN_INTENT).filter(
       (other) => other !== intent,
     );
@@ -645,6 +645,11 @@ test.each(Object.values(CHAT_TURN_INTENT))(
       reload();
       await read("first");
       expect(failures()).toHaveLength(run === runs ? 0 : 1);
+      expect(
+        annotations.filter(
+          ({ description }) => description === chatRewriteKind(intent),
+        ),
+      ).toHaveLength(run);
     }
   },
 );
