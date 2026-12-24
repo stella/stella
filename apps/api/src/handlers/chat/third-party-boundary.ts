@@ -1412,9 +1412,10 @@ type WithContinuedMessagePartsOptions = {
 /**
  * The prepared messages, with every part the provider never reads back in the
  * message the turn continues, at its stored place: a sub-agent's run, an
- * app's page, a file the answer handed over. A continuation adds to that
- * message, so what the turn shows and stores starts from all of it. Never
- * for a provider: the parts put back are not prepared for one.
+ * app's page, a file the answer handed over. A message with no other part is
+ * put back whole, where it stood. A continuation adds to that message, so
+ * what the turn shows and stores starts from all of it. Never for a provider:
+ * the parts put back are not prepared for one.
  */
 export const withContinuedMessageParts = ({
   boundary,
@@ -1425,6 +1426,16 @@ export const withContinuedMessageParts = ({
   const continued = messages.find(({ id }) => id === continuedMessageId);
   if (continued === undefined) {
     return prepared;
+  }
+  if (prepared.every(({ id }) => id !== continued.id)) {
+    const earlierIds = new Set(
+      messages.slice(0, messages.indexOf(continued)).map(({ id }) => id),
+    );
+    return prepared.toSpliced(
+      prepared.findLastIndex(({ id }) => earlierIds.has(id)) + 1,
+      0,
+      continued,
+    );
   }
   const sent = new Set(
     providerVisibleMessagesOf(boundary, [continued]).flatMap(

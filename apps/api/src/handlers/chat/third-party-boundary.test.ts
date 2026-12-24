@@ -807,6 +807,58 @@ describe("chat third-party anonymization boundary", () => {
     }
   });
 
+  test("a continued message no part of which the provider reads stays in its place for the turn", async () => {
+    const textMessage = (id: string, role: ChatMessage["role"]) =>
+      ({
+        id,
+        role,
+        parts: [{ type: "text", content: "Check this counterparty." }],
+      }) satisfies ChatMessage;
+    const continued: ChatMessage = {
+      id: "msg_continued",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-call",
+          id: "call_check",
+          name: "counterparty_check",
+          arguments: JSON.stringify({ name: "Pekárna Lhota s.r.o." }),
+          state: "complete",
+        },
+      ],
+    };
+    const before = [
+      textMessage("msg_first", "user"),
+      textMessage("msg_second", "assistant"),
+      textMessage("msg_third", "user"),
+    ];
+    const after = textMessage("msg_last", "user");
+    for (const [earlier, later] of [
+      [before, []],
+      [before, [after]],
+      [[], [after]],
+      [[], []],
+    ]) {
+      const messages = [...(earlier ?? []), continued, ...(later ?? [])];
+      const boundary = createBoundary();
+      // await-in-loop: each case keeps its own replacement state.
+      const prepared = (
+        await prepareMessagesForThirdParty({ boundary, messages })
+      ).unwrap();
+      const inTurn = withContinuedMessageParts({
+        boundary,
+        continuedMessageId: continued.id,
+        messages,
+        prepared,
+      });
+
+      expect(prepared.map(({ id }) => id)).not.toContain(continued.id);
+      expect(inTurn.map(({ id }) => id)).toEqual(messages.map(({ id }) => id));
+      expect(inTurn.filter(({ id }) => id !== continued.id)).toEqual(prepared);
+      expect(inTurn.find(({ id }) => id === continued.id)).toBe(continued);
+    }
+  });
+
   test("a file on an answer reaches no model, in either mode, whatever holds it", async () => {
     for (const part of [
       createChatAttachmentPart({
