@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import {
@@ -18,6 +19,7 @@ import { cn } from "@stll/ui/utils";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
+import { APIError } from "@/lib/errors/api";
 import type {
   DocumentCitationsStatus,
   EntityDocumentCitation,
@@ -37,8 +39,24 @@ type DocumentCitationsProps = {
   heading: (children: ReactNode) => ReactNode;
   isLoading?: boolean;
   onLoadMore?: (cursor: string) => Promise<DocumentCitationsPage>;
-  onRetry?: () => void;
+  /** Reads the document again; settles once the new answer is in. */
+  onRetry?: () => Promise<void>;
 };
+
+/**
+ * The pages loaded after one preview. The preview's cursor names the
+ * extraction it was read from, so pages stored under another cursor continue
+ * a text the document no longer has.
+ */
+type LoadedPages = DocumentCitationsPage & {
+  continues: string | null;
+  status: "idle" | "loading" | "failed";
+};
+
+const INVALID_CURSOR_CODE = "invalid_cursor" satisfies ApiRefusalCode;
+
+const isCursorRefused = (error: unknown): boolean =>
+  APIError.is(error) && error.code === INVALID_CURSOR_CODE;
 
 const citationStateKey = (
   resolution: EntityDocumentCitation["resolution"],
@@ -112,53 +130,53 @@ export const DocumentCitations = ({
   const t = useTranslations();
   const format = useFormatter();
   const [isOpen, setIsOpen] = useState(false);
-  const [extraCitations, setExtraCitations] = useState<
-    EntityDocumentCitation[]
-  >([]);
-  const [pagedHasMore, setPagedHasMore] = useState<boolean | null>(null);
-  const [pagedCursor, setPagedCursor] = useState<string | null | undefined>(
-    undefined,
-  );
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  const [storedPages, setStoredPages] = useState<LoadedPages | null>(null);
+  const pages: LoadedPages =
+    storedPages !== null && storedPages.continues === nextCursor
+      ? storedPages
+      : {
+          continues: nextCursor,
+          items: [],
+          hasMore,
+          nextCursor,
+          status: "idle",
+        };
 
-  const seen = new Set<number>();
-  const allCitations: EntityDocumentCitation[] = [];
-  if (citations !== undefined) {
-    for (const item of citations) {
-      if (!seen.has(item.ordinal)) {
-        seen.add(item.ordinal);
-        allCitations.push(item);
-      }
-    }
-  }
-  for (const item of extraCitations) {
-    if (!seen.has(item.ordinal)) {
-      seen.add(item.ordinal);
-      allCitations.push(item);
-    }
-  }
-
-  const currentHasMore = pagedHasMore ?? hasMore;
-  const currentCursor = pagedCursor === undefined ? nextCursor : pagedCursor;
+  const allCitations = [...(citations ?? []), ...pages.items];
+  const isLoadingMore = pages.status === "loading";
 
   const handleLoadMore = async () => {
-    if (onLoadMore === undefined || currentCursor === null || isLoadingMore) {
+    const cursor = pages.nextCursor;
+    if (onLoadMore === undefined || cursor === null || isLoadingMore) {
       return;
     }
-    setIsLoadingMore(true);
-    setLoadMoreFailed(false);
-    const result = await Result.tryPromise(
-      async () => await onLoadMore(currentCursor),
-    );
-    if (result.isOk()) {
-      setExtraCitations((previous) => [...previous, ...result.value.items]);
-      setPagedHasMore(result.value.hasMore);
-      setPagedCursor(result.value.nextCursor);
-    } else {
-      setLoadMoreFailed(true);
+    setStoredPages({ ...pages, status: "loading" });
+    const result = await Result.tryPromise({
+      try: async () => await onLoadMore(cursor),
+      catch: (cause) => cause,
+    });
+    // The same cursor is refused for good, so only a new preview helps. When
+    // that arrives, what is stored here no longer continues it.
+    if (result.isErr() && isCursorRefused(result.error)) {
+      await onRetry?.();
     }
-    setIsLoadingMore(false);
+    setStoredPages((stored) => {
+      if (
+        stored?.continues !== pages.continues ||
+        stored.nextCursor !== cursor
+      ) {
+        return stored;
+      }
+      return result.isOk()
+        ? {
+            continues: stored.continues,
+            items: [...stored.items, ...result.value.items],
+            hasMore: result.value.hasMore,
+            nextCursor: result.value.nextCursor,
+            status: "idle",
+          }
+        : { ...stored, status: "failed" };
+    });
   };
 
   return (
@@ -180,7 +198,7 @@ export const DocumentCitations = ({
             {allCitations.length > 0 && (
               <span className="text-muted-foreground shrink-0 text-xs font-normal tabular-nums">
                 {format.number(allCitations.length)}
-                {currentHasMore ? "+" : ""}
+                {pages.hasMore ? "+" : ""}
               </span>
             )}
           </span>
@@ -211,7 +229,13 @@ export const DocumentCitations = ({
                   {t("inspector.metadata.citations.failed")}
                 </p>
                 {onRetry !== undefined && (
-                  <Button onClick={onRetry} size="xs" variant="ghost">
+                  <Button
+                    onClick={() => {
+                      detached(onRetry(), "document-citations.retry");
+                    }}
+                    size="xs"
+                    variant="ghost"
+                  >
                     {t("common.tryAgain")}
                   </Button>
                 )}
@@ -234,7 +258,7 @@ export const DocumentCitations = ({
                 ))}
               </ol>
             )}
-            {loadMoreFailed && (
+            {pages.status === "failed" && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <p className="text-muted-foreground min-w-0 text-xs">
                   {t("inspector.metadata.citations.loadMoreFailed")}
@@ -250,8 +274,8 @@ export const DocumentCitations = ({
                 </Button>
               </div>
             )}
-            {currentHasMore &&
-              currentCursor !== null &&
+            {pages.hasMore &&
+              pages.nextCursor !== null &&
               onLoadMore !== undefined && (
                 <div className="pt-2">
                   <Button

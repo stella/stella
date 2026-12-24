@@ -674,11 +674,11 @@ const DocumentCitationsPanelSection = ({
       citationsStatus={entity.citationsStatus ?? "not_indexed"}
       hasMore={entity.hasMoreCitations === true}
       heading={(title) => <SectionHeading>{title}</SectionHeading>}
-      key={`${entity.entityId}:${entity.currentVersionId ?? ""}:${entity.citationsStatus ?? ""}`}
+      key={entity.entityId}
       nextCursor={entity.nextCitationsCursor ?? null}
       onLoadMore={loadMoreCitations}
-      onRetry={() => {
-        retryCitations.mutate();
+      onRetry={async () => {
+        await retryCitations.mutateAsync();
       }}
     />
   );

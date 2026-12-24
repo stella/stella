@@ -8,10 +8,11 @@ import { toSafeId } from "@/lib/safe-id";
 import type { EntityDocumentCitation } from "@/lib/workspaces/queries/entities";
 
 GlobalRegistrator.register();
-const { cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { APIError } = await import("@/lib/errors/api");
 const { DocumentCitations } = await import("./document-citations");
 
 afterEach(cleanup);
@@ -33,19 +34,40 @@ const baseOccurrence: EntityDocumentCitation = {
   readerPath: "/law/eu/cases/court/case",
 };
 
-const renderCitations = (
-  props: Omit<Parameters<typeof DocumentCitations>[0], "heading">,
-) =>
-  render(
-    <IntlProvider locale="en" messages={messages}>
-      <FormattingProvider locale="en" timeZone="UTC">
-        <DocumentCitations
-          {...props}
-          heading={(children) => <div>{children}</div>}
-        />
-      </FormattingProvider>
-    </IntlProvider>,
-  );
+type CitationsProps = Omit<Parameters<typeof DocumentCitations>[0], "heading">;
+
+const citationsView = (props: CitationsProps) => (
+  <IntlProvider locale="en" messages={messages}>
+    <FormattingProvider locale="en" timeZone="UTC">
+      <DocumentCitations
+        {...props}
+        heading={(children) => <div>{children}</div>}
+      />
+    </FormattingProvider>
+  </IntlProvider>
+);
+
+const renderCitations = (props: CitationsProps) => render(citationsView(props));
+
+/** One citation shown and more to load, as the text `name` was read. */
+const previewOf = (name: string) => ({
+  citationsStatus: "indexed" as const,
+  citations: [{ ...baseOccurrence, rawText: `${name} first` }],
+  hasMore: true,
+  nextCursor: `${name} cursor`,
+});
+
+const lastPageOf = (name: string) => ({
+  items: [{ ...baseOccurrence, ordinal: 1, rawText: `${name} second` }],
+  hasMore: false,
+  nextCursor: null,
+});
+
+const openCitations = () =>
+  fireEvent.click(screen.getByRole("button", { name: /Citations/u }));
+const showMore = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+const LOAD_FAILED = "Could not load more citations.";
 
 test("renders linked, unresolved, ambiguous, and not_checked citations and loads further pages", async () => {
   const loadedCursors: string[] = [];
@@ -113,6 +135,136 @@ test("renders linked, unresolved, ambiguous, and not_checked citations and loads
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
+test("loaded pages stay with the preview they continue and go with it", async () => {
+  const loadedCursors: string[] = [];
+  const onLoadMore = async (cursor: string) => {
+    loadedCursors.push(cursor);
+    return lastPageOf(cursor.replace(" cursor", ""));
+  };
+  const view = renderCitations({ ...previewOf("old text"), onLoadMore });
+  openCitations();
+  showMore();
+  await screen.findByText("old text second");
+
+  // The same extraction, read again.
+  view.rerender(citationsView({ ...previewOf("old text"), onLoadMore }));
+  expect(screen.getByText("old text second")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+
+  view.rerender(citationsView({ ...previewOf("new text"), onLoadMore }));
+  expect(screen.getByText("new text first")).toBeTruthy();
+  expect(screen.queryByText("old text second")).toBeNull();
+  showMore();
+  await screen.findByText("new text second");
+  expect(loadedCursors).toEqual(["old text cursor", "new text cursor"]);
+});
+
+test("an answer for an earlier preview changes nothing", async () => {
+  const answers = new Map<string, () => void>();
+  const onLoadMore = async (cursor: string) => {
+    await new Promise<void>((resolve) => {
+      answers.set(cursor, resolve);
+    });
+    return lastPageOf(cursor.replace(" cursor", ""));
+  };
+  const view = renderCitations({ ...previewOf("old text"), onLoadMore });
+  openCitations();
+  showMore();
+  view.rerender(citationsView({ ...previewOf("new text"), onLoadMore }));
+  showMore();
+
+  await act(async () => {
+    answers.get("old text cursor")?.();
+  });
+  expect(screen.queryByText("old text second")).toBeNull();
+  await act(async () => {
+    answers.get("new text cursor")?.();
+  });
+  expect(screen.getByText("new text second")).toBeTruthy();
+  expect(screen.queryByText("old text second")).toBeNull();
+});
+
+test("a refused cursor reads the document again and continues from its answer", async () => {
+  const loadedCursors: string[] = [];
+  const onLoadMore = async (cursor: string) => {
+    loadedCursors.push(cursor);
+    if (cursor === "old text cursor") {
+      throw new APIError({
+        status: 400,
+        code: "invalid_cursor",
+        message: "Invalid cursor",
+      });
+    }
+    return lastPageOf("new text");
+  };
+  const reads = { count: 0, isAnswered: false };
+  const onRetry = async () => {
+    reads.count += 1;
+    if (reads.isAnswered) {
+      view.rerender(
+        citationsView({ ...previewOf("new text"), onLoadMore, onRetry }),
+      );
+    }
+  };
+  const view = renderCitations({
+    ...previewOf("old text"),
+    onLoadMore,
+    onRetry,
+  });
+  openCitations();
+  showMore();
+  // Nothing newer came back, so what is shown stays and can be tried again.
+  await screen.findByText(LOAD_FAILED);
+  expect(reads.count).toBe(1);
+
+  reads.isAnswered = true;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("new text first");
+  expect(screen.queryByText(LOAD_FAILED)).toBeNull();
+  showMore();
+  await screen.findByText("new text second");
+  expect(loadedCursors).toEqual([
+    "old text cursor",
+    "old text cursor",
+    "new text cursor",
+  ]);
+});
+
+test("another failure keeps the loaded pages and repeats the same cursor", async () => {
+  const loadedCursors: string[] = [];
+  const reads = { count: 0 };
+  renderCitations({
+    ...previewOf("text"),
+    onLoadMore: async (cursor) => {
+      loadedCursors.push(cursor);
+      if (cursor === "text cursor") {
+        return { ...lastPageOf("text"), hasMore: true, nextCursor: "third" };
+      }
+      if (loadedCursors.length === 2) {
+        throw new APIError({ status: 503, message: "Unavailable" });
+      }
+      return {
+        items: [{ ...baseOccurrence, ordinal: 2, rawText: "text third" }],
+        hasMore: false,
+        nextCursor: null,
+      };
+    },
+    onRetry: async () => {
+      reads.count += 1;
+    },
+  });
+  openCitations();
+  showMore();
+  await screen.findByText("text second");
+  showMore();
+  await screen.findByText(LOAD_FAILED);
+  expect(screen.getByText("text second")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("text third");
+  expect(loadedCursors).toEqual(["text cursor", "third", "third"]);
+  expect(reads.count).toBe(0);
+});
+
 test("renders not_indexed, none_found, maximum_reached, and failed states with retry", () => {
   const { unmount } = renderCitations({
     citations: [],
@@ -144,7 +296,7 @@ test("renders not_indexed, none_found, maximum_reached, and failed states with r
     citationsStatus: "failed",
     hasMore: false,
     nextCursor: null,
-    onRetry: () => {
+    onRetry: async () => {
       retries += 1;
     },
   });
