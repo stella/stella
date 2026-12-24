@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -96,6 +96,13 @@ const nonPublicCountry =
     (country) => !PUBLIC_CASE_LAW_COUNTRIES.some((open) => open === country),
   ) ?? panic("Every candidate country is public");
 
+const WITHHELD_DESCRIPTOR = {
+  allowsDerivedAi: false,
+  allowsRedistribution: false,
+  attribution: null,
+  license: "restricted",
+} as const;
+
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
@@ -113,12 +120,7 @@ beforeAll(async () => {
     caseLawSourceRow({
       id: withheldSourceId,
       adapterKey: "scope-withheld",
-      descriptor: {
-        allowsDerivedAi: false,
-        allowsRedistribution: false,
-        attribution: null,
-        license: "restricted",
-      },
+      descriptor: WITHHELD_DESCRIPTOR,
     }),
   ]);
 });
@@ -305,6 +307,30 @@ const vacuumPopulation = async () => {
   await client.exec(
     "VACUUM case_law_population_deltas, case_law_population_counts",
   );
+};
+
+/**
+ * Sources of one test alone. They end with it, their decisions and the index
+ * entries of these included: the tests run in any order, and one that reads
+ * every stored source would otherwise read another test's.
+ */
+const ownSources = async (
+  sources: readonly ReturnType<typeof caseLawSourceRow>[],
+) => {
+  const ids = sources.map(({ id }) => id);
+  await db.insert(caseLawSources).values([...sources]);
+  return {
+    [Symbol.asyncDispose]: async () => {
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.sourceId, ids));
+      await db.delete(caseLawSources).where(inArray(caseLawSources.id, ids));
+      await drainPopulation();
+      await client.exec(
+        "VACUUM (ANALYZE) case_law_decisions, case_law_sources",
+      );
+    },
+  };
 };
 
 const countsStatus = async () => {
@@ -849,17 +875,21 @@ test("a language check reads one entry for every country and language", async ()
     createSafeId<"caseLawSource">(),
   );
   const lateSourceId = createSafeId<"caseLawSource">();
-  await db
-    .insert(caseLawSources)
-    .values(
-      [...earlierSourceIds, lateSourceId].map((id, position) =>
-        caseLawSourceRow({ id, adapterKey: `scope-stored-${position}` }),
-      ),
-    );
+  const storedWithheldSourceId = createSafeId<"caseLawSource">();
+  await using _sources = await ownSources([
+    ...[...earlierSourceIds, lateSourceId].map((id, position) =>
+      caseLawSourceRow({ id, adapterKey: `scope-stored-${position}` }),
+    ),
+    caseLawSourceRow({
+      id: storedWithheldSourceId,
+      adapterKey: "scope-stored-withheld",
+      descriptor: WITHHELD_DESCRIPTOR,
+    }),
+  ]);
   const own = { sourceId: lateSourceId, country: late, from: "2000-01-01" };
   // Newer than every open decision, so the block stands where a check reads.
   const withheld = {
-    sourceId: withheldSourceId,
+    sourceId: storedWithheldSourceId,
     country: late,
     decisions: 300,
     from: "2020-01-01",
@@ -962,19 +992,18 @@ test("a language check reads one entry for every country and language", async ()
   await checkGrid("as stored");
   await scaleTableToProfile(db, "case_law_decisions", LARGE_CORPUS);
   await checkGrid("as a large corpus");
-  await db.execute(sql`ANALYZE case_law_decisions`);
 }, 20_000);
 
 test("a language check asks for the source's policy and its decisions' mirror of it", async () => {
   const country = thirdCountry ?? panic("Needs three public countries");
   const closingSourceId = createSafeId<"caseLawSource">();
   const openingSourceId = createSafeId<"caseLawSource">();
-  await db
-    .insert(caseLawSources)
-    .values([
-      caseLawSourceRow({ id: closingSourceId, adapterKey: "scope-closing" }),
-      caseLawSourceRow({ id: openingSourceId, adapterKey: "scope-opening" }),
-    ]);
+  const steadySourceId = createSafeId<"caseLawSource">();
+  await using _sources = await ownSources([
+    caseLawSourceRow({ id: closingSourceId, adapterKey: "scope-closing" }),
+    caseLawSourceRow({ id: openingSourceId, adapterKey: "scope-opening" }),
+    caseLawSourceRow({ id: steadySourceId, adapterKey: "scope-steady" }),
+  ]);
   const withhold = async (sourceId: string) =>
     await db.execute(sql`
       UPDATE case_law_sources SET descriptor = (
@@ -996,7 +1025,7 @@ test("a language check asks for the source's policy and its decisions' mirror of
     language: "et",
   });
   await storeDecisions({
-    sourceId: openSourceId,
+    sourceId: steadySourceId,
     country,
     language: "lt",
     decisions: 1,
