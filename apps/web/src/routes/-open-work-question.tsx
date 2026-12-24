@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import { sleep } from "@stll/concurrency/sleep";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import type { LeaveWaitDialog } from "@/components/leave-wait-dialog";
 import type { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { registerOpenWorkQuestion } from "@/hooks/settle-open-work";
 import type {
@@ -13,10 +12,10 @@ import type {
 } from "@/hooks/settle-open-work";
 import { useLeaveQuestion } from "@/hooks/use-unsaved-work";
 import { detached } from "@/lib/detached";
+import type { LeaveWaitDialog } from "@/routes/-leave-wait-dialog";
 
 const loadDialog = async () => await import("@/components/unsaved-work-dialog");
-const loadWaitDialog = async () =>
-  await import("@/components/leave-wait-dialog");
+const loadWaitDialog = async () => await import("@/routes/-leave-wait-dialog");
 
 /** Most saves are over sooner; a view that only flashes tells nothing. */
 const WAIT_VIEW_DELAY_MS = 300;
