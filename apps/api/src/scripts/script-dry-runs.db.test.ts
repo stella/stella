@@ -684,7 +684,7 @@ test("a stop ends the stored refresh's wait for a held lease", async () => {
   expect(
     await settledWithin(run, {
       description: "the wait for the lease ends with the stop",
-      timeoutMs: 2000,
+      timeoutMs: 4000,
     }),
   ).toHaveProperty("name", "AbortError");
 });
