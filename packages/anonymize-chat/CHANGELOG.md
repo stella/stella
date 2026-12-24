@@ -1,5 +1,11 @@
 # @stll/anonymize-chat
 
+## 0.7.0
+
+### Minor Changes
+
+- [#12395](https://github.com/stella/stella/pull/12395) [`7c4e900`](https://github.com/stella/stella/commit/7c4e90091cf8b25f8988dc546e323b4b00211b98) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `ChatAnonEntityLabel`, `GENERIC_CHAT_ANON_ENTITY_LABEL` and `toChatAnonEntityLabel`; `runChatAnonPipeline` reads each listed term's label through it.
+
 ## 0.6.0
 
 ### Minor Changes
