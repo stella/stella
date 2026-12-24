@@ -1,15 +1,10 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 
 import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { isUuid } from "@stll/uuid-codec";
 
-import {
-  BackfillHeldError,
-  createScriptBackfillRuntime,
-} from "@/api/db/backfill-runtime";
+import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { schedulerJobs } from "@/api/db/schema";
 import { reconcilePublisherRemovals } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
 import { selectDueErasureSources } from "@/api/lib/legal-search/removal-reconciliation-store";
@@ -18,12 +13,8 @@ import {
   SCHEDULER_BACKFILL_IDS,
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
+import { workGovernedDueRow } from "@/api/lib/scheduler/governed-due-row";
 import {
-  readStoredCursor,
-  rowIdCursor,
-} from "@/api/lib/scheduler/due-row-walk";
-import {
-  schedulerFailureCause,
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
@@ -94,100 +85,38 @@ export const createReconcileClaimedErasuresTask =
     scopedDb: database,
     reconcile = reconcilePublisherRemovals,
   }: ClaimedErasureTaskOptions): SchedulerTask =>
-  async ({ db, job, logger, payload, signal, scheduleContinuation, dueAt }) => {
-    const cursor = readStoredCursor(
-      { job, logger },
-      {
-        stored: payload?.["cursor"],
-        decode: rowIdCursor(brandPersistedCaseLawSourceId),
-      },
-    );
-    const runtime = createRuntime({
-      slotPriority: { kind: "backfill" },
-      db,
-      name: SCHEDULER_BACKFILL_IDS.claimedErasures,
-      tableName: "case_law_removal_reconciliation_items",
-      initialSize: 1,
-      config: { ...schedulerBackfillConfig(), minSize: 1, maxSize: 1 },
-    });
-    const settled = await Result.tryPromise({
-      try: async () => {
-        try {
-          return await runtime.step<Result<boolean, SchedulerTaskFailure>>(
-            async ({ tx, size }) => {
-              signal.throwIfAborted();
-              const scopedDb = database ?? getCaseLawIngestionDb();
-              const sources = await selectDueErasureSources({
-                scopedDb,
-                after: cursor,
-                now: dueAt.claimedAtDate(),
-                limit: size,
-              });
-              const source = sources.at(0);
-              if (source !== undefined) {
-                const result = await reconcile({
-                  publisherGate,
-                  scopedDb,
-                  sourceId: source.id,
-                  signal,
-                  mode: "claimed-erasures",
-                });
-                if (result.isErr()) {
-                  return {
-                    cursor: null,
-                    done: true,
-                    value: Result.err(
-                      new SchedulerTaskFailure({
-                        message: "Claimed erasure retry did not complete",
-                        cause: result.error,
-                      }),
-                    ),
-                  };
-                }
-              }
-              // audit: skip - lease-fenced scheduler progress, while each erasure has its canonical audit.
-              await tx
-                .update(schedulerJobs)
-                .set({ payload: { cursor: source?.id ?? null } })
-                .where(
-                  and(
-                    eq(schedulerJobs.id, job.id),
-                    eq(
-                      schedulerJobs.lockedBy,
-                      job.lockedBy ??
-                        panic("Erasure retry pass requires a scheduler lease"),
-                    ),
-                  ),
-                );
-              return {
-                cursor: null,
-                done: true,
-                value: Result.ok(source !== undefined),
-              };
-            },
-          );
-        } finally {
-          await runtime.close();
-        }
-      },
-      catch: (cause) => cause,
-    });
-    if (settled.isErr()) {
-      if (settled.error instanceof BackfillHeldError) {
-        return Result.ok();
-      }
-      return Result.err(
-        new SchedulerTaskFailure({
-          message: "Claimed erasure retry pass failed",
-          cause: schedulerFailureCause(settled.error),
+  async (context) => {
+    const scopedDb = database ?? getCaseLawIngestionDb();
+    return await workGovernedDueRow({
+      context,
+      runtime: createRuntime({
+        slotPriority: { kind: "backfill" },
+        db: context.db,
+        name: SCHEDULER_BACKFILL_IDS.claimedErasures,
+        tableName: "case_law_removal_reconciliation_items",
+        initialSize: 1,
+        config: { ...schedulerBackfillConfig(), minSize: 1, maxSize: 1 },
+      }),
+      brandId: brandPersistedCaseLawSourceId,
+      readDue: async ({ after, limit }) =>
+        await selectDueErasureSources({
+          scopedDb,
+          after,
+          now: context.dueAt.claimedAtDate(),
+          limit,
         }),
-      );
-    }
-    if (settled.value.value.isErr()) {
-      return settled.value.value;
-    }
-    if (settled.value.value.value) {
-      scheduleContinuation(new Date(dueAt.claimedAtDate().getTime() + 1000));
-    }
-    return Result.ok();
+      attempt: async ({ id: sourceId }) => {
+        const reconciled = await reconcile({
+          publisherGate,
+          scopedDb,
+          sourceId,
+          signal: context.signal,
+          mode: "claimed-erasures",
+        });
+        return Result.isOk(reconciled)
+          ? { type: "worked" }
+          : { type: "failed", error: reconciled.error };
+      },
+      failureMessage: "Claimed erasure retry did not complete",
+    });
   };
