@@ -27,12 +27,12 @@ import type {
   ReviewPerspective,
   ReviewSkippedTerm,
 } from "@/components/ai-suggestions/document-review-basis.logic";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { apiUrl } from "@/lib/api-url";
 import { toAPIError } from "@/lib/errors/api";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import type { Position } from "@/lib/knowledge/playbook-types";
-import { sessionFetch } from "@/lib/session-fetch";
 import { readSSEEvents } from "@/lib/sse-events";
 
 /** The frame names the endpoint writes. The parser switches over exactly this

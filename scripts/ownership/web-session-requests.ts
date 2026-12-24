@@ -3,7 +3,7 @@ import type { OwnershipEntry } from "../ownership-types.ts";
 export default {
   id: "web-session-requests",
   capability: "Sending a browser request with the session cookie",
-  owner: ["apps/web/src/lib/session-fetch.ts"],
+  owner: ["apps/web/src/lib/account/session-fetch.ts"],
   summary:
     "`sessionFetch` sends the cookie and sends a request once more when the server refused it because its session was replaced on the way; `sessionChangeFetch` is for a request that may replace the session. Reach for `api` or `authClient` first, which use them.",
   enforcement: {

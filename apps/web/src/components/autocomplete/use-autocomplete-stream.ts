@@ -5,10 +5,10 @@ import type { EditorView } from "@tiptap/pm/view";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { apiUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
-import { sessionFetch } from "@/lib/session-fetch";
 import { readSSEEvents } from "@/lib/sse-events";
 import { createUuid } from "@/lib/uuid";
 

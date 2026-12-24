@@ -20,13 +20,13 @@ import {
 import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import type { TranslationKey } from "@/i18n/types";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { apiUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { getExportFileName } from "@/lib/export-download";
-import { sessionFetch } from "@/lib/session-fetch";
 import { downloadFile } from "@/lib/utils";
 
 /**

@@ -58,6 +58,7 @@ import {
 import { FilterChips } from "@/components/workspaces/view-toolbar-filters";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import type { ViewLayoutPatch } from "@/lib/api-contract";
@@ -77,7 +78,6 @@ import {
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { sessionFetch } from "@/lib/session-fetch";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { downloadFile } from "@/lib/utils";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";

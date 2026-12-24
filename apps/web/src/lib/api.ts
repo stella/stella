@@ -10,6 +10,7 @@ import type { fetchWithTimeout } from "@stll/fetch";
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { getCoreTranslator } from "@/i18n/translator";
 import { reportUnhandledMeResponse } from "@/lib/account/auth-code-report";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { externalApiOrigin } from "@/lib/api-origins";
 import {
@@ -27,7 +28,6 @@ import {
 import { REPLAY_CAPABLE_ROUTES } from "@/lib/idempotency/replay-routes.gen";
 import type { GrantedReadRoutes } from "@/lib/organization/permissions/granted-read-routes.gen";
 import type { SafeId } from "@/lib/safe-id";
-import { sessionFetch } from "@/lib/session-fetch";
 import { readSignalFor } from "@/ssr-read-lifetime";
 
 export type { WebApiRoutes } from "@/lib/api-contract";

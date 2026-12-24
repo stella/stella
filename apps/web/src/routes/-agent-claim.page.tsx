@@ -10,13 +10,13 @@ import { Button } from "@stll/ui/button";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { browserApiRootUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
-import { sessionFetch } from "@/lib/session-fetch";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { AgentClaimConnected } from "./-agent-claim-connected";

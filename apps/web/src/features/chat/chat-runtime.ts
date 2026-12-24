@@ -138,6 +138,7 @@ import {
   heldForDesktop,
   OPENING_DESKTOP_WAIT,
 } from "@/features/chat/desktop-launch.logic";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatTimingSurface } from "@/lib/analytics/types";
 import { api } from "@/lib/api";
@@ -163,7 +164,6 @@ import {
 import { readQueryResult } from "@/lib/errors/query-result";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
-import { sessionFetch } from "@/lib/session-fetch";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import {

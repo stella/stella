@@ -12,13 +12,13 @@ import {
 } from "@/components/inspector/file-download-service.logic";
 import { UNSCANNED_CONTENT_MESSAGE } from "@/components/inspector/unscanned-content-notice";
 import { getTranslator } from "@/i18n/i18n-store";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
 import { isDocxFile } from "@/lib/consts";
 import { toAPIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
-import { sessionFetch } from "@/lib/session-fetch";
 import { downloadFile } from "@/lib/utils";
 
 const DOWNLOAD_TIMEOUT_MS = 60_000;

@@ -20,12 +20,12 @@ import {
 } from "@stll/fetch/body-reader";
 
 import { ChatRequestError } from "@/features/chat/chat-request-error";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import type { APIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
-import { sessionFetch } from "@/lib/session-fetch";
 import { createRandomUuid } from "@/lib/uuid";
 
 // How long the server may take to answer a chat request with its headers.

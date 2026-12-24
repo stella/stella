@@ -13,13 +13,13 @@ import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useObservedSessionQueryOwner } from "@/lib/account/use-observed-session-query-owner";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { apiUrl } from "@/lib/api-url";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
-import { sessionFetch } from "@/lib/session-fetch";
 import {
   coalesceWorkspaceQueryActions,
   getWorkspaceRealtimeQueryActions,

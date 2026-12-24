@@ -1,8 +1,8 @@
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { apiUrl } from "@/lib/api-url";
 import { APIError } from "@/lib/errors/api";
-import { sessionFetch } from "@/lib/session-fetch";
 
 const PRINT_IFRAME_CLEANUP_MS = 5 * 60 * 1000;
 

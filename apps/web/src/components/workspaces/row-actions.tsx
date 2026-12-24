@@ -124,6 +124,7 @@ import type {
 import { SharepointSaveMenuItem } from "@/features/sharepoint/sharepoint-menu-item";
 import { SharepointSaveDialog } from "@/features/sharepoint/sync/sharepoint-save-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { externalApiOrigin } from "@/lib/api-origins";
@@ -151,7 +152,6 @@ import type { Capability } from "@/lib/organization/feature-access/action-capabi
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { sessionFetch } from "@/lib/session-fetch";
 import type {
   OcrExportStatus,
   PropertyId,

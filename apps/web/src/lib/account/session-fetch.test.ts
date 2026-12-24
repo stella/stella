@@ -8,7 +8,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import { setPageMember } from "@/lib/account/page-member";
 import type { PageMember } from "@/lib/account/page-member";
-import { sessionChangeFetch, sessionFetch } from "@/lib/session-fetch";
+import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
 
 const ORIGIN = "https://api.example.test";
 const TIMEOUT = { type: "total", ms: 30_000 } as const;

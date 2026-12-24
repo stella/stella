@@ -26,6 +26,7 @@ import { env } from "@/env";
 import { ssoEmailProvidersQueryOptions } from "@/features/sso/sso-sign-in";
 import { ssoLookupEmail } from "@/features/sso/sso-sign-in.logic";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { browserAuthBaseUrl } from "@/lib/api-url";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
@@ -36,7 +37,6 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { isAcceptInvitationRedirect } from "@/lib/redirect";
 import { emailSchema, schemaFormOptions, toFormErrors } from "@/lib/schema";
-import { sessionFetch } from "@/lib/session-fetch";
 
 import type { SocialProvider } from "./access-reset.logic";
 import { newSignInAttempt, signInAttemptHeaders } from "./email-delivery.logic";

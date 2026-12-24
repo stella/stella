@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { browserApiRootUrl } from "@/lib/api-url";
-import { sessionFetch } from "@/lib/session-fetch";
 
 const devOtpSchema = v.object({ otp: v.string() });
 

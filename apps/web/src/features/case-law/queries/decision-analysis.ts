@@ -20,10 +20,10 @@ import {
 } from "@stll/legal-ast/analysis";
 
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { apiUrl } from "@/lib/api-url";
 import { STALE_TIME } from "@/lib/consts";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
-import { sessionFetch } from "@/lib/session-fetch";
 
 /** Whose AI key the failed run called the provider with. */
 export type AnalysisFailureKey =
