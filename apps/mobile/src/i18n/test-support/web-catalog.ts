@@ -7,7 +7,7 @@ import * as v from "valibot";
  * the same thing, the phone says it as the web does, in every language.
  */
 
-export const REPO_ROOT = path.resolve(import.meta.dir, "../../../../../..");
+export const REPO_ROOT = path.resolve(import.meta.dir, "../../../../..");
 
 export const nodeSchema = v.record(v.string(), v.unknown());
 

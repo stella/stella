@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { UI_LOCALES } from "@stll/locales";
 
 import { CATALOGS } from "./catalogs";
-import { at, webCatalog } from "./tests/helpers/web-catalog";
+import { at, webCatalog } from "./test-support/web-catalog";
 
 // The same way in reads the same on the web and on the phone. Email is the
 // web's own form there, so its button has no counterpart here.

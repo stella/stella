@@ -24,7 +24,7 @@ import {
   nodeSchema,
   REPO_ROOT,
   webCatalog,
-} from "./tests/helpers/web-catalog";
+} from "./test-support/web-catalog";
 
 /** Titles the web keeps outside `chat.tool` (`getChatToolTitleKey`). */
 const WEB_TITLE_KEYS: Readonly<Record<string, readonly string[]>> = {
