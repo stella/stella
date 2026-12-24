@@ -92,6 +92,7 @@ export const chatArea = {
       "send",
       "send-answer-again",
       "messages",
+      "send",
       "send-answer-again",
       "messages",
       "navigation",
