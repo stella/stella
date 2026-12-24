@@ -4,7 +4,7 @@ import { NOTIFICATION_KIND_MESSAGE_KEY } from "@stll/api-contract/notifications"
 import { UI_LOCALES } from "@stll/locales";
 
 import { CATALOGS } from "./catalogs";
-import { at, webCatalog } from "./test-support/web-catalog";
+import { at, webCatalog } from "./tests/helpers/web-catalog";
 
 describe("the phone's notification settings", () => {
   // The phone shows the same page as the web's Notifications settings, so it

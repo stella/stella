@@ -280,6 +280,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     "no-direct-lucide-import/no-direct-lucide-import",
     "glyphs come from @stll/ui/icons, never the icon library directly",
   ),
+  "icon-row": noNative(
+    "a card's row of tile, title and end; its parts have their own rules",
+  ),
   "identity-text": noNative(
     "a clipped name that discloses its full text in a tooltip",
   ),
@@ -445,6 +448,20 @@ export const NO_NATIVE_UI_REGISTRY = {
     "a sheet is an edge-anchored dialog; native dialogs are the dialog rule's",
   ),
   sidebar: noNative("app navigation chrome"),
+  "setup-arrival": noNative("the picture of an item filed in its matter"),
+  "setup-choice": owned(
+    "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
+    "a radio card drawn by hand in a setup screen is reported there",
+  ),
+  "setup-cover": noNative("the picture and title a sign-in opens with"),
+  "setup-frame": noNative("a setup screen's picture side and its title"),
+  "setup-screen": noNative(
+    "a setup screen's row of actions; each action is the button rule's",
+  ),
+  "setup-screen-checks": notComponent(
+    "checks of a setup screen for browser tests",
+  ),
+  "setup-stage": noNative("the parts a setup picture is drawn from"),
   "sidebar-preview-frame": noNative("a picture of the app's sidebar"),
   "sidebar-sizing": notComponent("shared sidebar width and cookie constants"),
   skeleton: owned(
@@ -735,6 +752,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   icons: webOnly(
     "the app draws the same entries from lucide-react-native through its generated icon module",
   ),
+  "icon-row": webOnly(
+    "the app lists features and settings in its own native rows",
+  ),
   "identity-text": webOnly(
     "discloses a clipped name in a hover tooltip; a phone has no hover and caps lines with Text's numberOfLines",
   ),
@@ -839,6 +859,14 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   settings: webOnly(
     "the web and desktop settings pages; the app's settings are native screens",
   ),
+  "setup-arrival": renderer("SetupArrival from @stll/ui/setup-arrival", []),
+  "setup-choice": webOnly("the app's sign-in asks for no choice"),
+  "setup-cover": renderer("SetupCover from @stll/ui/setup-cover", []),
+  "setup-frame": webOnly(
+    "a phone opens on the cover (@stll/ui/setup-cover), with no picture side",
+  ),
+  "setup-screen": webOnly("the app has no setup in steps"),
+  "setup-stage": renderer("SetupSurface from @stll/ui/setup-stage", []),
   sheet: renderer("Sheet from @stll/ui/sheet", ["Modal"]),
   sidebar: webOnly(
     "the web's navigation chrome; the app navigates with the platform's tab bar",
