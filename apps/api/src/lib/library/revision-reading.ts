@@ -12,8 +12,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { OCR_TIMEOUT_MS } from "@/api/lib/document-processing-ocr-result";
 
 /**
- * After this a reading that never ended no longer holds the edition. One that
- * still runs is replaced, not mixed: only one can take the active revision.
+ * How long a reading holds the edition from the start of its latest part
+ * (`startLibraryRevisionPart`): longer than one part may take. After this a
+ * reading that never ended no longer holds it. One that still runs is replaced,
+ * not mixed: only one can take the active revision.
  */
 const READING_HOLDS_EDITION_MS = 2 * OCR_TIMEOUT_MS;
 

@@ -32,6 +32,7 @@ import {
   type ProcessedLibraryRevision,
   publishParsedLibraryRevision,
   startLibraryRevisionParse,
+  startLibraryRevisionPart,
 } from "@/api/lib/library/process-revision";
 
 import { bindBookSections } from "./bind-book-sections";
@@ -174,6 +175,51 @@ const tocNodeOfPart = ({
   children,
 });
 
+type ReadPart = { ingested: IngestedLibraryBook; processorVersion: number };
+
+type ReadPartOptions = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  revisionId: SafeId<"libraryRevision">;
+  part: MultiPartRevisionInput;
+  processingMode: DocumentProcessingMode;
+};
+
+/** Reads one file of a revision, which fails with it. */
+const readPart = async ({
+  safeDb,
+  organizationId,
+  revisionId,
+  part,
+  processingMode,
+}: ReadPartOptions): Promise<
+  Result<ReadPart, IngestBookError | SafeDbError>
+> => {
+  const started = await startLibraryRevisionPart({
+    safeDb,
+    organizationId,
+    revisionId,
+  });
+  if (Result.isError(started)) {
+    return started;
+  }
+  const { result, processorVersion, errorCode } = await ingestLibrarySourceFile(
+    part.file,
+    processingMode,
+  );
+  if (Result.isError(result)) {
+    await markRevisionParseFailed({
+      safeDb,
+      organizationId,
+      revisionId,
+      errorCode,
+      errorMessage: `${part.partLabel}: ${result.error.message}`,
+    });
+    return result;
+  }
+  return Result.ok({ ingested: result.value, processorVersion });
+};
+
 export const assembleMultiPartLibraryRevision = async ({
   safeDb,
   organizationId,
@@ -221,10 +267,7 @@ export const assembleMultiPartLibraryRevision = async ({
   }
 
   const orderedParts = parts.toSorted((a, b) => a.ordinal - b.ordinal);
-  const parseCache = new Map<
-    string,
-    { ingested: IngestedLibraryBook; processorVersion: number }
-  >();
+  const parseCache = new Map<string, ReadPart>();
 
   const assembledSections: AssembledSection[] = [];
   const combinedToc: LibraryTocNode[] = [];
@@ -244,19 +287,18 @@ export const assembleMultiPartLibraryRevision = async ({
   for (const part of orderedParts) {
     let cached = parseCache.get(part.sha256Hex);
     if (!cached) {
-      const { result, processorVersion, errorCode } =
-        await ingestLibrarySourceFile(part.file, processingMode);
-      if (Result.isError(result)) {
-        await markRevisionParseFailed({
-          safeDb,
-          organizationId,
-          revisionId,
-          errorCode,
-          errorMessage: `${part.partLabel}: ${result.error.message}`,
-        });
-        return result;
+      // db-await-in-loop: each file says when its own reading begins, which may be long after the one before it
+      const read = await readPart({
+        safeDb,
+        organizationId,
+        revisionId,
+        part,
+        processingMode,
+      });
+      if (Result.isError(read)) {
+        return read;
       }
-      cached = { ingested: result.value, processorVersion };
+      cached = read.value;
       parseCache.set(part.sha256Hex, cached);
     }
 

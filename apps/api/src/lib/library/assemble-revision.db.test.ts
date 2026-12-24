@@ -2,6 +2,10 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import type {
+  LibraryIngestionJobStatus,
+  LibraryParseStatus,
+} from "@stll/api-contract/library";
 import {
   DOCX_MIME_TYPE,
   MARKDOWN_MIME_TYPE,
@@ -16,6 +20,7 @@ import {
   libraryWorks,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { createLibrarySourceKey } from "@/api/lib/file-key";
 import { seedLibraryEditions } from "@/api/tests/helpers/library-editions";
 import { libraryActor } from "@/api/tests/helpers/library-rls-actor";
@@ -67,11 +72,25 @@ const READINGS = [
     revision: "failed",
     job: "failed",
   },
-] as const;
+  // The database is gone when the file is about to be read.
+  {
+    mimeType: MARKDOWN_MIME_TYPE,
+    unitsMissingBefore: null,
+    failsAtStep: 1,
+    revision: "failed",
+    job: "failed",
+  },
+] satisfies {
+  mimeType: string;
+  unitsMissingBefore: number | null;
+  failsAtStep?: number;
+  revision: LibraryParseStatus;
+  job: LibraryIngestionJobStatus;
+}[];
 
 test.each(READINGS)(
   "a revision that ends $revision is shown as being read, once",
-  async ({ mimeType, unitsMissingBefore, revision, job }) => {
+  async ({ mimeType, unitsMissingBefore, failsAtStep, revision, job }) => {
     const { testDb } = fixture;
     const { organizationId, userId, context } = libraryActor(fixture);
     const { safeDb, scopedDb, audit } = context({
@@ -140,11 +159,13 @@ test.each(READINGS)(
         return state;
       };
       // What others see when each transaction of the reading begins. The
-      // second one begins when the file has been read.
+      // second one begins when the file is about to be read.
       const seen: Awaited<ReturnType<typeof readState>>[] = [];
       const observed: SafeDb = async (run) => {
         seen.push(await readState());
-        return await runSafely(run);
+        return seen.length - 1 === failsAtStep
+          ? Result.err(new DatabaseError({ message: "Connection lost" }))
+          : await runSafely(run);
       };
       const result = await assembleMultiPartLibraryRevision({
         safeDb: observed,
