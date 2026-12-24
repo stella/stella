@@ -140,13 +140,18 @@ const TAGS = {
 type RunPollOptions = {
   /** When the runner got to the slot; the slot itself when on time. */
   claimedAt?: Date;
+  /** Ends the run early, as a server that shuts down does. */
+  signal?: AbortSignal;
 };
 
 /** Runs the poll at `due` and answers the counts it logged. */
 const runPoll = async (
   fetch: typeof globalThis.fetch,
   due: Date,
-  { claimedAt = due }: RunPollOptions = {},
+  {
+    claimedAt = due,
+    signal = new AbortController().signal,
+  }: RunPollOptions = {},
 ) => {
   const reported: unknown[] = [];
   await withOutboundTestFetch(fetch, async () => {
@@ -163,7 +168,7 @@ const runPoll = async (
           },
         },
         runId: createSafeId<"schedulerJobRun">(),
-        signal: new AbortController().signal,
+        signal,
       }),
     );
   });
@@ -1015,6 +1020,36 @@ describe("checks that miss", () => {
     await runFaulty(at(1));
 
     // Read again, the newer file is pulled in the same run.
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      checkFailures: 0,
+    });
+  });
+
+  test("a run that ends during a read counts no miss against the link", async () => {
+    const linkId = await seedEditedLink("01LEASE");
+    const run = new AbortController();
+    let cutOff = 0;
+
+    await runPoll(
+      Object.assign(
+        async (...request: Parameters<typeof fetch>) => {
+          const [input] = request;
+          const url = input instanceof Request ? input.url : String(input);
+          if (!url.includes("01LEASE")) {
+            return await graph.fetch(...request);
+          }
+          cutOff += 1;
+          run.abort();
+          throw new DOMException("The run ended", "AbortError");
+        },
+        { preconnect: graph.fetch.preconnect },
+      ),
+      at(0),
+      { signal: run.signal },
+    );
+
+    expect(cutOff).toBe(1);
     expect(await readLink(linkId)).toMatchObject({
       status: SHAREPOINT_FILE_LINK_STATUS.inSync,
       checkFailures: 0,

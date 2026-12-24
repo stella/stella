@@ -223,7 +223,11 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
     if (signal.aborted) {
       return Result.ok({ reads, end: { type: REMOTE_READ_END.aborted } });
     }
-    const read = await readRemoteItem({ graphAccess, item });
+    const read = await readRemoteItem({ graphAccess, item, signal });
+    // A read cut off with its run says nothing about the file.
+    if (signal.aborted) {
+      return Result.ok({ reads, end: { type: REMOTE_READ_END.aborted } });
+    }
     switch (read.type) {
       case ITEM_READ_END.observed:
         reads.push({
