@@ -25,8 +25,12 @@ type CallArguments = Pick<ChatToolCallPart, "arguments" | "input">;
 export type StoredShare = {
   /** The calls the run made, or changed: the call itself or a result of it. */
   changedCallIds: ReadonlySet<string>;
-  /** Each part the run left as handed, with the stored part it stands for. */
+  /** Each part the run left, whose copy preparing had changed, with the stored
+   *  part it stands for. */
   parts: ReadonlyMap<ChatPart, ChatPart>;
+  /** Each result the run left, of a call it left, that it was handed as stored,
+   *  with the stored one. */
+  resultsHandedAsStored: ReadonlyMap<ChatPart, ChatPart>;
   /** The stored arguments of each call the run did not take further, by id. */
   callArguments: ReadonlyMap<string, CallArguments>;
 };
@@ -46,7 +50,7 @@ const copiesOf = ({ handed, stored }: ContinuedAnswer): PartCopies[] => {
 };
 
 /** The call a part is, or answers. */
-const callIdOf = (part: ChatPart): string | undefined => {
+export const callIdOf = (part: ChatPart): string | undefined => {
   if (part.type === "tool-call") {
     return part.id;
   }
@@ -111,8 +115,8 @@ const createCopyReader = (copies: readonly PartCopies[]) => {
  * part the run left as it was handed says nothing new, so the stored one
  * stands for it, and the preparation stays out of the thread. A part it
  * changed is the run's; a call it only added an output to keeps the stored
- * arguments. A part that preparing left alone is the stored one already and
- * is not listed.
+ * arguments. A part that preparing left alone is the stored one already; only
+ * its results are listed, for the text that restating one would replace.
  */
 export const storedShareOf = (
   answer: ContinuedAnswer,
@@ -120,7 +124,7 @@ export const storedShareOf = (
 ): StoredShare => {
   const reader = createCopyReader(copiesOf(answer));
   const changedCallIds = new Set<string>();
-  const leftParts = new Map<ChatPart, ChatPart>();
+  const leftParts = new Map<ChatPart, PartCopies>();
   const callArguments = new Map<string, CallArguments>();
   const seenCallIds = new Set<string>();
   for (const part of parts) {
@@ -140,16 +144,27 @@ export const storedShareOf = (
     if (left === undefined && callId !== undefined) {
       changedCallIds.add(callId);
     }
-    if (left !== undefined && isPrepared(left)) {
-      leftParts.set(part, left.stored);
+    if (left !== undefined) {
+      leftParts.set(part, left);
     }
   }
-  // A result says what its call returned, so it changes with its call.
-  const storedParts = new Map(
-    [...leftParts].filter(
-      ([part]) =>
-        part.type !== "tool-result" || !changedCallIds.has(part.toolCallId),
-    ),
-  );
-  return { changedCallIds, parts: storedParts, callArguments };
+  const storedParts = new Map<ChatPart, ChatPart>();
+  const resultsHandedAsStored = new Map<ChatPart, ChatPart>();
+  for (const [part, copies] of leftParts) {
+    // A result says what its call returned, so it changes with its call.
+    if (part.type === "tool-result" && changedCallIds.has(part.toolCallId)) {
+      continue;
+    }
+    if (isPrepared(copies)) {
+      storedParts.set(part, copies.stored);
+    } else if (part.type === "tool-result") {
+      resultsHandedAsStored.set(part, copies.stored);
+    }
+  }
+  return {
+    changedCallIds,
+    parts: storedParts,
+    resultsHandedAsStored,
+    callArguments,
+  };
 };

@@ -5,7 +5,11 @@ import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import {
+  RESOURCE_TYPE,
+  resourceRef,
+  toChatResourceHref,
+} from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { assertProperty } from "@stll/property-testing";
 
@@ -14,6 +18,7 @@ import {
   chatMessageFromPersisted,
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
+import { hydrateAssistantMessageRefs } from "@/api/handlers/chat/send-message";
 import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import { hydrateRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
@@ -25,7 +30,10 @@ import type {
   PersistableChatMessage,
 } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
-import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import {
+  CHAT_WORKSPACE_REF_PREFIX,
+  createChatRefRegistry,
+} from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_ENCODING,
   CHAT_REF_INPUT_STATE,
@@ -109,14 +117,18 @@ const handedOf = async (
         threadRestorations: [],
       }),
       continuedMessageId: stored.id,
-      messages: [
-        {
-          id: "msg_question",
-          parts: [{ type: "text", content: "Pokračuj." }],
-          role: "user",
-        },
-        stored,
-      ],
+      messages: hydrateAssistantMessageRefs({
+        messages: [
+          {
+            id: "msg_question",
+            parts: [{ type: "text", content: "Pokračuj." }],
+            role: "user",
+          },
+          stored,
+        ],
+        refRegistry: createChatRefRegistry(),
+        workspaceId: null,
+      }),
       withheldMatterIds: WITHHELD_MATTER_IDS,
     })
   ).unwrap();
@@ -166,6 +178,11 @@ const resultOf = (toolCallId: string, name: string): ToolResultPart => ({
   toolCallId,
   type: "tool-result",
 });
+/** A result whose text says more than its call's output does. */
+const inOwnWords = (result: ToolResultPart, name: string): ToolResultPart => ({
+  ...result,
+  content: `One entry found: ${name}`,
+});
 
 /** What a run did with a call it was handed, by how the call stood. */
 const callShape = fc.oneof(
@@ -190,6 +207,7 @@ const callShape = fc.oneof(
   }),
   fc.record({
     stands: fc.constant("answered" as const),
+    result: fc.constantFrom("says the output", "in its own words"),
     run: fc.constantFrom("left", "answered", "noted in the call alone"),
   }),
 );
@@ -323,17 +341,29 @@ const tellCall = (
         callOf({ id, name, state: "complete", tool }),
         name,
       );
+      const result = resultOf(id, name);
+      const stored = {
+        call,
+        result:
+          shape.result === "in its own words"
+            ? inOwnWords(result, name)
+            : result,
+      };
+      if (shape.run !== "noted in the call alone") {
+        return tell(stored, answered, keepsArgumentsOf(call));
+      }
       return tell(
-        { call, result: resultOf(id, name) },
-        shape.run === "noted in the call alone"
-          ? // The result it left still says what this call returned, so it is
-            // stored as the run read it, and not with its earlier wording.
-            (handed) => ({
-              ...handed,
-              call: { ...handed.call, resultMetadata: { reviewed: true } },
-            })
-          : answered,
-        keepsArgumentsOf(call),
+        stored,
+        (handed) => ({
+          ...handed,
+          call: { ...handed.call, resultMetadata: { reviewed: true } },
+        }),
+        // The result it left still says what this call returned, so it says
+        // the output as the run read it, and not with its earlier wording.
+        (ended) => ({
+          call: keepsArgumentsOf(call)(ended).call,
+          result: { ...result, content: JSON.stringify(ended.call.output) },
+        }),
       );
     }
     default:
@@ -504,6 +534,61 @@ describe("an answer its run went on with", () => {
     expect(handedAnswer.parts).not.toEqual(stored.parts);
     expect(chatMessageContentFromMessage(message).data.slice(0, 2)).toEqual(
       row,
+    );
+  });
+
+  test("restates a released result in its own words from what its refs name", () => {
+    const matterId = toSafeId<"workspace">(Bun.randomUUIDv7());
+    const registry = createChatRefRegistry();
+    const linkTo = (href: string) => `[Nájem](${href})`;
+    const refLink = linkTo(
+      `${CHAT_WORKSPACE_REF_PREFIX}${registry.toMatterRef(matterId)}`,
+    );
+    const matterLink = linkTo(
+      toChatResourceHref({
+        resource: resourceRef({ id: matterId, type: RESOURCE_TYPE.WORKSPACE }),
+        type: RESOURCE_TYPE.WORKSPACE,
+      }),
+    );
+    const call = callOf({
+      id: "call-look-up",
+      name: "Nájem",
+      state: "complete",
+      tool: EARLIER_TOOL_NAME,
+    });
+    // The task that adopts the turn is handed the released answer itself.
+    const released = answerOf(
+      [
+        withOutput(call, refLink),
+        inOwnWords(resultOf(call.id, refLink), refLink),
+      ].map(ranBy("harness")),
+    );
+    const { message } = answerToStore({
+      context: {
+        refs: {
+          accessibleWorkspaceIds: new Set([matterId]),
+          observedBeforeRun: new Set([matterId]),
+          opaqueReadWorkspaceIds: [],
+          registry,
+        },
+        toolCalls: { ownership: "harness" },
+        turn: { owningAssistantMessage: released },
+      },
+      event: {
+        handedAnswer: released,
+        outcome: STOPPED,
+        responseMessage: {
+          ...released,
+          metadata: { turnOutcome: STOPPED },
+          role: "assistant",
+        },
+      },
+    }).unwrap();
+
+    expect(message.parts).toEqual(
+      [withOutput(call, matterLink), resultOf(call.id, matterLink)].map(
+        ranBy("harness"),
+      ),
     );
   });
 

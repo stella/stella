@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { deepEquals } from "bun";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -46,6 +47,7 @@ import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
 import {
+  callIdOf,
   type StoredShare,
   storedShareOf,
 } from "@/api/handlers/chat/turns/continued-answer";
@@ -368,25 +370,39 @@ const resolveAssistantMessageRefs = ({
   const storedParts = message.parts.map((part) =>
     stored?.share.parts.get(part),
   );
-  // The stored parts go in twice: restating a result makes a new part of it,
-  // and only the stored one still holds all that was stored with it.
-  const parts = synchronizeToolResultContent(
-    message.parts.map((part, index) => {
-      const storedPart = storedParts[index];
-      if (storedPart !== undefined) {
-        return storedPart;
-      }
-      const resolved = resolveAssistantPartRefs({
-        part,
-        entityContexts,
-        unresolvedInputRefs,
-        refRegistry,
-      });
-      return resolved.type === "tool-call"
-        ? { ...resolved, ...stored?.share.callArguments.get(resolved.id) }
-        : resolved;
-    }),
-  ).map((part, index) => storedParts[index] ?? part);
+  /** The calls that held a ref, in themselves or in their result. */
+  const refCallIds = new Set<string>();
+  const resolvedParts = message.parts.map((part, index) => {
+    const storedPart = storedParts[index];
+    if (storedPart !== undefined) {
+      return storedPart;
+    }
+    const resolved = resolveAssistantPartRefs({
+      part,
+      entityContexts,
+      unresolvedInputRefs,
+      refRegistry,
+    });
+    const callId = callIdOf(part);
+    if (callId !== undefined && !deepEquals(part, resolved)) {
+      refCallIds.add(callId);
+    }
+    return resolved.type === "tool-call"
+      ? { ...resolved, ...stored?.share.callArguments.get(resolved.id) }
+      : resolved;
+  });
+  // A released answer holds its run's refs until it settles, so a result with
+  // one, or of a call with one, is restated from what the refs name.
+  const standingResults = message.parts.map((part) =>
+    part.type === "tool-result" && !refCallIds.has(part.toolCallId)
+      ? stored?.share.resultsHandedAsStored.get(part)
+      : undefined,
+  );
+  // Restating a result makes a new part of it, and only the stored one still
+  // holds all that was stored with it.
+  const parts = synchronizeToolResultContent(resolvedParts).map(
+    (part, index) => storedParts[index] ?? standingResults[index] ?? part,
+  );
   const hasStoredArguments = ({ toolCallId }: { toolCallId: string }) =>
     stored?.share.callArguments.has(toolCallId) === true;
   const workspaceIds = computeAssistantTurnWorkspaceIds({
