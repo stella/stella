@@ -1,8 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { parseTimeZoneId } from "@stll/time";
 
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspacesData } from "@/lib/workspaces/queries";
@@ -101,7 +103,7 @@ const serve = (workspaces: readonly Workspace[]) => {
       if (url.pathname.endsWith("/organization-settings")) {
         return Response.json({
           matterNumberingEnabled: false,
-          timeZone: "UTC",
+          timeZone: parseTimeZoneId("UTC") ?? panic("UTC fixture must exist"),
         } satisfies Pick<
           OrganizationSettings,
           "matterNumberingEnabled" | "timeZone"
