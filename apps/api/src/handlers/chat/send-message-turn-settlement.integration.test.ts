@@ -1,10 +1,12 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
   expect,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
@@ -26,7 +28,10 @@ import {
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
-import { createSendMessage } from "@/api/handlers/chat/send-message";
+import {
+  createSendMessage,
+  SEND_MESSAGE_DEPENDENCIES,
+} from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
 import {
   rollbackUnpersistedChatSideEffects,
@@ -43,11 +48,13 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import * as flushModule from "@/api/lib/search/projection-repair-flush";
 import {
   createSearchProjectionRepairDeps,
   flushSearchRepairs,
   SEARCH_PROJECTION_KIND,
 } from "@/api/lib/search/projection-repair-queue";
+import type { SearchProjectionRepairOutcome } from "@/api/lib/search/projection-repair-queue";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
@@ -63,9 +70,29 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+/** What the flush after each stored message came to. */
+const flushes: Promise<SearchProjectionRepairOutcome>[] = [];
+
 beforeEach(() => {
   streamChatMock.mockReset();
   streamChatMock.mockImplementation(streamChatDefault);
+  flushes.splice(0);
+  // The production flush, over the test database instead of the root one.
+  spyOn(flushModule, "flushChatThreadSearchRepairs").mockImplementation(
+    async (sourceIds) => {
+      const flush = flushSearchRepairs({
+        deps: createSearchProjectionRepairDeps(executeRowsDatabase(testDb)),
+        kind: SEARCH_PROJECTION_KIND["chat-thread"],
+        sourceIds,
+      });
+      flushes.push(flush);
+      return await flush;
+    },
+  );
+});
+
+afterEach(() => {
+  mock.restore();
 });
 
 type StreamResponse = NonNullable<
@@ -146,21 +173,10 @@ const loadExternalMcpToolsForTest = async () => {
   };
 };
 
-/** The flush each stored message starts, over the test database. */
-const flushes: Promise<unknown>[] = [];
-
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async (threadId) => {
-    const flush = flushSearchRepairs({
-      deps: createSearchProjectionRepairDeps(executeRowsDatabase(testDb)),
-      kind: SEARCH_PROJECTION_KIND["chat-thread"],
-      sourceIds: [threadId],
-    });
-    flushes.push(flush);
-    await flush;
-  },
+  indexThread: SEND_MESSAGE_DEPENDENCIES.indexThread,
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async () => ({
     urlFetcher: null,
@@ -361,7 +377,6 @@ describe("settling a turn whose generation fails after the stream opened", () =>
 describe("a completed send", () => {
   test("leaves no search mark behind and is searchable by both messages", async () => {
     const threadId = await seedEmptyThread();
-    flushes.splice(0);
     streamChatMock.mockImplementationOnce(
       streamChatFinishing([
         { content: "Two months from the first day.", type: "text" },
@@ -380,8 +395,10 @@ describe("a completed send", () => {
     );
     expect(await finishFailure).toBeNull();
     // One flush for the question and one for the answer.
-    expect(flushes).toHaveLength(2);
-    await Promise.all(flushes);
+    expect(await Promise.all(flushes)).toEqual([
+      { failed: 0, repaired: 1 },
+      { failed: 0, repaired: 1 },
+    ]);
 
     expect(
       await testDb

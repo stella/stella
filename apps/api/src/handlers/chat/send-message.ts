@@ -2766,7 +2766,7 @@ export type SendMessageDependencies = {
   uploadMessageFiles: typeof uploadMessageFilesWithRollback;
 };
 
-const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
+export const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
   indexThread: async (threadId) => {
