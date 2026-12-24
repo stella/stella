@@ -368,7 +368,6 @@ export const readEntityRepairOutlook = async (
         eq(searchProjectionRepairQueue.kind, SEARCH_PROJECTION_KIND.entity),
         eq(searchProjectionRepairQueue.sourceId, entityId),
         // A parked repair waits for another change of its document.
-        sql`${searchProjectionRepairQueue.nextAttemptAt} < 'infinity'::timestamptz`,
       ),
     )
     .limit(1);
