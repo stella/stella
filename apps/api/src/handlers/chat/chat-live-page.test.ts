@@ -131,6 +131,8 @@ type Turn = {
   log: readonly PublicStreamChunk[];
   settled: readonly SettledAnswer[];
   stored: PersistableChatMessage;
+  /** What the turn writes, with what stands between its messages. */
+  text: string;
 };
 
 /** The turn as a harness on the member's computer reports it. */
@@ -184,6 +186,45 @@ const localEvents = (moves: readonly Move[]): HarnessEvent[] => {
   return events;
 };
 
+/**
+ * The text of a local turn: a blank line stands between two of its messages,
+ * unless the answer shows something else there.
+ */
+const localTextOf = (moves: readonly Move[]) => {
+  let text = "";
+  let message = 0;
+  /** The message the answer ends with; `null` after any other part. */
+  let writing: number | null = null;
+  let openCalls = 0;
+  for (const [index, move] of moves.entries()) {
+    switch (move.type) {
+      case "word":
+        message += move.message === "next" ? 1 : 0;
+        if (writing !== null && writing !== message) {
+          text += "\n\n";
+        }
+        text += wordOf(index);
+        writing = message;
+        break;
+      case "call_starts":
+        openCalls += 1;
+        writing = null;
+        break;
+      case "calls_end":
+        writing = openCalls === 0 ? writing : null;
+        openCalls = 0;
+        break;
+      case "reasoning":
+        writing = null;
+        break;
+      default:
+        move satisfies never;
+        panic("Unhandled move");
+    }
+  }
+  return text;
+};
+
 const localChunks = async (moves: readonly Move[]) =>
   await harnessChunks([
     {
@@ -199,7 +240,12 @@ const localTurn = async (moves: readonly Move[]): Promise<Turn> => {
   const { emitted, settled, stored } = await uninterruptedAnswer(
     await localChunks(moves),
   );
-  return { log: emitted, settled, stored: stored.responseMessage };
+  return {
+    log: emitted,
+    settled,
+    stored: stored.responseMessage,
+    text: localTextOf(moves),
+  };
 };
 
 /** The local turn, handed from one task to another on the way. */
@@ -227,6 +273,7 @@ const handedOverTurn = async (
       })),
     ],
     stored: adopted.stored.responseMessage,
+    text: localTextOf(moves),
   };
 };
 
@@ -456,6 +503,7 @@ const cloudTurn = async (
     log,
     settled,
     stored: end.stored ?? panic("The turn never ended"),
+    text: wordsOf(moves),
   };
 };
 
@@ -499,7 +547,7 @@ const openPageThatDecides = async ({ approved }: Decision) => {
 
 /** An open page shows `turn` as the store holds it, step by step to its end. */
 const expectPageToFollow = async (
-  { decision, log, settled, stored }: Turn,
+  { decision, log, settled, stored, text }: Turn,
   moves: readonly Move[],
 ) => {
   const server = serveLog();
@@ -531,9 +579,9 @@ const expectPageToFollow = async (
   expect(shownNow()).toEqual(
     shown(reloaded.answer().flatMap(({ parts }) => parts)),
   );
-  // Each word once, in the order the turn wrote them.
+  // Each word once, in the order the turn wrote them, blanks and all.
   expect(textOf(page.answer().flatMap(({ parts }) => parts))).toBe(
-    (decision === undefined ? "" : ASKED) + wordsOf(moves),
+    (decision === undefined ? "" : ASKED) + text,
   );
   expect(page.errors).toEqual([]);
   // A reader that only adds what each event brings loses no word either.
@@ -541,7 +589,7 @@ const expectPageToFollow = async (
     type: EventType.TEXT_MESSAGE_CONTENT | EventType.REASONING_MESSAGE_CONTENT,
   ) =>
     log.flatMap((chunk) => (chunk.type === type ? [chunk.delta] : [])).join("");
-  expect(deltas(EventType.TEXT_MESSAGE_CONTENT)).toBe(wordsOf(moves));
+  expect(deltas(EventType.TEXT_MESSAGE_CONTENT)).toBe(text);
   expect(deltas(EventType.REASONING_MESSAGE_CONTENT)).toBe(thoughtsOf(moves));
   page.close();
   reloaded.close();
