@@ -257,17 +257,18 @@ export const ProposalActionBar = ({
       {isAuthor && isOpen ? (
         <Input
           aria-label={t("skillHistory.summaryLabel")}
-          className="h-7 min-w-40 flex-1 text-xs"
+          className="min-w-40 flex-1 text-xs sm:text-xs"
           onChange={(event) => {
             setSummary(event.currentTarget.value);
             onSummaryChange(event.currentTarget.value);
           }}
           placeholder={t("skillHistory.summaryPlaceholder")}
+          size="sm"
           value={summary}
         />
       ) : (
         <TruncatedText
-          className="text-muted-foreground flex-1 text-xs"
+          className="text-muted-foreground min-w-40 flex-1 text-xs"
           render={<p />}
         >
           {summary === "" ? t("skillHistory.proposalNoSummary") : summary}
