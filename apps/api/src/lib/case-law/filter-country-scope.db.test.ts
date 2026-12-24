@@ -44,8 +44,10 @@ import {
 import {
   explainRoot,
   indexedAccessPaths,
+  orderedIndexAccess,
   scanOccurrences,
 } from "@/api/tests/query-plans/plan-walker";
+import { scaleTableToProfile } from "@/api/tests/query-plans/scale-profile";
 
 const openSourceId = createSafeId<"caseLawSource">();
 const withheldSourceId = createSafeId<"caseLawSource">();
@@ -698,6 +700,7 @@ test("court and source scope reads no decision relation at any court count", asy
   }
 });
 
+// timeout: no wait to end sooner; the test stores and indexes 12,000 decisions in the in-process database.
 test("the language probe keeps an indexed plan at N and 10N", async () => {
   let previousRows = 0;
   for (const rows of [1200, 12_000]) {
@@ -729,7 +732,7 @@ test("the language probe keeps an indexed plan at N and 10N", async () => {
           .at(0)
           ?.indexCond?.replaceAll(/[()]/gu, "")
           .replaceAll("::text", ""),
-      ).toContain("language =");
+      ).toContain("language <=");
       await roleTx.execute(sql`SET LOCAL enable_indexscan = off`);
       await roleTx.execute(sql`SET LOCAL enable_bitmapscan = off`);
       expect(
@@ -745,7 +748,7 @@ test("the language probe keeps an indexed plan at N and 10N", async () => {
       expect(await query).toEqual([]);
     });
   }
-});
+}, 40_000);
 
 type CapturedStatement = { text: string; params: unknown[] };
 
@@ -763,14 +766,16 @@ const capturingReaderDb = (captured: CapturedStatement[]) => {
   return readerDb(capturing);
 };
 
-const sharedBlocks = (plan: unknown): number => {
-  const root = explainRoot(plan);
+const planSharedBlocks = (root: Record<string, unknown>): number => {
   const hit = root["Shared Hit Blocks"];
   const read = root["Shared Read Blocks"];
   return (
     (typeof hit === "number" ? hit : 0) + (typeof read === "number" ? read : 0)
   );
 };
+
+const sharedBlocks = (plan: unknown): number =>
+  planSharedBlocks(explainRoot(plan));
 
 /** Each captured statement executed and explained as the public reader. */
 const plansOf = async (captured: readonly CapturedStatement[]) => {
@@ -798,6 +803,233 @@ const blocksOf = async (captured: readonly CapturedStatement[]) =>
     (total, plan) => total + sharedBlocks(plan),
     0,
   );
+
+/** One entry of the language index, and the source policy beside it. */
+const LANGUAGE_CHECK_BLOCK_BUDGET = 16;
+const LANGUAGE_INDEX = "case_law_decisions_country_language_date_listed_idx";
+/** Open sources stored ahead of the late country's own. */
+const EARLIER_SOURCES = 12;
+/** The fixture's own distribution, at the size of a large corpus. */
+const LARGE_CORPUS = {
+  tables: {
+    case_law_decisions: { reltuples: 10_000_000, allVisibleFraction: 0.9 },
+  },
+  attributes: [],
+  scaleRelationPages: true,
+};
+
+type StoredBlock = {
+  sourceId: string;
+  country: string;
+  language: string;
+  decisions: number;
+  /** One decision a day after this date; undated without one. */
+  from: string | null;
+};
+
+const storeDecisions = async (block: StoredBlock) =>
+  await db.execute(sql`
+    INSERT INTO case_law_decisions (id, source_id, case_number, country, court, language, decision_date, metadata)
+    SELECT gen_random_uuid(), ${block.sourceId}::uuid,
+      ${`${block.country}-${block.language}-`}::text || i::text,
+      ${block.country}, 'Stored court', ${block.language}, ${block.from}::date + i, '{}'
+    FROM generate_series(1, ${block.decisions}::integer) i
+  `);
+
+// timeout: no wait to end sooner; the test reads and explains every pair of country and language twice in the in-process database.
+test("a language check reads one entry for every country and language", async () => {
+  const early = secondCountry ?? panic("Needs two public countries");
+  const late = thirdCountry ?? panic("Needs three public countries");
+  const largeCountries: ReadonlySet<string> = new Set([
+    homeCountry,
+    early,
+    late,
+  ]);
+  const earlierSourceIds = Array.from({ length: EARLIER_SOURCES }, () =>
+    createSafeId<"caseLawSource">(),
+  );
+  const lateSourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values(
+      [...earlierSourceIds, lateSourceId].map((id, position) =>
+        caseLawSourceRow({ id, adapterKey: `scope-stored-${position}` }),
+      ),
+    );
+  const own = { sourceId: lateSourceId, country: late, from: "2000-01-01" };
+  // Newer than every open decision, so the block stands where a check reads.
+  const withheld = {
+    sourceId: withheldSourceId,
+    country: late,
+    decisions: 300,
+    from: "2020-01-01",
+  };
+  // db-await-in-loop: storage order is the fixture; the late country's own decisions come last.
+  for (const block of [
+    ...earlierSourceIds.map((sourceId) => ({
+      sourceId,
+      country: early,
+      language: "sk",
+      decisions: 60,
+      from: "2000-01-01",
+    })),
+    { ...withheld, language: "hu" },
+    { ...withheld, language: "pl" },
+    { ...own, language: "pl", decisions: 900 },
+    { ...own, language: "de", decisions: 3, from: null },
+    { ...own, country: homeCountry, language: "cs", decisions: 600 },
+    ...PUBLIC_CASE_LAW_COUNTRIES.filter(
+      (country) => !largeCountries.has(country),
+    ).map((country) => ({ ...own, country, language: "en", decisions: 5 })),
+  ]) {
+    await storeDecisions(block);
+  }
+  await db.execute(sql`ANALYZE case_law_sources`);
+  await db.execute(sql`ANALYZE case_law_decisions`);
+
+  const stored = v.parse(
+    v.array(
+      v.object({
+        country: v.string(),
+        language: v.string(),
+        open: v.boolean(),
+      }),
+    ),
+    (
+      await db.execute(sql`
+        SELECT country, language, bool_or(
+          source.descriptor IS NULL OR source.descriptor ->> 'allowsRedistribution' = 'true') AS open
+        FROM case_law_published_decisions decision
+        JOIN case_law_sources source ON source.id = decision.source_id
+        GROUP BY country, language ORDER BY language, country
+      `)
+    ).rows,
+  );
+  const listed = new Set(
+    stored
+      .filter(({ open }) => open)
+      .map(({ country, language }) => `${country} ${language}`),
+  );
+  const languages = [
+    "aa",
+    ...new Set(stored.map(({ language }) => language)),
+    "zz",
+  ];
+
+  const checkGrid = async (statistics: string) => {
+    const unexpected: unknown[] = [];
+    let statement: CapturedStatement | undefined;
+    for (const country of PUBLIC_CASE_LAW_COUNTRIES) {
+      for (const language of languages) {
+        const captured: CapturedStatement[] = [];
+        // db-await-in-loop: each pair is one read, measured in turn.
+        const { removed } = await readCaseLawFilterScope({
+          country,
+          filters: { lang: language },
+          caseLawDb: capturingReaderDb(captured),
+        });
+        const roots = (await plansOf(captured)).map(explainRoot);
+        const pair = {
+          held: removed.length === 0,
+          inOrder: roots.map((root) =>
+            orderedIndexAccess(root, "case_law_decisions", LANGUAGE_INDEX),
+          ),
+          blocks: roots.map(planSharedBlocks),
+        };
+        if (
+          pair.held !== listed.has(`${country} ${language}`) ||
+          pair.blocks.length !== 1 ||
+          pair.blocks.some((blocks) => blocks > LANGUAGE_CHECK_BLOCK_BUDGET) ||
+          // A country of a few decisions may as well be read whole.
+          (largeCountries.has(country) && pair.inOrder.includes(false))
+        ) {
+          unexpected.push({ statistics, country, language, ...pair });
+        }
+        statement = captured.at(0);
+      }
+    }
+    expect(unexpected).toEqual([]);
+    // A reused plan knows no value, so one stands for every pair.
+    const reused = await client.exec(
+      `EXPLAIN (GENERIC_PLAN, FORMAT JSON) ${statement?.text ?? panic("No check was read")}`,
+    );
+    const reusedRoot = explainRoot(reused.at(0)?.rows);
+    expect(
+      orderedIndexAccess(reusedRoot, "case_law_decisions", LANGUAGE_INDEX),
+    ).toBe(true);
+    expect(JSON.stringify(reusedRoot)).not.toContain("Sort Key");
+  };
+  await checkGrid("as stored");
+  await scaleTableToProfile(db, "case_law_decisions", LARGE_CORPUS);
+  await checkGrid("as a large corpus");
+  await db.execute(sql`ANALYZE case_law_decisions`);
+}, 20_000);
+
+test("a language check asks for the source's policy and its decisions' mirror of it", async () => {
+  const country = thirdCountry ?? panic("Needs three public countries");
+  const closingSourceId = createSafeId<"caseLawSource">();
+  const openingSourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values([
+      caseLawSourceRow({ id: closingSourceId, adapterKey: "scope-closing" }),
+      caseLawSourceRow({ id: openingSourceId, adapterKey: "scope-opening" }),
+    ]);
+  const withhold = async (sourceId: string) =>
+    await db.execute(sql`
+      UPDATE case_law_sources SET descriptor = (
+        SELECT descriptor FROM case_law_sources WHERE id = ${withheldSourceId}::uuid)
+      WHERE id = ${sourceId}::uuid
+    `);
+  const changing = {
+    sourceId: closingSourceId,
+    country,
+    decisions: 300,
+    from: "2020-01-01",
+  };
+  await storeDecisions({ ...changing, language: "lt" });
+  await storeDecisions({ ...changing, language: "lv" });
+  await withhold(openingSourceId);
+  await storeDecisions({
+    ...changing,
+    sourceId: openingSourceId,
+    language: "et",
+  });
+  await storeDecisions({
+    sourceId: openSourceId,
+    country,
+    language: "lt",
+    decisions: 1,
+    from: "2000-01-01",
+  });
+  // Both policies change after the decisions took their mirror.
+  await withhold(closingSourceId);
+  await db.execute(sql`
+    UPDATE case_law_sources SET descriptor = NULL WHERE id = ${openingSourceId}::uuid
+  `);
+  const mirrored = await db.execute(sql`
+    SELECT DISTINCT language, source_redistribution FROM case_law_decisions
+    WHERE source_id IN (${closingSourceId}::uuid, ${openingSourceId}::uuid) ORDER BY language
+  `);
+  expect(mirrored.rows).toEqual([
+    { language: "et", source_redistribution: "withheld" },
+    { language: "lt", source_redistribution: "allowed" },
+    { language: "lv", source_redistribution: "allowed" },
+  ]);
+  for (const [lang, removed] of [
+    ["et", ["lang"]],
+    ["lt", []],
+    ["lv", ["lang"]],
+  ] as const) {
+    // db-await-in-loop: three reads, one after the other.
+    const read = await readCaseLawFilterScope({
+      country,
+      filters: { lang },
+      caseLawDb: readerDb(db),
+    });
+    expect(read.removed.map(({ field }) => field)).toEqual([...removed]);
+  }
+});
 
 /** The search body's own bound on `courts`, so the widest request is measured. */
 const COURTS_MAX = (() => {
