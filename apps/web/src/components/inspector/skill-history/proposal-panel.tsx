@@ -257,7 +257,7 @@ export const ProposalActionBar = ({
       {isAuthor && isOpen ? (
         <Input
           aria-label={t("skillHistory.summaryLabel")}
-          className="min-w-40 flex-1 sm:text-xs"
+          className="min-w-40 flex-1"
           onChange={(event) => {
             setSummary(event.currentTarget.value);
             onSummaryChange(event.currentTarget.value);
