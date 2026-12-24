@@ -30,7 +30,6 @@ import {
   loadAuthContext,
   requireProfessionalUseForSignedInRoute,
 } from "@/routes/-auth-context";
-import { loadMemberFrame } from "@/routes/-member-frame";
 
 // The signed-in routes' guard, apart from the signed-in frame so a route can
 // run it without loading the frame.
@@ -213,23 +212,18 @@ export const loadProtectedContext = async ({
   };
 };
 
-/**
- * `_protected`'s `loader`: settles the member role before chrome mounts. The
- * guard has let a member in, so the frame starts to load here, beside the
- * page's own code; the frame host renders it.
- */
-export const prefetchProtectedShell = async (
-  { context }: { context: { queryClient: QueryClient } },
-  loadFrame: () => Promise<unknown> = loadMemberFrame,
-) => {
-  detached(loadFrame(), "protected-layout.member-frame");
+/** `_protected`'s `loader`: settles the member role before chrome mounts. */
+export const prefetchProtectedShell = async ({
+  context,
+}: {
+  context: { queryClient: QueryClient };
+}) =>
   await prefetchRouteQuery(context.queryClient, roleOptions, (error) => {
     getAnalytics().captureError(error, {
       fingerprintKey: "prefetchProtectedShell:failure",
       scope: { type: "handler", handlerId: "prefetchProtectedShell:failure" },
     });
   });
-};
 
 /**
  * Starts the shell data every signed-in page reads, in the guard's request

@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { expect, mock, spyOn, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import { roleOptions } from "@/lib/auth-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
@@ -9,7 +9,7 @@ import {
   startSignedInShellRequests,
 } from "@/routes/-protected-guard";
 
-test("the shared shell starts the frame and warms the member role without fetching route-owned settings", async () => {
+test("the shared shell warms the member role without fetching route-owned settings", async () => {
   const queryClient = new QueryClient();
   const query = spyOn(queryClient, "query").mockResolvedValue("owner");
   const context = {
@@ -25,12 +25,8 @@ test("the shared shell starts the frame and warms the member role without fetchi
       wordEditShortcut: null,
     },
   };
-  const loadFrame = mock(async () => await Promise.resolve());
   try {
-    const settled = prefetchProtectedShell({ context }, loadFrame);
-    // Beside the shell's data, not after it.
-    expect(loadFrame).toHaveBeenCalledTimes(1);
-    await settled;
+    await prefetchProtectedShell({ context });
     expect(query.mock.calls.map(([options]) => options.queryKey)).toEqual([
       roleOptions.queryKey,
     ]);
