@@ -10,7 +10,7 @@ import {
   createScriptBackfillRuntime,
   onSuppliedSlot,
 } from "@/api/db/backfill-runtime";
-import { schedulerJobs } from "@/api/db/schema";
+import { legislationIndexJobs, schedulerJobs } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { createSafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
@@ -79,6 +79,8 @@ type StoredCursorCase = {
   name: string;
   payload: Record<string, unknown>;
   task: () => SchedulerTask;
+  /** Rows the job needs to have work left on both runs. */
+  seed?: () => Promise<void>;
   /** `own-checkpoint`: only the first run ever reads the payload. */
   progress: "payload" | "own-checkpoint";
 };
@@ -138,6 +140,17 @@ const CASES: readonly StoredCursorCase[] = [
   {
     name: "index job details",
     payload: { cursor: UNREADABLE, family: "legislation" },
+    // With both trails walked the run goes on to its last step, the
+    // validation on a connection of its own: a row leaves the second trail
+    // unfinished.
+    seed: async () => {
+      await db.insert(legislationIndexJobs).values({
+        id: createSafeId<"legislationIndexJob">(),
+        generation: "legislation_v2",
+        operation: "withdraw",
+        status: "succeeded",
+      });
+    },
     task: () => backfillCorpusIndexJobDetail,
     progress: "payload",
   },
@@ -199,7 +212,8 @@ const run = async (task: SchedulerTask): Promise<unknown[]> => {
 
 test.each([...CASES])(
   "$name: a stored cursor it cannot read starts a new lap",
-  async ({ payload, task, progress }) => {
+  async ({ payload, task, progress, seed }) => {
+    await seed?.();
     await db.insert(schedulerJobs).values(
       createLeasedSchedulerJobFixture({
         id: JOB_ID,
