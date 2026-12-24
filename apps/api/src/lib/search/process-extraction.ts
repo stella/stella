@@ -21,7 +21,6 @@ import { encryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
-import { unreadCitationsAssignments } from "@/api/lib/document-content-provenance";
 import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-automatic-request";
 import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import {
@@ -68,6 +67,8 @@ import {
 } from "@/api/lib/search/types";
 import { recordNearDuplicateSignature } from "@/api/lib/uploads/near-duplicates/record-signature";
 import { withTimeout } from "@/api/lib/with-timeout";
+
+const unreadCitationsAssignments = sql`citations_outcome = extracted_content.citations_outcome`;
 
 type ExtractionSource = {
   fileId: string;
