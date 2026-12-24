@@ -11,6 +11,7 @@ const tags = {
   expenseToInvoice: "@core-expense-to-invoice",
   rateApplies: "@core-rate-applies",
   invoiceExport: "@core-invoice-export",
+  clientInvoice: "@core-client-invoice",
 } as const;
 
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
@@ -84,6 +85,14 @@ export const moneyArea = {
       "navigation",
       "export-month",
       "download",
+      "invoice",
+    ],
+    // The first reply is lost, so its replay stands for it.
+    [tags.clientInvoice]: [
+      "create-client-invoice",
+      "invoice-status",
+      "invoice",
+      "navigation",
       "invoice",
     ],
   },
@@ -169,6 +178,16 @@ export const moneyArea = {
     "add-rate": {
       pattern: /^PUT \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
       domain: "rates",
+    },
+    "create-client-invoice": {
+      pattern: /^PUT \/v1\/client-invoices\/[^/]+$/u,
+      domain: "client-invoices",
+      creates: {
+        target: "invoiceId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/client-invoices/:clientId", "put">,
+        ),
+      },
     },
     // Both store the file they offer, which the journey downloads and reads.
     "export-invoice-pdf": {
