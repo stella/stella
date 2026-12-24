@@ -350,7 +350,7 @@ describe("words one typo away from a listed term", () => {
     "Contact the office.",
     "The office is closed. Contact the clerk.",
     "The office is closed!\n„Contact the clerk.“",
-    "(The office is closed.) Contrast it with the annex.",
+    "(The office is closed.) Contact the clerk.",
   ])("the capital of a sentence is no name in %j", async (text) => {
     expect(await blackedOut(text, LISTED)).toBe(text);
   });
@@ -359,6 +359,7 @@ describe("words one typo away from a listed term", () => {
     ["", "Contract", " is signed."],
     ["The office is closed. ", "Contracts", " are signed."],
     ["", "CONTRAKT", " is signed."],
+    ["", "Contrast", " it with the annex."],
     ["They met Ing. ", "Harbur", " there."],
     ["They met J. ", "Harbur", " there."],
     ["Clause 5. ", "Harbur", " pays."],
@@ -366,6 +367,16 @@ describe("words one typo away from a listed term", () => {
   ])("%j%j%j hides the term", async (lead, name, rest) => {
     expect(await blackedOut(`${lead}${name}${rest}`, LISTED)).toBe(
       `${lead}${"█".repeat(name.length)}${rest}`,
+    );
+  });
+
+  test.each([
+    [term("Novotný", "person"), "Novotní", " podali odvolání."],
+    [term("Severní molo"), "Severní molu", " byla opravena."],
+    [term("Severní molo"), "Severnímolo", " bylo opraveno."],
+  ])("%j is hidden in %j%j", async (listed, name, rest) => {
+    expect(await blackedOut(`${name}${rest}`, [listed])).toBe(
+      `${"█".repeat(name.length)}${rest}`,
     );
   });
 
@@ -382,6 +393,54 @@ describe("words one typo away from a listed term", () => {
         `A line with ${"█".repeat(word.length)} in it.`,
       );
     },
+  );
+});
+
+/** Names of one word and of several, with declined forms. */
+const DECLINED_NAMES = [
+  {
+    listed: term("Novotný", "person"),
+    forms: ["Novotní", "Novotného", "Novotnému", "Novotným", "Novotném"],
+  },
+  { listed: term("Veselý", "person"), forms: ["Veselí", "Veselého"] },
+  { listed: term("Pokorný", "person"), forms: ["Pokorní", "Pokorném"] },
+  { listed: term("Loděnice"), forms: ["Loděnici", "Loděnicí", "Loděnic"] },
+  { listed: term("Kladno", "address"), forms: ["Kladně", "Kladna", "Kladnem"] },
+  {
+    listed: term("Severní molo"),
+    forms: ["Severní molu", "Severní moly", "Severního mola", "Severním molem"],
+  },
+  { listed: term("Kováč", "person"), forms: ["Kováčovi", "Kováčom"] },
+  {
+    listed: term("Horváthová", "person"),
+    forms: ["Horváthovej", "Horváthovou"],
+  },
+  { listed: term("Modrá záhrada"), forms: ["Modrej záhrade", "Modrú záhradu"] },
+  { listed: term("Hafenkontor"), forms: ["Hafenkontors", "Hafenkontoren"] },
+  { listed: term("Neue Werft"), forms: ["Neuen Werft", "Neuer Werft"] },
+  { listed: term("Schneider", "person"), forms: ["Schneiders", "Schneidern"] },
+];
+
+test("a declined name is blacked out where a sentence starts as in its middle", async () => {
+  const terms = DECLINED_NAMES.map(({ listed }) => listed);
+  await assertProperty(
+    "declined-name-sentence-start",
+    fc.asyncProperty(
+      fc
+        .constantFrom(...DECLINED_NAMES)
+        .chain(({ forms }) => fc.constantFrom(...forms)),
+      fc.constantFrom("", "Dopis skončil. ", "Endet es hier?\n", "Konec! „"),
+      fc.constantFrom(" 7. 5. 2024", ", viz § 5", " (1)"),
+      async (form, before, after) => {
+        const hidden = "█".repeat(form.length);
+        for (const lead of [before, `${before}Dopis pro `]) {
+          expect(await blackedOut(`${lead}${form}${after}`, terms)).toBe(
+            `${lead}${hidden}${after}`,
+          );
+        }
+      },
+    ),
+    { numRuns: 100, seed: propertySeed() },
   );
 });
 
@@ -479,13 +538,15 @@ test(
         const inChat = chat.fields.at(0) ?? panic("one field in, one out");
         const inDocument = await blackedOut(text, terms);
         for (const { lead, mention } of parts) {
-          // The one exception: a word only the typo rule relates to a term, in
-          // lower case but for the capital a sentence gives it.
+          // The one exception: a single word only the typo rule relates to a
+          // term, in lower case but for the capital a sentence gives it.
           const written = lead.endsWith(".")
             ? mention.text.slice(1)
             : mention.text;
           const readable =
-            mention.typoOnly && written === written.toLowerCase();
+            mention.typoOnly &&
+            !mention.text.includes(" ") &&
+            written === written.toLowerCase();
           if (readable || inChat.includes(mention.text)) {
             continue;
           }

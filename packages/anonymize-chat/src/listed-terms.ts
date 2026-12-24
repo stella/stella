@@ -93,6 +93,33 @@ const sharedBeginnings = (
   return shared;
 };
 
+/** Letters at the end of a word that a declension may change. */
+const ENDING_LETTERS = 3;
+
+/**
+ * Whether a word is another word than these terms, as "contact" is than
+ * "contract": it ends like one of them and differs before that. A word that
+ * begins like a term up to its ending may be a form of the name.
+ */
+const isAnotherWord = (word: string, terms: readonly ListedTerm[]): boolean => {
+  let endsLikeTerm = false;
+  for (const { canonical, variants } of terms) {
+    for (const spelling of [canonical, ...variants]) {
+      const [other, ...more] = foldedWords(spelling);
+      if (other === undefined || more.length > 0) {
+        continue;
+      }
+      const longest = Math.max(word.length, other.length);
+      if (sharedBeginning(word, other) >= longest - ENDING_LETTERS) {
+        return false;
+      }
+      endsLikeTerm ||=
+        word.slice(-ENDING_LETTERS) === other.slice(-ENDING_LETTERS);
+    }
+  }
+  return endsLikeTerm;
+};
+
 const PERSON_LABEL = "person" satisfies ChatAnonEntityLabel;
 
 /** The engine label of one term, so a match says which term it belongs to. */
@@ -215,18 +242,25 @@ export const createListedTermFinder = <
       .resolvedEntities) {
       const surface = text.slice(start, end);
       const words = foldedWords(surface);
+      const [word, ...more] = words;
+      const named = termsByLabel.get(label);
+      // A match under any other label is the term's it is spelled most like.
+      const candidates = named === undefined ? terms : [named];
       if (
         score === TYPO_MATCH_SCORE &&
+        word !== undefined &&
+        more.length === 0 &&
+        !spellings.some((spelling) => spellsInflected(words, spelling)) &&
         // A sentence gives any word it starts with a capital.
-        isLowerCase(startsSentence(text, start) ? surface.slice(1) : surface) &&
-        !spellings.some((spelling) => spellsInflected(words, spelling))
+        (isLowerCase(surface) ||
+          (startsSentence(text, start) &&
+            isLowerCase(surface.slice(1)) &&
+            isAnotherWord(word, candidates)))
       ) {
         continue;
       }
-      const named = termsByLabel.get(label);
       const span = `${start}:${end}`;
-      // A match under any other label is the term's it is spelled most like.
-      for (const term of named === undefined ? terms : [named]) {
+      for (const term of candidates) {
         let closeness = 0;
         for (const spelling of [term.canonical, ...term.variants]) {
           closeness = Math.max(
