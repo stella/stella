@@ -35,6 +35,7 @@ import {
   explainRoot,
   indexedAccessPaths,
 } from "@/api/tests/query-plans/plan-walker";
+import { vacuumUntilAllVisible } from "@/api/tests/query-plans/visibility";
 
 const SEED_TIMEOUT_MS = 120_000;
 const SOURCE_ID = "00000000-0000-7000-8000-000000000001";
@@ -170,7 +171,7 @@ beforeAll(
     await db.execute(
       sql`CLUSTER legislation_documents USING legislation_documents_pkey`,
     );
-    await db.execute(sql`VACUUM (ANALYZE) legislation_documents`);
+    await vacuumUntilAllVisible({ db, table: "legislation_documents" });
     await db.execute(sql`ANALYZE legislation_sources`);
   },
   { timeout: SEED_TIMEOUT_MS },
