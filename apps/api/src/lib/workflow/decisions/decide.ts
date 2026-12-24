@@ -59,10 +59,6 @@ import type { DecisionConfidencePurpose } from "@/api/lib/workflow/decisions/dec
 import { recordDecisionUsage } from "@/api/lib/workflow/decisions/decision-usage";
 import type { DecisionUsageMetering } from "@/api/lib/workflow/decisions/decision-usage";
 import type {
-  ChoiceAnswer,
-  ChoiceQuestion,
-  NoulAnswer,
-  NoulQuestion,
   SystemOneAnswer,
   SystemOneAnswerFor,
   SystemOneQuestion,
@@ -251,10 +247,28 @@ export type DecisionGenerator = (
   usage?: { inputTokens: number; outputTokens: number } | undefined;
 }>;
 
-type DecisionRuntime =
+type CustomerDecisionGeneration = Extract<
+  DecisionGenerationOptions,
+  { dataClass: "customer" }
+>;
+
+/** A customer decision on the backlog: stella's cloud answers it, or it fails. */
+export type CloudOnlyDecisionGeneration = CustomerDecisionGeneration & {
+  completion: CloudOnlyDecisionId;
+};
+
+/** The AI action owner places the generation, so nothing may be able to run it. */
+type OwnedDecisionRuntime = {
+  dataClass: "customer";
+  generation: CustomerDecisionGeneration & { completion: DecisionCompletion };
+  generator?: DecisionGenerator | undefined;
+};
+
+/** Generation no owner places: it answers or it fails, and is never refused. */
+type UnownedDecisionRuntime =
   | {
       dataClass: "customer";
-      generation: Extract<DecisionGenerationOptions, { dataClass: "customer" }>;
+      generation: CloudOnlyDecisionGeneration;
       generator?: DecisionGenerator | undefined;
     }
   | {
@@ -266,6 +280,20 @@ type DecisionRuntime =
       generator?: DecisionGenerator | undefined;
     }
   | { generation?: never; generator: DecisionGenerator };
+
+type DecisionRuntime = OwnedDecisionRuntime | UnownedDecisionRuntime;
+
+const isOwnedRuntime = <TRuntime extends DecisionRuntime>(
+  runtime: TRuntime,
+): runtime is Extract<TRuntime, OwnedDecisionRuntime> =>
+  typeof runtime.generation?.completion === "object";
+
+/** An owned decision, whose refusal the caller answers. */
+export type OwnedDecideManyOptions<TQuestions extends SystemOneQuestions> =
+  DecideBaseOptions & OwnedDecisionRuntime & { questions: TQuestions };
+
+type UnownedDecideManyOptions<TQuestions extends SystemOneQuestions> =
+  DecideBaseOptions & UnownedDecisionRuntime & { questions: TQuestions };
 
 type DecideManyOptions<TQuestions extends SystemOneQuestions> =
   DecideBaseOptions & DecisionRuntime & { questions: TQuestions };
@@ -279,8 +307,17 @@ type DecideManyResult<
   model: string | null;
 };
 
-export type DecideOptions<TQuestion extends SystemOneQuestion> =
-  DecideBaseOptions & DecisionRuntime & { question: TQuestion };
+type GenerativeDecideManyResult<TQuestions extends SystemOneQuestions> =
+  DecideManyResult<TQuestions, GenerativeUndecidedReason>;
+
+/** The decisions, or why neither the member's computer nor the cloud can run them. */
+export type OwnedDecideManyResult<TQuestions extends SystemOneQuestions> =
+  Result<GenerativeDecideManyResult<TQuestions>, ActionUnavailableError>;
+
+type DecideOptions<
+  TQuestion extends SystemOneQuestion,
+  TRuntime extends DecisionRuntime = DecisionRuntime,
+> = DecideBaseOptions & TRuntime & { question: TQuestion };
 
 type AnyAnswer = SystemOneAnswer;
 
@@ -1050,11 +1087,7 @@ type GenerateOpenQuestionsOptions = {
   abortSignal: AbortSignal | undefined;
 };
 
-/**
- * Generates answers for the questions still open. A cancelled caller, and an
- * action nothing can run, end the decision instead of leaving it undecided:
- * nothing was asked, and the caller answers with the reason.
- */
+/** Generates answers for the questions still open; a cancelled caller ends. */
 const generateOpenQuestions = async ({
   options,
   open,
@@ -1080,18 +1113,29 @@ const generateOpenQuestions = async ({
   ).andThen((result) => result);
   if (Result.isError(generated)) {
     abortSignal?.throwIfAborted();
-    const { error } = generated;
-    if (error instanceof ActionUnavailableError) {
-      throw error;
-    }
   }
   return generated;
 };
 
-/** Shared generation settles open questions in provider-budgeted schema chunks. */
-export const decideMany = async <TQuestions extends SystemOneQuestions>(
+/**
+ * Shared generation settles open questions in provider-budgeted schema chunks.
+ * An owned decision nothing can run is refused as a whole, not left undecided:
+ * the caller tells the member why.
+ */
+export function decideMany<TQuestions extends SystemOneQuestions>(
+  options: OwnedDecideManyOptions<TQuestions>,
+): Promise<OwnedDecideManyResult<TQuestions>>;
+export function decideMany<TQuestions extends SystemOneQuestions>(
+  options: UnownedDecideManyOptions<TQuestions>,
+): Promise<GenerativeDecideManyResult<TQuestions>>;
+export async function decideMany<TQuestions extends SystemOneQuestions>(
   options: DecideManyOptions<TQuestions>,
-): Promise<DecideManyResult<TQuestions, GenerativeUndecidedReason>> => {
+): Promise<
+  OwnedDecideManyResult<TQuestions> | GenerativeDecideManyResult<TQuestions>
+> {
+  const owned = isOwnedRuntime(options);
+  const answered = (result: GenerativeDecideManyResult<TQuestions>) =>
+    owned ? Result.ok(result) : result;
   assertOwnBacklogEntry(options.id, options.generation?.completion);
   const admittedSignal = options.generation
     ? admittedDispatchSignal(options.generation)
@@ -1134,7 +1178,7 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
   const open = Object.fromEntries(openMap);
   if (openMap.size === 0) {
     const decided = Object.fromEntries(decisionMap);
-    return {
+    return answered({
       decisions: hasEveryDecision<TQuestions, GenerativeUndecidedReason>(
         options.questions,
         decided,
@@ -1142,7 +1186,7 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
         ? decided
         : panic("Decision construction lost a question"),
       model: primary.model,
-    };
+    });
   }
   const started = performance.now();
   const generated = await generateOpenQuestions({
@@ -1150,6 +1194,13 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
     open,
     abortSignal,
   });
+  if (
+    owned &&
+    Result.isError(generated) &&
+    generated.error instanceof ActionUnavailableError
+  ) {
+    return Result.err(generated.error);
+  }
   const failures = new Map(
     Result.isOk(generated) ? generated.value.failures : undefined,
   );
@@ -1207,7 +1258,7 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
   });
 
   const decisions = Object.fromEntries(decisionMap);
-  return {
+  return answered({
     decisions: hasEveryDecision<TQuestions, GenerativeUndecidedReason>(
       options.questions,
       decisions,
@@ -1215,26 +1266,32 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
       ? decisions
       : panic("Generative decision construction lost a question"),
     model: model ?? primary.model,
-  };
-};
+  });
+}
+
+type GenerativeDecisionFor<TQuestion extends SystemOneQuestion> = Decision<
+  SystemOneAnswerFor<TQuestion>,
+  GenerativeUndecidedReason
+>;
 
 /** One question over one state; `decideMany` for several. */
-export function decide<TOption extends string>(
-  options: DecideOptions<ChoiceQuestion<TOption>>,
-): Promise<Decision<ChoiceAnswer<TOption>, GenerativeUndecidedReason>>;
-export function decide(
-  options: DecideOptions<NoulQuestion>,
-): Promise<Decision<NoulAnswer, GenerativeUndecidedReason>>;
-export function decide(
-  options: DecideOptions<SystemOneQuestion>,
-): Promise<GenerativeDecision>;
+export function decide<TQuestion extends SystemOneQuestion>(
+  options: DecideOptions<TQuestion, OwnedDecisionRuntime>,
+): Promise<Result<GenerativeDecisionFor<TQuestion>, ActionUnavailableError>>;
+export function decide<TQuestion extends SystemOneQuestion>(
+  options: DecideOptions<TQuestion, UnownedDecisionRuntime>,
+): Promise<GenerativeDecisionFor<TQuestion>>;
 export async function decide({
   question,
   ...options
-}: DecideOptions<SystemOneQuestion>): Promise<GenerativeDecision> {
-  const { decisions } = await decideMany({
-    ...options,
-    questions: { answer: question },
-  });
+}: DecideOptions<SystemOneQuestion>): Promise<
+  Result<GenerativeDecision, ActionUnavailableError> | GenerativeDecision
+> {
+  const questions = { answer: question };
+  if (isOwnedRuntime(options)) {
+    const decided = await decideMany({ ...options, questions });
+    return decided.map(({ decisions }) => decisions.answer);
+  }
+  const { decisions } = await decideMany({ ...options, questions });
   return decisions.answer;
 }

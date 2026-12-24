@@ -19,12 +19,12 @@ import {
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
 } from "@/api/lib/ai-execution/customer-completion";
-import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
+import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type {
-  decideMany,
-  DecisionGenerationOptions,
+  OwnedDecideManyOptions,
+  OwnedDecideManyResult,
 } from "@/api/lib/workflow/decisions/decide";
 import { choice } from "@/api/lib/workflow/decisions/system-one";
 import type { ChoiceQuestion } from "@/api/lib/workflow/decisions/system-one";
@@ -69,10 +69,12 @@ class TableChartDecisionError extends TaggedError("TableChartDecisionError")<{
   cause: unknown;
 }> {}
 
+type ChartQuestions = Record<string, ChoiceQuestion>;
+
 /** `decideMany` for choice questions; tests substitute their own answers. */
-export type TableChartDecisionCaller = typeof decideMany<
-  Record<string, ChoiceQuestion>
->;
+export type TableChartDecisionCaller = (
+  options: OwnedDecideManyOptions<ChartQuestions>,
+) => Promise<OwnedDecideManyResult<ChartQuestions>>;
 
 /** `planTableChart` adds the completion, whose session spans the chunks. */
 type WithoutCompletion<TGeneration> = TGeneration extends unknown
@@ -80,13 +82,13 @@ type WithoutCompletion<TGeneration> = TGeneration extends unknown
   : never;
 
 type TableChartDecisionOptions = Pick<
-  Parameters<typeof decideMany>[0],
+  OwnedDecideManyOptions<ChartQuestions>,
   "orgAIConfig" | "abortSignal" | "usageMetering"
 > & {
   orgAIConfigStatus: OrgAIConfigStatus;
   /** The org generative fallback; customer tables never leave admission. */
   generation: WithoutCompletion<
-    Extract<DecisionGenerationOptions, { dataClass: "customer" }>
+    OwnedDecideManyOptions<ChartQuestions>["generation"]
   >;
 };
 
@@ -166,17 +168,12 @@ export const planTableChart = async ({
         questions,
       }),
     catch: (cause) =>
-      cause instanceof ActionUnavailableError
-        ? cause
-        : new TableChartDecisionError({
-            message: "Table chart decision failed",
-            cause,
-          }),
+      new TableChartDecisionError({
+        message: "Table chart decision failed",
+        cause,
+      }),
   });
   if (Result.isError(asked)) {
-    if (asked.error instanceof ActionUnavailableError) {
-      return Result.err(asked.error);
-    }
     if (!decisionOptions.abortSignal?.aborted) {
       observeFailure(asked.error, {
         sink: TABLE_CHART_DECISION_FAILED,
@@ -185,7 +182,11 @@ export const planTableChart = async ({
     }
     return Result.ok({ status: "unavailable" });
   }
-  const { decisions } = asked.value;
+  const decided = asked.value;
+  if (Result.isError(decided)) {
+    return Result.err(decided.error);
+  }
+  const { decisions } = decided.value;
   const selected = (key: string): string | null => {
     const decision = decisions[key];
     return decision?.state === "decided" ? decision.answer.choice : null;

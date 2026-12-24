@@ -1,4 +1,5 @@
 import type { AnyTextAdapter } from "@tanstack/ai";
+import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Fetcher } from "@stll/fetch";
@@ -8,6 +9,7 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
@@ -17,7 +19,10 @@ import {
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { decide, decideMany } from "@/api/lib/workflow/decisions/decide";
-import type { DecisionGenerator } from "@/api/lib/workflow/decisions/decide";
+import type {
+  DecisionGenerationOptions,
+  DecisionGenerator,
+} from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { createOpenAIDecisionsClient } from "@/api/lib/workflow/decisions/openai-decisions";
 import {
@@ -362,7 +367,7 @@ test("the real generation runtime receives sanitized state and the canonical dec
       resolveTextModel: () => model,
     },
   });
-  expect(result).toMatchObject({
+  expect(result.unwrap()).toMatchObject({
     state: "decided",
     source: "generative",
     model: "test-model",
@@ -433,10 +438,120 @@ test("a decision outside any organization keeps the cloud, whatever a computer c
       resolveTextModel: () => model,
     },
   });
-  expect(result).toMatchObject({
+  expect(result.unwrap()).toMatchObject({
     state: "decided",
     source: "generative",
     model: "test-model",
+  });
+});
+
+describe("an owned decision nothing can run", () => {
+  const organizationId = toSafeId<"organization">("org-decision-refused");
+  const generationWithoutModel = (onRead: () => void = () => undefined) =>
+    ({
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        readCloud: () => {
+          onRead();
+          return {
+            type: "no_model",
+            refusal: new HandlerError({
+              status: 403,
+              message: "No cloud model",
+            }),
+          };
+        },
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
+      task: "classify",
+      dataClass: "customer",
+      userId: null,
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      organizationId,
+      admission: testModelAdmission(organizationId),
+      tenantWorkspaceIds: [],
+      serviceTier: "standard",
+      caching: { enabled: false, reason: "org-disabled" },
+      prompt: "Read the contract.",
+    }) as const satisfies DecisionGenerationOptions;
+
+  test("is refused as a whole, though the decision model settled one question", async () => {
+    analytics = installRecordingAnalytics();
+    const asked = await decideMany({
+      id: "test.refused",
+      dataClass: "customer",
+      orgAIConfig: null,
+      state,
+      questions: { kind: kindQuestion, signed: signedQuestion },
+      client: respondingWith({
+        kind: choiceAnswer("purchase", 0.9),
+        signed: { type: "noul", noul: 0.5 },
+      }).client,
+      generation: generationWithoutModel(),
+    });
+    expect(Result.isError(asked) && asked.error).toBeInstanceOf(
+      ActionUnavailableError,
+    );
+    expect(analytics.exceptions()).toEqual([]);
+  });
+
+  test("refuses a single question the same way", async () => {
+    const asked = await decide({
+      id: "test.refused-one",
+      dataClass: "customer",
+      orgAIConfig: null,
+      state,
+      question: signedQuestion,
+      client: null,
+      generation: generationWithoutModel(),
+    });
+    expect(Result.isError(asked) && asked.error).toMatchObject({
+      status: 403,
+      message: "No cloud model",
+    });
+  });
+
+  test("asks for no place when the decision model settles every question", async () => {
+    let reads = 0;
+    const asked = await decide({
+      id: "test.settled",
+      dataClass: "customer",
+      orgAIConfig: null,
+      state,
+      question: signedQuestion,
+      client: respondingWith({ answer: { type: "noul", noul: 0.95 } }).client,
+      generation: generationWithoutModel(() => {
+        reads += 1;
+      }),
+    });
+    expect(asked.unwrap()).toMatchObject({
+      state: "decided",
+      source: "decision-model",
+    });
+    expect(reads).toBe(0);
+  });
+
+  test("a caller that cancels ends with its cancellation, not with the refusal", async () => {
+    const controller = new AbortController();
+    expect(
+      await rejectionOf(
+        decide({
+          id: "test.refused-cancelled",
+          dataClass: "customer",
+          orgAIConfig: null,
+          state,
+          question: signedQuestion,
+          client: null,
+          abortSignal: controller.signal,
+          generation: generationWithoutModel(() => {
+            controller.abort(
+              new DOMException("Request cancelled", "AbortError"),
+            );
+          }),
+        }),
+      ),
+    ).toHaveProperty("message", expect.stringContaining("Request cancelled"));
   });
 });
 
@@ -490,7 +605,7 @@ test("a generative runtime deadline stays a typed undecided result without cance
   });
   expect(providerCalls).toBe(1);
   expect(controller.signal.aborted).toBe(false);
-  expect(result).toMatchObject({
+  expect(result.unwrap()).toMatchObject({
     state: "undecided",
     reason: "failed",
     source: "generative",
@@ -632,7 +747,7 @@ test("choice generation sends a closed probability schema through the real runti
     },
   });
   expect(probabilitySchemas).toBe(1);
-  expect(result).toMatchObject({
+  expect(result.unwrap()).toMatchObject({
     state: "decided",
     source: "generative",
     answer: answer.answers.at(0)?.answer,
@@ -680,7 +795,10 @@ test("a decision model that fails to resolve ends its request failed once", asyn
     },
   });
 
-  expect(result).toMatchObject({ state: "undecided", reason: "failed" });
+  expect(result.unwrap()).toMatchObject({
+    state: "undecided",
+    reason: "failed",
+  });
   expect(
     analytics.events.flatMap((event) =>
       event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
@@ -727,7 +845,7 @@ test("the generation deadline bounds a stalled resolver without aborting the cal
   });
   expect(resolverCalls).toBe(1);
   expect(controller.signal.aborted).toBe(false);
-  expect(result).toEqual({
+  expect(result.unwrap()).toEqual({
     state: "undecided",
     source: "generative",
     model: null,
@@ -793,7 +911,7 @@ test.each(["success", "failed-middle", "stalled-middle"])(
       modelOptions: {},
     } as const satisfies ResolvedTanStackTextModel;
     let resolutions = 0;
-    const result = await decideMany({
+    const asked = await decideMany({
       id: "test.provider-budget",
       dataClass: "customer",
       orgAIConfig: null,
@@ -823,6 +941,7 @@ test.each(["success", "failed-middle", "stalled-middle"])(
         },
       },
     });
+    const result = asked.unwrap();
     expect(resolutions).toBe(1);
     expect(requestedIds.length).toBeGreaterThan(1);
     expect(requestedIds.flat().toSorted()).toEqual(
@@ -1444,7 +1563,7 @@ test("a question that cannot fit the provider budget fails without dispatching",
     },
   });
   expect(dispatched).toBe(0);
-  expect(result).toEqual({
+  expect(result.unwrap()).toEqual({
     state: "undecided",
     source: "generative",
     model: "claude-sonnet-5",
@@ -1477,7 +1596,7 @@ test("a question over the provider budget fails alone while the others are asked
       });
     },
   } satisfies AnyTextAdapter;
-  const { decisions } = await decideMany({
+  const asked = await decideMany({
     id: "test.provider-budget-partial-fit",
     dataClass: "customer",
     orgAIConfig: null,
@@ -1515,6 +1634,7 @@ test("a question over the provider budget fails alone while the others are asked
       }),
     },
   });
+  const { decisions } = asked.unwrap();
   expect(requestedIds).toEqual([["question-signed"]]);
   expect(decisions["question-signed"]).toMatchObject({
     state: "decided",

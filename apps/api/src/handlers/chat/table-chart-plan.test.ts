@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -10,6 +11,8 @@ import { planTableChart } from "@/api/handlers/chat/table-chart-plan";
 import type { TableChartDecisionCaller } from "@/api/handlers/chat/table-chart-plan";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
+import { refusedByCloud } from "@/api/lib/errors/action-unavailable-error";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   Decision,
   GenerativeUndecidedReason,
@@ -64,7 +67,7 @@ const decisions = () => ({
 const askWith =
   (answers: Record<string, ChartDecision>): TableChartDecisionCaller =>
   async () =>
-    await Promise.resolve({ decisions: answers, model: "test" });
+    await Promise.resolve(Result.ok({ decisions: answers, model: "test" }));
 
 const organizationId = toSafeId<"organization">("org-table-chart");
 const generation = {
@@ -199,7 +202,7 @@ describe("table chart decisions", () => {
       },
       decide: async () => {
         calls += 1;
-        return await Promise.resolve({ decisions: {}, model: null });
+        return await Promise.resolve(Result.ok({ decisions: {}, model: null }));
       },
     });
     expect(result).toEqual({ status: "unavailable" });
@@ -214,6 +217,26 @@ describe("table chart decisions", () => {
     expect(result).toEqual({ status: "unavailable" });
     expect(analytics.exceptions()).toHaveLength(1);
     expect(JSON.stringify(analytics.events)).not.toContain("Revenue");
+  });
+
+  test("a chart nothing can plan is refused with the reason, without error telemetry", async () => {
+    analytics = installRecordingAnalytics();
+    const refusal = refusedByCloud(
+      { type: "no_desktop_path" },
+      new HandlerError({ status: 403, message: "No cloud model" }),
+    );
+    const result = await planTableChart({
+      completion: cloudOnlyCompletionDeps(),
+      table,
+      decide: async () => await Promise.resolve(Result.err(refusal)),
+      decisionOptions: {
+        orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        generation,
+      },
+    });
+    expect(Result.isError(result) && result.error).toBe(refusal);
+    expect(analytics.exceptions()).toHaveLength(0);
   });
 
   test("cancelled planning preserves the table without error telemetry", async () => {
@@ -278,7 +301,7 @@ describe("table chart decisions", () => {
           expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(
             SYSTEM_ONE_MAX_REQUEST_BYTES,
           );
-          return { decisions: {}, model: null };
+          return Result.ok({ decisions: {}, model: null });
         },
       });
       expect(decided).toBe(true);
