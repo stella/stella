@@ -107,7 +107,7 @@ const CALL_PATHS = {
         name: TOOL_NAME,
       }),
     ]);
-    return async () => await tool?.execute?.({}, EXECUTION_CONTEXT);
+    return async () => await tool.execute?.({}, EXECUTION_CONTEXT);
   },
   "a direct call": async (client: MCPClient) => {
     await client.tools();

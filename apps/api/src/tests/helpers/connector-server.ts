@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import * as v from "valibot";
 
 import type { createMcpClientForConnection } from "@/api/lib/mcp-upstream/connections";
 
@@ -36,6 +37,11 @@ export const connectorAnswer = (
     status,
   });
 
+const requestSchema = v.object({
+  id: v.optional(v.union([v.number(), v.string()])),
+  method: v.string(),
+});
+
 const sessionHeader = (sessionId: string | undefined) =>
   sessionId === undefined ? {} : { "mcp-session-id": sessionId };
 
@@ -57,7 +63,7 @@ export const createConnectorServer = ({
     if (typeof request.body !== "string") {
       return connectorAnswer(405);
     }
-    const message: { id?: number; method: string } = JSON.parse(request.body);
+    const message = v.parse(requestSchema, JSON.parse(request.body));
     if (message.method === failingMethod) {
       return connectorAnswer(500, "", sessionHeader(failingSessionId));
     }

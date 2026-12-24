@@ -2,6 +2,7 @@ import type { AnyServerTool } from "@tanstack/ai";
 import type { MCPClient } from "@tanstack/ai-mcp";
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import * as v from "valibot";
 
 import { loadExternalMcpToolsForUser } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -116,10 +117,12 @@ const passThroughTimeout = async (
 let analytics: RecordingAnalytics;
 let metricLines: string[] = [];
 
+const metricLineSchema = v.record(v.string(), v.unknown());
+
 /** The recorded loads, without the time each one took. */
 const recordedLoads = () =>
   metricLines
-    .map((line): Record<string, unknown> => JSON.parse(line))
+    .map((line) => v.parse(metricLineSchema, JSON.parse(line)))
     .filter(({ event }) => event === "chat.connector.load")
     .map(({ durationMs, ...load }) => {
       expect(durationMs).toBeGreaterThanOrEqual(0);
