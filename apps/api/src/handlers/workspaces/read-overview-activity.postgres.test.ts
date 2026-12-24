@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
@@ -11,6 +11,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import {
+  measurePagesOfUnknownMatter,
+  pagesBeyondTheirItems,
+} from "@/api/tests/helpers/activity-page-reads";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { seedTimeEntryReportScaling } from "@/api/tests/read-scaling/time-entry-report";
 
@@ -247,5 +251,51 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         },
       );
     }, 120_000); // timeout: walks every page of 1,000 and 4,000 entries twice
+
+    test("a page stays in the index of its own rows whatever the size of the table", async () => {
+      await withGatedTestClients(
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          const { db } = openClient({ max: 1 });
+          const matter = await seedTimeEntryReportScaling(db, 1);
+          const other = await seedTimeEntryReportScaling(db, 1);
+          try {
+            const measured = await measurePagesOfUnknownMatter(
+              {
+                execute: async (query) => await db.execute(query),
+                inScope: async ({ organizationId, userId, workspaceId }, run) =>
+                  await db.transaction(async (tx) => {
+                    await setScopedTransactionSettings({
+                      tx,
+                      organizationId,
+                      userId,
+                      workspaceScope: {
+                        type: WORKSPACE_ACCESS_MODE.membership,
+                        serverValidatedWorkspaceIds: [workspaceId],
+                      },
+                      featureIds: [],
+                    });
+                    return await run(tx);
+                  }),
+              },
+              { matter, other },
+            );
+            expect(measured.length).toBeGreaterThan(0);
+            expect(pagesBeyondTheirItems(measured)).toEqual([]);
+          } finally {
+            await db
+              .delete(auditLogs)
+              .where(
+                inArray(auditLogs.organizationId, [
+                  matter.organizationId,
+                  other.organizationId,
+                ]),
+              );
+            await matter.cleanup();
+            await other.cleanup();
+          }
+        },
+      );
+    }, 120_000); // timeout: reads some two hundred pages while the table grows
   },
 );
