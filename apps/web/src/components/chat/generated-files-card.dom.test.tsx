@@ -11,6 +11,7 @@ import {
   downloadDocxFixture,
   downloadedDocumentXml,
 } from "@/testing/download-docx.test-fixtures";
+import { fetchStoredFile } from "@/testing/storage-link.test-fixtures";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
@@ -131,24 +132,15 @@ describe("generated-files-card pure helpers", () => {
 
 describe("GeneratedFilesCard", () => {
   test("renders header count, file metadata, bdi filename, and open link for a single file", async () => {
-    const requestedUrls: string[] = [];
     using downloads = observeDownloads();
     const lease = await downloadDocxFixture("The lease expires in June.");
-    globalThis.fetch = Object.assign(
-      async (input: string | URL | Request) => {
-        requestedUrls.push(
-          input instanceof Request ? input.url : String(input),
-        );
-        return new Response(lease, {
-          status: 200,
-          headers: {
-            "content-type": DOCX_MIME_TYPE,
-            "content-disposition": 'attachment; filename="signed-lease.docx"',
-          },
-        });
-      },
-      { preconnect: originalFetch.preconnect },
+    const stored = fetchStoredFile(
+      () =>
+        new Response(lease, { headers: { "content-type": DOCX_MIME_TYPE } }),
     );
+    globalThis.fetch = Object.assign(stored.answer, {
+      preconnect: originalFetch.preconnect,
+    });
 
     const view = renderCard({
       parts: [docxPart("file_lease_1", "lease-agreement.docx", 525_000)],
@@ -171,12 +163,17 @@ describe("GeneratedFilesCard", () => {
     );
 
     fireEvent.click(view.getByRole("button", { name: "Download all" }));
-    const file = await waitFor(() => downloads.singleBlob("signed-lease.docx"));
+    const file = await waitFor(() =>
+      downloads.singleBlob("lease-agreement.docx"),
+    );
     expect(file.type).toBe(DOCX_MIME_TYPE);
     expect(await downloadedDocumentXml(file)).toContain(
       "The lease expires in June.",
     );
-    expect(requestedUrls).toEqual([expectedContentUrl]);
+    expect(stored.requests).toEqual([
+      { url: `${expectedContentUrl}?delivery=link`, credentials: "include" },
+      { url: stored.storageUrl, credentials: "same-origin" },
+    ]);
   });
 
   test("triggers bulk files.zip download when multiple files are present", async () => {
