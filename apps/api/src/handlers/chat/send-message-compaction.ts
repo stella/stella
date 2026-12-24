@@ -187,7 +187,7 @@ type HistoryForStepCompactionProps = Omit<
 };
 
 /** The history of a turn that compacts at its model steps, not before them. */
-export const historyForStepCompaction = ({
+const historyForStepCompaction = ({
   admission,
   chatModelOverride,
   messages,
