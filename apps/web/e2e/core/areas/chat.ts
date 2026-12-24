@@ -10,7 +10,7 @@ import {
 } from "@stll/api-contract/chat-turn-request";
 
 import type { ApiOk } from "../../helpers/route-mock";
-import { responseId, type WorkflowArea } from "./area";
+import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
   template: "@core-template-authoring",
@@ -114,6 +114,11 @@ export const chatArea = {
       "send",
       "skill-access",
       "skill",
+      "set-skill-access",
+      "set-skill-access",
+      "skill-grants",
+      "remove-skill-access",
+      "skill-grants",
     ],
     [tags.chat]: ["rename-chat", "title"],
     [tags.newThread]: [
@@ -276,6 +281,16 @@ export const chatArea = {
     "publish-skill": {
       pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/publish$/u,
       domain: "skills",
+    },
+    "set-skill-access": {
+      pattern: /^POST \/v1\/skills\/access\/set$/u,
+      domain: "skills",
+      body: v.object({ skillId: identifier }),
+    },
+    "remove-skill-access": {
+      pattern: /^POST \/v1\/skills\/access\/remove$/u,
+      domain: "skills",
+      body: v.object({ skillId: identifier }),
     },
     send: { pattern: /^POST \/v1\/chat$/u, domain: "chat" },
     "rename-chat": {
@@ -470,6 +485,11 @@ export const chatArea = {
           audit.output.items[0].resourceId === skillId
         );
       },
+    },
+    "skill-grants": {
+      pattern: /^GET \/v1\/skills\/access\/list$/u,
+      accepts: ({ query, targets }) =>
+        query.size === 1 && query.get("skillId") === targets.get("skillId"),
     },
     template: { pattern: /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u },
     title: {
