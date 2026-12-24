@@ -33,6 +33,7 @@ import type {
   SearchProjectionRepairClaim,
   SearchProjectionRepairDeps,
   SearchProjectionRepairOutcome,
+  SearchProjectionRepairResult,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -79,11 +80,12 @@ type RepairLog = {
 const repairDeps = (log: RepairLog): SearchProjectionRepairDeps => {
   const record = async ({
     sourceId,
-  }: SearchProjectionRepairClaim): Promise<void> => {
+  }: SearchProjectionRepairClaim): Promise<SearchProjectionRepairResult> => {
     if (log.failing.has(sourceId)) {
       throw new Error(`repair refused for ${sourceId}`);
     }
     log.repaired.push(sourceId);
+    return "repaired";
   };
   return {
     db: asTestRaw<SearchProjectionRepairDeps["db"]>(db),
@@ -361,9 +363,9 @@ test("overlapping failures spend one retry and a late flush respects the delay",
       db: deps.db,
       repair: {
         ...deps.repair,
-        entity: async (claim) => {
+        entity: async (claim, lookup) => {
           races.push(await flush());
-          await deps.repair.entity(claim);
+          return await deps.repair.entity(claim, lookup);
         },
       },
     },
@@ -372,6 +374,33 @@ test("overlapping failures spend one retry and a late flush respects the delay",
   expect(outcome).toEqual({ failed: 1, repaired: 0 });
   expect(await queueRows()).toMatchObject([{ attempts: 1 }]);
   expect(await flush()).toEqual({ failed: 0, repaired: 0 });
+});
+
+test("an unfinished repair keeps its mark on the schedule of a failed one", async () => {
+  const document = await seedEntity(
+    entityId(10),
+    await seedWorkspace(workspaceId(1)),
+  );
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
+  );
+  const deps = repairDeps(emptyLog());
+  expect(
+    await drainSearchProjectionRepairQueue({
+      deps: {
+        db: deps.db,
+        repair: { ...deps.repair, entity: async () => "unfinished" },
+      },
+    }),
+  ).toEqual({ failed: 1, repaired: 0 });
+  expect(await queueRows()).toMatchObject([
+    { attempts: 1, kind: "entity", sourceId: document },
+  ]);
+  // Not due before its delay has passed.
+  expect(await drainSearchProjectionRepairQueue({ deps })).toEqual({
+    failed: 0,
+    repaired: 0,
+  });
 });
 
 test("a permanently failing repair parks at the attempt cap and un-parks on a real edit", async () => {
@@ -453,11 +482,11 @@ test("an edit that lands mid-repair survives the repair it raced", async () => {
     db: deps.db,
     repair: {
       ...deps.repair,
-      entity: async (claim) => {
+      entity: async (claim, lookup) => {
         await transactionScopedDb(db)(
           async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
         );
-        await deps.repair.entity(claim);
+        return await deps.repair.entity(claim, lookup);
       },
     },
   };
@@ -782,7 +811,7 @@ test("a second worker for a settled contact preserves a later matter retry", asy
       db: deps.db,
       repair: {
         ...deps.repair,
-        contact: async (claim) => {
+        contact: async (claim, lookup) => {
           await flushSearchRepairs({
             deps,
             kind: "contact",
@@ -797,7 +826,7 @@ test("a second worker for a settled contact preserves a later matter retry", asy
             sourceIds: [matter],
           });
           snapshots.push(await queueRows());
-          await deps.repair.contact(claim);
+          return await deps.repair.contact(claim, lookup);
         },
       },
     },

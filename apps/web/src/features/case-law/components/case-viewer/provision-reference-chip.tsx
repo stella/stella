@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { PrintedWordingDateLine } from "@stll/decision-reader/printed-wording-date";
 import {
   lacksCitedPart,
@@ -27,17 +28,22 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { ProvisionVersionBasisLabel } from "@/components/provision-version-basis";
 import type { ProvisionGroup } from "@/features/case-law/components/case-viewer/provisions-cited.logic";
 import type { ResolvedCitedStatute } from "@/features/case-law/queries/provisions";
-import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { provisionAsRead } from "@/lib/statutes/provision-link";
 import { provisionPreviewOptions } from "@/lib/statutes/provision-preview";
-import { formatValidityRange } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
 import { useLoadedProvisionPreview } from "@/lib/statutes/use-loaded-provision-preview";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 type ProvisionDocument = Pick<
   ResolvedCitedStatute,
-  "country" | "eli" | "id" | "slug" | "versionValidFrom" | "versionValidTo"
+  | "country"
+  | "eli"
+  | "id"
+  | "slug"
+  | "versionValidFrom"
+  | "versionValidTo"
+  | "windowDispositionBasis"
 > & {
   /** The day the reference is read for, which the consolidation covers. */
   day: string;
@@ -176,7 +182,7 @@ export const ProvisionReferenceChip = ({
 }: ProvisionReferenceChipProps) => {
   const document = target.type === "hosted" ? target.document : null;
   const t = useTranslations();
-  const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   const { openProvision } = useReaderAdapters();
   const count = provision.occurrences.length;
   // Read by the peek's body; the link beside it only follows what it shows.
@@ -203,11 +209,9 @@ export const ProvisionReferenceChip = ({
             : [
                 {
                   part: "date",
-                  text: formatValidityRange({
-                    format,
-                    openEnded: t("statutes.openEnded"),
+                  text: validityRange({
                     validFrom: document.versionValidFrom,
-                    validTo: document.versionValidTo,
+                    end: legislationWindowEnd(document),
                   }),
                 },
               ],

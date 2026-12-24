@@ -77,6 +77,7 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
+import { UNREAD_CITATIONS } from "@/api/lib/document-content-provenance";
 import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
@@ -177,13 +178,13 @@ import {
   deadlineScoutDue,
 } from "@/api/lib/scouts/document-deadline-skip";
 import { documentScoutsEnabled } from "@/api/lib/scouts/document-scout-config";
-import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 import {
   EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
   executeNativeExtraction,
   readNativeExtraction,
   requiresDurableNativeExtraction,
 } from "@/api/lib/search/process-extraction";
+import { indexEntityProjection } from "@/api/lib/search/projection-repair-queue";
 import { getSearchMaintenance } from "@/api/lib/search/provider";
 import { dispatchDocumentNaming } from "@/api/lib/uploads/document-naming/dispatch";
 import {
@@ -967,6 +968,7 @@ export const persistOcrProjection = async ({
           iv,
           charCount: textLength,
           language: null,
+          ...UNREAD_CITATIONS,
           extractedAt: new Date(),
         },
       });
@@ -1354,7 +1356,10 @@ const runNativeExtractionAttempt = async ({
   }
   await indexDocumentProjectionAtJobBoundary({
     indexEntity: async () =>
-      await upsertSearchDocument(run.entityId, { database }),
+      await indexEntityProjection(database, {
+        entityId: run.entityId,
+        lookup: "now",
+      }),
   });
   attemptSignal.throwIfAborted();
   await completeDocumentProcessingRun({ claimToken, database, run });
@@ -1793,7 +1798,10 @@ export const processDocumentProcessingRun = async (
 
       await indexDocumentProjectionAtJobBoundary({
         indexEntity: async () =>
-          await upsertSearchDocument(run.entityId, { database }),
+          await indexEntityProjection(database, {
+            entityId: run.entityId,
+            lookup: "now",
+          }),
       });
       attemptSignal.throwIfAborted();
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { LEGISLATION_WINDOW_DISPOSITION_BASES } from "@stll/api-contract/legislation-expression";
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
@@ -242,6 +243,15 @@ describe("a window that cannot apply, stored as stated", () => {
         },
         { versionValidFrom: null, versionValidTo: "2020-04-01" },
       ],
+      [
+        {
+          type: "invalid-window",
+          validFrom: "2004-01-22",
+          end: { type: "open" },
+          basis: "missing-end",
+        },
+        { versionValidFrom: "2004-01-22", versionValidTo: null },
+      ],
     ] as const satisfies readonly (readonly [
       VersionWindow,
       ReturnType<typeof storedWindow>,
@@ -304,6 +314,48 @@ describe("a window that cannot apply, stored as stated", () => {
 
     for (const version of contradicted) {
       expect(() => storedWindow(version)).toThrow("does not match its basis");
+    }
+  });
+
+  test("each basis takes the shapes it names and no other", () => {
+    const shapes = {
+      "missing-start": { validFrom: null, end: { type: "open" } },
+      open: { validFrom: "2017-01-01", end: { type: "open" } },
+      positive: {
+        validFrom: "2017-01-01",
+        end: { type: "exclusive", on: "2017-02-01" },
+      },
+      "zero-length": {
+        validFrom: "2017-01-01",
+        end: { type: "exclusive", on: "2017-01-01" },
+      },
+      reversed: {
+        validFrom: "2017-01-01",
+        end: { type: "exclusive", on: "2016-12-01" },
+      },
+    } as const;
+    const taken = {
+      "zero-length-window": ["zero-length"],
+      reversed: ["reversed"],
+      "missing-start": ["missing-start"],
+      "missing-end": ["open"],
+    } as const satisfies Record<
+      Extract<VersionWindow, { type: "invalid-window" }>["basis"],
+      readonly (keyof typeof shapes)[]
+    >;
+    for (const basis of LEGISLATION_WINDOW_DISPOSITION_BASES[
+      "invalid-window"
+    ]) {
+      const named: readonly string[] = taken[basis];
+      for (const [shape, dates] of Object.entries(shapes)) {
+        const read = () =>
+          storedWindow({ type: "invalid-window", basis, ...dates });
+        if (named.includes(shape)) {
+          expect(read).not.toThrow();
+        } else {
+          expect(read).toThrow("does not match its basis");
+        }
+      }
     }
   });
 

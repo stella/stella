@@ -1139,10 +1139,10 @@ export const QUERY_PLAN_REGISTRY = [
     seed: "legislation",
     heapFetchMitigation: {
       type: "heapFetchBudget",
-      // Two correlated covering SubPlans, about one row each, per listed row.
-      rows: 2 * 21,
+      // Three correlated covering SubPlans, about one row each, per listed row.
+      rows: 3 * 21,
       reason:
-        "Each version SubPlan run reads about one row, and the SubPlans run at most once per row under the outer Limit(21).",
+        "Each version SubPlan run reads about one row, and the SubPlans run at most once per row under the outer Limit(21). The inconsistent-window SubPlan matches its disposition in the index, so it visits the heap for such a version only.",
     },
     contract: planContracts["legislation.list"],
   },
