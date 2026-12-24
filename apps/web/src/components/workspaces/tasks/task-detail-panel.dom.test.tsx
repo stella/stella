@@ -34,7 +34,7 @@ const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { stellaToast } = await import("@stll/ui/toast");
 const { taskDetailOptions } = await import("@/lib/workspaces/queries/tasks");
 const { TaskDetailPanel } = await import("./task-detail-panel");
@@ -337,7 +337,9 @@ test("a hard deadline changed again while its first date is saved carries the re
   const label = await screen.findByText(messages.tasks.hardDeadline);
   fireEvent.change(
     screen.getByRole("textbox", { name: messages.tasks.delegationReason }),
-    { target: { value: "Court order" } },
+    {
+      target: { value: "Court order" },
+    },
   );
   const trigger = label.parentElement?.querySelector("button");
   if (!trigger) {

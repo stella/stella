@@ -385,7 +385,8 @@ test.each(["sk", "cs", "pl"])(
   async (documentLanguage) => {
     const server = fakeServer();
     const { wrapper, client } = setup();
-    const { sessionOptions, fetchSession } = await import("@/lib/auth-queries");
+    const { fetchSession } = await import("@/lib/auth-queries");
+    const { sessionOptions } = await import("@/lib/auth-query-options");
     // The session owner supplies this preference after a reload too.
     const sessionUser = {
       ...user,
@@ -475,7 +476,8 @@ test("a language change queues regeneration behind a busy answer", async () => {
     { preconnect: readerFetch.preconnect },
   );
   const { wrapper, client } = setup();
-  const { sessionOptions, fetchSession } = await import("@/lib/auth-queries");
+  const { fetchSession } = await import("@/lib/auth-queries");
+  const { sessionOptions } = await import("@/lib/auth-query-options");
   client.setQueryData(
     sessionOptions.queryKey,
     () =>

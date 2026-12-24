@@ -4,7 +4,8 @@ import { panic } from "better-result";
 import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 
 import { useHydrated } from "@/hooks/use-hydrated";
-import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
+import { professionalUseOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 

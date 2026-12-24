@@ -97,8 +97,8 @@ import {
   ChatTitleRename,
   ChatTitleSuggestButton,
 } from "@/features/chat/components/chat-title-rename";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import {
-  groupedChatThreadsOptions,
   invalidateChatThreadLists,
   listChatHistoryItems,
   mergeGroupedChatThreadPages,

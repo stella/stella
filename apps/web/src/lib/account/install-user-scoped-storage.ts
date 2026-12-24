@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { browserStorage } from "@/lib/account/browser-storage";
 import { assignUserStorage } from "@/lib/account/user-scoped-storage";
-import { rootKeys } from "@/lib/auth-queries";
+import { rootKeys } from "@/lib/auth-query-options";
 import { signedInUserId } from "@/lib/session-cache-guard";
 
 const SESSION_QUERY_HASH = hashKey(rootKeys.session);
