@@ -32,7 +32,7 @@ const UNSAVED = "Never saved wording";
 const REPORT = "Heron inspection report.docx";
 
 test(
-  "a removed member loses access while their work stays and moves to a colleague",
+  "a removed member loses access, their document stays and their open task moves to a colleague",
   { tag: CORE_WORKFLOW.memberRemoved },
   async ({
     browser,
@@ -209,7 +209,7 @@ test(
       });
       expect(rejoined.ok()).toBe(false);
 
-      // What they made stays.
+      // The document they added stays as it was.
       expect(
         await apiDownloadFileField(request, matter.id, reportField),
       ).toEqual(original);
