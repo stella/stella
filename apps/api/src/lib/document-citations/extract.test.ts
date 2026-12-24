@@ -7,6 +7,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 import { replaceNulBytesWithSpace } from "@/api/lib/search/index-entity";
 
 import {
+  CITATION_CONTEXT_CHARS,
   extractDocumentCitations,
   extractDocumentCitationsInSlices,
   MAX_DOCUMENT_CITATION_CHARS,
@@ -526,6 +527,70 @@ describe("matter document citation occurrences", () => {
     });
     expect(result.occurrences).toHaveLength(5);
     expect(result.truncated).toBe(true);
+  });
+
+  test("a text as long as its extraction allows may cite more", () => {
+    const text = `${"Smlouva byla uzavřena platně. ".repeat(50)}Podle § 10 OZ.`;
+    const read = (textMaxChars: number) => {
+      const { occurrences, truncated } = extractDocumentCitations({
+        text,
+        jurisdictions: ["CZ"],
+        citedOn: FIXED_CITED_ON,
+        textMaxChars,
+      });
+      return { count: occurrences.length, truncated };
+    };
+    expect(read(text.length + 1)).toEqual({ count: 1, truncated: false });
+    expect(read(text.length)).toEqual({ count: 0, truncated: true });
+  });
+
+  test("a cut text cites what the whole text cites there", () => {
+    const pieceArb = fc.constantFrom(
+      "rozsudek sp. zn. 21 Cdo 1234/2019, ",
+      "č. j. 1 Afs 23/2015-123, ",
+      "nález sp. zn. II. ÚS 2221/16 ",
+      "podle § 588 odst. 12 písm. b) zákona č. 89/2012 Sb., ",
+      "§ 2079 a § 2085 OZ, ",
+      "§ 48 ods. 2 zákona č. 40/1964 Zb. ",
+      "sp. zn. 5 Cdo 123/2018 ",
+      "ve věcech C-156/21 až C-157/21, EU:C:2022:97, ",
+      "Rs. T-123/19, ECLI:EU:T:2020:123, ",
+      "ECLI:CZ:NS:2019:21.CDO.1234.2019.1 ",
+      "ECLI:DE:BGH:2019:030519UVIIIZR123.18.0 ",
+      "OGH 1 Ob 12/20a ",
+      "sygn. akt II FSK 1234/18 ",
+      "Article 101(1) TFEU and Article 6(1)(f) of Regulation (EU) 2016/679 ",
+      "347 U.S. 483, 495 (1954); ",
+      "123 F.3d 1234, 1240 (9th Cir. 1997) ",
+      "28 U.S.C. § 1331(a)(12) and ",
+      "[2024] EWCA Civ 1234 ",
+      "běžný text dokumentu ",
+    );
+    assertProperty(
+      "a cut text cites what the whole text cites there",
+      fc.property(
+        fc.array(pieceArb, { minLength: 40, maxLength: 60 }),
+        fc.nat(),
+        fc.constantFrom<readonly string[]>([], ["CZ"], ["SK", "AT"], ["US"]),
+        (pieces, position, jurisdictions) => {
+          const text = pieces.join("");
+          const read = (part: string, textMaxChars: number) =>
+            extractDocumentCitations({
+              text: part,
+              jurisdictions,
+              citedOn: FIXED_CITED_ON,
+              textMaxChars,
+            }).occurrences;
+          const cut = position % text.length;
+          expect(read(text.slice(0, cut), cut)).toEqual(
+            read(text, text.length + 1).filter(
+              ({ start }) => start < cut - CITATION_CONTEXT_CHARS,
+            ),
+          );
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 
   test("document citations offsets match stored text across Unicode, NUL bytes, and window borders", () => {

@@ -43,6 +43,8 @@ import {
   locateDecisionCitations,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { LIMITS } from "@/api/lib/limits";
+import { isExtractedTextCut } from "@/api/lib/search/extracted-text-cut";
 
 /**
  * Names the grammars and rules a text is read with. Raise it whenever a change
@@ -78,6 +80,7 @@ export type DocumentCitationOccurrence =
 
 export type ExtractDocumentCitationsResult = {
   occurrences: DocumentCitationOccurrence[];
+  /** The document may cite more than `occurrences`. */
   truncated: boolean;
 };
 
@@ -134,6 +137,8 @@ type ExtractOptions = {
   limit?: number;
   citedOn?: (jurisdiction: AdmittedAbbreviatedJurisdiction) => string;
   windowSize?: number;
+  /** Where the text's extraction cuts. */
+  textMaxChars?: number;
 };
 
 const jurisdictionOf = (
@@ -538,7 +543,7 @@ const provisionsIn = (
 // Both scanners operate on UTF-16 positions. Context on either side keeps
 // citations across a boundary intact.
 const WINDOW_SIZE = 16_384;
-const CONTEXT = 1024;
+export const CITATION_CONTEXT_CHARS = 1024;
 
 const WORD_CHARACTER = /[\p{L}\p{M}\p{N}]/u;
 
@@ -572,6 +577,7 @@ const scanDocumentCitations = function* ({
   limit = MAX_DOCUMENT_CITATIONS,
   citedOn = (jurisdiction) => legalToday(jurisdiction),
   windowSize = WINDOW_SIZE,
+  textMaxChars = LIMITS.extractedContentMaxChars,
 }: ExtractOptions): Generator<undefined, ExtractDocumentCitationsResult> {
   // Practice settings use ISO alpha-2 regions, the corpus uses its own codes.
   const preferred = CASE_LAW_JURISDICTIONS.filter((code) => {
@@ -581,14 +587,27 @@ const scanDocumentCitations = function* ({
       (region !== null && jurisdictions.includes(region))
     );
   });
+  const isCut = isExtractedTextCut({
+    charCount: text.length,
+    maxChars: textMaxChars,
+  });
+  // What follows a reference decides how it reads: `1234/20` goes on as
+  // `1234/2019`, and a later ECLI names the docket before it. Where a text is
+  // cut, that is missing, so its last characters only serve as context.
+  const startsBefore = isCut
+    ? text.length - CITATION_CONTEXT_CHARS
+    : text.length;
   const usBudget = { limit: US_CITATION_WORK_LIMIT, spent: 0 };
   const emitted = new Set<string>();
   const occurrences: DocumentCitationOccurrence[] = [];
   for (let cursor = 0; cursor < text.length; cursor += windowSize) {
-    const from = cutBetweenWords(text, Math.max(0, cursor - CONTEXT));
+    const from = cutBetweenWords(
+      text,
+      Math.max(0, cursor - CITATION_CONTEXT_CHARS),
+    );
     const piece = text.slice(
       from,
-      cutBetweenWords(text, cursor + windowSize + CONTEXT),
+      cutBetweenWords(text, cursor + windowSize + CITATION_CONTEXT_CHARS),
     );
     const rows = [
       ...decisionsIn(piece, preferred, usBudget),
@@ -605,6 +624,7 @@ const scanDocumentCitations = function* ({
       // as another one. Provisions are taken from it too, since the act may be
       // named only after a list longer than the context.
       if (
+        start >= startsBefore ||
         start >= cursor + windowSize ||
         (row.kind === "decision" && start < cursor)
       ) {
@@ -629,7 +649,7 @@ const scanDocumentCitations = function* ({
   occurrences.sort(
     (left, right) => left.start - right.start || right.end - left.end,
   );
-  return { occurrences, truncated: false };
+  return { occurrences, truncated: isCut };
 };
 
 export const extractDocumentCitations = (

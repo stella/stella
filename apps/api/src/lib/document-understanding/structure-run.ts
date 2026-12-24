@@ -43,6 +43,7 @@ import {
   readDocumentStructureResult,
   resolveExtractionMimeType,
 } from "@/api/lib/search/extract-content";
+import { isExtractedTextCut } from "@/api/lib/search/extracted-text-cut";
 import {
   pickExtractionSource,
   requiresDurableNativeExtraction,
@@ -201,7 +202,7 @@ export const executeStructureRun = async ({
       structure: ocrResultStructure({
         payload,
         text,
-        truncated: text.length >= LIMITS.extractedContentMaxChars,
+        truncated: isExtractedTextCut({ charCount: text.length }),
       }),
       target,
     });

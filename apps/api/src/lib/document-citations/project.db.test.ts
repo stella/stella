@@ -21,6 +21,7 @@ import type {
 import { encryptContent } from "@/api/lib/content-encryption";
 import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
+import { LIMITS } from "@/api/lib/limits";
 import {
   type CitationLookup,
   type IndexEntityDependencies,
@@ -204,6 +205,27 @@ test("indexing publishes repeated page locations once and rolls back search and 
   expect(await readMentions()).toMatchObject([
     { ordinal: 0, start: replacement.indexOf(docket), page: null },
   ]);
+});
+
+test("a text that fills its extraction may cite more than is listed", async () => {
+  const sentence = "Smlouva byla uzavřena platně. ";
+  const stored = (length: number, start: string) =>
+    start.padEnd(length, sentence);
+  const max = LIMITS.extractedContentMaxChars;
+
+  await replaceText(stored(max, `${docket}. `), "2026-03-01T10:00:00.000016Z");
+  await index();
+  expect(await readCitationsStatus()).toBe("maximum_reached");
+  expect(await readMentions()).toMatchObject([{ rawText: docket }]);
+
+  await replaceText(stored(max, sentence), "2026-03-01T10:00:00.000017Z");
+  await index();
+  expect(await readCitationsStatus()).toBe("maximum_reached");
+  expect(await readMentions()).toEqual([]);
+
+  await replaceText(stored(max - 1, sentence), "2026-03-01T10:00:00.000018Z");
+  await index();
+  expect(await readCitationsStatus()).toBe("none_found");
 });
 
 test("a PDF's text names pages only where it separates them", async () => {

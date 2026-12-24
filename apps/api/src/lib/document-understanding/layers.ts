@@ -8,6 +8,8 @@
  */
 import * as v from "valibot";
 
+import { isExtractedTextCut } from "@/api/lib/search/extracted-text-cut";
+
 /** The layers of a record, each built by its own builder. */
 const DOCUMENT_UNDERSTANDING_LAYERS = [
   "structure",
@@ -483,7 +485,10 @@ export const composeDocumentStructure = ({
   maxChars: number;
 }): DocumentStructure => {
   const textCharCount = text?.length ?? 0;
-  const textTruncated = textCharCount >= maxChars;
+  const textTruncated = isExtractedTextCut({
+    charCount: textCharCount,
+    maxChars,
+  });
   const readability = textReadability(text, textTruncated);
   const base = reading ?? fileReading(readability);
   // A whole-file reading that only says the file parsed takes its
