@@ -1,6 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { createTestState } from "@stll/test-state";
+
+import {
+  aiAvailableResponse,
+  aiUnavailableResponse,
+} from "@/__fixtures__/ai-availability";
 
 // The query module imports the API client, which reads the API URL eagerly.
 const state = createTestState({ file: import.meta.path, config: {} });
@@ -29,6 +35,43 @@ const AVAILABILITY_TRANSITIONS = BOOLEAN_VALUES.flatMap((orgConfigured) =>
     ),
   ),
 );
+
+const ANSWERED_AT = new Date("2026-12-01T09:00:00.000Z");
+afterEach(() => {
+  setSystemTime();
+});
+
+test("an answer that nothing runs AI is asked again soon, any other is kept", async () => {
+  const { aiAvailabilityOptions } = await import("./ai-config-queries");
+  const { QueryClient } = await import("@tanstack/react-query");
+  const caller = { organizationId: "org", userId: "user" };
+  const options = aiAvailabilityOptions(caller);
+  const asksAgainAfter = async (
+    answer: OrganizationAIAvailability,
+    elapsedMs: number,
+  ) => {
+    const client = new QueryClient();
+    setSystemTime(ANSWERED_AT);
+    client.setQueryData(options.queryKey, answer);
+    setSystemTime(new Date(ANSWERED_AT.getTime() + elapsedMs));
+    let asked = false;
+    await client.query({
+      ...options,
+      queryFn: async () => {
+        asked = true;
+        return answer;
+      },
+    });
+    client.clear();
+    return asked;
+  };
+  const nothing = aiUnavailableResponse();
+  const onComputer = aiUnavailableResponse({ computer: { status: "ready" } });
+  expect(await asksAgainAfter(nothing, 1000)).toBe(false);
+  expect(await asksAgainAfter(nothing, 20_000)).toBe(true);
+  expect(await asksAgainAfter(onComputer, 20_000)).toBe(false);
+  expect(await asksAgainAfter(aiAvailableResponse(), 20_000)).toBe(false);
+});
 
 describe("cached AI availability after config mutations", () => {
   test.each(AVAILABILITY_TRANSITIONS)(
