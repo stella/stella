@@ -166,6 +166,9 @@ const wrap = (
   children: Inline[],
 ): Inline => ({ type: mark, children });
 
+/** Sets a block read within a line apart from what stands beside it. */
+const BLOCK_GAP: Inline = { type: "text", text: " " };
+
 const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
   nodes.flatMap((node): Inline[] => {
     if (isText(node)) {
@@ -181,9 +184,11 @@ const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
     }
     switch (spec.type) {
       case "furniture":
-      case "empty":
-      case "break": {
+      case "empty": {
         return [];
+      }
+      case "break": {
+        return [BLOCK_GAP];
       }
       case "character": {
         return [{ type: "text", text: spec.text }];
@@ -220,7 +225,13 @@ const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
       }
       case "container":
       case "heading":
-      case "paragraph":
+      case "paragraph": {
+        return [
+          BLOCK_GAP,
+          ...readInlineNodes(node.children, reader),
+          BLOCK_GAP,
+        ];
+      }
       case "transparent": {
         return readInlineNodes(node.children, reader);
       }

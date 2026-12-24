@@ -40,6 +40,16 @@ const PARAGRAPH_ELEMENTS = new Set([
   "schluss",
 ]);
 
+/** Elements that hold paragraphs: sections and the lists. */
+const CONTAINER_ELEMENTS = new Set([
+  "abschnitt",
+  "liste",
+  "ziffernliste",
+  "literaliste",
+  "aufzaehlung",
+  "strichliste",
+]);
+
 /**
  * Elements printed as a character rather than as their content: the schema
  * spells a tab stop, a line break, a protected dash and the two angle
@@ -115,7 +125,11 @@ const printedText = (node: AnyNode): string => {
   if (node.name === PICTURE) {
     return pictureText(node);
   }
-  return node.children.map(printedText).join("");
+  const text = node.children.map(printedText).join("");
+  // Read within a line, a block still stands apart from its neighbours.
+  return PARAGRAPH_ELEMENTS.has(node.name) || CONTAINER_ELEMENTS.has(node.name)
+    ? ` ${text} `
+    : text;
 };
 
 const holdsParagraph = (node: AnyNode): boolean =>

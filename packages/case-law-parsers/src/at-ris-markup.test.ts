@@ -132,6 +132,22 @@ describe("RIS embedded files", () => {
     expect(parsed.textFidelity).toBeUndefined();
   });
 
+  test.each([
+    ["<absatz>eins</absatz><absatz>zwei</absatz>", "eins zwei"],
+    ["eins<absatz>zwei</absatz>drei", "eins zwei drei"],
+    ["<liste>eins</liste><liste>zwei</liste>", "eins zwei"],
+    ["eins<abstand />zwei", "eins zwei"],
+    ["ei<b>ns</b>", "eins"],
+  ])("blocks beside the address keep apart: %s", (beside, text) => {
+    const parsed = parseXml(
+      wrapped(
+        `<absatz ct="text"><binary><src>/a/1.png</src>${beside}</binary></absatz>`,
+      ),
+    ).unwrap();
+    expect(parsed.fulltext).toBe(`${IMAGE_PLACEHOLDER.text} ${text}`);
+    expect(parsed.textFidelity).toBeUndefined();
+  });
+
   test("an address outside a picture is an unknown element that keeps its text", () => {
     const parsed = parseXml(
       wrapped('<absatz ct="text">vor <src>/a/1.png</src> nach</absatz>'),

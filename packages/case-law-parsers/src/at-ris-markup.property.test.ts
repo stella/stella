@@ -164,6 +164,15 @@ const pictureChild = fc.oneof(
 /** What the page header and footer print is no part of a decision. */
 const FURNITURE = new Set(["kzinhalt", "fzinhalt"]);
 
+/** Every element that sets its text as a block, derived from the table. */
+const BLOCKS = new Set(
+  Object.entries(RIS_ELEMENTS).flatMap(([name, { type }]) =>
+    type === "container" || type === "heading" || type === "paragraph"
+      ? [name]
+      : [],
+  ),
+);
+
 describe("RIS pictures", () => {
   test("nothing a picture holds goes missing without a finding", () => {
     assertProperty(
@@ -203,6 +212,11 @@ describe("RIS pictures", () => {
           ).toBe(true);
           if (part.includes("<beschreibung>")) {
             expect(parsed.unknownElements).toContain("beschreibung");
+          }
+          if (BLOCKS.has(element ?? "")) {
+            expect(` ${parsed.fulltext} `).toMatch(
+              new RegExp(`\\s${name}\\s`, "u"),
+            );
           }
         }
       }),

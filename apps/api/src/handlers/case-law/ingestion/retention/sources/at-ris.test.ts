@@ -119,6 +119,8 @@ describe("RIS retention projection", () => {
     '<absatz ct="text">vor <binary><src>/a/1.png</src><beschreibung>Abbildung eins</beschreibung></binary> nach</absatz>',
     '<absatz ct="text">vor <src>/a/1.png</src> nach</absatz>',
     "<binary><src>/a/1.png</src><absatz>Abbildung eins</absatz></binary>",
+    "<binary><src>/a/1.png</src><absatz>eins</absatz><absatz>zwei</absatz></binary>",
+    '<absatz ct="text">vor <binary>eins<liste>zwei</liste><ueberschrift>drei</ueberschrift>vier<abstand />fünf</binary> nach</absatz>',
     "<binary>\n<src>/a/1.png</src>\n</binary>",
   ])("reads a picture as the parser does: %s", async (body) => {
     const decision = assembleAtRisDecision(
