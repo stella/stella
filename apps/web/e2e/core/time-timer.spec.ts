@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet } from "../helpers/api";
 import {
+  BILLING_CURRENCY,
   createBilledMatter,
   HOURLY_RATE,
   setUpBilling,
@@ -155,6 +156,7 @@ test(
       status: "draft",
       billable: true,
       rateAtEntry: HOURLY_RATE,
+      currency: BILLING_CURRENCY,
     });
     expect(saved.durationMinutes).toBeGreaterThanOrEqual(1);
 

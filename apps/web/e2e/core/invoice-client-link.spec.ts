@@ -8,6 +8,7 @@ import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-tra
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
 import {
+  BILLING_CURRENCY,
   createApprovedTime,
   createBilledClient,
   createBilledMatter,
@@ -17,7 +18,7 @@ import {
   setUpBilling,
 } from "../helpers/billing";
 import { e2eEnv } from "../helpers/env";
-import { printedText } from "../helpers/invoice-files";
+import { printedText, withoutSpaces } from "../helpers/invoice-files";
 import { readEmailsTo } from "../helpers/mail-catcher";
 import type { ApiOk } from "../helpers/route-mock";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
@@ -29,11 +30,17 @@ type Invoice = ApiOk<"v1/invoices/:workspaceId/:invoiceId", "get">;
 type Sends = ApiOk<"v1/invoices/:workspaceId/:invoiceId/sends", "get">;
 type Sellers = ApiOk<"v1/seller-profiles", "get">;
 
-// 1.5 hours at 3,600.00, 21 % VAT on it, and both together. A Czech seller's
-// invoice is in Czech, whose separators the digits leave out.
-const NET = "540000";
-const VAT = "113400";
-const TOTAL = "653400";
+// 1.5 hours at 3,600.00, 21 % VAT on it, and both together, as a Czech
+// seller's invoice writes them.
+const NET = "5 400,00 Kč";
+const VAT = "1 134,00 Kč";
+const TOTAL = "6 534,00 Kč";
+const STORED_AMOUNTS = {
+  currency: BILLING_CURRENCY,
+  netAmount: 540_000,
+  vatAmount: 113_400,
+  totalAmount: 653_400,
+};
 const NOTE = "The hearing is covered in full.";
 const LINK_PATHS = {
   view: INTERNAL_UI_TRANSPORT_ROUTES.invoiceLinkView.path,
@@ -41,8 +48,6 @@ const LINK_PATHS = {
 };
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-
-const digitsOf = (text: string) => text.replaceAll(/\D/gu, "");
 
 /**
  * Invoice links are granted to the seeded organization alone, and what is sent
@@ -65,7 +70,11 @@ const statedFacts = async (page: Page) => {
   const values = await page.getByRole("definition").allInnerTexts();
   expect(values).toHaveLength(labels.length);
   return Object.fromEntries(
-    labels.map((label, index) => [label, digitsOf(values[index] ?? "")]),
+    labels.map((label, index) => [
+      label,
+      // Amounts are written with no-break spaces.
+      (values[index] ?? "").replaceAll(/\s+/gu, " ").trim(),
+    ]),
   );
 };
 
@@ -86,7 +95,7 @@ test(
     const { id } = await createIssuedInvoice(request, matter.id, [entry.id]);
     const invoicePath = `/invoices/${matter.id}/${id}`;
     const issued = await apiGet<Invoice>(request, invoicePath);
-    expect(issued.status).toBe("finalized");
+    expect(issued).toMatchObject({ status: "finalized", ...STORED_AMOUNTS });
     const number = issued.invoiceNumber ?? panic("The invoice has no number");
     const readSends = async () =>
       (await apiGet<Sends>(request, `${invoicePath}/sends`)).items;
@@ -171,9 +180,8 @@ test(
       expect(file.suggestedFilename()).toBe(`invoice-${number}.pdf`);
       const printed = printedText(await readFile(await file.path()));
       expect(printed).toContain(number);
-      const printedDigits = printed.replaceAll(/[.,]/gu, "");
       for (const amount of [NET, VAT, TOTAL]) {
-        expect(printedDigits).toContain(amount);
+        expect(printed).toContain(withoutSpaces(amount));
       }
 
       await page.reload({ waitUntil: "commit" });
@@ -268,7 +276,7 @@ test(
       expect(await apiGet<Invoice>(request, invoicePath)).toMatchObject({
         status: "sent",
         invoiceNumber: number,
-        totalAmount: Number(TOTAL),
+        ...STORED_AMOUNTS,
       });
       expect(await readEmailsTo(request, address)).toHaveLength(1);
     } finally {
