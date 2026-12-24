@@ -183,6 +183,10 @@ export const withGatedTestClients = async <T>(
   }
 };
 
+/** One session that only looks at the database; its caller closes it. */
+export const openObserverClient = (databaseUrl: string): SQL =>
+  createSqlClient({ url: databaseUrl, max: 1 });
+
 type CopyIngestionTablePrivilegesOptions = {
   sourceDb: GatedTestDb;
   targetDb: GatedTestDb;

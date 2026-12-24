@@ -91,6 +91,10 @@ export const getTestDb = async (): Promise<TestDatabase> => {
   return await dbPromise;
 };
 
+/** The shared test database while something holds it, or null. */
+export const heldTestDb = async (): Promise<TestDatabase | null> =>
+  await dbPromise;
+
 /**
  * Release the shared test database. Detach the closing instance before the
  * asynchronous close starts; a later acquisition then waits for that close

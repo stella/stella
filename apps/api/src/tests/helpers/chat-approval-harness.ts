@@ -122,6 +122,10 @@ import type {
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
+import {
+  besideRefusal,
+  observedRefusal,
+} from "@/api/tests/helpers/refusal-oracle";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   asTestConnectorTools,
@@ -503,7 +507,7 @@ export const createApprovalHarness = ({
     startAdmission: async (options) => {
       const race = nextAcceptanceRace;
       nextAcceptanceRace = undefined;
-      await race?.();
+      await (race === undefined ? undefined : besideRefusal(race));
       return await startExecutionAdmission(options);
     },
     flushSearchRepairs: async () => await Promise.resolve(undefined),
@@ -755,7 +759,14 @@ export const createApprovalHarness = ({
       const body =
         bodyByContext.get(ctx) ??
         panic("Send contexts come from this harness's contextFromBody");
-      const result = await sendMessageOf(body.threadId).handler(ctx);
+      const result = await observedRefusal(
+        "chat",
+        async () => await sendMessageOf(body.threadId).handler(ctx),
+        // An accepted turn that fails before its stream opens names itself.
+        (answer) =>
+          !(answer instanceof Response && answer.ok) &&
+          ctx.set.headers[CHAT_RESPONSE_HEADER.turnId] === undefined,
+      );
       requestOf(ctx).tearDown();
       notifyTurnSettlement(body.threadId);
       return result;
