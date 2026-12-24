@@ -14,7 +14,9 @@ type MyWeekHeaderProps = {
   totals: WeekTotals | undefined;
   onSelectDate: (date: string) => void;
   onToday: () => void;
-  /** Week-level actions, such as submitting the week once that step exists. */
+  /** Another page of the same time, beside the title. */
+  link?: ReactNode;
+  /** Week-level actions, such as submitting the week. */
   actions?: ReactNode;
 };
 
@@ -24,6 +26,7 @@ export const MyWeekHeader = ({
   totals,
   onSelectDate,
   onToday,
+  link,
   actions,
 }: MyWeekHeaderProps) => {
   const t = useTranslations("timesheets.week");
@@ -49,6 +52,7 @@ export const MyWeekHeader = ({
           onToday={onToday}
         />
       }
+      link={link}
       actions={actions}
     />
   );

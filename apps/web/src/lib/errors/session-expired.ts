@@ -1,24 +1,13 @@
 import { stellaToast } from "@stll/ui/toast";
 
 import { getCoreTranslator } from "@/i18n/translator";
+import { readPageMember } from "@/lib/account/page-member";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
 
 const SESSION_EXPIRED_TOAST_ID = "session-expired";
-
-// Whether this page has held a member. A visitor who never signed in has no
-// session to lose, and the flag outlives the session read that comes back null.
-let memberSeen = false;
-
-export const resetSessionExpiredNoticeForTests = (): void => {
-  memberSeen = false;
-};
-
-export const setSessionMemberSeen = (seen: boolean): void => {
-  memberSeen = seen;
-};
 
 export const closeSessionExpiredNotice = (): void => {
   stellaToast.close(SESSION_EXPIRED_TOAST_ID);
@@ -42,7 +31,7 @@ const openSignIn = () => {
  */
 export const notifySessionExpired = (error: unknown): boolean => {
   if (
-    !memberSeen ||
+    readPageMember() === null ||
     !isSessionRejection(error) ||
     isAuthFlowPathname(window.location.pathname)
   ) {

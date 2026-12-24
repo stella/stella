@@ -3,14 +3,13 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { entities, searchDocuments } from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { LIMITS } from "@/api/lib/limits";
 import { encodeCursor } from "@/api/lib/search/cursor";
 import { escapeAndHighlight } from "@/api/lib/search/highlight";
-import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import {
   buildContentSearchQueries,
   buildDocumentSearchQueries,
@@ -22,7 +21,6 @@ import type {
   ContentSearchQuery,
   ContentSearchResult,
   FacetBucket,
-  RemoveEntityOptions,
   SearchHit,
   SearchMaintenance,
   SearchQuery,
@@ -137,17 +135,6 @@ const indexEntity = async (entityId: SafeId<"entity">): Promise<void> => {
   await indexEntityProjection(rootDb, { entityId, lookup: "later" });
 };
 
-const removeEntity = async ({
-  entityId,
-  workspaceId,
-}: RemoveEntityOptions): Promise<void> => {
-  await rootDb
-    .delete(searchDocuments)
-    .where(eq(searchDocuments.entityId, entityId));
-
-  await syncWorkspaceSearchActivity(workspaceId);
-};
-
 // Upsert all entities without deleting first to avoid search
 // blackout. CASCADE FK handles deleted entities' search docs.
 const rebuildIndex = async (orgId: SafeId<"organization">): Promise<void> => {
@@ -218,6 +205,5 @@ export const createPgFtsSearchReader = (scopedDb: ScopedDb): SearchReader => ({
 
 export const pgFtsSearchMaintenance: SearchMaintenance = {
   indexEntity,
-  removeEntity,
   rebuildIndex,
 };

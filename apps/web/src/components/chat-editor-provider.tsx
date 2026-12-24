@@ -24,15 +24,11 @@ import { useEditor } from "@tiptap/react";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  CHAT_FILE_INPUT_ACCEPT,
-  chatFileMimeType,
-} from "@stll/api-contract/chat-file-types";
+import { CHAT_FILE_INPUT_ACCEPT } from "@stll/api-contract/chat-file-types";
 import {
   CHAT_MEMBER_SEND_ACTION,
   type ChatMemberSendAction,
 } from "@stll/api-contract/chat-send-intent";
-import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
 import { ChatComposerLinks } from "@stll/chat/link-editor";
 import { pushEach } from "@stll/collections";
 import {
@@ -82,6 +78,10 @@ import { containsCredentialCandidate } from "@/components/chat-secret-candidate.
 import { ChatAnonDecorations } from "@/components/chat/chat-anon-decorations-extension";
 import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
 import {
+  takeChatFiles,
+  useChatFileRefusalNotice,
+} from "@/components/chat/chat-files";
+import {
   mountedEditorFor,
   mountEditor,
 } from "@/components/mounted-editors.logic";
@@ -108,9 +108,6 @@ import { detached } from "@/lib/detached";
 import { createUuid } from "@/lib/uuid";
 import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
 
-const CHAT_FILES_PER_MESSAGE = 5;
-const CHAT_MAX_FILE_BYTES = CHAT_CONTEXT_FILE_MAX_BYTES;
-
 // Trailing debounce for mirroring the editor's doc into the draft store, with
 // a hard upper bound so a continuous burst still persists periodically. See
 // `debouncedPersistEditorDraft` in `useChatEditor` for why the deferral is
@@ -122,7 +119,7 @@ const EMPTY_ATTACHMENTS: ChatDraftAttachment[] = [];
 const EMPTY_SENT_MESSAGE_HISTORY: readonly string[] = [];
 const EMPTY_CHAT_DRAFT_DOC = createEmptyChatDraftDoc();
 
-type ChatDraftFileAttachment = {
+export type ChatDraftFileAttachment = {
   type: "file";
   file: File;
   filename: string;
@@ -949,6 +946,7 @@ export const useChatEditor = ({
   const attachments = draft?.attachments ?? EMPTY_ATTACHMENTS;
   const showCredentialPasteNotice = useCredentialPasteNotice();
   const warnCredentialSend = useCredentialSendNotice();
+  const warnRefusedFiles = useChatFileRefusalNotice();
   const pastedTextAttachmentsRef = useRef<unknown>(null);
   const attachmentsRef = useRef(attachments);
   // oxlint-disable-next-line react/refs -- latest-ref mirror: read at submit time out-of-render, must hold this render's attachments
@@ -1694,33 +1692,16 @@ export const useChatEditor = ({
 
   const addFiles = useCallback(
     (files: FileList | File[]) => {
-      const nextAttachments = [...attachmentsRef.current];
-
-      for (const file of Array.from(files)) {
-        if (
-          nextAttachments.filter((item) => item.type !== "pasted_text")
-            .length >= CHAT_FILES_PER_MESSAGE
-        ) {
-          break;
-        }
-
-        const mimeType = chatFileMimeType(file.name, file.type);
-        if (!mimeType || file.size > CHAT_MAX_FILE_BYTES) {
-          continue;
-        }
-
-        nextAttachments.push({
-          type: "file",
-          file,
-          filename: file.name,
-          id: createUuid(),
-          mimeType,
-        });
+      const taken = takeChatFiles({
+        current: attachmentsRef.current,
+        files: Array.from(files),
+      });
+      warnRefusedFiles(taken.refusals);
+      if (taken.attachments.length > 0) {
+        updateAttachments([...attachmentsRef.current, ...taken.attachments]);
       }
-
-      updateAttachments(nextAttachments);
     },
-    [updateAttachments],
+    [updateAttachments, warnRefusedFiles],
   );
 
   const removeFile = useCallback(

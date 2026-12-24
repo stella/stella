@@ -685,7 +685,8 @@ const pullAheadLinks = async ({
     // that outlasts one token never presents it expired.
     const outcome = await Result.tryPromise(
       async () =>
-        // db-await-in-loop: one download at a time bounds memory to one file and stops at the first throttling answer
+        // One download at a time bounds memory to one file and stops at the
+        // first throttling answer.
         await withSharepointGraph({
           ...session,
           call: async (graphAccess) =>

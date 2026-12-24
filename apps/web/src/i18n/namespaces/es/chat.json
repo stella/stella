@@ -428,6 +428,12 @@
     "extractingContent": "Extrayendo contenido…",
     "fileThreadRebound": "El chat de este archivo ya se inició en otra sesión. Tu mensaje se ha conservado; envíalo de nuevo.",
     "fileTooLarge": "El archivo supera el límite de {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {No se ha añadido # archivo} many {No se han añadido # archivos} other {No se han añadido # archivos}}",
+      "tooLarge": "Un archivo puede ocupar como máximo {maxSize}.",
+      "tooMany": "Un mensaje puede llevar como máximo {count} archivos.",
+      "unreadable": "stella no puede leer este tipo de archivo."
+    },
     "focusSuggestion": "Enfocar sugerencia: {topic}",
     "folioCitationFallback": "p. {n}",
     "forkFromHere": "Crear un chat nuevo desde aquí",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Este asunto no está disponible",
       "older": "Más antiguas",
-      "previous7Days": "7 días anteriores"
+      "previous7Days": "7 días anteriores",
+      "search": "Buscar en los chats"
     },
     "historyContext": {
       "overflow": "+{count, number}",

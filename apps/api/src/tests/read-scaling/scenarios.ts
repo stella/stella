@@ -61,7 +61,10 @@ import {
   measureBillingKnowledgeFile,
   measureBillingKnowledgeFiles,
 } from "@/api/tests/read-scaling/organization-billing-drafts";
-import { seedOrganizationMembers } from "@/api/tests/read-scaling/organization-members";
+import {
+  seedMemberSession,
+  seedOrganizationMembers,
+} from "@/api/tests/read-scaling/organization-members";
 import { seedOrganizationTrustedIssuers } from "@/api/tests/read-scaling/organization-trusted-issuers";
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
@@ -498,15 +501,13 @@ export const readScalingScenarios = [
     definition: readTwoFactorRequirement,
     measure: async (fixture: ReadFixture) => {
       await seedOrganizationMembers(fixture);
+      const sessionId = await seedMemberSession(fixture);
       return await runWithMeasuredQueryCounter(async (counter) => {
         const authorization = await resolveMemberAuthorization(
           {
             organizationId: fixture.organizationId,
             userId: fixture.userId,
-            authentication: {
-              kind: "browser_session",
-              sessionId: Bun.randomUUIDv7(),
-            },
+            authentication: { kind: "browser_session", sessionId },
           },
           asTestRaw<Parameters<typeof resolveMemberAuthorization>[1]>(
             fixture.db,

@@ -257,6 +257,26 @@ const push = async (
     async () => await pushCall(entityId, workspaceStatus),
   );
 
+/** Graph as a push meets it whose connection is removed before its first request. */
+const graphWithoutConnection = (): typeof globalThis.fetch =>
+  Object.assign(
+    async () => {
+      await testDb
+        .delete(sharepointConnections)
+        .where(
+          and(
+            eq(sharepointConnections.organizationId, ids.orgA),
+            eq(sharepointConnections.userId, ids.userA1),
+          ),
+        );
+      return Response.json(
+        { error: { code: "InvalidAuthenticationToken" } },
+        { status: 401 },
+      );
+    },
+    { preconnect: globalThis.fetch.preconnect },
+  );
+
 /** "Check for changes" inside the caller's fetch scope. */
 const checkForChangesCall = async (entityId: SafeId<"entity">) =>
   await syncSharepointLink.handler(
@@ -1461,6 +1481,39 @@ describe("pushing a document to its file", () => {
     });
   });
 
+  test("without its connection it answers so and settles its attempt; connected again it writes", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const before = await storedLink(entityId);
+
+    const refusal = refusalOf(
+      await push(entityId, { fetch: graphWithoutConnection() }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notConnected },
+    });
+    expect(await attemptsOf(entityId)).toEqual([
+      {
+        status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+        baseEtag: TAGS.original.eTag,
+        pushedEtag: null,
+        errorCode: SHAREPOINT_WRITE_REFUSAL.upstream,
+      },
+    ]);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: before.syncedVersionId,
+      remoteEtag: before.remoteEtag,
+    });
+
+    await connectSharepointMember(fixture, ids.userA1);
+    await grantWrite();
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(graph.writes()).toBe(1);
+  });
+
   test("two pushes at once write the file once", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
@@ -1969,6 +2022,29 @@ describe("a write whose answer never came", () => {
     expect(await attemptsOf(entityId)).toMatchObject([
       { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
     ]);
+  });
+
+  test("a push that cannot settle an earlier attempt without its connection answers so", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    await seedStartedAttempt(entityId, anHourAgo());
+
+    const refusal = refusalOf(
+      await push(entityId, { fetch: graphWithoutConnection() }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notConnected },
+    });
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.started, errorCode: null },
+    ]);
+
+    await connectSharepointMember(fixture, ids.userA1);
+    await grantWrite();
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(graph.writes()).toBe(1);
   });
 
   test("after a crash past the upload, a recognised write converges without writing again", async () => {

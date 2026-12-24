@@ -88,7 +88,10 @@ import {
 } from "@/api/lib/observability/request-context";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import { chatSearchVectorSql } from "@/api/lib/search/chat-search-text";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  refreshRun,
+  upsertChatThreadSearchDocument,
+} from "@/api/lib/search/index-chat";
 import { searchGlobal } from "@/api/lib/search/index-global";
 import { readSearchPreview } from "@/api/lib/search/preview";
 import { buildSearchTsQuery } from "@/api/lib/search/query";
@@ -386,7 +389,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
       });
     });
     await scopedDb(async (tx) => {
-      await upsertChatThreadSearchDocument(threadId, tx);
+      await upsertChatThreadSearchDocument(threadId, refreshRun(tx));
     });
     await db.insert(chatThreadSearchPreviewPassages).values({
       threadId,
@@ -1048,8 +1051,8 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
           }),
         })),
       );
-      await upsertChatThreadSearchDocument(authoredId, tx);
-      await upsertChatThreadSearchDocument(generatedId, tx);
+      await upsertChatThreadSearchDocument(authoredId, refreshRun(tx));
+      await upsertChatThreadSearchDocument(generatedId, refreshRun(tx));
     });
     const searchPage = async (cursor?: string) =>
       await request(async () =>
@@ -1133,7 +1136,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
             }),
           },
         ]);
-        await upsertChatThreadSearchDocument(id, tx);
+        await upsertChatThreadSearchDocument(id, refreshRun(tx));
       });
       const result = await request(async () =>
         searchGlobal(
@@ -1176,7 +1179,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
           title,
           titleSource,
         });
-        await upsertChatThreadSearchDocument(id, tx);
+        await upsertChatThreadSearchDocument(id, refreshRun(tx));
       });
       const preview = await request(async () =>
         readSearchPreview(
@@ -1266,7 +1269,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
             }),
           })),
         );
-        await upsertChatThreadSearchDocument(id, tx);
+        await upsertChatThreadSearchDocument(id, refreshRun(tx));
       });
       const result = await request(async () =>
         searchGlobal(
@@ -1337,7 +1340,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
             }),
           })),
         );
-        await upsertChatThreadSearchDocument(id, tx);
+        await upsertChatThreadSearchDocument(id, refreshRun(tx));
         const indexed = await tx
           .select({
             matches: sql<boolean>`${chatThreadSearchDocuments.tsv} @@ ${buildSearchTsQuery(query)}`,
@@ -1416,8 +1419,8 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
         textMessage({ thread: longId, text: tailOnly, minute: 2 }),
         textMessage({ thread: shortId, text: query, minute: 0 }),
       ]);
-      await upsertChatThreadSearchDocument(longId, tx);
-      await upsertChatThreadSearchDocument(shortId, tx);
+      await upsertChatThreadSearchDocument(longId, refreshRun(tx));
+      await upsertChatThreadSearchDocument(shortId, refreshRun(tx));
     });
     const search = async (text: string) =>
       (

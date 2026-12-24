@@ -19,7 +19,7 @@ export const aiAvailableResponse = (): OrganizationAIAvailability => ({
 type AIUnavailableResponseOptions = Partial<
   Pick<
     OrganizationAIAvailability,
-    "providerConfiguration" | "deferredServiceTierAvailable"
+    "providerConfiguration" | "deferredServiceTierAvailable" | "computer"
   >
 > & {
   unavailableReason?: NonNullable<
@@ -31,6 +31,7 @@ export const aiUnavailableResponse = ({
   providerConfiguration = "allowed",
   unavailableReason = "provider_not_configured",
   deferredServiceTierAvailable = false,
+  computer = { status: "none" },
 }: AIUnavailableResponseOptions = {}): OrganizationAIAvailability => ({
   available: false,
   instanceProvisioned: false,
@@ -39,6 +40,6 @@ export const aiUnavailableResponse = ({
   providerConfiguration,
   deferredServiceTierAvailable,
   mockAnswers: false,
-  computer: { status: "none" },
+  computer,
   computerActionKinds: [],
 });

@@ -26,7 +26,6 @@ export const useChatDraftMeta = ({
   const dataQuery = useQuery(options);
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "useChatDraftMeta:query");
-  const data = dataView.type === "items" ? dataView.items : undefined;
 
-  return { draftMeta: data, draftMetaQueryKey: options.queryKey };
+  return { draftMetaView: dataView, draftMetaQueryKey: options.queryKey };
 };
