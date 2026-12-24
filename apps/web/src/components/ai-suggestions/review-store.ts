@@ -222,6 +222,13 @@ export type ReviewSuggestion = {
   resumedFromDraft?: true | undefined;
 };
 
+/** A suggestion the server has a row for, so that a save can name it. */
+export type PersistedSuggestion = ReviewSuggestion & { persisted: true };
+
+export const isPersisted = (
+  suggestion: ReviewSuggestion,
+): suggestion is PersistedSuggestion => suggestion.persisted === true;
+
 export type ReviewSuggestionAcceptance = Pick<
   ReviewSuggestion,
   "status" | "draftApply" | "resumedFromDraft"

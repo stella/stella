@@ -39,7 +39,11 @@ const { useDraftHistory } = await import("@/components/docx/use-draft-history");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
-const { reviewChangeOf } = await import("./review-bar.logic");
+const {
+  groupReviewChanges,
+  orderSuggestionsByDocumentPosition,
+  reviewChangeStatus,
+} = await import("./review-bar.logic");
 const { useReviewStore } = await import("./review-store");
 const { stageReviewSuggestions } = await import("./review-suggestion-staging");
 const { useReviewActions } = await import("./use-review-actions");
@@ -80,29 +84,47 @@ const USER = {
 };
 
 /** One suggestion per paragraph; the last paragraph is the person's own. */
+const suggestionId = (index: number) =>
+  `019a0000-0000-7000-8000-00000000010${String(index)}`;
 const SUGGESTIONS = [
   { paragraph: "Pay in 30 days.", find: "30", replace: "45" },
   { paragraph: "Keep this clause.", find: "clause", replace: "schedule" },
   { paragraph: "Give notice by mail.", find: "mail", replace: "courier" },
 ].map((suggestion, index) => ({
   ...suggestion,
-  id: `019a0000-0000-7000-8000-00000000010${String(index)}`,
+  type: "replaceInBlock" as const,
+  id: suggestionId(index),
 }));
+/** Neighbours, so the review list offers them as one change. */
+const DELETIONS = ["An old heading", "An old rule."].map(
+  (paragraph, index) => ({
+    paragraph,
+    type: "deleteBlock" as const,
+    id: suggestionId(SUGGESTIONS.length + index),
+  }),
+);
+const PROPOSED = [...SUGGESTIONS, ...DELETIONS];
 const OWN_PARAGRAPH = "Notes";
 const LEAVE_WAIT_MS = 15_000;
 
-/** How acceptances are answered: by the server's rules, by a refusal because
- *  the edit session is over there, or never, though the server takes them. */
-type AcceptanceAnswer = "ruled" | "refused" | "lost";
+/**
+ * How the acceptance of one suggestion is answered: by the server's rules; by
+ * a refusal, because the edit session is over there or a colleague was first;
+ * or not at all, whether the server took it ("lost") or not ("unsent").
+ */
+type AcceptanceAnswer = "ruled" | "refused" | "decided" | "lost" | "unsent";
 
 /** The rules of the server, with one open edit session. */
 const createServer = () => {
   type Place = "free" | "claimed" | "held" | "rejected";
-  let acceptanceAnswer: AcceptanceAnswer = "ruled";
+  const acceptanceAnswers = new Map<string, AcceptanceAnswer>();
+  let revertsArrive = true;
   let isRetried = false;
-  const places = new Map<string, Place>(
-    SUGGESTIONS.map(({ id }) => [id, "free"]),
-  );
+  const loseRequest = () => {
+    isRetried = true;
+    throw new TypeError("Failed to fetch");
+  };
+  const places = new Map<string, Place>(PROPOSED.map(({ id }) => [id, "free"]));
   const refuse = (reason: string) => ({ updated: false, reason });
   const decide = (id: string, to: Place) => {
     places.set(id, to);
@@ -125,17 +147,25 @@ const createServer = () => {
     }
     // One that named no session would be decided without its text.
     expect(body).toMatchObject({ editSessionId: SESSION_ID });
-    if (acceptanceAnswer === "refused") {
+    const answer = acceptanceAnswers.get(id) ?? "ruled";
+    if (answer === "unsent") {
+      return loseRequest();
+    }
+    if (answer === "refused") {
       return refuse("session_ended");
     }
-    const taken = place === "held" ? { updated: true } : decide(id, "claimed");
-    if (acceptanceAnswer === "lost") {
-      isRetried = true;
-      throw new TypeError("Failed to fetch");
+    // Nobody else decides one that this draft has.
+    if (answer === "decided" && place === "free") {
+      decide(id, "rejected");
+      return refuse("decided");
     }
-    return taken;
+    const taken = place === "held" ? { updated: true } : decide(id, "claimed");
+    return answer === "lost" ? loseRequest() : taken;
   };
   const revert = (id: string) => {
+    if (!revertsArrive) {
+      return loseRequest();
+    }
     const place = places.get(id);
     if (place === "free") {
       return refuse("already_open");
@@ -158,10 +188,13 @@ const createServer = () => {
     { preconnect: originalFetch.preconnect },
   );
   return {
-    answerAcceptances: (answer: AcceptanceAnswer) => {
-      acceptanceAnswer = answer;
+    answerAcceptance: (id: string, answer: AcceptanceAnswer) => {
+      acceptanceAnswers.set(id, answer);
     },
-    /** Whether an acceptance without an answer may still be on its way. */
+    loseReverts: () => {
+      revertsArrive = false;
+    },
+    /** Whether a request without an answer may still be on its way. */
     isRetried: () => isRetried,
     endRetries: () => {
       isRetried = false;
@@ -171,6 +204,10 @@ const createServer = () => {
       const listed = readDraftSuggestions(SESSION_ID).map(({ id }) => id);
       noteDraftSent(SESSION_ID, listed);
       const refused = listed.filter((id) => places.get(id) === "rejected");
+      // The page has heard of that already, and must not be told once more.
+      if (!isRetried) {
+        expect(refused).toEqual([]);
+      }
       for (const [id, place] of places) {
         if (place !== "rejected") {
           places.set(id, listed.includes(id) ? "held" : "free");
@@ -183,7 +220,7 @@ const createServer = () => {
       removeDraftSuggestions(refused);
     },
     held: () =>
-      SUGGESTIONS.filter(({ id }) => places.get(id) === "held").map(
+      PROPOSED.filter(({ id }) => places.get(id) === "held").map(
         ({ id }) => id,
       ),
   };
@@ -193,6 +230,9 @@ type StartOptions = {
   mode: FolioAIEditApplyMode;
   /** Whether the page shows open suggestions inside the document. */
   isStaged: boolean;
+  proposed?: readonly (typeof PROPOSED)[number][];
+  /** Suggestions the server has no row for yet. */
+  unstored?: readonly string[];
 };
 
 const mountReview = async () => {
@@ -200,7 +240,7 @@ const mountReview = async () => {
     initialText: SUGGESTIONS[0]?.paragraph ?? "",
   });
   for (const initialText of [
-    ...SUGGESTIONS.slice(1).map(({ paragraph }) => paragraph),
+    ...PROPOSED.slice(1).map(({ paragraph }) => paragraph),
     OWN_PARAGRAPH,
   ]) {
     seed.package.document.content.push(
@@ -255,45 +295,57 @@ const mountReview = async () => {
   await waitFor(() => expect(editor().createAIEditSnapshot()).not.toBeNull());
   const snapshot = editor().createAIEditSnapshot() ?? panic("Missing snapshot");
 
-  const proposals = SUGGESTIONS.map(
-    ({ id, find, replace }, index): ReviewSuggestion => {
-      const blockId = snapshot.blocks.at(index)?.id ?? panic("Missing block");
+  const proposals = PROPOSED.map((proposal, index): ReviewSuggestion => {
+    const { id, type } = proposal;
+    const blockId = snapshot.blocks.at(index)?.id ?? panic("Missing block");
+    const row = {
+      id,
+      blockId,
+      origin: "chat",
+      status: "pending",
+      summary: "Change the wording",
+      severity: "low",
+      area: "Wording",
+      snapshot,
+      createdAt: new Date(0),
+      proposalBatchId: "batch",
+      applyMode: null,
+      revisionIds: null,
+      undoHandle: null,
+      persisted: true,
+    } as const;
+    if (type === "deleteBlock") {
       return {
-        id,
-        blockId,
-        origin: "chat",
-        type: "replaceInBlock",
-        status: "pending",
-        summary: "Replace a word",
-        severity: "low",
-        area: "Wording",
-        preview: {
-          type: "replaceInBlock",
-          before: find,
-          after: replace,
-          contextBefore: "",
-          contextAfter: "",
-        },
-        pendingOperation: {
-          id,
-          blockId,
-          type: "replaceInBlock",
-          find,
-          replace,
-        },
-        snapshot,
-        createdAt: new Date(0),
-        proposalBatchId: "batch",
-        applyMode: null,
-        revisionIds: null,
-        undoHandle: null,
-        persisted: true,
+        ...row,
+        type,
+        preview: { type, before: proposal.paragraph },
+        pendingOperation: { id, blockId, type },
       };
-    },
-  );
+    }
+    const { find, replace } = proposal;
+    return {
+      ...row,
+      type,
+      preview: {
+        type,
+        before: find,
+        after: replace,
+        contextBefore: "",
+        contextAfter: "",
+      },
+      pendingOperation: { id, blockId, type, find, replace },
+    };
+  });
   const rows = () => useReviewStore.getState().sessions[ENTITY_ID] ?? [];
+  /** The queue as the review surfaces offer it. */
+  const changes = () =>
+    groupReviewChanges(
+      orderSuggestionsByDocumentPosition(rows(), snapshot.blocks),
+      snapshot.blocks,
+    );
   const managedSuggestionIds = new Set<string>();
   let server = createServer();
+  let shown: StartOptions["proposed"] = SUGGESTIONS;
   let acceptances = 0;
   let isStaging = false;
   const stage = () =>
@@ -318,9 +370,10 @@ const mountReview = async () => {
   const actions = () => latest.actions ?? panic("Missing review actions");
   /** The change a step acts on: one the review list offers it for. */
   const pick = (index: number, status: ReviewSuggestion["status"]) => {
-    const offered = rows().filter((row) => row.status === status);
-    const row = offered.at(index % Math.max(offered.length, 1));
-    return row === undefined ? null : reviewChangeOf(row);
+    const offered = changes().filter(
+      (change) => reviewChangeStatus(change) === status,
+    );
+    return offered.at(index % Math.max(offered.length, 1)) ?? null;
   };
   const type = () => {
     const live = editor().createAIEditSnapshot() ?? panic("Missing snapshot");
@@ -345,8 +398,14 @@ const mountReview = async () => {
     expect(applied.status).toBe("committed");
   };
   type Step =
-    | { do: "accept"; which: number; answer?: AcceptanceAnswer }
-    | { do: "revert" | "reject"; which: number }
+    | {
+        do: "accept";
+        which: number;
+        answer?: AcceptanceAnswer;
+        /** The answer for the members of the change after its first. */
+        rest?: AcceptanceAnswer;
+      }
+    | { do: "revert" | "reject" | "lose revert"; which: number }
     | { do: "accept all" | "type" | "undo" | "redo" | "save" | "wait" };
   const step = async (next: Step) => {
     act(() => {
@@ -356,17 +415,26 @@ const mountReview = async () => {
           const change = pick(next.which, "pending");
           if (change !== null) {
             acceptances += 1;
-            server.answerAcceptances(next.answer ?? "ruled");
+            for (const [index, { id }] of change.members.entries()) {
+              const answer = index === 0 ? next.answer : next.rest;
+              server.answerAcceptance(id, answer ?? "ruled");
+            }
             void acceptChange(change);
           }
           break;
         }
         case "accept all":
-          server.answerAcceptances("ruled");
-          void acceptAll(rows().map(reviewChangeOf));
+          for (const { id } of rows()) {
+            server.answerAcceptance(id, "ruled");
+          }
+          void acceptAll(changes());
           break;
-        case "revert": {
+        case "revert":
+        case "lose revert": {
           const change = pick(next.which, "accepted");
+          if (next.do === "lose revert") {
+            server.loseReverts();
+          }
           if (change !== null) {
             revertChange(change);
           }
@@ -415,7 +483,12 @@ const mountReview = async () => {
   };
 
   /** The document as it was first shown, every suggestion open again. */
-  const start = async ({ mode, isStaged }: StartOptions) => {
+  const start = async ({
+    mode,
+    isStaged,
+    proposed = SUGGESTIONS,
+    unstored = [],
+  }: StartOptions) => {
     // An earlier start that ended in the middle may still send.
     await settle();
     isStaging = false;
@@ -428,6 +501,8 @@ const mountReview = async () => {
     act(stage);
     server = createServer();
     acceptances = 0;
+    shown = proposed;
+    const shownIds = new Set(proposed.map(({ id }) => id));
     isStaging = isStaged;
     act(() => {
       // An edit leaves nothing of the earlier start to redo.
@@ -435,7 +510,12 @@ const mountReview = async () => {
       openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
       const store = useReviewStore.getState();
       store.setApplyMode(ENTITY_ID, mode);
-      store.appendSuggestions(ENTITY_ID, proposals);
+      store.appendSuggestions(
+        ENTITY_ID,
+        proposals
+          .filter(({ id }) => shownIds.has(id))
+          .map((row) => ({ ...row, persisted: !unstored.includes(row.id) })),
+      );
     });
     await pass(0);
   };
@@ -448,16 +528,24 @@ const mountReview = async () => {
     const staged = new Set(
       editor()
         .getSuggestions()
-        .map(({ suggestionId }) => suggestionId),
+        .map((suggestion) => suggestion.suggestionId),
     );
+    const markedDeletions = editor()
+      .getTrackedChanges()
+      .flatMap((change) => (change.type === "deletion" ? [change.text] : []));
+    const holds = (proposal: (typeof PROPOSED)[number]) =>
+      proposal.type === "replaceInBlock"
+        ? text.includes(proposal.replace)
+        : !text.includes(proposal.paragraph) ||
+          markedDeletions.includes(proposal.paragraph);
     const drafted = new Set(
       readDraftSuggestions(SESSION_ID).map(({ id }) => id),
     );
-    return SUGGESTIONS.map(({ id, replace }) => ({
-      id,
-      isInText: text.includes(replace) && !staged.has(id),
-      isDrafted: drafted.has(id),
-      status: rows().find((row) => row.id === id)?.status,
+    return (shown ?? SUGGESTIONS).map((proposal) => ({
+      id: proposal.id,
+      isInText: holds(proposal) && !staged.has(proposal.id),
+      isDrafted: drafted.has(proposal.id),
+      status: rows().find((row) => row.id === proposal.id)?.status,
     }));
   };
   return {
@@ -518,6 +606,7 @@ for (const mode of [
   for (const { answer } of [
     { answer: "refused" },
     { answer: "lost" },
+    { answer: "unsent" },
   ] as const) {
     test(`an acceptance as ${mode} whose answer is ${answer} takes its text back out`, async () => {
       const notice = jest.spyOn(stellaToast, "add").mockReturnValue("notice");
@@ -571,6 +660,91 @@ for (const [name, steps] of [
   });
 }
 
+for (const mode of [
+  "direct",
+  "tracked-changes",
+] satisfies FolioAIEditApplyMode[]) {
+  test(`a suggestion a colleague was first with leaves the list as ${mode}, and is the person's own text when redone`, async () => {
+    const notice = jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+    const review = await mountReview();
+    await review.start({ mode, isStaged: false });
+    await review.step({ do: "accept", which: 0, answer: "decided" });
+    const settled = { isDrafted: false, status: undefined };
+    expect(review.observe().at(0)).toMatchObject({
+      ...settled,
+      isInText: false,
+    });
+    await review.step({ do: mode === "direct" ? "redo" : "undo" });
+    await review.step({ do: "save" });
+    expect(review.observe().at(0)).toMatchObject({
+      ...settled,
+      isInText: true,
+    });
+    expect(review.held()).toEqual([]);
+    expect(notice).toHaveBeenCalledTimes(1);
+  });
+}
+
+test("a change whose text has to stay keeps only the members nobody else decided", async () => {
+  const notice = jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+  const review = await mountReview();
+  await review.start({ mode: "direct", isStaged: false, proposed: DELETIONS });
+  await review.step({
+    do: "accept",
+    which: 0,
+    answer: "decided",
+    rest: "lost",
+  });
+  // Redone, so both are in the draft before the answers are in.
+  await review.step({ do: "undo" });
+  await review.step({ do: "redo" });
+  await review.step({ do: "type" });
+  await review.settle();
+  expect(review.observe()).toMatchObject([
+    { isInText: true, isDrafted: false, status: undefined },
+    { isInText: true, isDrafted: true, status: "accepted" },
+  ]);
+  expect(notice).toHaveBeenCalledTimes(1);
+  await review.step({ do: "save" });
+  expect(review.held()).toEqual(DELETIONS.slice(1).map(({ id }) => id));
+});
+
+for (const [name, steps] of [
+  [
+    "whose acceptance fails",
+    [
+      { do: "accept", which: 0, answer: "unsent", rest: "unsent" },
+      { do: "type" },
+    ],
+  ],
+  [
+    "whose revert fails",
+    [
+      { do: "accept", which: 0 },
+      { do: "lose revert", which: 0 },
+    ],
+  ],
+] as const) {
+  test(`a draft names no suggestion without a server row in a change ${name}`, async () => {
+    jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+    const review = await mountReview();
+    await review.start({
+      mode: "direct",
+      isStaged: false,
+      proposed: DELETIONS,
+      unstored: DELETIONS.slice(1).map(({ id }) => id),
+    });
+    for (const next of steps) {
+      await review.step(next);
+    }
+    await review.settle();
+    expect(review.observe()).toMatchObject([
+      { isInText: true, isDrafted: true, status: "accepted" },
+      { isInText: true, isDrafted: false, status: "accepted" },
+    ]);
+  });
+}
+
 test("a request that fails leaves a later acceptance alone", async () => {
   jest.spyOn(stellaToast, "add").mockReturnValue("notice");
   const review = await mountReview();
@@ -610,7 +784,16 @@ test("a suggestion rejected while its text was undone stays rejected", async () 
 
 test("a suggestion is accepted in the draft exactly while its text is in it", async () => {
   jest.spyOn(stellaToast, "add").mockReturnValue("notice");
-  const which = fc.integer({ min: 0, max: SUGGESTIONS.length - 1 });
+  // The two deletions are one change.
+  const which = fc.integer({ min: 0, max: SUGGESTIONS.length });
+  const answer = fc.constantFrom(
+    "ruled",
+    "ruled",
+    "refused",
+    "decided",
+    "lost",
+    "unsent",
+  );
   const review = await mountReview();
   await assertProperty(
     "a suggestion is accepted in the draft exactly while its text is in it",
@@ -626,7 +809,8 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
             arbitrary: fc.record({
               do: fc.constant("accept"),
               which,
-              answer: fc.constantFrom("ruled", "ruled", "refused", "lost"),
+              answer,
+              rest: answer,
             }),
           },
           {
@@ -659,11 +843,11 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
         { minLength: 8, maxLength: 16 },
       ),
       async (options, steps) => {
-        await review.start(options);
+        await review.start({ ...options, proposed: PROPOSED });
         const check = () => {
           for (const { status, isInText, isDrafted } of review.observe()) {
-            if (status === "rejected") {
-              // Its text, if any, is the person's own by now.
+            if (status === "rejected" || status === undefined) {
+              // Decided here or by a colleague; any text is the person's own.
               expect(isDrafted).toBe(false);
               continue;
             }

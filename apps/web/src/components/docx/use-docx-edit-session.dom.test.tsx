@@ -1164,7 +1164,7 @@ const showRows = (...rows: ReviewSuggestion[]) => {
 const accept = (id: string) => {
   const apply = { sessionId: SESSION_ID, takenOut: null };
   showRows(reviewRow(id, { status: "accepted", draftApply: apply }));
-  addDraftSuggestion(accepted(id), apply);
+  addDraftSuggestion({ ...accepted(id), persisted: true }, apply);
 };
 const sentSuggestions = async (
   request: Request | undefined,

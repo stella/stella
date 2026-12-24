@@ -7,15 +7,14 @@
  * also updates the hydration cache here, so no caller can write the server and
  * leave the cache listing a stale pending set.
  *
- * Resolve and revert classify the outcome, so the caller can reconcile local
- * and editor state accordingly:
+ * Resolve and revert classify the outcome, so the caller can reconcile the
+ * review list and the editor accordingly:
  *
  *   - "synced"  the write landed; server and editor agree.
  *   - "failed"  the request itself failed (network / server error), or could
  *               not be sent because the open draft was not saved.
- *   - a refusal the server left the row as it is and says why. Local state
- *               takes the place the reason names; see
- *               `settleRefusedSuggestions`.
+ *   - a refusal the server left the row as it is and says why. The card takes
+ *               the place the reason names; see `settleRefusedSuggestions`.
  *
  * Analytics capture is deliberately NOT done here: callers own the toast
  * and telemetry decision so a batch can surface a single toast for many
@@ -318,7 +317,7 @@ export const resolveDocxSuggestionRequest = async ({
   }
   if (body.status === "accepted" && draftApply !== undefined) {
     addDraftSuggestion(
-      { id: suggestionId, appliedMode: body.appliedMode },
+      { id: suggestionId, persisted: true, appliedMode: body.appliedMode },
       draftApply,
     );
   }

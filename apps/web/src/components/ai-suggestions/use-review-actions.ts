@@ -70,6 +70,7 @@ import {
 import {
   findLiveSuggestion,
   getReviewApplyMode,
+  isPersisted,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type {
@@ -147,7 +148,7 @@ const revertStands = (result: DocxWriteResult) =>
 type PersistChangeOptions = {
   context: "accept" | "reject" | "revert";
   resolutions: readonly MemberResolution[];
-  /** Restore the whole change locally after the server refused a member. */
+  /** Takes the whole change back in the document and the list. */
   rollback: SettleChangeResolutionsOptions["rollback"];
 };
 
@@ -417,17 +418,17 @@ export const useReviewActions = ({
   // Only `persisted` suggestions (a server row exists) hit the server.
   // A server disagreement reconciles local/editor state so the two can never
   // permanently diverge:
-  //   - "failed" (transport error): roll the local resolution BACK and
-  //     capture telemetry, so the user can retry against a clean state.
-  //   - a refusal (the server left the row as it is and says why): roll the
-  //     local resolution back too, then put the row where the reason says it
-  //     is. Not an error for telemetry.
+  //   - "failed" (transport error): take the decision back and capture
+  //     telemetry, so the user can retry against a clean state.
+  //   - a refusal (the server left the row as it is and says why): take the
+  //     decision back too, then put the row where the reason says it is. Not
+  //     an error for telemetry.
   //   - "synced": nothing to do.
 
   // Per-suggestion serialization queue. A suggestion's server mutations
   // (resolve / revert) must run in submission order: a fast Accept-then-
   // Revert could otherwise send the revert first — it would hit a still-
-  // `pending` server row, be refused (treated as a local no-op) while
+  // `pending` server row and be answered as already open, while
   // the resolve lands afterward and flips the server row to `accepted`,
   // leaving local pending / server accepted so a reload re-arms the
   // suggestion. Chaining each id's network calls guarantees the revert runs
@@ -575,7 +576,7 @@ export const useReviewActions = ({
         const editor = readEditor();
         change.takenBack = takeBackAccepted({
           accepted: outcomes.map(({ member, outcome }) => ({
-            id: member.id,
+            member,
             appliedMode: outcome.appliedMode,
           })),
           draftApply,
@@ -953,10 +954,14 @@ export const useReviewActions = ({
                   recordOutcomes(applied);
                   if (drafted && draftApply !== undefined) {
                     for (const { member, outcome } of outcomes) {
-                      addDraftSuggestion(
-                        { id: member.id, appliedMode: outcome.appliedMode },
-                        draftApply,
-                      );
+                      if (isPersisted(member)) {
+                        const { id, persisted } = member;
+                        const { appliedMode } = outcome;
+                        addDraftSuggestion(
+                          { id, persisted, appliedMode },
+                          draftApply,
+                        );
+                      }
                     }
                   }
                   return;

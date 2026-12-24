@@ -18,14 +18,23 @@ import type {
 
 import {
   findLiveSuggestion,
+  isPersisted,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
-import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import type {
+  PersistedSuggestion,
+  ReviewSuggestion,
+} from "@/components/ai-suggestions/review-store";
 
 export type DraftSuggestion = {
   id: string;
   appliedMode: FolioAIEditApplyMode;
 };
+
+/** What enters a draft. The server reads the list of a save as a whole, so one
+ *  suggestion it has no row for would cost all of them their place. */
+type AcceptedSuggestion = DraftSuggestion &
+  Pick<PersistedSuggestion, "persisted">;
 
 /** One accepted change in the editor's undo history. */
 export type DraftApply = {
@@ -159,7 +168,7 @@ const changeEntries = (
 
 /** The server took the acceptance: later saves name it while its text stands. */
 export const addDraftSuggestion = (
-  { id, appliedMode }: DraftSuggestion,
+  { id, appliedMode }: AcceptedSuggestion,
   apply: DraftApply,
 ) => {
   const entry = { id, appliedMode, apply };
@@ -178,7 +187,7 @@ export const addDraftSuggestion = (
 /** Leaves accepted changes to the open draft: its next save names them, and the
  *  server settles them then. False when the draft is over. */
 export const keepInDraft = (
-  suggestions: readonly DraftSuggestion[],
+  suggestions: readonly AcceptedSuggestion[],
   apply: DraftApply,
 ): boolean => {
   if (useDocxDraftStore.getState().drafts[apply.sessionId] === undefined) {
@@ -201,6 +210,18 @@ export const removeDraftSuggestions = (ids: readonly string[]) => {
         }
       });
     }
+  }
+};
+
+/** For suggestions that have their place elsewhere: no save names them, not
+ *  even once their text is redone. */
+export const refuseInDraft = (ids: ReadonlySet<string>, apply: DraftApply) => {
+  removeDraftSuggestions([...ids]);
+  if (apply.takenOut !== null) {
+    apply.takenOut = {
+      ...apply.takenOut,
+      entries: apply.takenOut.entries.filter(({ id }) => !ids.has(id)),
+    };
   }
 };
 
@@ -397,7 +418,7 @@ const releaseDraftRows = ({
       return { ...row, draftApply: undefined, resumedFromDraft: undefined };
     }
     // A row the server never stored has nothing to be read again from.
-    if (row.persisted !== true) {
+    if (!isPersisted(row)) {
       // Its decision is recorded once the row is stored, and stands if a
       // version already holds the text.
       if (published) {
@@ -660,7 +681,7 @@ const bringBack = (apply: DraftApply, { entries, rows }: TakenOut) => {
       continue;
     }
     accepted.set(live.id, row);
-    if (live.persisted === true) {
+    if (isPersisted(live)) {
       returning.set(live.id, {
         id: live.id,
         appliedMode: row.applyMode ?? "tracked-changes",

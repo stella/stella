@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
+  addDraftSuggestion,
   closeDocxDraft,
   openDocxDraft,
   readDraftSuggestions,
@@ -17,7 +18,7 @@ import {
   settleRefusedSuggestions,
 } from "./review-change-resolution.logic";
 import type { ReplayRow } from "./review-change-resolution.logic";
-import { useReviewStore } from "./review-store";
+import { findLiveSuggestion, useReviewStore } from "./review-store";
 import type { ReviewSuggestion, ReviewSuggestionStatus } from "./review-store";
 
 const ACCEPT_BATCH = { id: "undo-1", type: "documentOperationUndo" } as const;
@@ -48,13 +49,21 @@ const acceptedDeletion = (
   undoHandle,
 });
 
+const REPLAYED_DOCUMENT = "replayed-document";
+const DRAFT_SESSION = "edit-session";
+
 type ReplayHarnessOptions = {
   rows: readonly ReplayRow[];
   resolveResults: Record<string, DocxResolveResult>;
+  /** What the person does while the requests are on their way. */
+  meanwhile?: () => void;
 };
 
-const replayHarness = ({ rows, resolveResults }: ReplayHarnessOptions) => {
-  const session = new Map<string, ReviewSuggestion>();
+const replayHarness = ({
+  rows,
+  resolveResults,
+  meanwhile,
+}: ReplayHarnessOptions) => {
   const undone: unknown[] = [];
   const reverted: string[] = [];
   const editor: ReviewChangeUndoEditor = {
@@ -64,35 +73,49 @@ const replayHarness = ({ rows, resolveResults }: ReplayHarnessOptions) => {
       return { status: "undone", undoHandle };
     },
   };
-  for (const row of rows) {
-    session.set(row.id, {
-      ...row,
-      readAppliedEditor: row.readAppliedEditor ?? (() => editor),
-    });
-  }
+  useReviewStore.setState({
+    sessions: {
+      [REPLAYED_DOCUMENT]: rows.map((row) => ({
+        ...row,
+        readAppliedEditor: row.readAppliedEditor ?? (() => editor),
+      })),
+    },
+  });
+  const readLive = (id: string) =>
+    findLiveSuggestion(
+      useReviewStore.getState().sessions[REPLAYED_DOCUMENT],
+      id,
+    );
   const replay = async () =>
     await replayResolvedSuggestions({
+      entityId: REPLAYED_DOCUMENT,
       rows,
-      resolve: async (row) =>
-        await Promise.resolve(resolveResults[row.id] ?? "synced"),
+      resolve: async (row) => {
+        await Promise.resolve();
+        meanwhile?.();
+        return resolveResults[row.id] ?? "synced";
+      },
       revert: async (row) => {
         reverted.push(row.id);
         return await Promise.resolve("synced" as const);
       },
       run: async (_row, write) => await write(),
-      readLive: (id) => session.get(id),
-      updateSuggestion: (id, patch) => {
-        const row = session.get(id);
-        if (row !== undefined) {
-          session.set(id, { ...row, ...patch });
-        }
-      },
+      readLive,
+      updateSuggestion: (id, patch) =>
+        useReviewStore
+          .getState()
+          .updateSuggestion(REPLAYED_DOCUMENT, id, patch),
     });
-  const statusOf = (id: string) => session.get(id)?.status;
+  const statusOf = (id: string) => readLive(id)?.status;
   return { replay, undone, reverted, statusOf };
 };
 
 describe("replaying resolutions made before the rows were persisted", () => {
+  afterEach(() => {
+    closeDocxDraft(DRAFT_SESSION, "no_changes");
+    useReviewStore.getState().resetSession(REPLAYED_DOCUMENT);
+  });
+
   test("a failed member takes its whole accept batch back", async () => {
     const harness = replayHarness({
       rows: [
@@ -102,9 +125,9 @@ describe("replaying resolutions made before the rows were persisted", () => {
       resolveResults: { body: "failed" },
     });
 
-    const results = await harness.replay();
+    const { reported } = await harness.replay();
 
-    expect(results).toContain("failed");
+    expect(reported).toContain("failed");
     expect(harness.undone).toEqual([ACCEPT_BATCH]);
     expect(harness.statusOf("heading")).toBe("pending");
     expect(harness.statusOf("body")).toBe("pending");
@@ -128,10 +151,12 @@ describe("replaying resolutions made before the rows were persisted", () => {
   });
 
   test("a batch whose text has to stay waits for the draft's next save", async () => {
-    const sessionId = "edit-session";
-    const entityId = "replayed-document";
-    openDocxDraft({ sessionId, entityId, held: [] });
-    const draftApply: DraftApply = { sessionId, takenOut: null };
+    openDocxDraft({
+      sessionId: DRAFT_SESSION,
+      entityId: REPLAYED_DOCUMENT,
+      held: [],
+    });
+    const draftApply: DraftApply = { sessionId: DRAFT_SESSION, takenOut: null };
     const harness = replayHarness({
       rows: ["heading", "body"].map((id) => ({
         ...acceptedDeletion(id, ACCEPT_BATCH),
@@ -148,16 +173,46 @@ describe("replaying resolutions made before the rows were persisted", () => {
       resolveResults: { body: "failed" },
     });
 
-    expect(await harness.replay()).not.toContain("failed");
+    const { results, reported } = await harness.replay();
 
+    // The save decides now; that the request failed is still on record.
+    expect(results).toContain("failed");
+    expect(reported).not.toContain("failed");
     expect(harness.reverted).toEqual([]);
     expect(harness.statusOf("heading")).toBe("accepted");
     expect(harness.statusOf("body")).toBe("accepted");
-    expect(readDraftSuggestions(sessionId)).toEqual([
+    expect(readDraftSuggestions(DRAFT_SESSION)).toEqual([
       { id: "heading", appliedMode: "direct" },
       { id: "body", appliedMode: "direct" },
     ]);
-    closeDocxDraft(sessionId, "no_changes");
+  });
+
+  test("a change accepted once more meanwhile stands by that later apply", async () => {
+    openDocxDraft({
+      sessionId: DRAFT_SESSION,
+      entityId: REPLAYED_DOCUMENT,
+      held: [],
+    });
+    const replayed: DraftApply = { sessionId: DRAFT_SESSION, takenOut: null };
+    const later: DraftApply = { sessionId: DRAFT_SESSION, takenOut: null };
+    const harness = replayHarness({
+      rows: [
+        { ...acceptedDeletion("body", ACCEPT_BATCH), draftApply: replayed },
+      ],
+      resolveResults: { body: "failed" },
+      meanwhile: () => {
+        replayed.takenOut = { entries: [], rows: [] };
+        useReviewStore.getState().updateSuggestion(REPLAYED_DOCUMENT, "body", {
+          undoHandle: OTHER_ACCEPT_BATCH,
+          draftApply: later,
+        });
+      },
+    });
+
+    await harness.replay();
+
+    expect(harness.undone).toEqual([]);
+    expect(harness.statusOf("body")).toBe("accepted");
   });
 
   test("a separate accept batch keeps its resolution", async () => {
@@ -177,22 +232,52 @@ describe("replaying resolutions made before the rows were persisted", () => {
     expect(harness.reverted).toEqual(["heading"]);
   });
 
-  test("a member resolved elsewhere leaves its batch standing", async () => {
-    const harness = replayHarness({
-      rows: [
-        acceptedDeletion("heading", ACCEPT_BATCH),
-        acceptedDeletion("body", ACCEPT_BATCH),
-      ],
-      resolveResults: { body: "decided" },
-    });
+  test.each([
+    { reason: "decided", status: undefined },
+    { reason: "applied_by_other", status: "accepted-by-other" },
+  ] as const satisfies readonly {
+    reason: DocxSuggestionRefusal;
+    status: ReviewSuggestionStatus | undefined;
+  }[])(
+    "a member refused as $reason goes where the server has it and leaves its batch standing",
+    async ({ reason, status }) => {
+      openDocxDraft({
+        sessionId: DRAFT_SESSION,
+        entityId: REPLAYED_DOCUMENT,
+        held: [],
+      });
+      const draftApply: DraftApply = {
+        sessionId: DRAFT_SESSION,
+        takenOut: null,
+      };
+      const harness = replayHarness({
+        rows: ["heading", "body"].map((id) => ({
+          ...acceptedDeletion(id, ACCEPT_BATCH),
+          draftApply,
+        })),
+        resolveResults: { body: reason },
+        // As a redo puts them back before the answers are in.
+        meanwhile: () => {
+          for (const id of ["heading", "body"]) {
+            addDraftSuggestion(
+              { id, persisted: true, appliedMode: "direct" },
+              draftApply,
+            );
+          }
+        },
+      });
 
-    await harness.replay();
+      await harness.replay();
 
-    expect(harness.undone).toEqual([]);
-    expect(harness.statusOf("heading")).toBe("accepted");
-    expect(harness.statusOf("body")).toBe("accepted");
-    expect(harness.reverted).toEqual([]);
-  });
+      expect(harness.undone).toEqual([]);
+      expect(harness.statusOf("heading")).toBe("accepted");
+      expect(harness.statusOf("body")).toBe(status);
+      expect(harness.reverted).toEqual([]);
+      expect(readDraftSuggestions(DRAFT_SESSION)).toEqual([
+        { id: "heading", appliedMode: "direct" },
+      ]);
+    },
+  );
 });
 
 describe("a refused decision", () => {

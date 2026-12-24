@@ -89,7 +89,7 @@ type RecordedSuggestions =
 
 // A server from before the column `docx_suggestions.draft_held_at` names
 // neither field, and one may answer while a release rolls out. Drop both
-// defaults once the release in production has the column: none is left then.
+// defaults once no server of the earlier release can answer.
 const heldIn = ({
   heldSuggestions = [],
 }: {

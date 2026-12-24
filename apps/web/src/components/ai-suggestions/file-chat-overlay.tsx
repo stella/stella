@@ -635,7 +635,8 @@ const persistQueuedSuggestions = async ({
   if (replayTargets.length === 0) {
     return;
   }
-  const replayResults = await replayResolvedSuggestions({
+  const { results, reported } = await replayResolvedSuggestions({
+    entityId,
     rows: replayTargets,
     resolve: async (row) =>
       await resolveDocxSuggestionRequest({
@@ -668,24 +669,23 @@ const persistQueuedSuggestions = async ({
         write,
       }),
   });
-  if (!replayResults.includes("failed")) {
-    if (replayResults.includes("pending-limit")) {
-      notifyUserProblem(
-        "expected",
-        getTranslator()("docxReview.pendingLimitReached"),
-      );
-    }
-    return;
+  if (results.includes("failed")) {
+    getAnalytics().captureError(
+      new Error("DOCX suggestion resolution replay failed to persist"),
+      {
+        fingerprintKey: "persistQueuedSuggestions:Error",
+        scope: { type: "handler", handlerId: "persistQueuedSuggestions:Error" },
+      },
+    );
   }
-
-  getAnalytics().captureError(
-    new Error("DOCX suggestion resolution replay failed to persist"),
-    {
-      fingerprintKey: "persistQueuedSuggestions:Error",
-      scope: { type: "handler", handlerId: "persistQueuedSuggestions:Error" },
-    },
-  );
-  notifyUserProblem("reported", getTranslator()("docxReview.persistFailed"));
+  if (reported.includes("failed")) {
+    notifyUserProblem("reported", getTranslator()("docxReview.persistFailed"));
+  } else if (reported.includes("pending-limit")) {
+    notifyUserProblem(
+      "expected",
+      getTranslator()("docxReview.pendingLimitReached"),
+    );
+  }
 };
 
 // No tools are auto-blocked when an active file is present. The

@@ -159,7 +159,10 @@ test("undoing an accepted change opens it again and leaves the saved set", async
   useReviewStore.setState({
     sessions: { [ENTITY_ID]: [{ ...acceptedRow("term"), draftApply: apply }] },
   });
-  addDraftSuggestion({ id: "term", appliedMode: "direct" }, apply);
+  addDraftSuggestion(
+    { id: "term", persisted: true, appliedMode: "direct" },
+    apply,
+  );
   expect(text()).toContain("45");
 
   // Undoing a later edit leaves the acceptance alone.

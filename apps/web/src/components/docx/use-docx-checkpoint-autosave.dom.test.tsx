@@ -383,7 +383,7 @@ test("an acceptance recorded during a save goes out with the next one", async ()
   await act(async () => {
     const flush = result.current.flushPendingChanges();
     await Promise.resolve();
-    addDraftSuggestion(accepted, apply);
+    addDraftSuggestion({ ...accepted, persisted: true }, apply);
     serializing.resolve(new ArrayBuffer(4));
     await flush;
   });
