@@ -13,8 +13,6 @@ import nodePath from "node:path";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
 
-import { Temporal } from "@stll/time";
-
 import { isBrowserWrite, writeDomain } from "../apps/web/e2e/core/evidence";
 import {
   CORE_WORKFLOW,
@@ -315,9 +313,7 @@ if (import.meta.main) {
             }),
             localRunGapResult(
               openGaps(),
-              Temporal.PlainDate.from(
-                values.today ?? panic("--today <YYYY-MM-DD> is required"),
-              ),
+              values.today ?? panic("--today <YYYY-MM-DD> is required"),
             ),
           ]
         : [],

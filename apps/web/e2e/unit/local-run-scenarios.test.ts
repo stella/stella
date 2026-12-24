@@ -218,8 +218,8 @@ describe("the list of local run scenarios", () => {
   test("a gap is over the day after its last one", () => {
     const gap = openGaps().at(0) ?? panic("The list has no open gap");
     const last = Temporal.PlainDate.from(gap.until);
-    expect(expiredGaps([gap], last)).toEqual([]);
-    expect(expiredGaps([gap], last.add({ days: 1 }))).toEqual([gap]);
+    expect(expiredGaps([gap], last.toString())).toEqual([]);
+    expect(expiredGaps([gap], last.add({ days: 1 }).toString())).toEqual([gap]);
   });
 
   // Time only brings a date closer, so the clock cannot fail this later on.
@@ -270,12 +270,11 @@ const listSuite = (reporter: string) =>
 
 // timeout: starts Playwright once to list the tests; it only catches a hang.
 test("the suite holds exactly the tests the list expects", () => {
-  const { exitCode, stdout, stderr } = listSuite("json");
-  expect({ exitCode, stderr: stderr.toString() }).toMatchObject({
-    exitCode: 0,
-  });
+  const { exitCode, stdout } = listSuite("json");
   const report = v.parse(listing, JSON.parse(stdout.toString()));
+  // Playwright names a file it could not load here, not on stderr.
   expect(report.errors).toEqual([]);
+  expect(exitCode).toBe(0);
   // The report's tags carry no "@".
   const runs = report.suites.flatMap(specsOf).map(({ title, tags }) => ({
     title,

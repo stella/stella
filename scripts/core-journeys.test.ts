@@ -13,8 +13,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
-import { Temporal } from "@stll/time";
-
 import {
   EVIDENCE_ANNOTATION,
   isBrowserWrite,
@@ -268,8 +266,7 @@ test("a gap of the local run suite fails the night only once its last day is ove
     reason: "no-test",
     until: "2026-03-10",
   } as const;
-  const on = (day: string) =>
-    localRunGapResult([gap], Temporal.PlainDate.from(day));
+  const on = (day: string) => localRunGapResult([gap], day);
   expect(on("2026-03-10")).toMatchObject({
     passed: true,
     detail: "1 open gaps, none past its last day",

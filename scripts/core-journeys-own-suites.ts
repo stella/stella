@@ -3,8 +3,6 @@
 
 import * as v from "valibot";
 
-import type { Temporal } from "@stll/time";
-
 import {
   expiredGaps,
   harnessTag,
@@ -100,7 +98,7 @@ export const ownSuiteResult = ({
  */
 export const localRunGapResult = (
   gaps: readonly ScenarioGap[],
-  today: Temporal.PlainDate,
+  today: string,
 ): OwnSuiteResult => {
   const expired = expiredGaps(gaps, today);
   return {

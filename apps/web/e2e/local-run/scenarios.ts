@@ -521,12 +521,11 @@ export const openGaps = (): ScenarioGap[] =>
     coverage.type === "open" ? [{ ...cell, ...coverage }] : [],
   );
 
-/** The gaps whose last day is before `today`. */
-export const expiredGaps = (
-  gaps: readonly ScenarioGap[],
-  today: Temporal.PlainDate,
-) =>
-  gaps.filter(
+/** The gaps whose last day is before `today`, a day as `YYYY-MM-DD`. */
+export const expiredGaps = (gaps: readonly ScenarioGap[], today: string) => {
+  const day = Temporal.PlainDate.from(today);
+  return gaps.filter(
     ({ until }) =>
-      Temporal.PlainDate.compare(Temporal.PlainDate.from(until), today) < 0,
+      Temporal.PlainDate.compare(Temporal.PlainDate.from(until), day) < 0,
   );
+};
