@@ -26,6 +26,7 @@ import { ChatComposerSendWhileWorkingButton } from "@/components/chat/chat-compo
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
 import type { ComposerModelsMenuProps } from "@/components/chat/chat-model-options-menu";
 import { ChatPromptImproveButton } from "@/components/chat/chat-prompt-improve-button";
+import { ChatSendGateNotice } from "@/components/chat/chat-send-gate";
 import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import {
   type ComposerContextMenuProps,
@@ -347,6 +348,7 @@ export const ChatInputSurface = ({
     // handlers so the row sits outside the border but still inside scope.
     <RenderStormRegion name="chat-composer">
       <div className={cn("flex flex-col", className)}>
+        <ChatSendGateNotice sendGate={sendGate} />
         <ComposerFrame
           {...guideAnchor(GUIDE_ANCHORS.chatComposer, guideAnchorsEnabled)}
           {...stature}

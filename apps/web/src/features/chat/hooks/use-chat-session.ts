@@ -516,8 +516,15 @@ const actsOnEveryTurn = () => true;
  *  `asked` is a second ask while the first one still waits. */
 type SendPermission = "open" | "asked" | "refused" | "moved_on";
 
-const latestMessageId = (chat: ChatRuntime): string | undefined =>
-  projectCanonicalChatUIMessages(chat.getSnapshot().messages).at(-1)?.id;
+/** The thread's last message as shown. An accepted edit of an answer keeps
+ *  its id and raises its revision; one that has just ended here carries no
+ *  revision yet, and is the original. */
+const latestMessage = (chat: ChatRuntime) => {
+  const latest = projectCanonicalChatUIMessages(chat.getSnapshot().messages).at(
+    -1,
+  );
+  return { id: latest?.id, revision: latest?.revision ?? 0 };
+};
 
 export const useChatSession = ({
   exceptionScope: { handlerId: exceptionHandlerId },
@@ -1758,7 +1765,7 @@ export const useChatSession = ({
     if (isAskingToSendRef.current) {
       return "asked";
     }
-    const seen = latestMessageId(liveChat());
+    const seen = latestMessage(liveChat());
     const wasRunning = turnRuns();
     isAskingToSendRef.current = true;
     const available = await sendGate.ensureAvailable().finally(() => {
@@ -1767,8 +1774,11 @@ export const useChatSession = ({
     if (!available) {
       return "refused";
     }
+    const latest = latestMessage(liveChat());
     const hasMovedOn =
-      latestMessageId(liveChat()) !== seen || (turnRuns() && !wasRunning);
+      latest.id !== seen.id ||
+      latest.revision !== seen.revision ||
+      (turnRuns() && !wasRunning);
     return hasMovedOn ? "moved_on" : "open";
   });
 

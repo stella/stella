@@ -63,10 +63,7 @@ import {
   CHAT_READING_COLUMN_CLASS_NAME,
   CHAT_THREAD_CONVERSATION_CLASS,
 } from "@/components/chat/chat-reading-column";
-import {
-  ChatSendGateNotice,
-  useChatSendGate,
-} from "@/components/chat/chat-send-gate";
+import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { getUserMessageHistory } from "@/components/chat/chat-ui-tools";
 import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-turn.logic";
@@ -807,7 +804,6 @@ export const ChatThreadPage = ({
 
   return (
     <RenderStormRegion name="chat-thread-page">
-      <ChatSendGateNotice sendGate={sendGate} />
       <ChatMattersContext value={{ createDocumentMattersView }}>
         {shouldSeedWebSearch && (
           <WebSearchSeedLifecycle

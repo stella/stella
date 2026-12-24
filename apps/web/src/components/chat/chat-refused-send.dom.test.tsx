@@ -470,6 +470,16 @@ const MEANWHILE: {
     ],
   },
   {
+    came: "an accepted edit of the last answer",
+    shown: [FIRST_ID, FIRST_ANSWER_ID],
+    withIt: (messages) =>
+      messages.map((message) =>
+        message.id === FIRST_ANSWER_ID
+          ? { ...message, edited: true, revision: 1 }
+          : message,
+      ),
+  },
+  {
     came: "more of the last answer",
     shown: [FIRST_ID, FIRST_ANSWER_ID],
     withIt: (messages) =>

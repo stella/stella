@@ -924,29 +924,26 @@ const CanaryComposer = ({
   controllers.set("editor", controller);
   const sendGate = useChatSendGate(TURN_TARGETS[target]);
   return (
-    <>
-      <ChatSendGateNotice sendGate={sendGate} />
-      <LandingLayout
-        hero={
-          <ChatInputSurface
-            controller={controller}
-            models={null}
-            sendGate={sendGate}
-            variant="large"
-            reservedCommands={{ hasPersistedThread: false }}
-            onSubmit={async (draft) => {
-              if (!(await sendGate.ensureAvailable())) {
-                return CHAT_SEND_KEPT;
-              }
-              sends.push(draft.html);
-              return CHAT_SEND_SENT;
-            }}
-          />
-        }
-      >
-        {null}
-      </LandingLayout>
-    </>
+    <LandingLayout
+      hero={
+        <ChatInputSurface
+          controller={controller}
+          models={null}
+          sendGate={sendGate}
+          variant="large"
+          reservedCommands={{ hasPersistedThread: false }}
+          onSubmit={async (draft) => {
+            if (!(await sendGate.ensureAvailable())) {
+              return CHAT_SEND_KEPT;
+            }
+            sends.push(draft.html);
+            return CHAT_SEND_SENT;
+          }}
+        />
+      }
+    >
+      {null}
+    </LandingLayout>
   );
 };
 

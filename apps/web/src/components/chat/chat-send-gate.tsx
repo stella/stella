@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -103,18 +105,17 @@ const useCloudBlockReason = () => {
   }
 };
 
+type ChatSendGateNoticeProps = { sendGate: ChatSendGate };
+
 /**
- * Why a chat cannot send, and what to do about it, above the chat; nothing
- * while it can. Nor while availability is read: the composer's Send waits for
- * that, so the page does not move when the read ends.
+ * Why a chat cannot send, and what to do about it; nothing while it can. Nor
+ * while availability is read: the composer's Send waits for that, so the page
+ * does not move when the read ends. Each composer that takes a send gate shows
+ * it above its box, so no page turns Send off without a way to go on. The
+ * surface is opaque: a docked composer floats over a document.
  */
-export const ChatSendGateNotice = ({
-  sendGate,
-}: {
-  sendGate: ChatSendGate;
-}) => {
+export const ChatSendGateNotice = ({ sendGate }: ChatSendGateNoticeProps) => {
   const state = useAIUnavailableState();
-  const { openAIKeyDialog } = useAIKeyGate();
   const t = useTranslations();
   if (state === null || sendGate.availability !== "unavailable") {
     return null;
@@ -122,10 +123,7 @@ export const ChatSendGateNotice = ({
   switch (state.type) {
     case "unavailable":
       return (
-        <div
-          role="status"
-          className="bg-muted text-muted-foreground flex shrink-0 items-center gap-3 rounded-md p-3 text-sm"
-        >
+        <ChatSendGateNoticeFrame>
           <p>{t("chat.sendErrorProviderUnavailable")}</p>
           <Button
             size="sm"
@@ -135,19 +133,14 @@ export const ChatSendGateNotice = ({
           >
             {t("common.retry")}
           </Button>
-        </div>
+        </ChatSendGateNoticeFrame>
       );
     case "configurationRequired":
       return (
-        <div
-          role="status"
-          className="bg-muted text-muted-foreground flex shrink-0 flex-wrap items-center gap-3 rounded-md p-3 text-sm"
-        >
+        <ChatSendGateNoticeFrame>
           <p>{t(aiUnavailableMessageKey(state.availability))}</p>
           {state.availability.providerConfiguration === "allowed" ? (
-            <Button size="sm" variant="ghost" onClick={openAIKeyDialog}>
-              {t("ai.keyRequired.cta")}
-            </Button>
+            <ConnectProviderButton />
           ) : null}
           {/* Nothing a retry reads can change for a restricted account. */}
           {state.availability.providerConfiguration ===
@@ -161,10 +154,31 @@ export const ChatSendGateNotice = ({
               {t("common.retry")}
             </Button>
           )}
-        </div>
+        </ChatSendGateNoticeFrame>
       );
     default:
       state satisfies never;
       return panic("Unhandled AI availability feedback state");
   }
 };
+
+const ConnectProviderButton = () => {
+  const { openAIKeyDialog } = useAIKeyGate();
+  const t = useTranslations();
+  return (
+    <Button size="sm" variant="ghost" onClick={openAIKeyDialog}>
+      {t("ai.keyRequired.cta")}
+    </Button>
+  );
+};
+
+const ChatSendGateNoticeFrame = ({ children }: { children: ReactNode }) => (
+  <div className="bg-background mb-2 shrink-0 rounded-md">
+    <div
+      role="status"
+      className="bg-muted text-muted-foreground flex flex-wrap items-center gap-3 rounded-md p-3 text-sm"
+    >
+      {children}
+    </div>
+  </div>
+);

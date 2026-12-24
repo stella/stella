@@ -62,6 +62,7 @@ import { ChatComposerActionButton } from "@/components/chat/chat-composer-action
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
 import type { ComposerEditModeMenuProps } from "@/components/chat/chat-edit-mode-menu";
 import type { ComposerModelsMenuProps } from "@/components/chat/chat-model-options-menu";
+import { ChatSendGateNotice } from "@/components/chat/chat-send-gate";
 import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import { ComposerPlusMenu } from "@/components/chat/composer-plus-menu";
 import type { ComposerContextMenuProps } from "@/components/chat/composer-plus-menu";
@@ -968,7 +969,11 @@ export const PromptBar = (props: PromptBarProps) => {
   // (preset chips, the pending badge, the thread-toggle chevron) stay
   // gated on props above; only geometry is unified here.
   return (
-    <DockedComposer bar={shell} {...(dock === undefined ? {} : { dock })} />
+    <DockedComposer
+      bar={shell}
+      chips={<ChatSendGateNotice sendGate={sendGate} />}
+      {...(dock === undefined ? {} : { dock })}
+    />
   );
 };
 

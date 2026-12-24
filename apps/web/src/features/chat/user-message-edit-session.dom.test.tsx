@@ -623,6 +623,15 @@ describe("a chat that moves on while the send gate is asked", () => {
       ],
     },
     {
+      came: "an accepted edit of the last answer",
+      withIt: (messages) =>
+        messages.map((message, index) =>
+          index === messages.length - 1
+            ? { ...message, edited: true, revision: 1 }
+            : message,
+        ),
+    },
+    {
       came: "a turn that goes on in the last answer",
       withIt: (messages) =>
         messages.map((message, index) =>

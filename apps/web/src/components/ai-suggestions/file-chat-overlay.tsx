@@ -1155,6 +1155,24 @@ const useFileChatDocxLifecycle = ({
   return { lastSentDocxEditSnapshotRef };
 };
 
+type DocumentSendBlockOptions = {
+  draftPersistence: CreateDocumentDraftPersistence;
+  editorReady: boolean;
+  hasDocxEditSurface: boolean;
+};
+
+/** Why the open document holds a send back; nothing once it does not. */
+const documentSendBlock = ({
+  draftPersistence,
+  editorReady,
+  hasDocxEditSurface,
+}: DocumentSendBlockOptions) => {
+  if (draftPersistence.status === "saving") {
+    return "draft-saving";
+  }
+  return hasDocxEditSurface && !editorReady ? "editor-loading" : undefined;
+};
+
 type OverlayComposerOptions = Omit<
   Parameters<typeof useChatComposerModels>[0],
   "runOn" | "opensNewChats"
@@ -1676,7 +1694,13 @@ const FileChatOverlayInner = ({
       });
     },
   );
+  const sendDisabledReason = documentSendBlock({
+    draftPersistence,
+    editorReady,
+    hasDocxEditSurface,
+  });
   useQueuedChatSend({
+    isPageReady: !readerTargetPending && sendDisabledReason === undefined,
     sendGate,
     submit: handlePromptSubmit,
     threadRef,
@@ -2663,12 +2687,6 @@ const FileChatOverlayInner = ({
     stickToBottomRef.current = true;
     el.scrollTop = el.scrollHeight;
   }, [lastMessageId, panelOpen]);
-  let sendDisabledReason: "draft-saving" | "editor-loading" | undefined;
-  if (draftPersistence.status === "saving") {
-    sendDisabledReason = "draft-saving";
-  } else if ((activeFile || activeDraft) && docxEditorRef && !editorReady) {
-    sendDisabledReason = "editor-loading";
-  }
   // While pinned to the bottom, follow every content growth — streaming tokens
   // during "preparation" steps, the reasoning block expanding, and the async
   // follow-up chips arriving after the answer — so the view tracks the content

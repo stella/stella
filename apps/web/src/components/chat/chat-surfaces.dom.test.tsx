@@ -1,25 +1,33 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { EditorView } from "@tiptap/pm/view";
 import { panic } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
+import type {
+  ChatLocalRunReadiness,
+  ChatLocalRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { toSafeId } from "@stll/api-contract/safe-id";
+import type { DocxEditorRef } from "@stll/folio-react";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
 
 // Every surface that shows a stored chat, mounted as the app mounts it over a
-// fake server: a plain chat's citation offers the check and names that chat.
+// fake server: a plain chat's citation offers the check and names that chat,
+// and a chat that cannot send says why and how to go on.
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 // Match Vite's worker asset import without replacing a surface or its runtime.
@@ -44,6 +52,7 @@ const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider } = await import("@stll/ui/toast");
+const { createEmptyDocument } = await import("@stll/folio-react");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -56,7 +65,9 @@ const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
 const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { toChatThreadId } = await import("@/lib/chat-thread-ref");
+const { useChatDraftStore } = await import("@/lib/chat-draft-store");
+const { getChatThreadKey, toChatThreadId } =
+  await import("@/lib/chat-thread-ref");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
 const { citationCheckCatalog } =
@@ -66,12 +77,21 @@ const { decisionOptions } =
 const { templateChatThreadOptions } = await import("@/features/chat/queries");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
+const {
+  claimQueuedChatSend,
+  hasQueuedChatSend,
+  queueChatSend,
+  settleQueuedChatSend,
+} = await import("@/features/chat/queued-chat-sends");
+const { rememberRunTarget, useChatRunOnPreferenceStore } =
+  await import("@/features/chat/run-on-preference-store");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 const { DockedChatStackProvider } =
   await import("@/components/chat/docked-chat-stack");
 const { FileChatOverlay } =
   await import("@/components/ai-suggestions/file-chat-overlay");
+const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const { ChatTabPanel } = await import("@/components/inspector/chat-tab-panel");
 const { INSPECTOR_FOCUS_INTENT } =
   await import("@/components/inspector/inspector-store-types");
@@ -97,6 +117,7 @@ const user = {
   wordEditShortcut: null,
 };
 const THREAD_ID = toChatThreadId("00000000-0000-7000-8000-0000000000d1");
+const NEXT_THREAD_ID = toChatThreadId("00000000-0000-7000-8000-0000000000d2");
 const TEMPLATE_ID = "00000000-0000-7000-8000-0000000000e1";
 
 const cited = {
@@ -106,6 +127,12 @@ const cited = {
 
 type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
+
+const threadRef = { scope: "global", threadId: THREAD_ID } as const;
+
+/** A thread the server stores, or a new chat it holds no row for. */
+type ServedThread =
+  { type: "stored"; usedAnonymization: boolean } | { type: "new" };
 
 const storedThread = (usedAnonymization: boolean) =>
   ({
@@ -154,23 +181,63 @@ const storedThread = (usedAnonymization: boolean) =>
     webSearchEnabled: false,
   }) satisfies ThreadResponse;
 
+const newThread = () =>
+  ({
+    ...storedThread(false),
+    lastActivityAt: null,
+    messages: [],
+    threadExists: false,
+    threadRevision: null,
+  }) satisfies ThreadResponse;
+
 const clients: InstanceType<typeof QueryClient>[] = [];
 /** Every check requested, as the endpoint would receive it. */
 const checks: unknown[] = [];
+/** Every turn posted, as the endpoint would receive it. */
+const turns: unknown[] = [];
 
-const serve = (usedAnonymization: boolean) => {
+type ServeOptions = {
+  thread: ServedThread;
+  /** Whether the read that says if AI can run succeeds, at each read. */
+  availability?: () => "read" | "failed" | Promise<"read" | "failed">;
+  /** The member's computers; the read stays open until they are known. */
+  computers?: Promise<ChatLocalRunReadiness>;
+};
+
+const serve = ({
+  thread,
+  availability = () => "read",
+  computers,
+}: ServeOptions) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
-      if (pathname.endsWith(`/chat/threads/${THREAD_ID}/messages`)) {
-        return Response.json(storedThread(usedAnonymization));
+      if (
+        [THREAD_ID, NEXT_THREAD_ID].some((id) =>
+          pathname.endsWith(`/chat/threads/${id}/messages`),
+        )
+      ) {
+        return Response.json(
+          thread.type === "new"
+            ? newThread()
+            : storedThread(thread.usedAnonymization),
+        );
       }
       if (pathname.endsWith(`/chat/threads/${THREAD_ID}/queue`)) {
         return Response.json({ hold: null, items: [] });
       }
-      if (pathname.endsWith("/organization-settings/ai-availability")) {
+      if (
+        pathname.endsWith("/organization-settings/ai-availability") &&
+        (await availability()) === "read"
+      ) {
         return Response.json(aiAvailableResponse());
+      }
+      if (pathname.endsWith("/chat/local-runners") && computers !== undefined) {
+        return Response.json(await computers);
+      }
+      if (pathname.endsWith("/v1/chat") && request.method === "POST") {
+        turns.push(await request.json());
       }
       if (pathname.endsWith("/case/citations/check")) {
         checks.push(await request.json());
@@ -200,7 +267,13 @@ afterEach(() => {
   }
   clients.length = 0;
   checks.length = 0;
+  turns.length = 0;
   __resetChatRequestStateForTests();
+  useChatDraftStore.setState({ draftsByThreadKey: {} });
+  useChatRunOnPreferenceStore.setState({ byOrganization: {} });
+  // What a failed case left waiting is not the next one's question.
+  claimQueuedChatSend(threadRef);
+  settleQueuedChatSend(threadRef, "sent");
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   globalThis.fetch = previousFetch;
 });
@@ -230,6 +303,49 @@ const SkillBuildChat = () => {
       onLabelContextMenu={() => undefined}
       tab={tab}
     />
+  );
+};
+
+/** The studio's chat beside the document it edits: it sends only once that
+ *  document's text can be read. */
+const StudioChat = () => {
+  const [studio] = useState(() =>
+    createTemplateStudio({ templateId: TEMPLATE_ID, fields: [] }),
+  );
+  const [document] = useState(() =>
+    createEmptyDocument({ initialText: "The lease ends in May." }),
+  );
+  const editorRef = useRef<DocxEditorRef>(null);
+  const viewRef = useRef<EditorView>(null);
+  const [view, setView] = useState<EditorView | null>(null);
+  return (
+    <TemplateStudioContext value={studio}>
+      <DocxEditor
+        accessibleName="Lease"
+        document={document}
+        onEditorViewReady={(ready) => {
+          viewRef.current = ready;
+          setView(ready);
+        }}
+        ref={editorRef}
+        showOutline={false}
+        showTemplateDirectives={false}
+        showToolbar={false}
+      />
+      <TemplateStudioChat
+        awaitView={async () => await Promise.resolve(viewRef.current)}
+        documentChangeRef={{ current: null }}
+        editorRef={editorRef}
+        editorView={view}
+        ensureView={() => {
+          editorRef.current?.ensureEditorView({ focus: false });
+        }}
+        fileName="lease.docx"
+        getView={() => viewRef.current}
+        templateId={TEMPLATE_ID}
+        write={() => false}
+      />
+    </TemplateStudioContext>
   );
 };
 
@@ -273,23 +389,7 @@ const SURFACES: readonly { surface: string; element: () => ReactNode }[] = [
   },
   {
     surface: "the template studio's chat",
-    element: () => (
-      <TemplateStudioContext
-        value={createTemplateStudio({ templateId: TEMPLATE_ID, fields: [] })}
-      >
-        <TemplateStudioChat
-          awaitView={async () => await Promise.resolve(null)}
-          documentChangeRef={{ current: null }}
-          editorRef={{ current: null }}
-          editorView={null}
-          ensureView={() => undefined}
-          fileName="lease.docx"
-          getView={() => null}
-          templateId={TEMPLATE_ID}
-          write={() => false}
-        />
-      </TemplateStudioContext>
-    ),
+    element: () => <StudioChat />,
   },
 ];
 
@@ -400,7 +500,7 @@ const openCard = async () => {
 test.each(SURFACES)(
   "a plain chat on $surface offers the check and names itself",
   async ({ element }) => {
-    serve(false);
+    serve({ thread: { type: "stored", usedAnonymization: false } });
     await openSurface(element);
     await openCard();
     const button = await testing.waitFor(() => {
@@ -423,10 +523,180 @@ test.each(SURFACES)(
 test.each(SURFACES)(
   "an anonymized chat on $surface offers no check",
   async ({ element }) => {
-    serve(true);
+    serve({ thread: { type: "stored", usedAnonymization: true } });
     await openSurface(element);
     await openCard();
 
     expect(checkButton() === undefined).toBe(true);
   },
 );
+
+test.each(SURFACES)(
+  "$surface says that AI cannot be reached, and sends once a retry reaches it",
+  async ({ element }) => {
+    let availability: "read" | "failed" = "failed";
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      availability: () => availability,
+    });
+    useChatDraftStore
+      .getState()
+      .insertInlineContent(getChatThreadKey(threadRef), [
+        { type: "text", text: "When does the lease end?" },
+      ]);
+    await openSurface(element);
+    const send = () =>
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt });
+    // Send says the same for a screen reader; the notice is the status.
+    const notices = () =>
+      testing.screen
+        .queryAllByRole("status")
+        .filter(({ textContent }) =>
+          textContent.includes(messages.chat.sendErrorProviderUnavailable),
+        );
+
+    await testing.waitFor(() => expect(notices().length).toBe(1));
+    expect(isDisabledControl(send())).toBe(true);
+
+    availability = "read";
+    for (const notice of notices()) {
+      testing.fireEvent.click(
+        testing
+          .within(notice)
+          .getByRole("button", { name: messages.common.retry }),
+      );
+    }
+    await testing.waitFor(() => expect(notices().length).toBe(0));
+    await testing.waitFor(() => expect(isDisabledControl(send())).toBe(false));
+    testing.fireEvent.click(send());
+
+    await testing.waitFor(() => expect(turns).toHaveLength(1));
+    expect(JSON.stringify(turns.at(0))).toContain("When does the lease end?");
+  },
+);
+
+const CODEX = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+} as const satisfies ChatLocalRunTarget;
+
+/** The member's computer, not connected now: its last report names Codex. */
+const OFFLINE = {
+  status: "enabled",
+  maxApprovals: "ask",
+  runners: [
+    {
+      desktopId: "desktop-1",
+      appVersion: "0.9.123",
+      connected: false,
+      lastSeenAt: "2026-12-15T10:00:00.000Z",
+      linkedFolders: [],
+      harnesses: [
+        {
+          id: "codex",
+          state: "ready",
+          version: "0.50.0",
+          capabilities: ["approvals"],
+          approvalModes: ["ask"],
+          models: [
+            { id: CODEX.model, label: "GPT-5 Codex", reasoningEfforts: [] },
+          ],
+        },
+      ],
+    },
+  ],
+} as const satisfies ChatLocalRunReadiness;
+
+test("a question asked into a new chat tab waits for the chat's place, and goes there once", async () => {
+  rememberRunTarget(user.activeOrganizationId, CODEX);
+  const computers = Promise.withResolvers<ChatLocalRunReadiness>();
+  serve({ thread: { type: "new" }, computers: computers.promise });
+  queueChatSend(threadRef, "<p>Which leases end in May?</p>");
+  await openSurface(() => (
+    <ChatTabPanel
+      onClose={() => undefined}
+      onLabelContextMenu={() => undefined}
+      tab={{ type: "chat", id: THREAD_ID, label: "", contextMatterIds: [] }}
+    />
+  ));
+  await testing.screen.findByRole("textbox");
+  expect(hasQueuedChatSend(threadRef)).toBe(true);
+  expect(turns).toEqual([]);
+
+  computers.resolve(OFFLINE);
+  await testing.waitFor(() => expect(turns).toHaveLength(1));
+  expect(turns.at(0)).toMatchObject({
+    forwardedProps: { runTarget: { kind: "cloud", approvals: "ask" } },
+  });
+
+  // The next turn is the next question: the first one went once.
+  await testing.waitFor(() => expect(hasQueuedChatSend(threadRef)).toBe(true));
+  queueChatSend(threadRef, "<p>And which in June?</p>");
+  await testing.waitFor(() => expect(turns).toHaveLength(2));
+  expect(JSON.stringify(turns.at(1))).toContain("And which in June?");
+});
+
+test("a question whose tab was left while the AI check ran is not sent into the next chat", async () => {
+  const check = Promise.withResolvers<"read">();
+  serve({
+    thread: { type: "stored", usedAnonymization: false },
+    availability: async () => await check.promise,
+  });
+  queueChatSend(threadRef, "<p>Which leases end in May?</p>");
+  useChatDraftStore
+    .getState()
+    .insertInlineContent(
+      getChatThreadKey({ scope: "global", threadId: NEXT_THREAD_ID }),
+      [{ type: "text", text: "Who signs the lease?" }],
+    );
+  const openTab = (id: string) => `Open ${id}`;
+  const Tabs = () => {
+    const [shown, setShown] = useState(THREAD_ID);
+    return (
+      <>
+        {[THREAD_ID, NEXT_THREAD_ID].map((id) => (
+          <button key={id} onClick={() => setShown(id)} type="button">
+            {openTab(id)}
+          </button>
+        ))}
+        <ChatTabPanel
+          onClose={() => undefined}
+          onLabelContextMenu={() => undefined}
+          tab={{ type: "chat", id: shown, label: shown, contextMatterIds: [] }}
+        />
+      </>
+    );
+  };
+  await openSurface(() => <Tabs />);
+  await testing.screen.findByRole("textbox");
+  testing.fireEvent.click(testing.screen.getByText(openTab(NEXT_THREAD_ID)));
+  const send = () =>
+    testing.screen.getByRole("button", { name: messages.chat.sendPrompt });
+  await testing.waitFor(() =>
+    expect(testing.screen.getByRole("textbox").textContent).toBe(
+      "Who signs the lease?",
+    ),
+  );
+  expect(isDisabledControl(send())).toBe(true);
+  check.resolve("read");
+  await testing.waitFor(() => expect(isDisabledControl(send())).toBe(false));
+
+  // The next chat's first turn is its own message.
+  testing.fireEvent.click(send());
+  await testing.waitFor(() => expect(turns).toHaveLength(1));
+  expect(turns.at(0)).toMatchObject({
+    forwardedProps: { threadId: NEXT_THREAD_ID },
+  });
+  expect(JSON.stringify(turns.at(0))).toContain("Who signs the lease?");
+  expect(hasQueuedChatSend(threadRef)).toBe(true);
+
+  testing.fireEvent.click(testing.screen.getByText(openTab(THREAD_ID)));
+  await testing.waitFor(() => expect(turns).toHaveLength(2));
+  expect(turns.at(1)).toMatchObject({
+    forwardedProps: { threadId: THREAD_ID },
+  });
+  expect(JSON.stringify(turns.at(1))).toContain("Which leases end in May?");
+});

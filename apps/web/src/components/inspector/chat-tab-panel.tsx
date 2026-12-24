@@ -67,10 +67,7 @@ import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import { ChatMatterPickerPending } from "@/components/chat/chat-matter-picker.pending";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
-import {
-  ChatSendGateNotice,
-  useChatSendGate,
-} from "@/components/chat/chat-send-gate";
+import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-turn.logic";
 import {
@@ -630,6 +627,7 @@ const LoadedChatTabPanel = ({
   });
 
   useQueuedChatSend({
+    isPageReady: composerModels.models.state.type !== "loading",
     sendGate,
     submit: handlePromptSubmit,
     threadRef,
@@ -763,7 +761,6 @@ const LoadedChatTabPanel = ({
   };
   return (
     <ChatMattersContext value={chatMatters}>
-      <ChatSendGateNotice sendGate={sendGate} />
       <ChatApprovalContext value={chatApproval}>
         <ChatTabPanelChrome
           onClose={onClose}
