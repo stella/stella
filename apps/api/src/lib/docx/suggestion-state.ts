@@ -104,6 +104,9 @@ const save = (
       return held ? KEPT : { type: "held", sessionId };
     case "omitted":
       return state.type === "free" ? KEPT : FREE;
+    // A client that names no suggestions cannot say whether the text is still
+    // there. An open suggestion can be decided again; an acceptance without its
+    // text cannot be put right.
     case "unknown":
       return held ? { type: "claimed", sessionId } : KEPT;
     default:
