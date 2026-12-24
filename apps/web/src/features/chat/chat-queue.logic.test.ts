@@ -301,19 +301,26 @@ describe("what a message brings to the queue", () => {
 describe("a refused send", () => {
   test("is queued on every code the server refuses a new message with for the queue's sake", () => {
     for (const code of Object.values(CHAT_SEND_QUEUES_INSTEAD_CODE)) {
-      const refusal = new Error("refused", {
+      const error = new Error("refused", {
         cause: new APIError({ code, message: "Refused", status: 409 }),
       });
-      expect(isQueueInsteadRefusal(refusal)).toBe(true);
+      expect(isQueueInsteadRefusal({ error, undelivered: "not_sent" })).toBe(
+        true,
+      );
+      // An earlier attempt of it may be what is ahead in the thread.
+      expect(isQueueInsteadRefusal({ error, undelivered: "unknown" })).toBe(
+        false,
+      );
     }
     expect(
-      isQueueInsteadRefusal(
-        new APIError({
+      isQueueInsteadRefusal({
+        error: new APIError({
           code: "chat_edit_turn_running",
           message: "No",
           status: 409,
         }),
-      ),
+        undelivered: "not_sent",
+      }),
     ).toBe(false);
   });
 });

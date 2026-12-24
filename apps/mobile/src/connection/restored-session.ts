@@ -20,6 +20,7 @@ import {
 } from "@/connection/session-end";
 import { revokeRefreshToken } from "@/connection/tokens";
 import { deviceAccountStore } from "@/native/account-store";
+import { getChatCommands } from "@/native/chat-commands";
 import { getChatDrafts } from "@/native/chat-drafts";
 import { forgetKeptDictations } from "@/native/kept-dictation-files";
 import { setKeyboardPins } from "@/native/keyboard-dictation";
@@ -37,6 +38,7 @@ import { forgetRecentSearches } from "@/state/recent-searches";
 export const createDeviceSessionEnd = (): SessionEndBoundary => {
   const boundary = createSessionEndBoundary();
   boundary.register(getChatDrafts().forget);
+  boundary.register(getChatCommands().forget);
   boundary.register(forgetRecentSearches(deviceAccountStore));
   boundary.register(forgetDictationPreferences(deviceAccountStore));
   boundary.register(clearQuickDictation);
