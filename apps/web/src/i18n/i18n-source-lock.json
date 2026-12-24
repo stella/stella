@@ -1924,7 +1924,7 @@
   "chat.fileThreadRebound": "This file's chat was started in another session. Your message was kept; send it again to continue there.",
   "chat.fileTooLarge": "File exceeds {maxSize} limit",
   "chat.filesRefused.title": "{count, plural, one {# file was not added} other {# files were not added}}",
-  "chat.filesRefused.tooLarge": "A file can have up to {maxSize}.",
+  "chat.filesRefused.tooLarge": "A file can be up to {maxSize}.",
   "chat.filesRefused.tooMany": "One message can carry up to {count} files.",
   "chat.filesRefused.unreadable": "stella cannot read this type of file.",
   "chat.focusSuggestion": "Focus suggestion: {topic}",

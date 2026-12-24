@@ -1,7 +1,10 @@
 import { useTranslations } from "use-intl";
 
 import { chatFileMimeType } from "@stll/api-contract/chat-file-types";
-import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
+import {
+  CHAT_CONTEXT_FILE_MAX_BYTES,
+  CHAT_FILES_PER_MESSAGE,
+} from "@stll/chat-limits";
 import { useLatestCallback } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
 import { stellaToast } from "@stll/ui/toast";
@@ -13,8 +16,6 @@ import type {
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { createUuid } from "@/lib/uuid";
-
-export const CHAT_FILES_PER_MESSAGE = 5;
 
 export const CHAT_FILE_REFUSAL = {
   tooLarge: "too-large",

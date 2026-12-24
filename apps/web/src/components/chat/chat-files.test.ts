@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
 
-import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
-
 import {
-  CHAT_FILE_REFUSAL,
+  CHAT_CONTEXT_FILE_MAX_BYTES,
   CHAT_FILES_PER_MESSAGE,
-  takeChatFiles,
-} from "@/components/chat/chat-files";
+} from "@stll/chat-limits";
+
+import { CHAT_FILE_REFUSAL, takeChatFiles } from "@/components/chat/chat-files";
 
 const pdf = (name: string, size = 10) => {
   const file = new File(["contract"], name, { type: "application/pdf" });

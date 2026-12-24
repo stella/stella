@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -16,6 +16,7 @@ const { cleanup, createEvent, fireEvent, render, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { ChatEditorProvider, useChatEditor } =
@@ -34,6 +35,7 @@ const threadRef = {
 
 afterEach(() => {
   cleanup();
+  mock.restore();
   useChatDraftStore.getState().clearDraft(getChatThreadKey(threadRef));
 });
 afterAll(async () => {
@@ -136,6 +138,26 @@ test("a docx let go over the composer attaches once, not again in the pane", asy
   });
 
   await waitFor(() => expect(attachments()).toHaveLength(1));
+  unmount();
+});
+
+test("a file the message cannot take is named as left out, with the reason", async () => {
+  const notice = spyOn(stellaToast, "warning").mockImplementation(
+    () => "notice",
+  );
+  const { ui, attachments, unmount } = await mount();
+  fireEvent.drop(ui.getByTestId("composer"), {
+    dataTransfer: fileDataTransfer(
+      new File(["x"], "setup.exe", { type: "application/x-msdownload" }),
+    ),
+  });
+
+  await waitFor(() => expect(notice).toHaveBeenCalledTimes(1));
+  expect(notice.mock.calls.at(0)).toEqual([
+    "1 file was not added",
+    { description: messages.chat.filesRefused.unreadable },
+  ]);
+  expect(attachments()).toHaveLength(0);
   unmount();
 });
 

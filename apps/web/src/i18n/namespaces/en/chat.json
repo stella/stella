@@ -430,7 +430,7 @@
     "fileTooLarge": "File exceeds {maxSize} limit",
     "filesRefused": {
       "title": "{count, plural, one {# file was not added} other {# files were not added}}",
-      "tooLarge": "A file can have up to {maxSize}.",
+      "tooLarge": "A file can be up to {maxSize}.",
       "tooMany": "One message can carry up to {count} files.",
       "unreadable": "stella cannot read this type of file."
     },
