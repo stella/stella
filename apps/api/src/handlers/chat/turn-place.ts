@@ -225,12 +225,7 @@ export const decideChatTurnPlace = async ({
 > => {
   const onComputer = runTarget.kind === CHAT_RUN_TARGET_KIND.local;
   if (onComputer && consult !== undefined) {
-    return Result.err(
-      new HandlerError({
-        ...CONSULT_LOCAL_TARGET_CONFLICT,
-        status: 422,
-      }),
-    );
+    return Result.err(new HandlerError(CONSULT_LOCAL_TARGET_CONFLICT));
   }
   const settings = await getOrgAISettings();
   const admitted = admitChatCloudModels(settings);

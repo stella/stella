@@ -27,6 +27,7 @@ import {
   buildConsultSynthesisInstructions,
   type ChatConsultPlan,
   CONSULT_ALL_WORKERS_FAILED_ERROR_CODE,
+  CONSULT_LOCAL_TARGET_CONFLICT,
   type ConsultWorkersOutcome,
   resolveChatConsultPlan,
   runConsultWorkers,
@@ -162,7 +163,7 @@ describe("resolveChatConsultPlan", () => {
 
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe("consult_local_target_conflict");
+      expect(result.error).toMatchObject(CONSULT_LOCAL_TARGET_CONFLICT);
     }
   });
 

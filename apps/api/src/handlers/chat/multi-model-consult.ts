@@ -83,6 +83,7 @@ export class ChatConsultPlanError extends TaggedError("ChatConsultPlanError")<{
 export const CONSULT_LOCAL_TARGET_CONFLICT = {
   code: "consult_local_target_conflict",
   message: "Multi-model consult cannot be combined with a local run target.",
+  status: 400,
 } as const;
 
 // Bidirectional compile-time check so `@stll/api-contract/chat-consult` and
@@ -470,12 +471,7 @@ export const resolveChatConsultPlan = async ({
   }
 
   if (isLocalRunRequested) {
-    return Result.err(
-      new ChatConsultPlanError({
-        ...CONSULT_LOCAL_TARGET_CONFLICT,
-        status: 400,
-      }),
-    );
+    return Result.err(new ChatConsultPlanError(CONSULT_LOCAL_TARGET_CONFLICT));
   }
 
   const seenKeys = new Set<string>();

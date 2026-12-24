@@ -192,10 +192,9 @@ describe("where a turn is answered without a model of stella's", () => {
       thread: { chatModel: null, chatReasoningEffort: null },
       userId,
     });
-    expect(Result.isError(decided) ? decided.error : null).toMatchObject({
-      status: 422,
-      code: CONSULT_LOCAL_TARGET_CONFLICT.code,
-    });
+    expect(Result.isError(decided) ? decided.error : null).toMatchObject(
+      CONSULT_LOCAL_TARGET_CONFLICT,
+    );
   });
 });
 
