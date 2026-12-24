@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import { SaxesParser } from "saxes";
 import * as slimdom from "slimdom";
@@ -420,6 +420,12 @@ describe("injectStamp", () => {
         ...relationships,
         "</Relationships>",
       ].join("\n"),
+      additionalFiles: Object.fromEntries(
+        relationships.map((_, index) => [
+          `word/footer${String(index)}.xml`,
+          `<w:ftr xmlns:w="${W_NS}"/>`,
+        ]),
+      ),
     });
 
     expect(
@@ -918,7 +924,8 @@ const RELATIONSHIPS_NS =
 const reference = (value: string): string =>
   Array.from(
     value,
-    (character) => `&#x${character.codePointAt(0)?.toString(16)};`,
+    (character) =>
+      `&#x${(character.codePointAt(0) ?? panic("A character has no code")).toString(16)};`,
   ).join("");
 
 const escaped = (value: string): string =>
@@ -1420,7 +1427,11 @@ type StampLineOptions = {
   linkId?: string;
   /** Runs an editor split the line into. */
   split?: number;
+  /** What it left between the reference and the code. */
+  gap?: string;
 };
+
+const TAB = "<w:r><w:tab/></w:r>";
 
 const stampLine = ({
   reference: written,
@@ -1428,15 +1439,16 @@ const stampLine = ({
   after = "",
   linkId = "rId_stella_vcode",
   split = 0,
+  gap = "  ",
 }: StampLineOptions): string => {
-  const line = `${written}  `;
+  const line = gap === TAB ? written : `${written}${gap}`;
   const runs = [line.slice(0, split), line.slice(split)]
     .filter((text) => text !== "")
     .map(
       (text) =>
         `<w:r><w:rPr><w:sz w:val="14"/></w:rPr><w:t xml:space="preserve">${escaped(text)}</w:t></w:r>`,
     );
-  return `<w:bookmarkStart w:id="4" w:name="stella_dms_ref_4"/>${before}${runs.join("")}<w:hyperlink r:id="${linkId}"><w:r><w:t>stl:abcdefghjk</w:t></w:r></w:hyperlink>${after}<w:bookmarkEnd w:id="4"/>`;
+  return `<w:bookmarkStart w:id="4" w:name="stella_dms_ref_4"/>${before}${runs.join("")}${gap === TAB ? TAB : ""}<w:hyperlink r:id="${linkId}"><w:r><w:t>stl:abc</w:t></w:r><w:proofErr/><w:r><w:t>defghjk</w:t></w:r></w:hyperlink>${after}<w:bookmarkEnd w:id="4"/>`;
 };
 
 const PLACES = {
@@ -1498,6 +1510,8 @@ describe("content beside the stamp", () => {
           reference: fc.constantFrom("2026/001/015.v3", "Smith & Co/001.v12"),
           split: fc.nat({ max: 12 }),
           linkId: fc.constantFrom("rId_stella_vcode", "rId3"),
+          gap: fc.constantFrom("  ", " ", "\t", TAB),
+          isNamed: fc.boolean(),
         }),
         async ({
           ahead,
@@ -1508,15 +1522,27 @@ describe("content beside the stamp", () => {
           reference: written,
           split,
           linkId,
+          gap,
+          isNamed: isNameKept,
         }) => {
+          // Without its name a line is told by its form alone, so words
+          // beside it in the bookmark and a space in it need the name.
+          const isNamed = isNameKept || inside[0] !== "" || /\s/u.test(written);
           const [before, after] = inside;
           const contentWith = (line: string) =>
             `${ahead}${PLACES[place](`${outside[0]}${line}${outside[1]}`)}${behind}`;
           const docx = await footerDocx({
             content: contentWith(
-              stampLine({ reference: written, before, after, linkId, split }),
+              stampLine({
+                reference: written,
+                before,
+                after,
+                linkId,
+                split,
+                gap,
+              }),
             ),
-            named: written,
+            named: isNamed ? written : null,
             linkId,
           });
           const own = [...outside, ...inside].join("");
@@ -1585,6 +1611,264 @@ describe("content beside the stamp", () => {
 
     expect(await textOf("2026/001/015.v3")).toBe("Draft ");
     expect(await textOf(null)).toBe("Draft 2026/001/015.v3  ");
+  });
+
+  test.each([
+    ["a field's text", `${FIELD}<w:r><w:t>1</w:t></w:r>`],
+    ["a word", '<w:r><w:t xml:space="preserve">Draft </w:t></w:r>'],
+  ])(
+    "%s before a line stays when the file names no reference",
+    async (_kind, before) => {
+      const footer = await strippedFooterOf(
+        await footerDocx({
+          content: `<w:p>${stampLine({ reference: "2026/001/015.v3", before, split: 5 })}</w:p>`,
+          named: null,
+        }),
+      );
+      expect(footer).toContain(before);
+      expect(footer).not.toMatch(/stl:|stella/u);
+    },
+  );
+
+  test("a footer is found again wherever its relationship points", async () => {
+    await assertProperty(
+      "a footer is found again wherever its relationship points",
+      fc.asyncProperty(
+        fc.constantFrom(
+          { target: "footer1.xml", path: "word/footer1.xml" },
+          { target: "ftr_default.xml", path: "word/ftr_default.xml" },
+          { target: "parts/f.xml", path: "word/parts/f.xml" },
+          { target: "./footer2.xml", path: "word/footer2.xml" },
+          { target: "../other/footer1.xml", path: "other/footer1.xml" },
+          { target: "/footer.xml", path: "footer.xml" },
+          { target: "word/footer9.xml", path: "word/footer9.xml" },
+        ),
+        blocks,
+        fc.boolean(),
+        async ({ target, path }, content, isNamed) => {
+          const kept = `${content}<w:p/>`;
+          let docx = await inject(
+            await makeDocx({
+              documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:sectPr><w:footerReference w:type="default" r:id="rId1"/></w:sectPr></w:body></w:document>`,
+              docRels: `<Relationships xmlns="${RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${R_NS}/footer" Target="${target}"/></Relationships>`,
+              additionalFiles: { [path]: footerOf(kept) },
+            }),
+          );
+          const folder = path.slice(0, path.lastIndexOf("/") + 1);
+          expect(
+            relationshipsOf(
+              await readZipFile(
+                docx,
+                `${folder}_rels/${path.slice(folder.length)}.rels`,
+              ),
+            ).map(([id]) => id),
+          ).toEqual(["rId_stella_vcode"]);
+          if (!isNamed) {
+            const zip = await ZipArchive.read(docx);
+            zip.delete("docProps/custom.xml");
+            docx = await zip.generate().then(({ buffer }) => buffer);
+          }
+          expect((await extractStamp(docx)).verificationCode).toBe(next.code);
+          const stripped =
+            (await stripStamp(docx)) ?? panic("Nothing was stripped");
+          if (isNamed) {
+            expect(await partText(stripped, path)).toBe(footerOf(kept));
+          }
+          expect(await extractStamp(stripped)).toEqual({
+            stamp: null,
+            verificationCode: null,
+          });
+          expect(await stripStamp(stripped)).toBeNull();
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  test("a footer no section shows keeps no earlier stamp", async () => {
+    const docx = await makeDocx({
+      documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:sectPr><w:footerReference w:type="default" r:id="rId2"/></w:sectPr></w:body></w:document>`,
+      docRels: `<Relationships xmlns="${RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${R_NS}/footer" Target="footer1.xml"/><Relationship Id="rId2" Type="${R_NS}/footer" Target="footer2.xml"/></Relationships>`,
+      additionalFiles: {
+        "word/footer1.xml": footerOf(
+          `<w:p>${stampLine({ reference: "2025/9.v1" })}</w:p>`,
+        ),
+        "word/footer2.xml": footerOf("<w:p/>"),
+      },
+    });
+    const stamped = await inject(docx);
+
+    expect(await partText(stamped, "word/footer1.xml")).toBe(
+      footerOf("<w:p/>"),
+    );
+    expect(await partText(stamped, "word/footer2.xml")).toContain(next.code);
+  });
+
+  test("a new footer takes the place of one the package does not hold", async () => {
+    const stamped = await inject(
+      await makeDocx({
+        documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:sectPr><w:footerReference w:type="first" r:id="rId2"/><w:footerReference w:type="default" r:id="rId1"/></w:sectPr></w:body></w:document>`,
+        docRels: `<Relationships xmlns="${RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${R_NS}/footer" Target="gone.xml"/></Relationships>`,
+      }),
+    );
+    expect(
+      (await partText(stamped, "word/document.xml")).match(
+        /<w:footerReference[^>]*w:type="\w+"/gu,
+      ),
+    ).toEqual([
+      '<w:footerReference w:type="default"',
+      '<w:footerReference w:type="first"',
+    ]);
+  });
+
+  test("another bookmark with the number of a stamp keeps its end", async () => {
+    const own =
+      '<w:p><w:bookmarkStart w:id="4" w:name="theirs"/><w:r><w:t>Kept</w:t></w:r><w:bookmarkEnd w:id="4"/></w:p>';
+    expect(
+      await strippedFooterOf(
+        await footerDocx({
+          content: `<w:p><w:bookmarkStart w:id="4" w:name="stella_dms_ref"/><w:r><w:t>Page</w:t></w:r></w:p>${own}`,
+          named: null,
+        }),
+      ),
+    ).toBe(footerOf(`<w:p><w:r><w:t>Page</w:t></w:r></w:p>${own}`));
+  });
+
+  test("a link that does not read the code it opens is a person's", async () => {
+    const link =
+      '<w:hyperlink r:id="rId3"><w:r><w:t>See the other one</w:t></w:r></w:hyperlink>';
+    const stripped =
+      (await stripStamp(
+        await footerDocx({
+          content: `<w:p><w:bookmarkStart w:id="4" w:name="stella_dms_ref"/>${link}<w:bookmarkEnd w:id="4"/></w:p>`,
+          named: null,
+          linkId: "rId3",
+        }),
+      )) ?? panic("Nothing was stripped");
+    expect(await partText(stripped, "word/footer1.xml")).toBe(
+      footerOf(`<w:p>${link}</w:p>`),
+    );
+    expect(await partText(stripped, "word/_rels/footer1.xml.rels")).toContain(
+      LINK_TARGET,
+    );
+  });
+
+  test("the space a kept word ends with is written to be shown", async () => {
+    const content = `<w:p>${stampLine({ reference: "Draft 2026/001/015.v3" })}</w:p>`;
+    const footer = await strippedFooterOf(
+      await footerDocx({
+        content: content.replace('xml:space="preserve"', 'xml:space="default"'),
+        named: "2026/001/015.v3",
+      }),
+    );
+    expect(footer).toContain('<w:t xml:space="preserve">Draft </w:t>');
+  });
+
+  test("property values have their own namespace whatever the file calls vt", async () => {
+    const stamped = await inject(
+      await makeDocx({
+        customXml: `<Properties xmlns="${PROPERTIES_NS}" xmlns:vt="urn:other"/>`,
+      }),
+    );
+    expect(
+      propertiesOf(await partText(stamped, "docProps/custom.xml")),
+    ).toEqual([
+      ["stella-ref", next.stamp],
+      ["stella-code", next.code],
+    ]);
+  });
+
+  /** The characters asked to be compared while `run` looks for references. */
+  const comparedCharacters = async (
+    run: () => Promise<unknown>,
+  ): Promise<number> => {
+    let compared = 0;
+    const spies = (["startsWith", "endsWith"] as const).map((name) => {
+      const original = String.prototype[name];
+      return spyOn(String.prototype, name).mockImplementation(function (
+        this: string,
+        sought: string,
+        position?: number,
+      ) {
+        compared += sought.length;
+        return Reflect.apply(original, this, [sought, position]);
+      });
+    });
+    await run();
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+    return compared;
+  };
+
+  test.each([
+    ["the longest a version carries", 128],
+    ["one no version carries", 50_000],
+  ])(
+    "each code of a line is compared with a reference once: %s",
+    async (_kind, length) => {
+      const written = `${"stl:abcdefghjk".repeat(length)}x`.slice(-length);
+      const docx = async (codes: number) =>
+        await footerDocx({
+          content: `<w:p><w:bookmarkStart w:id="4" w:name="stella_dms_ref"/><w:r><w:t>${"stl:abcdefghjk".repeat(codes)}</w:t></w:r><w:bookmarkEnd w:id="4"/></w:p>`,
+          named: written,
+        });
+      const [few, many] = [await docx(500), await docx(1000)];
+
+      const added =
+        (await comparedCharacters(async () => await stripStamp(many))) -
+        (await comparedCharacters(async () => await stripStamp(few)));
+      expect(added).toBeLessThanOrEqual(500 * 2 * 128);
+    },
+  );
+
+  test("lines whose reference reads like a code are taken out once", async () => {
+    const written = "stl:abcdefghjk";
+    const content = (codes: number) =>
+      `<w:p><w:bookmarkStart w:id="4" w:name="stella_dms_ref"/>${`<w:r><w:t>${written}</w:t></w:r>`.repeat(codes)}<w:bookmarkEnd w:id="4"/></w:p>`;
+    const leftOf = async (codes: number) =>
+      slimdom.parseXmlDocument(
+        await strippedFooterOf(
+          await footerDocx({ content: content(codes), named: written }),
+        ),
+      ).documentElement?.textContent;
+
+    expect(await leftOf(2)).toBe("");
+    expect(await leftOf(3)).toBe(written);
+    expect(await leftOf(4)).toBe("");
+  });
+
+  test("the footers of a file share one size limit", async () => {
+    const share = Math.floor(LIMITS.docxStampFootersMaxBytes / 3);
+    const numbers = ["1", "2", "3", "4"];
+    const withFooters = async (line: string) =>
+      await makeDocx({
+        documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:sectPr>${numbers.map((number) => `<w:footerReference w:type="default" r:id="rId${number}"/>`).join("")}</w:sectPr></w:body></w:document>`,
+        docRels: `<Relationships xmlns="${RELATIONSHIPS_NS}">${numbers.map((number) => `<Relationship Id="rId${number}" Type="${R_NS}/footer" Target="footer${number}.xml"/>`).join("")}</Relationships>`,
+        additionalFiles: Object.fromEntries(
+          numbers.map((number) => [
+            `word/footer${number}.xml`,
+            footerOf(`<w:p>${line}</w:p>${" ".repeat(share - 2000)}`),
+          ]),
+        ),
+      });
+
+    expect(await rejectionOf(inject(await withFooters("")))).toMatchObject({
+      _tag: "DocxStampError",
+      reason: "part-too-large",
+    });
+    const stripped =
+      (await stripStamp(
+        await withFooters(stampLine({ reference: "2026/001/015.v3" })),
+      )) ?? panic("Nothing was stripped");
+    const left = await Promise.all(
+      numbers.map(async (number) =>
+        (await partText(stripped, `word/footer${number}.xml`)).includes(
+          "stella_dms_ref",
+        ),
+      ),
+    );
+    expect(left).toEqual([false, false, false, true]);
   });
 
   test("the paragraph of a cell stays when it held only the stamp", async () => {
@@ -1659,8 +1943,8 @@ describe("content beside the stamp", () => {
     });
 
     expect(await rejectionOf(inject(docx))).toMatchObject({
-      _tag: "DocxArchiveError",
-      reason: "entry-too-large",
+      _tag: "DocxStampError",
+      reason: "part-too-large",
     });
     expect(await stripStamp(docx)).toBeNull();
   });
@@ -1680,9 +1964,9 @@ describe("parts that cannot be read", () => {
     logs.records.map(({ message, severityText, attributes }) => ({
       message,
       severityText,
-      operation: attributes["operation"],
-      reason: attributes["phase"],
-      parts: attributes["measure.skippedParts"],
+      operation: attributes?.["operation"],
+      reason: attributes?.["phase"],
+      parts: attributes?.["measure.skippedParts"],
     }));
   const STAMPED_PROPERTIES = `<Properties xmlns="${PROPERTIES_NS}" xmlns:vt="${VARIANT_NS}"><property pid="2" name="stella-ref"><vt:lpwstr>2026/001/015.v3</vt:lpwstr></property><property pid="3" name="stella-code"><vt:lpwstr>kx8mq2n4p3</vt:lpwstr></property></Properties>`;
 
@@ -1691,7 +1975,9 @@ describe("parts that cannot be read", () => {
 
   test("a list above the size limit is refused before it is read", async () => {
     const limit = LIMITS.docxStampPackagePartMaxBytes;
+    // The stamp adds a relationship, and the list has to stay readable.
     const atLimit = relationships(limit - relationships(0).length);
+    const withRoom = relationships(limit - 1000);
     const inject = async (docRels: string) =>
       await injectStamp(
         await makeDocx({ docRels }),
@@ -1700,10 +1986,14 @@ describe("parts that cannot be read", () => {
         "https://stella.legal",
       );
 
-    expect((await inject(atLimit)).byteLength).toBeGreaterThan(0);
+    expect((await inject(withRoom)).byteLength).toBeGreaterThan(0);
+    expect(await rejectionOf(inject(atLimit))).toMatchObject({
+      _tag: "DocxStampError",
+      reason: "part-too-large",
+    });
     expect(await rejectionOf(inject(`${atLimit} `))).toMatchObject({
-      _tag: "DocxArchiveError",
-      reason: "entry-too-large",
+      _tag: "DocxStampError",
+      reason: "part-too-large",
     });
   });
 
@@ -1722,7 +2012,7 @@ describe("parts that cannot be read", () => {
         message: "files.document_reference_parts_skipped",
         severityText: "WARN",
         operation,
-        reason: "entry-too-large",
+        reason: "part-too-large",
         parts: 1,
       })),
     );
@@ -1853,6 +2143,6 @@ describe("parts that cannot be read", () => {
       await rejectionOf(
         injectStamp(docx, "2026/1.v1", "kx8mq2n4p3", "https://stella.legal"),
       ),
-    ).toMatchObject({ _tag: "DocxArchiveError", reason: "entry-too-large" });
+    ).toMatchObject({ _tag: "DocxStampError", reason: "part-too-large" });
   });
 });

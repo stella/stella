@@ -14,6 +14,7 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import {
+  DOCUMENT_REFERENCE_MAX_LENGTH,
   isVerificationCode,
   VERIFICATION_CODE_ALPHABET,
   VERIFICATION_CODE_LENGTH,
@@ -82,6 +83,9 @@ const WORD_NAMESPACES = [
     relationships: "http://purl.oclc.org/ooxml/officeDocument/relationships",
   },
 ] as const;
+const STRICT_CUSTOM_PROPS_NS =
+  "http://purl.oclc.org/ooxml/officeDocument/customProperties";
+const STRICT_VT_NS = "http://purl.oclc.org/ooxml/officeDocument/docPropsVTypes";
 type WordNamespaces = (typeof WORD_NAMESPACES)[number];
 
 const WORD: ReadonlySet<string> = new Set(
@@ -106,18 +110,17 @@ const FMTID = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
 
 // ── Top-level regex (oxlint: prefer-regex-literals) ───────────
 
-/** A number a bookmark has, or one of ours is named by. */
+/** A number in a bookmark's tag: the one it has, or one ours is named by. */
 const BOOKMARK_NUMBER_RE =
   /(?:[\s:]id\s*=\s*["']\+?|stella_dms_ref_)(?<id>\d+)/gu;
 /** What follows {@link STAMP_BOOKMARK} in the name of a stamp's bookmark. */
 const STAMP_BOOKMARK_SUFFIX_RE = /^(?:_\d+)?$/u;
 const FOOTER_FILE_RE = /^word\/footer\d+\.xml$/u;
-const STRIP_PATH_RE = /^.*\//u;
-/** The parts of a document that hold text, and with it bookmarks. */
-const WORD_PART_RE = /^word\/[^/]+\.xml$/u;
 const WHITESPACE_RE = /\s/u;
-/** How every reference ends: see `toDocumentReference`. */
-const REFERENCE_END_RE = /\/\d+\.v\d+$/u;
+/** One token that ends as every reference does: see `toDocumentReference`. */
+const REFERENCE_TOKEN_RE = /^[^\s\uFFFC]+\/\d+\.v\d+$/u;
+/** A field among text runs: what it shows is never part of a stamp. */
+const FIELD_TEXT = "\uFFFC";
 const VERIFY_PATH = "/verify/";
 
 const VERIFICATION_CODE_PREFIX = "stl:";
@@ -127,7 +130,7 @@ const VERIFICATION_CODE_CHARACTERS: ReadonlySet<string> = new Set(
 
 export class DocxStampError extends TaggedError("DocxStampError")<{
   message: string;
-  reason: "unreadable-part" | "too-many-footer-parts";
+  reason: "unreadable-part" | "part-too-large" | "too-many-footer-parts";
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);
@@ -139,9 +142,9 @@ export class DocxStampError extends TaggedError("DocxStampError")<{
 export const isStampableDocx = (mimeType: string, sizeBytes: number): boolean =>
   DOCX_MIME_TYPES.has(mimeType) && sizeBytes <= LIMITS.docxStampMaxBytes;
 
-const unreadablePart = (
-  part: PackageListKind | "document" | "footer",
-): DocxStampError =>
+type StampPart = PackageListKind | "document" | "footer";
+
+const unreadablePart = (part: StampPart): DocxStampError =>
   new DocxStampError({
     message: `The ${part} part of the DOCX is not readable XML`,
     reason: "unreadable-part",
@@ -160,15 +163,26 @@ const partsSkipped = failureSink({
  * person's own, so its broken parts are not a failure of this code.
  */
 const reportSkippedParts = (
-  operation: "extract" | "strip",
+  operation: "extract" | "inject" | "strip",
   skipped: readonly StampPartError[],
 ): void => {
-  const byReason = Map.groupBy(skipped, ({ reason }) => reason);
-  for (const [reason, [error, ...others]] of byReason) {
+  const byReason = new Map<
+    StampPartError["reason"],
+    { error: StampPartError; count: number }
+  >();
+  for (const error of skipped) {
+    const seen = byReason.get(error.reason);
+    if (seen === undefined) {
+      byReason.set(error.reason, { error, count: 1 });
+    } else {
+      seen.count += 1;
+    }
+  }
+  for (const [reason, { error, count }] of byReason) {
     observeFailure(classifyFailure(error, "request_invalid"), {
       sink: partsSkipped,
       ctx: { operation, phase: reason },
-      measures: { skippedParts: others.length + 1 },
+      measures: { skippedParts: count },
     });
   }
 };
@@ -185,22 +199,62 @@ const openedPart = <T>(
   return loaded.value;
 };
 
-/** A part's text, or null when it is absent. A longer part is not inflated. */
-const readBoundedPart = async (
-  archive: DocxArchive,
-  path: string,
-  part: PackageListKind | "footer",
-): Promise<Result<string | null, DocxArchiveError>> => {
-  const entry = archive.zip.entry(path);
-  if (entry !== undefined && entry.size > LIMITS.docxStampPackagePartMaxBytes) {
+/** What the parts one step opens may hold together. */
+type ByteBudget = { left: number };
+
+const partBudget = (): ByteBudget => ({
+  left: LIMITS.docxStampPackagePartMaxBytes,
+});
+/** For the footers of one operation, with their relationships. */
+const footersBudget = (): ByteBudget => ({
+  left: LIMITS.docxStampFootersMaxBytes,
+});
+
+const spend = (
+  budget: ByteBudget,
+  bytes: number,
+  part: StampPart,
+): Result<void, DocxStampError> => {
+  if (bytes > budget.left) {
     return Result.err(
-      new DocxArchiveError({
+      new DocxStampError({
         message: `The ${part} part of the DOCX exceeds its size limit`,
-        reason: "entry-too-large",
+        reason: "part-too-large",
       }),
     );
   }
-  return Result.ok(await archive.readEntryString(path));
+  budget.left -= bytes;
+  return Result.ok();
+};
+
+type PackagePart = {
+  path: string;
+  part: StampPart;
+  budget: ByteBudget;
+};
+
+/** A part's text, or null when it is absent. One too long is not inflated. */
+const readPart = async (
+  archive: DocxArchive,
+  { path, part, budget }: PackagePart,
+): Promise<Result<string | null, StampPartError>> => {
+  const spent = spend(budget, archive.zip.entry(path)?.size ?? 0, part);
+  return Result.isError(spent)
+    ? spent
+    : Result.ok(await archive.readEntryString(path));
+};
+
+/** Write a part, unless it would be too long to be read again. */
+const writePart = (
+  archive: DocxArchive,
+  { path, part, budget }: PackagePart,
+  xml: string,
+): Result<void, StampPartError> => {
+  const spent = spend(budget, Buffer.byteLength(xml), part);
+  if (!Result.isError(spent)) {
+    archive.zip.set(path, xml);
+  }
+  return spent;
 };
 
 /** The list a package part holds, or null when the part is absent or empty. */
@@ -208,8 +262,9 @@ const loadPackageList = async (
   archive: DocxArchive,
   path: string,
   kind: PackageListKind,
+  budget: ByteBudget = partBudget(),
 ): Promise<Result<PackageList | null, StampPartError>> => {
-  const xml = await readBoundedPart(archive, path, kind);
+  const xml = await readPart(archive, { path, part: kind, budget });
   if (Result.isError(xml)) {
     return xml;
   }
@@ -256,8 +311,8 @@ const isDocxArchive = async (
  * Only called when the user explicitly requests the reference.
  * Idempotent: an existing stella reference is updated, not duplicated.
  * Rejects with `DocxArchiveError` when the buffer is not a readable DOCX
- * archive or a part exceeds its limit, and with `DocxStampError` when a part
- * the reference is written to is not XML.
+ * archive, and with `DocxStampError` when a part the reference is written to
+ * is not XML or exceeds its limit.
  */
 export const injectStamp = async (
   docxBuffer: ArrayBuffer,
@@ -326,12 +381,19 @@ const stripStampOutcome = async (
         await loadPackageList(archive, CUSTOM_PROPS_PATH, "customProperties"),
         skipped,
       );
-      const reference =
-        properties === null ? null : propertyText(properties, "stella-ref");
+      const reference = properties === null ? null : namedReference(properties);
       const strippedProperties =
         properties !== null &&
         (await stripCustomProperties(archive, { properties, skipped }));
       const strippedFooter = await stripFooters(archive, {
+        paths: footerPaths(
+          archive,
+          openedPart(
+            await loadPackageList(archive, DOCUMENT_RELS_PATH, "relationships"),
+            skipped,
+          ),
+        ),
+        budget: footersBudget(),
         reference,
         skipped,
       });
@@ -483,13 +545,13 @@ const declareContentType = async (
   const element =
     `<${listItemName(contentTypes, "Override")} PartName="${partName}"` +
     ` ContentType="${contentType}"/>`;
-  archive.zip.set(
-    CONTENT_TYPES_PATH,
+  return writePart(
+    archive,
+    { path: CONTENT_TYPES_PATH, part: "contentTypes", budget: partBudget() },
     editPart(xml, [
       insertion({ xml, into: root, at: "end", text: `${element}\n` }),
     ]),
   );
-  return Result.ok();
 };
 
 type RemoveListItemsOptions = {
@@ -510,9 +572,19 @@ const removeListItems = (
   }
 };
 
-/** A relationship target in `folder` as a path in the archive. */
-const packagePath = (target: string, folder: string): string =>
-  target.startsWith("/") ? target.slice(1) : `${folder}${target}`;
+/** A relationship target as a path in the archive, from the part's folder. */
+const packagePath = (target: string, folder: string): string => {
+  const segments: string[] = [];
+  const path = target.startsWith("/") ? target : `${folder}${target}`;
+  for (const segment of path.split("/")) {
+    if (segment === "..") {
+      segments.pop();
+    } else if (segment !== "" && segment !== ".") {
+      segments.push(segment);
+    }
+  }
+  return segments.join("/");
+};
 
 // ── Custom Properties ───────────────────────────────────
 
@@ -540,6 +612,19 @@ const propertyText = (
     }
   }
   return null;
+};
+
+/**
+ * The reference of the file's stamp, as its properties name it. A longer value
+ * than a version can carry is not one of ours; a character there is up to two
+ * units here.
+ */
+const namedReference = (properties: PackageList): string | null => {
+  const reference = propertyText(properties, "stella-ref")?.trim() ?? "";
+  return reference === "" ||
+    reference.length > 2 * DOCUMENT_REFERENCE_MAX_LENGTH
+    ? null
+    : reference;
 };
 
 const readPropertyStamp = async (
@@ -572,11 +657,16 @@ const injectCustomProperties = async (
     return loaded;
   }
   if (loaded.value !== null) {
-    archive.zip.set(
-      CUSTOM_PROPS_PATH,
+    const earlierReference = namedReference(loaded.value);
+    return writePart(
+      archive,
+      {
+        path: CUSTOM_PROPS_PATH,
+        part: "customProperties",
+        budget: partBudget(),
+      },
       withStampProperties(loaded.value, reference),
-    );
-    return Result.ok(propertyText(loaded.value, "stella-ref"));
+    ).map(() => earlierReference);
   }
 
   archive.zip.set(CUSTOM_PROPS_PATH, buildCustomPropertiesXml(reference));
@@ -623,8 +713,9 @@ const withStampProperties = (
     }
   }
   const property = listItemName(properties, "property");
-  const valueNamespace =
-    attributeOf(root, "xmlns:vt") === undefined ? ` xmlns:vt="${VT_NS}"` : "";
+  const valueNamespace = missingDeclarations(root, {
+    vt: root.namespace === STRICT_CUSTOM_PROPS_NS ? STRICT_VT_NS : VT_NS,
+  });
   const added = [
     { name: "stella-ref", value: stamp },
     { name: "stella-code", value: verificationCode },
@@ -657,17 +748,17 @@ const ensureCustomPropsRelationship = async (
   const isDeclared = relationships?.items.some(
     (item) => attributeOf(item, "Type") === CUSTOM_PROPS_REL_TYPE,
   );
-  if (isDeclared !== true) {
-    archive.zip.set(
-      ROOT_RELS_PATH,
-      withRelationship(relationships, {
-        id: "rIdCustomProps",
-        type: CUSTOM_PROPS_REL_TYPE,
-        target: CUSTOM_PROPS_PATH,
-      }),
-    );
-  }
-  return Result.ok();
+  return isDeclared === true
+    ? Result.ok()
+    : writePart(
+        archive,
+        { path: ROOT_RELS_PATH, part: "relationships", budget: partBudget() },
+        withRelationship(relationships, {
+          id: "rIdCustomProps",
+          type: CUSTOM_PROPS_REL_TYPE,
+          target: CUSTOM_PROPS_PATH,
+        }),
+      );
 };
 
 type StripCustomPropertiesOptions = {
@@ -741,6 +832,9 @@ const isWordElement = (
 ): boolean =>
   localName === name && namespace !== undefined && WORD.has(namespace);
 
+const isOneOf = (element: PartElement, names: readonly string[]): boolean =>
+  names.some((name) => isWordElement(element, name));
+
 const wordAttributeOf = (
   element: PartElement,
   localName: string,
@@ -795,23 +889,73 @@ type FooterFile = {
   footer: FooterPart;
 };
 
+/** The footer parts the document's relationships name, by relationship id. */
+const relatedFooterPaths = (
+  archive: DocxArchive,
+  relationships: PackageList | null,
+): Map<string, string> => {
+  const paths = new Map<string, string>();
+  for (const item of relationships === null ? [] : relationships.items) {
+    const id = attributeOf(item, "Id");
+    const target = attributeOf(item, "Target");
+    if (!id || !target || !attributeOf(item, "Type")?.endsWith("/footer")) {
+      continue;
+    }
+    // Some packages write the target from the root without its slash.
+    const path = [packagePath(target, "word/"), packagePath(target, "")].find(
+      (candidate) => archive.zip.has(candidate),
+    );
+    if (path !== undefined) {
+      paths.set(id, path);
+    }
+  }
+  return paths;
+};
+
+/**
+ * Every footer of a package: the ones a stamp is written to are among them,
+ * so what reads or removes a stamp finds it. A part no relationship names can
+ * hold one an editor left behind.
+ */
+const footerPaths = (
+  archive: DocxArchive,
+  relationships: PackageList | null,
+): ReadonlySet<string> =>
+  new Set([
+    ...relatedFooterPaths(archive, relationships).values(),
+    ...archive.zip.paths().filter((path) => FOOTER_FILE_RE.test(path)),
+  ]);
+
+type StampedFootersOptions = {
+  paths: Iterable<string>;
+  budget: ByteBudget;
+  skipped: StampPartError[];
+};
+
 /** @yields Each footer a stamp's bookmark is in, read when it is asked for. */
 const stampedFooters = async function* (
   archive: DocxArchive,
-  skipped: StampPartError[],
+  { paths, budget, skipped }: StampedFootersOptions,
 ): AsyncGenerator<FooterFile, void> {
-  for (const path of archive.zip.paths()) {
-    if (!FOOTER_FILE_RE.test(path)) {
-      continue;
-    }
+  for (const path of paths) {
+    // Looked through first: only a footer with a stamp is parsed.
     const xml = openedPart(
-      await readBoundedPart(archive, path, "footer"),
+      await readPart(archive, {
+        path,
+        part: "footer",
+        budget: { left: budget.left },
+      }),
       skipped,
     );
     if (xml?.includes(STAMP_BOOKMARK) !== true) {
       continue;
     }
-    const footer = openedPart(readFooterPart(xml), skipped);
+    const footer = openedPart(
+      spend(budget, Buffer.byteLength(xml), "footer").andThen(() =>
+        readFooterPart(xml),
+      ),
+      skipped,
+    );
     if (footer !== null) {
       yield { path, footer };
     }
@@ -832,19 +976,24 @@ const findStamps = ({ elements }: FooterPart): FooterStamps => {
   const enclosed: TextRange[] = [];
   const nextEnd = new Map<string | undefined, PartElement>();
   for (const element of elements.toReversed()) {
+    const id = wordAttributeOf(element, "id");
     if (isWordElement(element, "bookmarkEnd")) {
-      nextEnd.set(wordAttributeOf(element, "id"), element);
-    } else if (isStampBookmark(element)) {
-      bookmarks.add(element);
-      const end = nextEnd.get(wordAttributeOf(element, "id"));
-      if (end !== undefined) {
-        bookmarks.add(end);
-        enclosed.push({ start: element.end, end: end.start });
+      nextEnd.set(id, element);
+    } else if (isWordElement(element, "bookmarkStart")) {
+      // An end belongs to the start before it, also when two share a number.
+      const end = nextEnd.get(id);
+      nextEnd.delete(id);
+      if (isStampBookmark(element)) {
+        bookmarks.add(element);
+        if (end !== undefined) {
+          bookmarks.add(end);
+          enclosed.push({ start: element.end, end: end.start });
+        }
       }
     }
   }
   const regions: TextRange[] = [];
-  for (const { start, end } of enclosed.toReversed()) {
+  for (const { start, end } of enclosed.toSorted((a, b) => a.start - b.start)) {
     const last = regions.at(-1);
     if (last !== undefined && start <= last.end) {
       last.end = Math.max(last.end, end);
@@ -880,19 +1029,31 @@ type TextRun = {
   text: string;
 };
 
+/** What an element is among text runs; null when it is none. */
+const runText = (xml: string, element: PartElement): string | null => {
+  if (isWordElement(element, "t")) {
+    return partElementText(xml, element);
+  }
+  if (isOneOf(element, ["fldChar", "fldSimple"])) {
+    return FIELD_TEXT;
+  }
+  // A tab stop of a paragraph has the same name, and a kind.
+  return isWordElement(element, "tab") &&
+    wordAttributeOf(element, "val") === undefined
+    ? "\t"
+    : null;
+};
+
 /** The text runs in each of `ranges`. */
 const textRunsIn = (
   { xml, elements }: FooterPart,
   ranges: readonly TextRange[],
 ): TextRun[][] =>
-  elementsIn(
-    elements.filter((element) => isWordElement(element, "t")),
-    ranges,
-  ).map((runs) =>
-    runs.map((element) => ({
-      element,
-      text: partElementText(xml, element) ?? "",
-    })),
+  elementsIn(elements, ranges).map((inRange) =>
+    inRange.flatMap((element) => {
+      const text = runText(xml, element);
+      return text === null ? [] : [{ element, text }];
+    }),
   );
 
 const joinedText = (runs: readonly TextRun[]): string =>
@@ -916,49 +1077,57 @@ const findVerificationCodes = (text: string): TextRange[] => {
 };
 
 /**
- * Whether two runs are the ones {@link buildStampParagraph} writes: the
- * reference with two spaces, then the code. For a file that no longer names
- * its reference, where a word before it may be a person's: a reference that
- * holds a space is not told apart from that, and stays.
+ * The lines of a file that no longer names its reference: a single token in
+ * the form of one, then the code, however an editor split or spaced them. A
+ * word or a field before it may be a person's, so such a line is none.
  */
-const isStampAsWritten = (runs: readonly TextRun[]): boolean => {
-  const [line, code] = runs;
-  if (line === undefined || code === undefined || runs.length > 2) {
-    return false;
+const findUnnamedLines = (
+  text: string,
+  codes: readonly TextRange[],
+): TextRange[] => {
+  const lines: TextRange[] = [];
+  let cursor = 0;
+  for (const { start: codeStart, end } of codes) {
+    const before = text.slice(cursor, codeStart);
+    const token = before.trim();
+    if (
+      token.length <= 2 * DOCUMENT_REFERENCE_MAX_LENGTH &&
+      REFERENCE_TOKEN_RE.test(token)
+    ) {
+      lines.push({ start: cursor + before.indexOf(token), end });
+    }
+    cursor = end;
   }
-  const reference = line.text.slice(0, -2);
-  return (
-    line.text.endsWith("  ") &&
-    REFERENCE_END_RE.test(reference) &&
-    !WHITESPACE_RE.test(reference) &&
-    code.text.startsWith(VERIFICATION_CODE_PREFIX) &&
-    isVerificationCode(code.text.slice(VERIFICATION_CODE_PREFIX.length))
-  );
+  return lines;
 };
 
 /**
- * Where the text between a stamp's bookmarks is ours. A person types there
- * too: Word takes what is written at the start of the line into the bookmark.
+ * Where the text between a stamp's bookmarks is ours, in ranges that do not
+ * overlap. A person types there too: Word takes what is written at the start
+ * of the line into the bookmark.
  */
 const findStampLines = (
   runs: readonly TextRun[],
   reference: string | null,
 ): TextRange[] => {
   const text = joinedText(runs);
-  const written = reference?.trim() ?? "";
+  const codes = findVerificationCodes(text);
   const lines: TextRange[] = [];
-  for (const { start: codeStart, end } of findVerificationCodes(text)) {
-    let referenceEnd = codeStart;
-    while (WHITESPACE_RE.test(text[referenceEnd - 1] ?? "")) {
-      referenceEnd -= 1;
-    }
-    if (written !== "" && text.endsWith(written, referenceEnd)) {
-      lines.push({ start: referenceEnd - written.length, end });
+  if (reference !== null) {
+    let lineEnd = 0;
+    for (const { start: codeStart, end } of codes) {
+      let referenceEnd = codeStart;
+      while (WHITESPACE_RE.test(text[referenceEnd - 1] ?? "")) {
+        referenceEnd -= 1;
+      }
+      const start = referenceEnd - reference.length;
+      if (start >= lineEnd && text.startsWith(reference, start)) {
+        lines.push({ start, end });
+        lineEnd = end;
+      }
     }
   }
-  return lines.length === 0 && isStampAsWritten(runs)
-    ? [{ start: 0, end: text.length }]
-    : lines;
+  return lines.length > 0 ? lines : findUnnamedLines(text, codes);
 };
 
 type TextCut = TextRange & { run: TextRun };
@@ -1003,8 +1172,10 @@ const withoutRanges = (text: string, ranges: readonly TextRange[]): string => {
 
 // ── Footer Removal ──────────────────────────────────────
 
-const footerRelsPathFor = (footerPath: string): string =>
-  `word/_rels/${footerPath.replace(STRIP_PATH_RE, () => "")}.rels`;
+const footerRelsPathFor = (footerPath: string): string => {
+  const name = footerPath.lastIndexOf("/") + 1;
+  return `${footerPath.slice(0, name)}_rels/${footerPath.slice(name)}.rels`;
+};
 
 type StampLinks = {
   links: ReadonlySet<PartElement>;
@@ -1012,38 +1183,72 @@ type StampLinks = {
   relationshipIds: ReadonlySet<string>;
 };
 
-/** The stamps' links, also under the id an editor gave them when it saved. */
+/** The code of the verification page a relationship opens, by its id. */
+const verificationTargets = (
+  relationships: PackageList | null,
+): ReadonlyMap<string, string> => {
+  const codes = new Map<string, string>();
+  for (const item of relationships === null ? [] : relationships.items) {
+    const id = attributeOf(item, "Id");
+    const target = attributeOf(item, "Target") ?? "";
+    const code = target.slice(-VERIFICATION_CODE_LENGTH);
+    if (
+      id !== undefined &&
+      isVerificationCode(code) &&
+      target.slice(0, -VERIFICATION_CODE_LENGTH).endsWith(VERIFY_PATH)
+    ) {
+      codes.set(id, code);
+    }
+  }
+  return codes;
+};
+
+/** The outermost of `elements`, which are in document order. */
+const outermost = (elements: readonly PartElement[]): PartElement[] => {
+  const outer: PartElement[] = [];
+  for (const element of elements) {
+    if (element.start >= (outer.at(-1)?.end ?? 0)) {
+      outer.push(element);
+    }
+  }
+  return outer;
+};
+
+/**
+ * The stamps' links, also under the id an editor gave them when it saved: one
+ * between the bookmarks that reads the code it opens. Another link to a
+ * verification page is a person's.
+ */
 const findStampLinks = (
-  { elements }: FooterPart,
+  footer: FooterPart,
   regions: readonly TextRange[],
   relationships: PackageList | null,
 ): StampLinks => {
-  const relationshipIds = new Set([STAMP_HYPERLINK_REL_ID]);
-  if (relationships !== null) {
-    for (const item of relationships.items) {
-      const id = attributeOf(item, "Id");
-      const target = attributeOf(item, "Target") ?? "";
-      const path = target.lastIndexOf(VERIFY_PATH);
-      if (
-        id !== undefined &&
-        path !== -1 &&
-        isVerificationCode(target.slice(path + VERIFY_PATH.length))
-      ) {
-        relationshipIds.add(id);
-      }
-    }
-  }
+  const codes = verificationTargets(relationships);
+  const relationshipIds = new Set([STAMP_HYPERLINK_REL_ID, ...codes.keys()]);
   // A picture can use the relationship of a link, too.
-  const users = elements.filter((element) =>
+  const users = footer.elements.filter((element) =>
     relationshipIds.has(relationshipIdOf(element) ?? ""),
   );
   const candidates = users.filter((user) => isWordElement(user, "hyperlink"));
-  const links = new Set([
-    ...candidates.filter(
+  const links = new Set(
+    candidates.filter(
       (link) => relationshipIdOf(link) === STAMP_HYPERLINK_REL_ID,
     ),
-    ...elementsIn(candidates, regions).flat(),
-  ]);
+  );
+  const enclosed = outermost(elementsIn(candidates, regions).flat());
+  for (const [index, runs] of textRunsIn(footer, enclosed).entries()) {
+    const link = enclosed[index];
+    const code =
+      link === undefined ? undefined : codes.get(relationshipIdOf(link) ?? "");
+    if (
+      link !== undefined &&
+      code !== undefined &&
+      joinedText(runs).includes(`${VERIFICATION_CODE_PREFIX}${code}`)
+    ) {
+      links.add(link);
+    }
+  }
   for (const user of users) {
     if (!links.has(user)) {
       relationshipIds.delete(relationshipIdOf(user) ?? "");
@@ -1067,12 +1272,9 @@ const textsWithoutStamps = (
   footer: FooterPart,
   { regions, links, reference }: TextsWithoutStampsOptions,
 ): ReadonlyMap<PartElement, string> => {
-  const outerLinks: PartElement[] = [];
-  for (const link of footer.elements) {
-    if (links.has(link) && link.start >= (outerLinks.at(-1)?.end ?? 0)) {
-      outerLinks.push(link);
-    }
-  }
+  const outerLinks = outermost(
+    footer.elements.filter((element) => links.has(element)),
+  );
   const cuts = [
     ...textRunsIn(footer, regions).flatMap((runs) =>
       cutsOf(runs, findStampLines(runs, reference)),
@@ -1105,9 +1307,6 @@ const footerNodes = ({ elements }: FooterPart): FooterNode[] => {
     return node;
   });
 };
-
-const isOneOf = (element: PartElement, names: readonly string[]): boolean =>
-  names.some((name) => isWordElement(element, name));
 
 /** Elements that are there for their text: an emptied one goes with it. */
 const TEXT_HOLDERS = ["r", "hyperlink", "ins", "smartTag"] as const;
@@ -1174,16 +1373,21 @@ const textEdits = (run: PartElement, text: string): PartEdit[] => {
     end: run.contentEnd,
     text: escapeXml(text),
   };
-  return text === text.trim() || attributeOf(run, XML_SPACE) !== undefined
-    ? [content]
-    : [
-        {
-          start: run.contentStart - 1,
-          end: run.contentStart - 1,
-          text: ` ${XML_SPACE}="preserve"`,
-        },
-        content,
-      ];
+  if (text === text.trim() || attributeOf(run, XML_SPACE) === "preserve") {
+    return [content];
+  }
+  const attributes = Object.entries({
+    ...run.attributes,
+    [XML_SPACE]: "preserve",
+  }).map(([name, value]) => ` ${name}="${escapeXml(value)}"`);
+  return [
+    {
+      start: run.start,
+      end: run.contentStart,
+      text: `<${run.name}${attributes.join("")}>`,
+    },
+    content,
+  ];
 };
 
 type ReplaceStampsOptions = {
@@ -1268,21 +1472,21 @@ const replaceStamps = (
   return { xml: editPart(xml, edits), relationshipIds };
 };
 
-type StripFootersOptions = {
+type StripFootersOptions = StampedFootersOptions & {
   reference: string | null;
-  skipped: StampPartError[];
 };
 
 /** Remove every stamp from the footers, and nothing a person wrote there. */
 const stripFooters = async (
   archive: DocxArchive,
-  { reference, skipped }: StripFootersOptions,
+  { reference, ...options }: StripFootersOptions,
 ): Promise<boolean> => {
+  const { budget, skipped } = options;
   let stripped = false;
-  for await (const { path, footer } of stampedFooters(archive, skipped)) {
+  for await (const { path, footer } of stampedFooters(archive, options)) {
     const relsPath = footerRelsPathFor(path);
     const relationships = openedPart(
-      await loadPackageList(archive, relsPath, "relationships"),
+      await loadPackageList(archive, relsPath, "relationships", budget),
       skipped,
     );
     const { xml, relationshipIds } = replaceStamps(footer, {
@@ -1411,21 +1615,22 @@ const injectFooter = async (
     relationships: relationships.value,
   };
 
-  const footerPaths = findExistingFooters(document);
-  if (footerPaths.length > LIMITS.docxStampFooterPartsMax) {
+  const paths = findVisibleFooters(archive, document);
+  if (paths.length > LIMITS.docxStampFooterPartsMax) {
     return Result.err(
       new DocxStampError({
         message:
-          `DOCX references ${String(footerPaths.length)} distinct footer parts ` +
+          `DOCX references ${String(paths.length)} distinct footer parts ` +
           `(max ${String(LIMITS.docxStampFooterPartsMax)})`,
         reason: "too-many-footer-parts",
       }),
     );
   }
 
+  const budget = footersBudget();
   const footers: FooterFile[] = [];
-  for (const path of footerPaths) {
-    const footerXml = await readBoundedPart(archive, path, "footer");
+  for (const path of paths) {
+    const footerXml = await readPart(archive, { path, part: "footer", budget });
     if (Result.isError(footerXml)) {
       return footerXml;
     }
@@ -1452,35 +1657,78 @@ const injectFooter = async (
       bookmarkId: nextBookmarkId(),
     });
   }
+  // What is written has the budget of what reads it again.
+  const writeBudget = footersBudget();
   for (const file of footers) {
     const updated = await updateExistingFooter(archive, {
       file,
       content,
       bookmarkId: nextBookmarkId(),
+      budget,
+      writeBudget,
     });
     if (Result.isError(updated)) {
       return updated;
     }
   }
+  // A footer no section shows keeps no earlier stamp beside the new one.
+  const others = new Set(footerPaths(archive, document.relationships));
+  for (const path of paths) {
+    others.delete(path);
+  }
+  const skipped: StampPartError[] = [];
+  await stripFooters(archive, {
+    paths: others,
+    budget,
+    skipped,
+    reference: content.earlierReference,
+  });
+  reportSkippedParts("inject", skipped);
   return Result.ok();
 };
 
+/** Add the numbers in the tags of a part's bookmarks to `numbers`. */
+const collectBookmarkNumbers = (xml: string, numbers: Set<number>): void => {
+  let start = xml.indexOf("bookmarkStart");
+  while (start !== -1) {
+    // No attribute value holds a `<`, so the tag ends before the next one.
+    const next = xml.indexOf("<", start);
+    const end = next === -1 ? xml.length : next;
+    for (const match of xml.slice(start, end).matchAll(BOOKMARK_NUMBER_RE)) {
+      numbers.add(Number(match.groups?.["id"]));
+    }
+    start = xml.indexOf("bookmarkStart", end);
+  }
+};
+
 /**
- * Hands out the smallest numbers no bookmark has in any part of the document.
- * `read` holds the parts that were read already, by path.
+ * Hands out the smallest numbers no bookmark of the document has. `read` holds
+ * the parts that were read already, by path; of the others, those within the
+ * limit are searched.
  */
 const unusedBookmarkIds = async (
   archive: DocxArchive,
   read: ReadonlyMap<string, string>,
 ): Promise<() => string> => {
   const used = new Set<number>();
+  for (const xml of read.values()) {
+    collectBookmarkNumbers(xml, used);
+  }
+  let left: number = LIMITS.docxStampSearchedPartsMaxBytes;
   for (const path of archive.zip.paths()) {
-    if (!WORD_PART_RE.test(path)) {
+    const size = archive.zip.entry(path)?.size ?? 0;
+    if (
+      read.has(path) ||
+      !path.startsWith("word/") ||
+      !path.endsWith(".xml") ||
+      size > left
+    ) {
       continue;
     }
-    const xml = read.get(path) ?? (await archive.readEntryString(path)) ?? "";
-    for (const match of xml.matchAll(BOOKMARK_NUMBER_RE)) {
-      used.add(Number(match.groups?.["id"]));
+    left -= size;
+    const xml = await archive.readEntryString(path);
+    if (xml !== null) {
+      collectBookmarkNumbers(xml, used);
     }
   }
   let next = 0;
@@ -1499,51 +1747,52 @@ const unusedBookmarkIds = async (
  * used only as a fallback for the malformed packages the previous behavior
  * tolerated.
  */
-const findExistingFooters = ({
-  elements,
-  relationships,
-}: DocumentPart): string[] => {
-  if (relationships === null) {
-    return [];
+const findVisibleFooters = (
+  archive: DocxArchive,
+  { elements, relationships }: DocumentPart,
+): string[] => {
+  const paths = relatedFooterPaths(archive, relationships);
+  const references = elements.filter((element) =>
+    isWordElement(element, "footerReference"),
+  );
+  if (references.length === 0) {
+    return [...paths.values()].slice(0, 1);
   }
-  const paths = new Map<string, string>();
-  for (const item of relationships.items) {
-    const id = attributeOf(item, "Id");
-    const target = attributeOf(item, "Target");
-    if (id && target && attributeOf(item, "Type")?.endsWith("/footer")) {
-      paths.set(
-        id,
-        target.startsWith("word/") ? target : packagePath(target, "word/"),
-      );
-    }
-  }
-
-  const referenced = new Set<string>();
-  for (const element of elements) {
-    const path = isWordElement(element, "footerReference")
-      ? paths.get(relationshipIdOf(element) ?? "")
-      : undefined;
+  const visible = new Set<string>();
+  for (const reference of references) {
+    const path = paths.get(relationshipIdOf(reference) ?? "");
     if (path !== undefined) {
-      referenced.add(path);
+      visible.add(path);
     }
   }
-  return referenced.size > 0
-    ? [...referenced]
-    : [...paths.values()].slice(0, 1);
+  return [...visible];
 };
 
 type UpdateExistingFooterOptions = {
   file: FooterFile;
   content: StampFooterContent;
   bookmarkId: string;
+  budget: ByteBudget;
+  writeBudget: ByteBudget;
 };
 
 const updateExistingFooter = async (
   archive: DocxArchive,
-  { file: { path, footer }, content, bookmarkId }: UpdateExistingFooterOptions,
+  {
+    file: { path, footer },
+    content,
+    bookmarkId,
+    budget,
+    writeBudget,
+  }: UpdateExistingFooterOptions,
 ): Promise<Result<void, StampPartError>> => {
   const relsPath = footerRelsPathFor(path);
-  const loaded = await loadPackageList(archive, relsPath, "relationships");
+  const loaded = await loadPackageList(
+    archive,
+    relsPath,
+    "relationships",
+    budget,
+  );
   if (Result.isError(loaded)) {
     return loaded;
   }
@@ -1557,16 +1806,21 @@ const updateExistingFooter = async (
       declarations: stampDeclarations(footer.root),
     }),
   });
-  archive.zip.set(path, xml);
-  archive.zip.set(
-    relsPath,
-    withRelationship(
-      relationships,
-      verificationRelationship(content.verifyUrl, namespacesOf(footer.root)),
-      relationshipIds,
+  return writePart(
+    archive,
+    { path, part: "footer", budget: writeBudget },
+    xml,
+  ).andThen(() =>
+    writePart(
+      archive,
+      { path: relsPath, part: "relationships", budget: writeBudget },
+      withRelationship(
+        relationships,
+        verificationRelationship(content.verifyUrl, namespacesOf(footer.root)),
+        relationshipIds,
+      ),
     ),
   );
-  return Result.ok();
 };
 
 const verificationRelationship = (
@@ -1607,14 +1861,18 @@ const createNewFooter = async (
       verificationRelationship(content.verifyUrl, namespaces),
     ),
   );
-  archive.zip.set(
-    DOCUMENT_RELS_PATH,
+  const related = writePart(
+    archive,
+    { path: DOCUMENT_RELS_PATH, part: "relationships", budget: partBudget() },
     withRelationship(document.relationships, {
       id: footerRId,
       type: `${namespaces.relationships}/footer`,
       target: footerFileName,
     }),
   );
+  if (Result.isError(related)) {
+    return related;
+  }
   archive.zip.set(DOCUMENT_PATH, withFooterReference(document, footerRId));
   return await declareContentType(
     archive,
@@ -1634,11 +1892,20 @@ const findAvailableFooterName = (archive: DocxArchive): string => {
 };
 
 const withFooterReference = (
-  { xml, place }: DocumentPart,
+  { xml, place, elements }: DocumentPart,
   footerRId: string,
 ): string => {
   const declarations = stampDeclarations(place);
+  // A section has one default footer: this one replaces a missing part.
+  const replaced = elements.filter(
+    (element) =>
+      isWordElement(element, "footerReference") &&
+      element.start >= place.contentStart &&
+      element.end <= place.contentEnd &&
+      (wordAttributeOf(element, "type") ?? "default") === "default",
+  );
   return editPart(xml, [
+    ...replaced.map(removal),
     isWordElement(place, "sectPr")
       ? insertion({
           xml,
@@ -1661,7 +1928,15 @@ const readFooterStamp = async (
   archive: DocxArchive,
   skipped: StampPartError[],
 ): Promise<ExtractedStamp | null> => {
-  for await (const { footer } of stampedFooters(archive, skipped)) {
+  const relationships = openedPart(
+    await loadPackageList(archive, DOCUMENT_RELS_PATH, "relationships"),
+    skipped,
+  );
+  for await (const { footer } of stampedFooters(archive, {
+    paths: footerPaths(archive, relationships),
+    budget: footersBudget(),
+    skipped,
+  })) {
     const stamp = enclosedStamp(footer);
     if (stamp !== null) {
       return stamp;
@@ -1674,7 +1949,7 @@ const readFooterStamp = async (
 const enclosedStamp = (footer: FooterPart): ExtractedStamp | null => {
   const { regions } = findStamps(footer);
   const text = textRunsIn(footer, regions)
-    .map((runs) => joinedText(runs).trim())
+    .map((runs) => joinedText(runs).replaceAll(FIELD_TEXT, "").trim())
     .find((enclosed) => enclosed !== "");
   if (text === undefined) {
     return null;
@@ -1697,7 +1972,9 @@ const withoutVerificationCode = (text: string): string => {
   }
   const code = text.slice(prefixStart + VERIFICATION_CODE_PREFIX.length);
   return code !== "" &&
-    [...code].every((character) => VERIFICATION_CODE_CHARACTERS.has(character))
+    Array.from(code).every((character) =>
+      VERIFICATION_CODE_CHARACTERS.has(character),
+    )
     ? text.slice(0, prefixStart).trim()
     : text;
 };
