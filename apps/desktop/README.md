@@ -69,6 +69,8 @@ live account-backed search; those require separate integration coverage.
 The built-app journey changes the clipboard, and starts and ends the app, so
 run it only on a computer without a person's data:
 `STELLA_DESKTOP_EXECUTABLE=<stella-desktop.exe> bun --filter @stll/desktop journey:app`.
+It begins with the first setup. Before another run on the same computer, delete
+the `legal.stella.desktop` folders under `%APPDATA%` and `%LOCALAPPDATA%`.
 It needs no hook in the app: Microsoft's web view opens its debugging port when
 the starting process asks. For an administrator it reads only the machine's
 policy, which `desktop-journey.yml` sets.

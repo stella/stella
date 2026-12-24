@@ -302,7 +302,6 @@ class DesktopApp {
   /** Ends the app at once, as a crash or a power cut does. */
   async kill() {
     const running = this.#running;
-    this.#running = undefined;
     if (running === undefined) {
       return;
     }
@@ -324,6 +323,8 @@ class DesktopApp {
       }
       await exited;
     }
+    // Only now: a failed end leaves the app to the next attempt.
+    this.#running = undefined;
     await running.browser?.close();
   }
 }
