@@ -403,7 +403,7 @@ describe("a tab told that the session changed elsewhere", () => {
     expect(tab.queryClient.getQueryData(sessionOptions.queryKey)).toEqual(
       session,
     );
-    expect(tab.queryClient.getQueryData<unknown>(["matters"])).toEqual([
+    expect(tab.queryClient.getQueryData(["matters"])).toEqual([
       "Matter of user-a",
     ]);
   };

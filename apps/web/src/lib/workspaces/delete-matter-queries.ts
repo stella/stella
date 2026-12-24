@@ -116,7 +116,7 @@ const refuse = (query: Query): void => {
   // A suspense view has no state of its own for a refusal: it would hand its
   // whole page to the error screen. It keeps what it shows until it reads.
   const keepsAnswer = query.observers.some(
-    ({ options }) => "suspense" in options && options.suspense === true,
+    ({ options }) => options.suspense === true,
   );
   query.setState({
     ...(keepsAnswer ? {} : { data: undefined, dataUpdatedAt: 0 }),

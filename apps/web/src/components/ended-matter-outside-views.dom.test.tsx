@@ -104,9 +104,9 @@ afterAll(async () => {
 
 const caller = { organizationId: "organization", userId: "user" };
 
-const Watch = ({ children }: { children: ReactNode }) => {
+const Watch = () => {
   useForgetEndedMatters(caller);
-  return children;
+  return null;
 };
 const Preview = () => <SearchMatterPreview workspaceId={LEFT} />;
 const Link = () => (
@@ -145,7 +145,8 @@ const mount = async (view: () => ReactNode) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <Watch>{children}</Watch>
+          <Watch />
+          {children}
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>

@@ -252,7 +252,7 @@ describe("answers that name a matter closed to the reader", () => {
 
   test("a suspense view keeps its answer until it reads again", () => {
     const queryClient = new QueryClient();
-    const { queryKey } = workspaceOptions(WORKSPACE_ID);
+    const { queryKey }: Question = workspaceOptions(WORKSPACE_ID);
     queryClient.setQueryData(queryKey, answer(WORKSPACE_ID));
     const observer = new QueryObserver(queryClient, {
       queryKey,
