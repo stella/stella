@@ -53,6 +53,8 @@ import { brandPersistedChatMessageId } from "@/api/lib/safe-id-boundaries";
 export type AnswerAgain = {
   message: PersistableChatMessage;
   toolCallId: string;
+  /** Whether the stored message may become memory. */
+  memoryExtractionEligible: boolean;
   /** The user message whose turn asked, which the new turn answers. */
   userMessageId: SafeId<"chatMessage">;
   /** The thread before the stored message, as the plan read it. */
@@ -351,6 +353,7 @@ export const authorizeRequestedAnswerAgain = async ({
           ? {}
           : { metadata: answeredMessageMetadata(metadata) }),
       }),
+      memoryExtractionEligible: stored.memoryExtractionEligible,
       removedMessageIds: [messageId, ...history.deleteMessageIdsBeforeLatest],
       retainedMessages,
       snapshot: history.snapshot,

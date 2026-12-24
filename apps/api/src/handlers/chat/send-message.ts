@@ -1653,10 +1653,12 @@ type UserMessageRewrite =
  * kept and attributed as one. Any other send keeps its own plan.
  */
 const planUserMessageRewrite = ({
+  answerAgain,
   base,
   message,
   turnIntent,
 }: {
+  answerAgain: AnswerAgain | null;
   base: LatestMessagePlan;
   message: PersistableChatMessage;
   turnIntent: ChatTurnIntent | undefined;
@@ -1673,8 +1675,22 @@ const planUserMessageRewrite = ({
   switch (turnIntent) {
     // Its message is the server's own and takes a new id, so it is new to
     // the history it follows.
-    case CHAT_TURN_INTENT.answerAgain:
-      return { type: "planned", plan: base };
+    case CHAT_TURN_INTENT.answerAgain: {
+      const { memoryExtractionEligible } =
+        answerAgain ?? panic("No question was answered again");
+      return {
+        type: "planned",
+        plan: {
+          existingIds: base.existingIds,
+          messages: base.messages,
+          persistencePlan: {
+            copyOf: { memoryExtractionEligible },
+            message,
+            type: "insert",
+          },
+        },
+      };
+    }
     case CHAT_TURN_INTENT.edit:
       return {
         type: "planned",
@@ -1894,6 +1910,7 @@ const acceptIncomingTurn = async ({
       incomingMessageExists,
     });
     const rewrite = planUserMessageRewrite({
+      answerAgain,
       base: baseLatestMessagePlan,
       message: parsedMessage.message,
       turnIntent: body.turnIntent,
