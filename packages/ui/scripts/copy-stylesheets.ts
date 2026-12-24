@@ -13,12 +13,12 @@ export const copyStylesheets = async (outputRoot: string): Promise<void> => {
     ...new Bun.Glob("**/*.css").scanSync({ cwd: SOURCE_ROOT, onlyFiles: true }),
   ].filter((file) => !FIXTURE_PATH.test(file));
   await Promise.all(
-    stylesheets.map((file) =>
-      Bun.write(
+    stylesheets.map(async (file) => {
+      await Bun.write(
         path.join(outputRoot, file),
         Bun.file(path.join(SOURCE_ROOT, file)),
-      ),
-    ),
+      );
+    }),
   );
 };
 
