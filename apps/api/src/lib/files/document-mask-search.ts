@@ -98,7 +98,9 @@ export const searchDocumentMask = async ({
       : { status: "failed", cause: answered.error };
   }
   const answer = Result.try((): unknown =>
-    JSON.parse(new TextDecoder().decode(answered.value)),
+    JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(answered.value),
+    ),
   ).andThen((value) => {
     const parsed = v.safeParse(documentMaskAnswerSchema, value);
     return parsed.success
