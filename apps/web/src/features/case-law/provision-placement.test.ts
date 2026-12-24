@@ -82,3 +82,35 @@ test("every unavailable stored target yields a typed outcome while loading stays
     document: older,
   });
 });
+
+test("a provision of an act repealed before the decision opens its last wording", () => {
+  const eli = "https://www.e-sbirka.cz/eli/cz/sb/1991/513";
+  const decidedOn = "2017-04-07";
+  const repealed = citedStatute({
+    ...statute,
+    asOf: decidedOn,
+    eli,
+    versionValidFrom: "2013-07-01",
+    versionValidTo: "2014-01-01",
+  });
+  const base = {
+    row: { workEli: eli },
+    asOf: decidedOn,
+    statute: repealed,
+    statuteState: "settled",
+  } as const;
+  expect(
+    resolveProvisionDocument({
+      ...base,
+      versions: [],
+      versionsState: "loading",
+    }),
+  ).toEqual({ status: "pending", reason: "no-version-in-force" });
+  expect(
+    resolveProvisionDocument({
+      ...base,
+      versions: [repealed],
+      versionsState: "settled",
+    }),
+  ).toEqual({ status: "placed", document: repealed });
+});

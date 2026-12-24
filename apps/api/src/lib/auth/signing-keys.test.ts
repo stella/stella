@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { jwtVerify, SignJWT } from "jose";
-import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
 
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
@@ -14,6 +14,10 @@ import {
   type SigningKeyPurpose,
 } from "@/api/lib/auth/signing-keys";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  hashDesktopEditSessionToken,
+  matchCheckpointToken,
+} from "@/api/lib/desktop-edit-sessions";
 import {
   checkEmailUnsubscribeToken,
   createEmailUnsubscribeToken,
@@ -68,8 +72,45 @@ const SERVICE_ASSERTION_ISSUER = "https://api.example.test";
 const SIGNUP_IDENTITY = "jana.novakova@example.test";
 const FILE_DELIVERY_URL = "https://objects.example.test/file";
 
+const CHECKPOINT = {
+  sessionId: toSafeId<"desktopEditSession">(
+    "019e7000-0000-7000-8000-000000000103",
+  ),
+  userId: "user-a",
+  sessionToken: "a".repeat(64),
+  contentSha256Hex: "b".repeat(64),
+};
+
 /** What each purpose key signs, and the production check that verifies it. */
 const VERIFIERS = {
+  desktopEditSessionToken: {
+    // The published encoding, written out: a version label and the request's
+    // parts, each behind its four-byte length.
+    sign: async (key) => {
+      const hmac = createHmac("sha256", key);
+      for (const part of [
+        "checkpoint-token/v1",
+        ...Object.values(CHECKPOINT),
+      ]) {
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(Buffer.byteLength(part));
+        hmac.update(length).update(part);
+      }
+      return await Promise.resolve(hmac.digest("hex"));
+    },
+    accepts: async (token) =>
+      await Promise.resolve(
+        matchCheckpointToken(
+          {
+            id: CHECKPOINT.sessionId,
+            createdBy: CHECKPOINT.userId,
+            checkpointSha256Hex: CHECKPOINT.contentSha256Hex,
+            sessionTokenHash: hashDesktopEditSessionToken(token),
+          },
+          CHECKPOINT,
+        ).type === "replay",
+      ),
+  },
   fileContentGrant: {
     sign: async (key) =>
       await Promise.resolve(

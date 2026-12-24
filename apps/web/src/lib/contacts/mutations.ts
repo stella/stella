@@ -3,7 +3,6 @@ import { useTranslations } from "use-intl";
 
 import type { ContactType } from "@stll/api-contract";
 
-import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -285,7 +284,6 @@ export const useDeleteContact = () => {
         fingerprintKey: "useDeleteContact:failure",
         scope: { type: "handler", handlerId: "useDeleteContact:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };

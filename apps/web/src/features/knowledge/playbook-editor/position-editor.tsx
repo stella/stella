@@ -431,6 +431,7 @@ export const PositionEditor = ({
         }
         title={
           <Input
+            aria-label={t("knowledge.playbooks.issueLabel")}
             aria-invalid={showErrors && errors.issue !== undefined}
             className="hover:border-input focus-visible:bg-background h-8 w-full border-transparent bg-transparent px-1.5 text-sm font-medium shadow-none"
             onChange={(e) => onChange({ ...position, issue: e.target.value })}
@@ -1031,12 +1032,14 @@ const FallbackEntryRow = ({
       </span>
       <div className="min-w-0 flex-1 space-y-1.5">
         <Input
+          aria-label={t("knowledge.playbooks.entryPlaceholder")}
           className="h-8 text-sm"
           onChange={(e) => onChange({ ...entry, text: e.target.value })}
           placeholder={t("knowledge.playbooks.entryPlaceholder")}
           value={entry.text}
         />
         <Input
+          aria-label={t("knowledge.playbooks.entryLabelPlaceholder")}
           className="h-7 text-xs"
           onChange={(e) => onChange({ ...entry, label: e.target.value })}
           placeholder={t("knowledge.playbooks.entryLabelPlaceholder")}
@@ -1116,7 +1119,10 @@ const IdealEditor = ({
           }}
           value={ideal.source}
         >
-          <SelectTrigger className="h-6 w-28 min-w-0 text-xs">
+          <SelectTrigger
+            aria-label={t("knowledge.playbooks.idealLanguage")}
+            className="h-6 w-28 min-w-0 text-xs"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
@@ -1141,6 +1147,7 @@ const IdealEditor = ({
       </div>
       {ideal.source === "inline" ? (
         <Textarea
+          aria-label={t("knowledge.playbooks.idealInline")}
           className="min-h-[52px] text-sm"
           onChange={(e) => onChange({ source: "inline", text: e.target.value })}
           placeholder={t("knowledge.playbooks.idealInlinePlaceholder")}
@@ -1216,6 +1223,7 @@ const ClausePicker = ({
       value={selected}
     >
       <ComboboxInput
+        aria-label={t("knowledge.playbooks.clausePlaceholder")}
         aria-invalid={invalid}
         placeholder={t("knowledge.playbooks.clausePlaceholder")}
         startAddon={selected ? <Link2Icon /> : <SearchIcon />}
@@ -1272,6 +1280,7 @@ const NegotiationSection = ({
   const [open, setOpen] = useState(false);
   const rationaleId = useId();
   const escalationId = useId();
+  const talkingPointsId = useId();
   const { negotiation } = position;
   const talkingPoints = optionalArray(negotiation?.talkingPoints);
 
@@ -1315,8 +1324,12 @@ const NegotiationSection = ({
             />
           </div>
 
-          <div className="grid gap-1.5">
-            <Label className="text-xs">
+          <div
+            aria-labelledby={talkingPointsId}
+            className="grid gap-1.5"
+            role="group"
+          >
+            <Label className="text-xs" id={talkingPointsId} render={<span />}>
               {t("knowledge.playbooks.negotiation.talkingPointsLabel")}
             </Label>
             <div className="space-y-1.5">
@@ -1324,6 +1337,9 @@ const NegotiationSection = ({
                 // oxlint-disable-next-line react/no-array-index-key -- talkingPoints is a persisted string[] (playbook negotiation data) with no id field and duplicate values allowed; each Input is fully controlled by its string value, so index-keyed reuse never mismatches rendered content.
                 <div className="flex items-center gap-2" key={index}>
                   <Input
+                    aria-label={t(
+                      "knowledge.playbooks.negotiation.talkingPointPlaceholder",
+                    )}
                     className="flex-1"
                     onChange={(e) =>
                       setTalkingPoints(
@@ -1672,6 +1688,7 @@ const CheckEditor = ({
   onChange: (position: Position) => void;
 }) => {
   const t = useTranslations();
+  const checkKindId = useId();
 
   const setCheck = (next: DeterministicCheck | undefined) =>
     onChange(
@@ -1681,7 +1698,9 @@ const CheckEditor = ({
   return (
     <div className="border-border space-y-2 rounded-md border border-dashed p-2.5">
       <div className="flex items-center gap-2">
-        <Label className="text-xs">{t("knowledge.playbooks.check")}</Label>
+        <Label className="text-xs" htmlFor={checkKindId}>
+          {t("knowledge.playbooks.check")}
+        </Label>
         <Select
           onValueChange={(value) => {
             if (value === "presence") {
@@ -1696,7 +1715,7 @@ const CheckEditor = ({
           }}
           value={check.kind}
         >
-          <SelectTrigger className="h-7 w-40 text-xs">
+          <SelectTrigger id={checkKindId} className="h-7 w-40 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
@@ -1728,7 +1747,10 @@ const CheckEditor = ({
           }}
           value={check.expectation}
         >
-          <SelectTrigger className="h-7 w-40 text-xs">
+          <SelectTrigger
+            aria-label={t(CHECK_KIND_LABEL_KEYS.presence)}
+            className="h-7 w-40 text-xs"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
@@ -1838,6 +1860,7 @@ const AskContentEditor = ({
 }) => {
   const t = useTranslations();
   const questionId = useId();
+  const contentTypeId = useId();
   return (
     <div className="space-y-3">
       <div className="grid gap-1.5">
@@ -1853,7 +1876,7 @@ const AskContentEditor = ({
         />
       </div>
       <div className="grid gap-1.5">
-        <Label className="text-xs">
+        <Label className="text-xs" htmlFor={contentTypeId}>
           {t("knowledge.playbooks.askContentLabel")}
         </Label>
         <Select
@@ -1864,7 +1887,7 @@ const AskContentEditor = ({
           }}
           value={toAskContentType(content)}
         >
-          <SelectTrigger className="h-8 w-48 text-sm">
+          <SelectTrigger id={contentTypeId} className="h-8 w-48 text-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
@@ -1897,13 +1920,16 @@ const SelectOptionsEditor = ({
   onChange: (content: PositionAskContent) => void;
 }) => {
   const t = useTranslations();
+  const optionsId = useId();
 
   const setOptions = (options: SelectAskContent["options"]) =>
     onChange({ ...content, options });
 
   return (
-    <div className="grid gap-1.5">
-      <Label className="text-xs">{t("knowledge.playbooks.optionsLabel")}</Label>
+    <div aria-labelledby={optionsId} className="grid gap-1.5" role="group">
+      <Label className="text-xs" id={optionsId} render={<span />}>
+        {t("knowledge.playbooks.optionsLabel")}
+      </Label>
       <div className="space-y-1.5">
         {content.options.map((option, index) => (
           // oxlint-disable-next-line react/no-array-index-key -- SelectAskContent options have no id and duplicate values are possible (new rows are added blank), but each row is fully controlled by its own value/color so index-keyed reuse never mismatches rendered content.
@@ -1913,6 +1939,7 @@ const SelectOptionsEditor = ({
               style={{ backgroundColor: optionSwatch(option.color) }}
             />
             <Input
+              aria-label={t("knowledge.playbooks.optionPlaceholder")}
               className="flex-1"
               onChange={(e) =>
                 setOptions(

@@ -16,6 +16,7 @@ import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createCorrespondence } from "@/api/lib/email/correspondence/create";
+import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
 import type { InboundFiler } from "@/api/lib/email/inbound/acceptance";
 import {
   type InboundDeliveryStore,
@@ -201,6 +202,7 @@ const linkInboundAttachment = async ({
       }),
     );
   }
+  announceCorrespondenceChanged(scope.workspaceId);
   return Result.ok(undefined);
 };
 

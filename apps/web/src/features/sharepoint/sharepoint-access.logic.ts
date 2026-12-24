@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
+  SHAREPOINT_ORGANIZATION_ACCESS,
   SHAREPOINT_SYNC_AVAILABILITY,
   type SharepointSyncAvailability,
 } from "@stll/api-contract/sharepoint";
@@ -13,15 +14,15 @@ import type { SharepointConnection } from "./sharepoint-queries";
  * Whether SharePoint exists for the signed-in member, read from the answer of
  * `GET /v1/sharepoint/connection`. Both gates fail closed: the deployment flag
  * answers 404 so the feature is not advertised, and an organization that has
- * not opted in answers 403.
+ * not opted in answers 403 or names that state in its answer.
  */
 export const SHAREPOINT_ACCESS = {
   /** The deployment does not offer SharePoint; nothing of it is shown. */
   unavailable: "unavailable",
   /** The organization has not turned SharePoint on. */
-  disabled: "disabled",
+  disabled: SHAREPOINT_ORGANIZATION_ACCESS.disabled,
   /** The organization allows it; the member may or may not have connected. */
-  enabled: "enabled",
+  enabled: SHAREPOINT_ORGANIZATION_ACCESS.enabled,
 } as const;
 
 export type SharepointAccess =

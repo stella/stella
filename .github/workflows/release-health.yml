@@ -31,7 +31,7 @@ jobs:
     name: Post-release window
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 145
     environment: release-app
     permissions:
       contents: write # record the verdict on the release
@@ -103,7 +103,7 @@ jobs:
             echo "::error::${RELEASE_REF} is not a published release"
             exit 1
           fi
-          bash "$GH_RETRY_SCRIPT" api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq 'add' > "$RUNNER_TEMP/releases.json"
           previous="$(bun scripts/release-health.ts previous --release "$RELEASE_REF" --releases "$RUNNER_TEMP/releases.json")"
           {
             echo "window_end=$(bun scripts/release-health.ts window-end --published-at "$published_at")"
@@ -170,7 +170,7 @@ jobs:
         id: runtime
         if: steps.runtime-token.outcome == 'success'
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 55
         env:
           GH_TOKEN: ${{ steps.runtime-token.outputs.token }}
           STORE: ${{ github.repository_owner }}/${{ vars.STAGING_DEPLOY_REPOSITORY }}
@@ -180,18 +180,38 @@ jobs:
           title="Release runtime $check_id"
           # Keep private workflow names, URLs and responses out of public logs.
           exec >/dev/null 2>&1
+          # The check may queue for a runner far longer than it runs, so each has
+          # its own limit. A late answer still describes the release.
+          waiting_since="$(date +%s)"
+          running_since=""
           bash scripts/gh-dispatch-workflow.sh "$STORE" release-runtime.yml main "$title" "check_id=$check_id"
-          for _ in {1..36}; do
+          while true; do
             response="$(bash "$GH_RETRY_SCRIPT" api "repos/$STORE/actions/workflows/release-runtime.yml/runs?event=workflow_dispatch&branch=main&per_page=100")"
             run="$(jq -ce --arg title "$title" '[.workflow_runs[] | select(.display_title == $title and .head_branch == "main" and .event == "workflow_dispatch")] | if length > 1 then error("ambiguous run") else .[0] // {} end' <<<"$response")"
-            if [[ "$(jq -r '.status' <<<"$run")" == completed ]]; then
-              run_id="$(jq -er 'select(.conclusion == "success") | .id | numbers' <<<"$run")"
-              bash "$GH_RETRY_SCRIPT" api "repos/$STORE/actions/runs/$run_id/jobs" |
-                jq -e '[.jobs[] | select(.conclusion == "success") | .steps[] | select(.name == "Verify release runtime" and .conclusion == "success")] | length == 1'
-              exit 0
+            steps='[]'
+            if run_id="$(jq -er '.id | numbers' <<<"$run")"; then
+              steps="$(bash "$GH_RETRY_SCRIPT" api "repos/$STORE/actions/runs/$run_id/jobs" | jq -c '[.jobs[] | .conclusion as $job | .steps[]? | . + {job: $job}]')"
             fi
-            sleep 10
+            # Setting up a job holds it until its runner has room, and a job
+            # that ends there skips every step of its own.
+            started="$(jq '[.[] | select((.name | IN("Set up job", "Set up runner", "Complete runner", "Complete job") | not) and (.status | IN("in_progress", "completed")) and .conclusion != "skipped")] | length' <<<"$steps")"
+            if [[ "$(jq -r '.status' <<<"$run")" == completed ]]; then
+              if jq -e '.conclusion == "success"' <<<"$run" &&
+                jq -e '[.[] | select(.job == "success" and .name == "Verify release runtime" and .conclusion == "success")] | length == 1' <<<"$steps"; then
+                exit 0
+              fi
+              break
+            fi
+            now="$(date +%s)"
+            if (( started > 0 )); then
+              running_since="${running_since:-$now}"
+              (( now - running_since < 3 * 60 )) || break
+            elif (( now - waiting_since >= 45 * 60 )); then
+              break
+            fi
+            sleep 15
           done
+          (( started > 0 )) || echo "reason=not_started" >> "$GITHUB_OUTPUT"
           exit 1
 
       - name: Evaluate the release
@@ -199,7 +219,7 @@ jobs:
         env:
           PREVIOUS_REF: ${{ steps.release.outputs.previous }}
           PREVIOUS_PUBLISHED_AT: ${{ steps.release.outputs.previous_published_at }}
-          RUNTIME_OUTCOME: ${{ steps.runtime.outcome }}
+          RUNTIME_OUTCOME: ${{ steps.runtime.outputs.reason || steps.runtime.outcome }}
           QUERY_OUTCOME: ${{ steps.query.outcome }}
           WINDOW_END: ${{ steps.release.outputs.window_end }}
         run: |

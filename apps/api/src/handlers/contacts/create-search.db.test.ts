@@ -13,13 +13,13 @@ import {
 } from "@stll/api-contract";
 import { contactExport } from "@stll/api-contract/contact-export";
 import { readContact } from "@stll/api-contract/read-contact";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 
 import { contactSearchDocuments } from "@/api/db/schema";
 import { contactsRoute } from "@/api/handlers/contacts/routes";
 import { createHttpApp } from "@/api/http/app";
 import { mount } from "@/api/http/route";
 import { toSafeId } from "@/api/lib/branded-types";
-import { escapeCSV } from "@/api/lib/csv";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import {
   browserResponseContract,

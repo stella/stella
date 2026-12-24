@@ -15,11 +15,9 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { lockLibraryWorkForCollectionChange } from "@/api/lib/db/aggregate-lock";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-
-const MAX_COLLECTIONS_PER_WORK = 100;
 
 const config = {
   effect: "write",
@@ -63,18 +61,22 @@ const setLibraryWorkCollections = createSafeRootHandler(
         }
 
         if (uniqueCollectionIds.length > 0) {
-          const { rows: foundCollections } = await readCapped(
-            tx
-              .select({ id: libraryCollections.id })
-              .from(libraryCollections)
-              .where(
-                and(
-                  eq(libraryCollections.organizationId, organizationId),
-                  inArray(libraryCollections.id, uniqueCollectionIds),
-                ),
-              ),
-            MAX_COLLECTIONS_PER_WORK,
-          );
+          const foundCollections = await boundedAll({
+            invariant: "library_collections primary key, one row per asked id",
+            max: uniqueCollectionIds.length,
+            table: "library_collections",
+            query: (limit) =>
+              tx
+                .select({ id: libraryCollections.id })
+                .from(libraryCollections)
+                .where(
+                  and(
+                    eq(libraryCollections.organizationId, organizationId),
+                    inArray(libraryCollections.id, uniqueCollectionIds),
+                  ),
+                )
+                .limit(limit),
+          });
           if (foundCollections.length !== uniqueCollectionIds.length) {
             return { type: "collection_not_found" as const };
           }

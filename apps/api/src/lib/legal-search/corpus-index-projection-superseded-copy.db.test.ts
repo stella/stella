@@ -1,32 +1,25 @@
-import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { sql, TransactionRollbackError } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
 
-import { assertProperty } from "@stll/property-testing";
-
-import { toSafeId } from "@/api/lib/branded-types";
-import {
-  claimCorpusProjectionCleanupTx,
-  corpusProjectionCleanupDecisionQuery,
-} from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { claimCorpusProjectionCleanupTx } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { advanceCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { legacyProjectionDatabase } from "@/api/tests/helpers/corpus-projection-legacy-database";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
-import {
-  corpusProjectionMigrationDdl,
-  replayableProjectionDdl,
-} from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import {
+  revisionId,
+  type Served,
+  supersededCopyFixture,
+} from "@/api/tests/helpers/corpus-projection-superseded-copy-fixture";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 /**
  * Queued copies a state still names after the desired state moved more than
  * one change past them: the cleanup claim keeps one serving unless an erasure
- * since its reservation is recorded. The database guard admits exactly the
- * restores the claim makes. The family is case law; legislation is checked to
- * be claimed as before.
+ * since its reservation is recorded. The family is case law; legislation is
+ * checked to be claimed as before. The database guard that admits the same
+ * restores is in corpus-index-projection-superseded-restore-guard.db.test.ts.
  */
 
 let db: ReturnType<typeof drizzle>;
@@ -34,7 +27,6 @@ let db: ReturnType<typeof drizzle>;
 const caseLaw = corpusProjectionLegacyFixture(() => db, "case_law");
 const legislation = corpusProjectionLegacyFixture(() => db, "legislation");
 const {
-  uuid,
   fingerprint,
   installProjectionDdl,
   run,
@@ -52,8 +44,13 @@ const {
   intentOf,
   stateOf,
 } = caseLaw;
-
-type Served = { entityId: string; revision: string };
+const {
+  guardAdmitsRestore,
+  queueThenDrift,
+  recordJob,
+  redactRow,
+  replaceText,
+} = supersededCopyFixture(() => db, caseLaw);
 
 const setupDatabase = legacyProjectionDatabase({
   connect: async (client) => {
@@ -70,23 +67,6 @@ const setupDatabase = legacyProjectionDatabase({
   },
 });
 
-/** The copy is queued one change behind, then a second change goes by. */
-const queueThenDrift = async (
-  { entityId, revision }: Served,
-  between: (entityId: string) => Promise<void> = async () => undefined,
-) => {
-  await changeDesired(entityId, 2, {
-    action: "upsert",
-    fingerprint: fingerprint(1),
-  });
-  await previousPrepare(entityId, revision);
-  await between(entityId);
-  await changeDesired(entityId, 3, {
-    action: "upsert",
-    fingerprint: fingerprint(2),
-  });
-};
-
 /** An erasure and its undo, then the earlier release's preparation. */
 const eraseUndoThenQueue = async ({ entityId, revision }: Served) => {
   await changeDesired(entityId, 2, { action: "erase" });
@@ -96,9 +76,6 @@ const eraseUndoThenQueue = async ({ entityId, revision }: Served) => {
   });
   await previousPrepare(entityId, revision);
 };
-
-const revisionId = (revision: string) =>
-  toSafeId<"corpusIndexProjectionIntent">(revision);
 
 const expectKept = async ({ entityId, revision }: Served) => {
   const result = await claim();
@@ -141,84 +118,6 @@ const expectClaimedUnproven = async ({ revision }: Served) => {
     status: "cleanup_started",
     cleanupAttempts: 1,
   });
-};
-
-const recordJob = async (
-  entityId: string,
-  operation: string,
-  status: "succeeded" | "failed",
-) => {
-  await run(sql`
-    INSERT INTO case_law_index_jobs (
-      id, decision_id, operation, status, error_message
-    ) VALUES (
-      ${uuid()}, ${entityId}, ${operation}, ${status},
-      ${status === "failed" ? "the operation failed" : null}
-    )
-  `);
-};
-
-/** The canonical row of a redaction. */
-const redactRow = async (entityId: string) => {
-  await run(sql`
-    UPDATE case_law_decisions
-    SET redacted_at = clock_timestamp(), content_hash = NULL
-    WHERE id = ${entityId}
-  `);
-};
-
-/** A change of the decision that records no erasure. */
-const replaceText = async (entityId: string) => {
-  await run(sql`
-    UPDATE case_law_decisions
-    SET content_hash = ${fingerprint(3)}, updated_at = clock_timestamp()
-    WHERE id = ${entityId}
-  `);
-};
-
-/** The restore guard's refusals: this migration's, and the guard it replaces. */
-const RESTORE_REFUSALS = [
-  "only a queued copy its upsert state keeps serving can be restored",
-  "only a never-deleted revision can be restored",
-  "only a revision its unchanged upsert state still names can be restored",
-];
-
-/** Every message of a failed statement, down its chain of causes. */
-const messagesOf = (error: unknown): string =>
-  error instanceof Error ? `${error.message}\n${messagesOf(error.cause)}` : "";
-
-/**
- * The restore as any writer would issue it, rolled back when admitted: true
- * when the guard admits it (the update returned the revision), false when the
- * restore guard refuses it. Any other failure is rethrown, so a refusal is
- * never a missing row or an unrelated error.
- */
-const guardAdmitsRestore = async (revision: string): Promise<boolean> => {
-  const attempted = await Result.tryPromise(
-    async () =>
-      await db.transaction(async (tx) => {
-        const updated = await tx.execute<{ id: string }>(sql`
-          UPDATE corpus_index_projection_intents
-          SET status = 'applied', cleanup_not_before = NULL,
-              lease_token = NULL, lease_expires_at = NULL
-          WHERE id = ${revision}
-          RETURNING id::text AS id
-        `);
-        expect(updated.rows).toEqual([{ id: revision }]);
-        tx.rollback();
-      }),
-  );
-  if (attempted.isOk()) {
-    return panic("An admitted restore must roll back");
-  }
-  if (attempted.error.cause instanceof TransactionRollbackError) {
-    return true;
-  }
-  const messages = messagesOf(attempted.error);
-  if (RESTORE_REFUSALS.some((refusal) => messages.includes(refusal))) {
-    return false;
-  }
-  return panic("The restore failed for another reason", attempted.error);
 };
 
 describe("the claim's decision about a drifted copy a state still names", () => {
@@ -601,236 +500,5 @@ describe("a copy the claim kept", () => {
     expect(third.leases.map(({ intentId }) => intentId)).toEqual([
       revisionId(behind.revision),
     ]);
-  });
-});
-
-describe("the restore guard", () => {
-  setupDatabase("migration");
-
-  const RESTORE_MIGRATION =
-    "20261124143000_corpus_projection_superseded_copy_restore";
-
-  const installBefore = async (before: string) => {
-    for (const ddl of await corpusProjectionMigrationDdl({ before })) {
-      // db-await-in-loop: DDL applies in migration order
-      await db.execute(sql.raw(ddl));
-    }
-  };
-
-  const applyMigration = async (name: string) => {
-    const text = await Bun.file(
-      new URL(`../../../drizzle/${name}/migration.sql`, import.meta.url),
-    ).text();
-    const functions = text
-      .split("--> statement-breakpoint")
-      .filter((part) => /CREATE (?:OR REPLACE )?FUNCTION/u.test(part));
-    expect(functions.length).toBeGreaterThan(0);
-    for (const statement of functions) {
-      const replayed = replayableProjectionDdl(statement.trim());
-      if (replayed !== undefined) {
-        // db-await-in-loop: DDL applies in order
-        await db.execute(sql.raw(replayed));
-      }
-    }
-  };
-
-  test("the migration admits the restore of a drifted copy with no recorded erasure, and only that", async () => {
-    await installBefore(RESTORE_MIGRATION);
-    const kept = await servedEntity();
-    await queueThenDrift(kept);
-    const withdrawn = await servedEntity();
-    await queueThenDrift(withdrawn, recordWithdrawal);
-    const oneChange = await servedEntity();
-    await changeDesired(oneChange.entityId, 2, {
-      action: "upsert",
-      fingerprint: fingerprint(1),
-    });
-    await previousPrepare(oneChange.entityId, oneChange.revision);
-    const restores = async () => ({
-      kept: await guardAdmitsRestore(kept.revision),
-      withdrawn: await guardAdmitsRestore(withdrawn.revision),
-      oneChange: await guardAdmitsRestore(oneChange.revision),
-    });
-    expect(await restores()).toEqual({
-      kept: false,
-      withdrawn: false,
-      oneChange: true,
-    });
-
-    await applyMigration(RESTORE_MIGRATION);
-    expect(await restores()).toEqual({
-      kept: true,
-      withdrawn: false,
-      oneChange: true,
-    });
-  });
-
-  test("corpus-projection.superseded-restore-guard-matches-claim", async () => {
-    await installProjectionDdl(true);
-    await assertProperty(
-      "corpus-projection.superseded-restore-guard-matches-claim",
-      fc.asyncProperty(
-        fc.record({
-          withdrawal: fc.constantFrom(
-            "none" as const,
-            "before_reservation" as const,
-            "failed" as const,
-            "since_reservation" as const,
-          ),
-          redaction: fc.constantFrom(
-            "none" as const,
-            "trail" as const,
-            "row" as const,
-          ),
-          document: fc.constantFrom(
-            "stored" as const,
-            "replaced" as const,
-            "replacement_pending" as const,
-            "settled_without" as const,
-          ),
-          claimedBefore: fc.boolean(),
-          lastError: fc.boolean(),
-          changes: fc.constantFrom(1 as const, 2 as const),
-          desired: fc.constantFrom(
-            "other_content" as const,
-            "same_content" as const,
-            "other_index" as const,
-            "erase" as const,
-          ),
-        }),
-        async ({
-          withdrawal,
-          redaction,
-          document,
-          claimedBefore,
-          lastError,
-          changes,
-          desired,
-        }) => {
-          const served = await servedEntity({
-            beforeReservation: async (entityId) => {
-              if (withdrawal === "before_reservation") {
-                await recordWithdrawal(entityId);
-              }
-            },
-          });
-          const { entityId, revision } = served;
-          await changeDesired(entityId, 2, {
-            action: "upsert",
-            fingerprint:
-              desired === "same_content" ? fingerprint(0) : fingerprint(1),
-          });
-          await previousPrepare(entityId, revision);
-          if (withdrawal === "since_reservation") {
-            await recordWithdrawal(entityId);
-          }
-          if (document === "replaced") {
-            await replaceText(entityId);
-          }
-          if (document === "replacement_pending") {
-            await run(sql`
-              UPDATE case_law_decisions
-              SET content_hash = NULL, corpus_mirror_status = 'pending'
-              WHERE id = ${entityId}
-            `);
-          }
-          if (document === "settled_without") {
-            await run(sql`
-              UPDATE case_law_decisions SET content_hash = NULL
-              WHERE id = ${entityId}
-            `);
-          }
-          if (withdrawal === "failed") {
-            await recordJob(entityId, "withdraw", "failed");
-          }
-          if (redaction === "trail") {
-            await recordJob(entityId, "redact", "failed");
-          }
-          if (redaction === "row") {
-            await redactRow(entityId);
-          }
-          if (claimedBefore) {
-            await previousClaim(revision);
-            await previousSweepCleanup(revision);
-          }
-          await run(sql`
-            UPDATE corpus_index_projection_intents
-            SET last_error = ${lastError ? "projection revision scheduled by erasure" : null}
-            WHERE id = ${revision}
-          `);
-          if (changes === 2) {
-            await changeDesired(
-              entityId,
-              3,
-              desired === "erase"
-                ? { action: "erase" }
-                : {
-                    action: "upsert",
-                    fingerprint:
-                      desired === "same_content"
-                        ? fingerprint(0)
-                        : fingerprint(2),
-                  },
-            );
-          }
-          if (changes === 2 && desired === "other_index") {
-            await run(sql`
-              UPDATE case_law_decisions SET projection_epoch = 4
-              WHERE id = ${entityId}
-            `);
-            await run(sql`
-              UPDATE corpus_index_projection_states
-              SET desired_epoch = 4, desired_index_id = 'case_law_v5_other'
-              WHERE entity_id = ${entityId}
-            `);
-          }
-
-          const decision =
-            (
-              await db.transaction(
-                async (tx) =>
-                  await corpusProjectionCleanupDecisionQuery(
-                    testTransaction(tx),
-                    {
-                      family: caseLaw.family,
-                      intentIds: [revisionId(revision)],
-                    },
-                  ),
-              )
-            ).at(0)?.disposition ?? panic("No decision");
-          const restores =
-            decision === "restorable" || decision === "kept_superseded";
-          expect({ admitted: await guardAdmitsRestore(revision) }).toEqual({
-            admitted: restores,
-          });
-
-          const oneChange = changes === 1;
-          const erased = changes === 2 && desired === "erase";
-          const sameContent = desired === "same_content";
-          const recorded =
-            withdrawal === "since_reservation" ||
-            redaction !== "none" ||
-            document === "settled_without";
-          const untouched = !claimedBefore && !lastError && !erased;
-          expect(decision).toBe(
-            (() => {
-              if (erased) {
-                return "unserved";
-              }
-              if (untouched && (oneChange || sameContent)) {
-                return "restorable";
-              }
-              if (claimedBefore) {
-                return "served_after_delete";
-              }
-              return untouched && !recorded && desired !== "other_index"
-                ? "kept_superseded"
-                : "served_unproven";
-            })(),
-          );
-        },
-      ),
-      { numRuns: 64 },
-    );
   });
 });

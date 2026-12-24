@@ -3,6 +3,7 @@
     "addressNotConfigured": "اضبط المراسلات الواردة قبل إنشاء عنوان.",
     "addressTitle": "عنوان البريد الإلكتروني للملف",
     "assertedOriginal": "الترويسات الأصلية (كما أوردها مُعيد التوجيه)",
+    "attachmentCountMismatch": "المرفقات في الرسالة الأصلية: {expected, number}. المرفقات المحفوظة هنا: {linked, number}. راجع الرسالة الأصلية.",
     "authResults": {
       "fail": "فاشل",
       "pass": "ناجح",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "تم التحقق من التوقيع الأصلي (<identifier>d={domain}</identifier>)",
     "receivedAt": "تاريخ الاستلام",
     "revokeAddress": "إلغاء العنوان",
+    "revokeConsequence": "لن تصل الرسائل المرسلة إلى هذا العنوان إلى الملف القانوني بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
+    "revokeTitle": "إلغاء {address}؟",
     "rotateAddress": "تغيير العنوان",
+    "rotateConsequence": "يحصل الملف القانوني على عنوان جديد. لن تصل الرسائل المرسلة إلى العنوان القديم إلى الملف القانوني بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
+    "rotateTitle": "تغيير العنوان {address}؟",
     "sentAt": "أُرسل في",
     "sharedMailboxFiler": "صندوق بريد مشترك {address}، وافق عليه {approver}",
     "statedInFile": "الترويسات (كما وردت في الملف)",
@@ -1217,6 +1222,8 @@
       "recentClients": "العملاء الأخيرون",
       "removeClient": "إزالة العميل",
       "removeParty": "إزالة الطرف",
+      "removePartyConsequence": "تبقى جهة الاتصال في جهات اتصالك.",
+      "removePartyTitle": "هل تريد إزالة {name} من أطراف الملف القانوني؟",
       "searchContacts": "البحث عن جهات الاتصال…"
     },
     "pdf": {
@@ -1340,7 +1347,6 @@
       "placeSignatureFirst": "ضع التوقيع على الصفحة أولًا.",
       "previousPage": "الصفحة السابقة",
       "selection": {
-        "explainPassagePrompt": "اشرح هذا المقطع من {citation}:\n\n«{quote}»",
         "pageLocator": "ص. {page}",
         "pageRangeLocator": "ص. {start}–{end}"
       },

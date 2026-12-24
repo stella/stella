@@ -8,7 +8,7 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -389,6 +389,11 @@ test("observed organization terms stay read-only across detections and exception
   expect(view.queryByText(/^Detected/u)).toBeNull();
   fireEvent.click(
     view.getByRole("button", {
+      name: messages.inspector.anonymization.deleteAction,
+    }),
+  );
+  fireEvent.click(
+    within(await view.findByRole("alertdialog")).getByRole("button", {
       name: messages.inspector.anonymization.deleteAction,
     }),
   );

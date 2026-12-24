@@ -74,6 +74,8 @@ const renderPane = async (native: {
   rulePreviewDates?: string[];
   reviewRuleIds?: string[];
   apps?: { identifier: string; name: string }[];
+  /** The commands the native side refuses. */
+  refused?: readonly string[];
   scoped?: {
     rule: ActivityScopedExclusion;
     rules: ActivityScopedExclusion[];
@@ -84,6 +86,9 @@ const renderPane = async (native: {
   mockIPC(
     (command, args) => {
       native.calls?.push({ command, args });
+      if (native.refused?.includes(command) === true) {
+        throw new Error("refused");
+      }
       if (native.rulePreviewDates !== undefined) {
         const matterId = "2d0b882a-911b-404b-98b2-ff61c8dcec96";
         if (command === "activity_get_matter_rules") {
@@ -664,4 +669,30 @@ test("retention and every deletion sit together in the last section", async () =
   ]) {
     expect(history.getByRole("button", { name })).toBeTruthy();
   }
+});
+
+test("a deletion that failed is said in its question and nowhere else", async () => {
+  const { findByRole, getAllByRole, queryByRole, queryByText } =
+    await renderPane({
+      readable: true,
+      refused: ["activity_delete_day"],
+    });
+  fireEvent.click(await findByRole("button", { name: messages.deleteDay }));
+  const question = await findByRole("alertdialog");
+  fireEvent.click(
+    within(question).getByRole("button", { name: messages.deleteDay }),
+  );
+  const alert = await within(question).findByRole("alert");
+  expect(alert.textContent).not.toBe("");
+  // The page's own matter rules, not read here, are its only other alert.
+  const alerts = getAllByRole("alert", { hidden: true });
+  expect(
+    alerts.filter(({ textContent }) => textContent === alert.textContent),
+  ).toEqual([alert]);
+
+  fireEvent.click(
+    within(question).getByRole("button", { name: messages.cancel }),
+  );
+  await waitFor(() => expect(queryByRole("alertdialog") === null).toBe(true));
+  expect(queryByText(alert.textContent) === null).toBe(true);
 });

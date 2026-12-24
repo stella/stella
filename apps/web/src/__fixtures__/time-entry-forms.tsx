@@ -16,7 +16,11 @@ import type { TimeEntry } from "@stll/api-contract/time-entry-types";
 import { groupedChatThreadsOptions } from "@/features/chat/queries";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
-import { roleOptions, sessionOptions } from "@/lib/auth-queries";
+import {
+  activeMemberOptions,
+  roleOptions,
+  sessionOptions,
+} from "@/lib/auth-queries";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { toSafeId } from "@/lib/safe-id";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
@@ -165,6 +169,21 @@ export const seedTimeEntryForms = (
 ) => {
   const caller = { organizationId: ORGANIZATION_ID, userId: USER_ID };
   client.setQueryData(roleOptions.queryKey, role);
+  // The member holds no additional billing grant: their role decides.
+  client.setQueryData(activeMemberOptions.queryKey, {
+    id: "member-1",
+    organizationId: ORGANIZATION_ID,
+    role,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    userId: USER_ID,
+    user: {
+      id: USER_ID,
+      email: "timekeeper@example.test",
+      name: "Timekeeper",
+      image: undefined,
+    },
+    billingAccess: false,
+  });
   client.setQueryData(sessionOptions.queryKey, {
     ...MEMBER_SESSION,
     user: { ...MEMBER_SESSION.user, id: USER_ID },

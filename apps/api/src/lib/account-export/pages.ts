@@ -21,6 +21,7 @@ import {
   chatMessages,
   chatQueuedMessages,
   chatThreads,
+  citationStyleUserChoices,
   dictationLearnedFixes,
   legalReaderAnnotations,
   legalReaderAnswerMessages,
@@ -682,6 +683,32 @@ const readBillingDraftSettingsPage = async ({
     }));
   });
 
+const readCitationStyleChoicePage = async ({
+  projections,
+  narrowScopedDb,
+  organizationId,
+  userId,
+  cursor,
+}: OrganizationPageQueryOptions) =>
+  await narrowScopedDb(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(citationStyleUserChoices)
+      .where(
+        and(
+          eq(citationStyleUserChoices.organizationId, organizationId),
+          eq(citationStyleUserChoices.userId, userId),
+          stillMember(organizationId, userId),
+          after(citationStyleUserChoices.userId, cursor),
+        ),
+      )
+      .limit(1);
+    return rows.map((row) => ({
+      id: row.userId,
+      value: projections.citation_style_user_choices(row),
+    }));
+  });
+
 const readDictationLearnedFixesPage = async ({
   projections,
   narrowScopedDb,
@@ -798,6 +825,8 @@ const readOrganizationPage = async ({
       return await readSavedTimeNarrativesPage(options);
     case "billing_draft_user_settings":
       return await readBillingDraftSettingsPage(options);
+    case "citation_style_user_choices":
+      return await readCitationStyleChoicePage(options);
     case "dictation_learned_fixes":
       return await readDictationLearnedFixesPage(options);
     case "template_lookup_format_user_defaults":

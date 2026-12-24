@@ -14,6 +14,7 @@ import {
   LIBRARY_WORK_AUTHORS_MAX_COUNT,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
+import { readableAuthorNames } from "@stll/api-contract/library-contributors";
 import {
   LIBRARY_FRONT_MATTER_FIELDS,
   LIBRARY_LAW_REFERENCE_TYPES,
@@ -348,7 +349,12 @@ const describeBook = (
     return readable;
   };
   const authors = read("author", (value) => {
-    const names = listOf(value).map(authorOf);
+    const names = listOf(value).map((name) => {
+      const author = authorOf(name);
+      return author === null
+        ? null
+        : (readableAuthorNames([author]).at(0) ?? null);
+    });
     return names.includes(null) || names.length > LIBRARY_WORK_AUTHORS_MAX_COUNT
       ? null
       : names.filter((name) => name !== null);

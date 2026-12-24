@@ -84,6 +84,7 @@
       "codeLabelField": "Etykieta",
       "codePlaceholder": "L110",
       "createCode": "Utwórz kod",
+      "deleteCode": "Usuń kod",
       "inactive": "Nieaktywny",
       "labelPlaceholder": "Badania",
       "manageCodes": "Zarządzaj kodami",
@@ -111,6 +112,8 @@
         "travel": "Podróż"
       },
       "dateIncurred": "Data poniesienia",
+      "deleteConsequence": "Wydatek w kwocie {amount} zostanie usunięty. Tej operacji nie można cofnąć.",
+      "deleteExpense": "Usuń wydatek",
       "descriptionPlaceholder": "Opisz wydatek…",
       "invoiceDescription": "Opis na fakturze",
       "markup": "Marża (%)",
@@ -253,6 +256,7 @@
         "title": "Rozlicz otrzymane zaliczki",
         "tooMany": "Opłaconych zaliczek jest więcej, niż pokazuje to okno."
       },
+      "deleteDraftTitle": "Usunąć tę wersję roboczą faktury?",
       "dueDate": "Termin płatności",
       "editInvoice": "Edytuj fakturę",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Płatności",
         "unconfirmed": "Płatność mogła już zostać zarejestrowana. Przed ponowną próbą sprawdź płatności za tę fakturę.",
         "void": "Anuluj płatność",
+        "voidTitle": "Anulować płatność w kwocie {amount}?",
         "voided": "Anulowana"
       },
       "removal": {
@@ -329,6 +334,10 @@
         "sentAcknowledge": "Rozumiem, że klient już otrzymał tę fakturę"
       },
       "removeEntries": "Usuń wpisy",
+      "removeEntryConsequence": "Zarejestrowany czas lub wydatek pozostaje i można go ponownie zafakturować.",
+      "removeLine": "Usuń pozycję",
+      "removeLineTitle": "Usunąć „{description}“ z faktury?",
+      "removeRecordedLineConsequence": "Zarejestrowany czas lub wydatek pozostaje i można go ponownie zafakturować. Zmiany wprowadzone w tej pozycji zostaną utracone.",
       "send": "Wyślij",
       "sendByEmail": "Wyślij e-mailem",
       "sending": {
@@ -379,7 +388,9 @@
       "totalAmount": "Kwota łączna",
       "totalEntries": "{count, plural, one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}}",
       "unsavedLineEdits": "Przed sfinalizowaniem zapisz lub cofnij niezapisane zmiany pozycji.",
-      "void": "Unieważnij"
+      "void": "Unieważnij",
+      "voidInvoice": "Unieważnij fakturę",
+      "voidTitle": "Unieważnić tę fakturę?"
     },
     "loading": "Ładowanie…",
     "markBillableSelected": "Oznacz jako rozliczalne",
@@ -441,10 +452,15 @@
     },
     "rates": {
       "addRate": "Dodaj stawkę",
+      "askForRate": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie lub zapisz czas jako niepodlegający rozliczeniu.",
       "createRateCard": "Utwórz cennik",
       "createRateTable": "Utwórz tabelę stawek",
       "defaultRate": "Stawka domyślna",
+      "deleteRate": "Usuń stawkę",
+      "deleteRateCard": "Usuń cennik",
+      "deleteRateConsequence": "Stawka: {rate}, obowiązuje od {date}. Tej operacji nie można cofnąć.",
       "deleteRateTable": "Usuń tabelę stawek",
+      "deleteRateTableConsequence": "{count, plural, =0 {Nie zawiera stawek.} one {Jednocześnie zostanie usunięta # stawka.} few {Jednocześnie zostaną usunięte # stawki.} many {Jednocześnie zostanie usuniętych # stawek.} other {Jednocześnie zostanie usunięte # stawki.}} Tej operacji nie można cofnąć.",
       "editRateTable": "Edytuj tabelę stawek",
       "effectiveFrom": "Obowiązuje od",
       "effectiveRateRequired": "Nie ustawiono obowiązującej stawki dla tej sprawy, osoby i daty. Dodaj stawkę lub zapisz czas jako niepodlegający rozliczeniu.",
@@ -485,7 +501,7 @@
       "tableNamePlaceholder": "np. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Anulować zapis zwrotu? Kwota będzie ponownie należna.",
+      "confirmVoid": "Kwota będzie ponownie należna.",
       "date": "Data zwrotu",
       "empty": "Nie zarejestrowano zwrotów",
       "record": "Zarejestruj zwrot",
@@ -494,7 +510,8 @@
       "unavailable": "Sprawdź, czy data zwrotu nie jest wcześniejsza niż data wystawienia faktury korygującej, a kwota nie przekracza salda do zwrotu.",
       "unconfirmed": "Sprawdź historię przed ponowną próbą. Zwrot mógł już zostać zarejestrowany.",
       "void": "Anuluj zwrot",
-      "voidFirst": "Przed anulowaniem tej płatności anuluj powiązane zapisy zwrotów."
+      "voidFirst": "Przed anulowaniem tej płatności anuluj powiązane zapisy zwrotów.",
+      "voidTitle": "Anulować zwrot w kwocie {amount}?"
     },
     "revertToDraft": "Przywróć do wersji roboczej",
     "savedNarratives": {
@@ -539,6 +556,9 @@
       "logoSet": "Logo ustawione. Jest drukowane u góry faktur z tego profilu.",
       "registerEntry": "Wpis do rejestru",
       "registrationId": "Numer rejestracyjny",
+      "removeLogo": "Usuń logo",
+      "removeLogoConsequence": "Plik zostanie usunięty. Aby ponownie używać logo, prześlij je jeszcze raz.",
+      "removeLogoTitle": "Usunąć logo na fakturach?",
       "replaceLogo": "Zastąp logo",
       "replyEmail": "E-mail do odpowiedzi",
       "setDefault": "Ustaw jako domyślny",

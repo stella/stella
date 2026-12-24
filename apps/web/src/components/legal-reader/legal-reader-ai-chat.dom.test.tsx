@@ -125,7 +125,7 @@ const { rememberRunTarget } =
   await import("@/features/chat/run-on-preference-store");
 const { LegalReaderAIChat } = await import("./legal-reader-ai-chat");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
-const { askAboutReaderPassage } =
+const { askAboutDecisionPassage } =
   await import("./annotations/reader-annotation-target");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
@@ -332,8 +332,7 @@ test("asking about a passage leaves the docked chat as the only composer", async
   await screen.findByRole("textbox", undefined);
   try {
     await act(async () => {
-      askAboutReaderPassage({
-        prompt: "Explain the passage",
+      askAboutDecisionPassage({
         quote: "Reader passage",
         target: {
           type: "decision",

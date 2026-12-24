@@ -114,7 +114,7 @@ const renderVisitorColumn = () =>
               id: "comment-1",
               kind: "comment",
               mine: true,
-              onDelete: () => undefined,
+              deletion: { type: "undoable", run: () => undefined },
               onToggleVisibility: () => undefined,
               startAnchorId: "p-2",
               targetType: "decision",

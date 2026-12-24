@@ -1,4 +1,9 @@
-import { isTaggedError, panic, TaggedError } from "better-result";
+import {
+  isTaggedError,
+  panic,
+  TaggedError,
+  UnhandledException,
+} from "better-result";
 import * as v from "valibot";
 
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
@@ -47,6 +52,10 @@ import {
 } from "@stll/api-contract/error";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
+import {
+  LIBRARY_COLLECTION_LIMIT_REACHED_CODE,
+  LIBRARY_TITLE_PAGE_UNREADABLE_CODE,
+} from "@stll/api-contract/library";
 import {
   MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
   MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE,
@@ -102,16 +111,79 @@ import {
 } from "@/lib/errors/localization";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 
-export class APIError extends TaggedError(API_ERROR_TAG)<{
+type APIErrorFields = {
   code?: string | undefined;
   status: number;
   message: string;
   rawMessage?: string | undefined;
   details?: Record<string, unknown> | undefined;
   providerDiagnostic?: ProviderDiagnostic | undefined;
+  /** Set when no usable answer arrived; see {@link APIErrorOrigin}. */
   transportKind?: ApiTransportError["kind"] | undefined;
   cause?: unknown;
-}> {}
+};
+
+/**
+ * The status and the transport failure that can occur together. An answer has
+ * a status and no failure. A request without an answer has status 0, except
+ * that a `protocol` failure keeps the status a proxy refused with. A literal
+ * status 0 therefore needs its `transportKind`.
+ */
+type APIErrorOrigin<Status extends number> =
+  | {
+      status: Status extends 0 ? never : Status;
+      transportKind?: undefined;
+    }
+  | { status: number; transportKind: "protocol" }
+  | {
+      status: 0;
+      transportKind: Exclude<ApiTransportError["kind"], "protocol">;
+    };
+
+/**
+ * `Status` only carries a literal status to the check in the constructor. A
+ * status known only as a number, such as one read back from a page's data, is
+ * checked as it arrives: 0 without a reason is a request that got no answer,
+ * never a refusal the server confirmed.
+ */
+export class APIError<Status extends number = number> extends TaggedError(
+  API_ERROR_TAG,
+)<APIErrorFields> {
+  constructor(
+    fields: Omit<APIErrorFields, "status" | "transportKind"> &
+      APIErrorOrigin<Status>,
+  ) {
+    super(
+      fields.status === 0 && fields.transportKind === undefined
+        ? { ...fields, transportKind: "network" }
+        : fields,
+    );
+  }
+}
+
+/** How an error's request ended, in the form its constructor takes. */
+export const apiErrorOrigin = ({
+  status,
+  transportKind,
+}: Pick<APIError, "status" | "transportKind">) => {
+  switch (transportKind) {
+    case undefined:
+      return { status, transportKind };
+    case "protocol":
+      return { status, transportKind };
+    case "network":
+    case "timeout":
+    case "aborted":
+      return status === 0
+        ? ({ status: 0, transportKind } as const)
+        : panic(
+            `A request without an answer has no status, got ${String(status)}`,
+          );
+    default:
+      transportKind satisfies never;
+      return panic("Unknown API transport kind", transportKind);
+  }
+};
 
 /** The server may have applied the write before its reply was lost. */
 export const isUnconfirmedWriteError = (
@@ -120,11 +192,16 @@ export const isUnconfirmedWriteError = (
   APIError.is(error) &&
   (error.transportKind === "network" || error.transportKind === "timeout");
 
-export const isCancellation = (error: unknown): boolean =>
-  (APIError.is(error) && error.transportKind === "aborted") ||
-  (typeof DOMException !== "undefined" &&
-    error instanceof DOMException &&
-    error.name === "AbortError");
+/** Work that was called off, whether or not `Result.tryPromise` wrapped it. */
+export const isCancellation = (error: unknown): boolean => {
+  const thrown = UnhandledException.is(error) ? error.cause : error;
+  return (
+    (APIError.is(thrown) && thrown.transportKind === "aborted") ||
+    (typeof DOMException !== "undefined" &&
+      thrown instanceof DOMException &&
+      thrown.name === "AbortError")
+  );
+};
 
 const MAX_API_RETRY_COUNT = 3;
 const CLIENT_ERROR_STATUS = 400;
@@ -281,8 +358,10 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         panic("Unknown API transport kind", error.kind);
     }
     return new APIError({
-      status: refusalStatus ?? error.status,
-      transportKind: error.kind,
+      ...apiErrorOrigin({
+        status: refusalStatus ?? error.status,
+        transportKind: error.kind,
+      }),
       cause: error.cause,
       message,
     });
@@ -621,6 +700,8 @@ const CODE_ERROR_KEYS = {
   [CLAUSE_DIRECTIVES_INVALID_CODE]: "errors.apiCodes.clauseDirectivesInvalid",
   [CLAUSE_LIMIT_ERROR_CODE]: "clauses.limitReached",
   [CATEGORY_LIMIT_REACHED_CODE]: "templates.categoryLimitReached",
+  [LIBRARY_COLLECTION_LIMIT_REACHED_CODE]:
+    "internalLibrary.collectionLimitReached",
   [CATEGORY_NOT_FOUND_ERROR_CODE]: "templates.categoryMissing",
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
@@ -669,6 +750,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.legalSourceEntityLimitReached",
   legal_source_file_property_missing:
     "errors.apiCodes.legalSourceFilePropertyMissing",
+  [LIBRARY_TITLE_PAGE_UNREADABLE_CODE]:
+    "errors.apiCodes.libraryTitlePageUnreadable",
   [LETTERHEAD_NOT_APPLIED_CODE]: "errors.apiCodes.letterheadNotApplied",
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpOAuthBindingInvalid",
   mcp_authorization_approval_required:

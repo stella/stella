@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { assignableRoles } from "@stll/permissions";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Select,
   SelectItem,
@@ -13,6 +14,7 @@ import {
 } from "@stll/ui/select";
 
 import type { Role } from "@/lib/auth-client";
+import { describeUserError } from "@/lib/errors/user-toast";
 import { roleTranslationKeys } from "@/lib/organization/consts";
 import { useUpdateMemberRole } from "@/lib/organization/mutations";
 import { roleAssignmentOptions } from "@/lib/organization/role-assignment.logic";
@@ -54,11 +56,12 @@ export const RoleCell = ({
     value,
   }));
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (): Promise<DestructiveConfirmOutcome> => {
     if (pendingRole) {
       await updateRole.mutateAsync(pendingRole);
       setPendingRole(null);
     }
+    return "done";
   };
 
   return (
@@ -72,7 +75,7 @@ export const RoleCell = ({
         }}
         value={memberRole}
       >
-        <SelectTrigger className="w-36" size="sm">
+        <SelectTrigger aria-label={t("common.role")} className="w-36" size="sm">
           <SelectValue>
             {t(roleTranslationKeys[memberRole].labelKey)}
           </SelectValue>
@@ -103,6 +106,9 @@ export const RoleCell = ({
                 oldRole: memberRole,
                 newRole: pendingRole,
               })
+        }
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
         }
         inputLabel={t("organization.members.typeEmailToConfirm", {
           email: memberEmail,

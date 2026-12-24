@@ -27,6 +27,7 @@ use tauri::AppHandle;
 use tokio::sync::{Mutex, oneshot};
 
 use crate::config;
+use crate::device_preference::DevicePreference;
 use crate::http_client::{DesktopHttpClient, HttpClientOptions};
 use crate::pkcs11_signing::{
   CODE_TOKEN_SIGNING_FAILED, CODE_TOKEN_TIMEOUT, CODE_TOKEN_UNREADABLE, DriverNotice,
@@ -60,6 +61,11 @@ const SIGNED_DIALOG_LINGER: Duration = Duration::from_secs(2);
 const MAX_FINALIZE_ATTEMPTS: u32 = 3;
 
 pub const DIALOG_LABEL: &str = "pdf-sign-dialog";
+/// The one type the API stores page pictures in.
+const PREVIEW_MIME_TYPE: &str = "image/webp";
+/// The API caps the picture at 1 MiB; base64 adds a third.
+const PREVIEW_MAX_BASE64_BYTES: usize = 1_400_000;
+const PREVIEW_TIMEOUT: Duration = Duration::from_secs(10);
 const DIALOG_WIDTH: f64 = 420.0;
 /// Initial viewport; the page requests its measured content size after rendering.
 const DIALOG_HEIGHT: f64 = 640.0;
@@ -159,6 +165,11 @@ fn message_key(code: &str) -> &'static str {
 /// The single in-flight dialog's channels. One window label means one flow at
 /// a time, so a second deep link is turned away rather than stacked.
 static DIALOG_BRIDGE: std::sync::Mutex<Option<DialogBridge>> =
+  std::sync::Mutex::new(None);
+
+/// The first page of the document in the open dialog, on its way from the API.
+/// The dialog takes it once; a new flow replaces what an old one left.
+static DIALOG_PREVIEW: std::sync::Mutex<Option<oneshot::Receiver<DocumentPreview>>> =
   std::sync::Mutex::new(None);
 
 struct DialogBridge {
@@ -323,6 +334,16 @@ impl DialogListing {
 trait CertificateSources {
   async fn store(&self) -> Result<Vec<SigningIdentity>, SigningErrorCode>;
   async fn cards(&self) -> Result<TokenScan, HelperFailure>;
+  /// The certificate that signed last on this computer, by its id.
+  fn last_used(&self) -> Option<String>;
+}
+
+/// Which certificate signed last: its fingerprint alone, which names it to
+/// the picker and says nothing about its holder.
+const LAST_USED_FILE: &str = "signing-certificate";
+
+fn last_used_preference() -> DevicePreference {
+  DevicePreference::in_app_data(LAST_USED_FILE)
 }
 
 /// This computer's store and its installed card drivers.
@@ -339,6 +360,10 @@ impl CertificateSources for InstalledSources {
       crate::pkcs11_module_setting::chosen_module(),
     )
     .await
+  }
+
+  fn last_used(&self) -> Option<String> {
+    last_used_preference().read()
   }
 }
 
@@ -445,7 +470,7 @@ async fn refreshed_listing(
   sources: &impl CertificateSources,
   cards: &CardScan,
 ) -> OfferedListing {
-  merge_listing(sources.store().await, cards)
+  merge_listing(sources.store().await, cards, sources.last_used().as_deref())
 }
 
 /// The store and the cards, both read anew; the scan is returned to be
@@ -454,7 +479,8 @@ async fn rescanned_listing(
   sources: &impl CertificateSources,
 ) -> (OfferedListing, CardScan) {
   let (store, cards) = tokio::join!(sources.store(), scan_cards(sources));
-  (merge_listing(store, &cards), cards)
+  let last_used = sources.last_used();
+  (merge_listing(store, &cards, last_used.as_deref()), cards)
 }
 
 /// The picker as the open dialog's three-second refresh reads it: the store
@@ -898,7 +924,7 @@ pub async fn redeem_and_sign(
     version_number: redeemed.version_number,
     workspace_name: &redeemed.workspace_name,
   };
-  let (window, prompt_owner) = match open_dialog(&app_handle, content) {
+  let (window, prompt_owner) = match open_dialog(&app_handle, content, &session) {
     Ok(opened) => opened,
     Err(error) => {
       cancel_dialog();
@@ -1045,6 +1071,10 @@ pub async fn redeem_and_sign(
   loop {
     let error = match finalize(&session, &signature).await {
       Ok(version_number) => {
+        best_effort(
+          last_used_preference().write(&offered.identity.id),
+          "the certificate that signed could not be remembered",
+        );
         if outcome_sender
           .send(PdfSignResult::Signed { version_number })
           .is_err()
@@ -1181,6 +1211,83 @@ impl SigningSession {
       tracing::warn!(error = %error, "PDF signing session cancellation failed");
     }
   }
+}
+
+/// The page picture stored with the document.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DocumentPreview {
+  base64: String,
+  mime_type: String,
+}
+
+impl DocumentPreview {
+  /// The picture as the dialog's content policy lets an image load. Only
+  /// the type the API stores its pictures in is shown.
+  fn into_data_url(self) -> Option<String> {
+    use base64::Engine;
+
+    let shown = self.mime_type == PREVIEW_MIME_TYPE
+      && self.base64.len() <= PREVIEW_MAX_BASE64_BYTES
+      && base64::engine::general_purpose::STANDARD
+        .decode(&self.base64)
+        .is_ok();
+    shown.then(|| format!("data:{PREVIEW_MIME_TYPE};base64,{}", self.base64))
+  }
+}
+
+#[derive(serde::Deserialize)]
+struct PreviewResponse {
+  preview: Option<DocumentPreview>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewRequest<'a> {
+  session_token: &'a str,
+}
+
+/// Fetches the document's first page beside the flow. The dialog never waits
+/// for it: without one it keeps the PDF mark.
+fn start_document_preview(session: &SigningSession) {
+  let (sender, receiver) = oneshot::channel();
+  *DIALOG_PREVIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(receiver);
+  let request = session
+    .client
+    .post(session.url("preview"))
+    .json(&PreviewRequest {
+      session_token: &session.token,
+    })
+    .timeout(PREVIEW_TIMEOUT);
+  tauri::async_runtime::spawn(async move {
+    let response = match request.send().await.and_then(|r| r.error_for_status()) {
+      Ok(response) => response.json::<PreviewResponse>().await,
+      Err(error) => Err(error),
+    };
+    match response {
+      Ok(PreviewResponse {
+        preview: Some(preview),
+      }) => {
+        if sender.send(preview).is_err() {
+          tracing::debug!("PDF signing preview had no waiter");
+        }
+      }
+      Ok(PreviewResponse { preview: None }) => {}
+      Err(error) => {
+        tracing::warn!(error = %error.without_url(), "PDF signing preview unavailable");
+      }
+    }
+  });
+}
+
+/// The open dialog's document preview, once it is there. `None` when the
+/// document has no picture or it could not be read.
+pub async fn dialog_preview() -> Option<String> {
+  let receiver = DIALOG_PREVIEW
+    .lock()
+    .unwrap_or_else(|e| e.into_inner())
+    .take()?;
+  receiver.await.ok()?.into_data_url()
 }
 
 /// Phase 1: the certificate goes up, the digest to sign comes back.
@@ -1536,8 +1643,9 @@ impl OfferedListing {
 fn merge_listing(
   store: Result<Vec<SigningIdentity>, SigningErrorCode>,
   cards: &CardScan,
+  last_used: Option<&str>,
 ) -> OfferedListing {
-  let identities = match store {
+  let mut identities = match store {
     Ok(store) => Ok(merge_identities(store, cards.tokens.clone())),
     Err(code) if !cards.tokens.is_empty() => {
       tracing::warn!(
@@ -1548,6 +1656,11 @@ fn merge_listing(
     }
     Err(code) => Err(code),
   };
+  // The picker offers its first certificate, so the last used one leads; the
+  // sort is stable, and the rest keep their order.
+  if let Ok(offered) = &mut identities {
+    offered.sort_by_key(|offered| Some(offered.identity.id.as_str()) != last_used);
+  }
   OfferedListing {
     identities,
     driver_notices: cards.notices.clone(),
@@ -1589,6 +1702,7 @@ async fn sign_digest(
 fn open_dialog(
   app_handle: &AppHandle,
   content: DialogContent<'_>,
+  session: &SigningSession,
 ) -> Result<(tauri::WebviewWindow, PromptOwner), String> {
   use tauri::Manager;
 
@@ -1597,6 +1711,9 @@ fn open_dialog(
   if app_handle.get_webview_window(DIALOG_LABEL).is_some() {
     return Err("A PDF signing dialog is already open.".to_string());
   }
+  // Only the flow whose window opens here asks for the page, so a dialog
+  // never shows another document's.
+  start_document_preview(session);
 
   let listed: Vec<DialogIdentity> = content
     .identities
@@ -1812,6 +1929,28 @@ mod tests {
   }
 
   #[test]
+  fn the_dialog_shows_only_the_stored_picture_type() {
+    let preview = |mime_type: &str, base64: &str| {
+      DocumentPreview {
+        base64: base64.to_string(),
+        mime_type: mime_type.to_string(),
+      }
+      .into_data_url()
+    };
+
+    assert_eq!(
+      preview("image/webp", "AAAA").as_deref(),
+      Some("data:image/webp;base64,AAAA")
+    );
+    assert_eq!(preview("image/svg+xml", "AAAA"), None);
+    assert_eq!(preview("image/webp", "\" onload=\""), None);
+    assert_eq!(
+      preview("image/webp", &"A".repeat(PREVIEW_MAX_BASE64_BYTES + 4)),
+      None
+    );
+  }
+
+  #[test]
   fn decodes_a_sha256_digest() {
     let digest = decode_digest(&"ab".repeat(32)).unwrap();
 
@@ -1936,6 +2075,7 @@ mod tests {
   struct CountingSources {
     store: Vec<SigningIdentity>,
     cards: Vec<TokenIdentity>,
+    last_used: Option<String>,
     store_reads: std::sync::atomic::AtomicUsize,
     card_scans: std::sync::atomic::AtomicUsize,
   }
@@ -1956,6 +2096,10 @@ mod tests {
         identities: self.cards.clone(),
         ..TokenScan::default()
       })
+    }
+
+    fn last_used(&self) -> Option<String> {
+      self.last_used.clone()
     }
   }
 
@@ -2024,6 +2168,35 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn the_certificate_used_last_leads_wherever_it_is_kept() {
+    let (first, second, card) = (
+      identity(SIGNING).id,
+      identity(DOCUMENT).id,
+      identity(EMAIL).id,
+    );
+    let cases = [
+      (None, [&first, &second, &card]),
+      (Some(first.clone()), [&first, &second, &card]),
+      (Some(second.clone()), [&second, &first, &card]),
+      (Some(card.clone()), [&card, &first, &second]),
+      // One no longer here changes nothing.
+      (Some("gone".to_string()), [&first, &second, &card]),
+    ];
+    for (last_used, expected) in cases {
+      let sources = CountingSources {
+        store: vec![identity(SIGNING), identity(DOCUMENT)],
+        cards: vec![token_identity(EMAIL, "/vendor.dylib")],
+        last_used,
+        ..CountingSources::default()
+      };
+      let (rescanned, cards) = rescanned_listing(&sources).await;
+      assert_eq!(offered_ids(&rescanned), expected);
+      let refreshed = refreshed_listing(&sources, &cards).await;
+      assert_eq!(offered_ids(&refreshed), expected);
+    }
+  }
+
+  #[tokio::test]
   async fn signing_takes_a_card_certificate_from_the_last_scan_with_its_slot() {
     let sources = CountingSources {
       store: vec![identity(SIGNING)],
@@ -2055,7 +2228,8 @@ mod tests {
 
   #[test]
   fn a_relisting_reaches_the_dialog_as_its_script_reads_it() {
-    let listing = merge_listing(Ok(vec![identity(SIGNING)]), &CardScan::default());
+    let listing =
+      merge_listing(Ok(vec![identity(SIGNING)]), &CardScan::default(), None);
     let json = serde_json::to_value(DialogListing::of(&listing)).unwrap();
     assert_eq!(json["state"], "ready");
     assert_eq!(json["stateMessageKey"], serde_json::Value::Null);
@@ -2070,6 +2244,7 @@ mod tests {
         failure: Some(CODE_TOKEN_UNREADABLE),
         ..CardScan::default()
       },
+      None,
     );
     let json = serde_json::to_value(DialogListing::of(&failed)).unwrap();
     assert_eq!(json["state"], "keychainUnavailable");

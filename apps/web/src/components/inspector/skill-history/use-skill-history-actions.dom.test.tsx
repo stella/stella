@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -72,7 +73,6 @@ test.each([403, 404, 409, 500])(
           body: "Comment",
         });
         expect(comment.isErr()).toBe(true);
-        await result.current.deleteComment("comment");
         await result.current.createProposal();
         await result.current.reviewProposal({
           proposalId: "proposal",
@@ -80,8 +80,8 @@ test.each([403, 404, 409, 500])(
           decision: "accepted",
         });
       });
-      expect(fetch).toHaveBeenCalledTimes(4);
-      expect(toast).toHaveBeenCalledTimes(4);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(toast).toHaveBeenCalledTimes(3);
       const error = toAPIError({ status, value: { message: privateMessage } });
       expect(error.message).not.toBe(privateMessage);
       for (const [options] of toast.mock.calls) {
@@ -91,6 +91,16 @@ test.each([403, 404, 409, 500])(
         });
       }
       expect(JSON.stringify(toast.mock.calls)).not.toContain(privateMessage);
+
+      // The dialog that asked says why, so the delete rejects without a toast.
+      const refusal = await Result.tryPromise({
+        try: async () => await result.current.deleteComment("comment"),
+        catch: (cause) => cause,
+      });
+      expect(refusal.isErr() && refusal.error).toMatchObject({
+        message: error.message,
+      });
+      expect(toast).toHaveBeenCalledTimes(3);
     } finally {
       toast.mockRestore();
       fetch.mockRestore();

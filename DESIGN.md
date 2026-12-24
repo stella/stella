@@ -398,6 +398,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DetailsGrid` `variant`: `list`, `sheet`
 - `DetailsItem` `span`: `wide`
 - `DialogContent`, `DialogPopup` `size`: `default`, `lg`, `sm`, `xl`
+- `DialogTitle`, `PopoverTitle` `size`: `default`, `sm`
 - `DocumentMark` `kind`: `asicE`, `asicS`, `bdoc`, `cades`, `cadesDetached`, `csv`, `dataBox`, `eAkta`, `epub`, `et3`, `excel`, `fatturaPA`, `isdoc`, `isdocx`, `markdown`, `mbox`, `numbers`, `ofd`, `openDocumentSheet`, `openDocumentText`, `pages`, `pdf`, `powerpoint`, `pst`, `rtf`, `uyap`, `webArchive`, `word`, `wordPerfect`, `works`, `xades`, `xadesZep`, `xml`, `zep`, `zip`
 - `DropdownMenuCheckboxItem`, `MenuCheckboxItem` `variant`: `default`, `switch`
 - `DropdownMenuItem`, `MenuItem` `variant`: `default`, `destructive`
@@ -408,6 +409,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`
 - `Form`, `FormFace` `layout`: `inline`, `sections`, `stack`
+- `FlutedGlass` `variant`: `calm`, `heavy`
 - `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
@@ -426,6 +428,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `LandingItemText` `iconTone`: `matter`, `muted`
 - `LandingRowIcon` `tone`: `matter`, `muted`
 - `ListItem` `layout`: `inline`, `wrap`
+- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`
 - `ListItemDescription` `variant`: `code`, `paragraph`, `text`
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`
@@ -442,7 +445,6 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
 - `PanelTrigger`, `Sidebar` `side`: `left`, `right`
 - `PopoverContent`, `PopoverPopup` `padding`: `default`, `md`, `none`, `sm`, `xs`
-- `PopoverTitle` `size`: `default`, `sm`
 - `PreviewPane` `overflow`: `clip`, `scroll`
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
@@ -461,6 +463,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectRow` `presentation`: `menu`, `segmented`
 - `SelectTrigger` `align`: `center`, `start`
+- `SelectTrigger` `variant`: `field`, `text`
 - `SettingsPanel` `inset`: `flush`, `padded`
 - `SettingsRow` `depth`: `nested`, `top`
 - `SettingsRow` `interaction`: `label`, `none`
@@ -471,9 +474,11 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SidebarMenuButton` `size`: `default`, `lg`, `rail`, `sm`
 - `SidebarMenuButton` `variant`: `default`, `outline`
 - `SidebarMenuSubButton`, `SplitButton`, `SplitButtonFace` `size`: `md`, `sm`
+- `SidebarPreviewFrame` `active`: `chat`, `matters`
 - `SortDirectionIcon` `direction`: `asc`, `desc`
 - `SortableHead`, `SortableHeadFace` `sortDirection`: `asc`, `desc`
-- `SplitButton` `surface`: `menu`, `popover`
+- `SplitButton` `surface`: `hosted`, `menu`, `popover`
+- `SplitButton` `variant`: `ghost`, `outline`
 - `StatusMark` `status`: `done`, `failed`, `pending`, `running`
 - `Step` `status`: `completed`, `current`, `upcoming`
 - `Steps` `variant`: `compact`, `default`, `progress`

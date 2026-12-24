@@ -84,6 +84,7 @@
       "codeLabelField": "Označení",
       "codePlaceholder": "L110",
       "createCode": "Vytvořit kód",
+      "deleteCode": "Smazat kód",
       "inactive": "Neaktivní",
       "labelPlaceholder": "Rešerše",
       "manageCodes": "Správa kódů",
@@ -111,6 +112,8 @@
         "travel": "Cestovné"
       },
       "dateIncurred": "Datum vzniku nákladu",
+      "deleteConsequence": "Výdaj ve výši {amount} bude smazán. Tuto akci nelze vrátit zpět.",
+      "deleteExpense": "Smazat výdaj",
       "descriptionPlaceholder": "Popište výdaj…",
       "invoiceDescription": "Popis na faktuře",
       "markup": "Přirážka (%)",
@@ -253,6 +256,7 @@
         "title": "Odečíst uhrazené zálohy",
         "tooMany": "Uhrazených záloh je více, než tento dialog zobrazí."
       },
+      "deleteDraftTitle": "Smazat tento koncept faktury?",
       "dueDate": "Datum splatnosti",
       "editInvoice": "Upravit fakturu",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Platby",
         "unconfirmed": "Platba už může být zaevidovaná. Než ji zadáte znovu, zkontrolujte platby u této faktury.",
         "void": "Stornovat platbu",
+        "voidTitle": "Stornovat platbu {amount}?",
         "voided": "Stornováno"
       },
       "removal": {
@@ -329,6 +334,10 @@
         "sentAcknowledge": "Beru na vědomí, že klient fakturu už obdržel"
       },
       "removeEntries": "Odebrat záznamy",
+      "removeEntryConsequence": "Zaznamenaný čas nebo výdaj zůstane a lze ho znovu vyfakturovat.",
+      "removeLine": "Odebrat položku",
+      "removeLineTitle": "Odebrat „{description}“ z faktury?",
+      "removeRecordedLineConsequence": "Zaznamenaný čas nebo výdaj zůstane a lze ho znovu vyfakturovat. Změny provedené v této položce se ztratí.",
       "send": "Odeslat",
       "sendByEmail": "Odeslat e-mailem",
       "sending": {
@@ -379,7 +388,9 @@
       "totalAmount": "Celková částka",
       "totalEntries": "{count, plural, one {# záznam} few {# záznamy} other {# záznamů} many {# záznamu}}",
       "unsavedLineEdits": "Před dokončením uložte nebo vraťte neuložené úpravy položek.",
-      "void": "Stornovat"
+      "void": "Stornovat",
+      "voidInvoice": "Stornovat fakturu",
+      "voidTitle": "Stornovat tuto fakturu?"
     },
     "loading": "Načítání…",
     "markBillableSelected": "Označit jako fakturovatelné",
@@ -441,10 +452,15 @@
     },
     "rates": {
       "addRate": "Přidat sazbu",
+      "askForRate": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zaznamenejte čas jako nefakturovatelný.",
       "createRateCard": "Vytvořit sazebník",
       "createRateTable": "Vytvořit tabulku sazeb",
       "defaultRate": "Výchozí sazba",
+      "deleteRate": "Smazat sazbu",
+      "deleteRateCard": "Smazat sazebník",
+      "deleteRateConsequence": "Sazba: {rate}, platnost od {date}. Tuto akci nelze vrátit zpět.",
       "deleteRateTable": "Smazat tabulku sazeb",
+      "deleteRateTableConsequence": "{count, plural, =0 {Neobsahuje žádné sazby.} one {Zároveň se smaže # sazba.} few {Zároveň se smažou # sazby.} many {Zároveň se smaže # sazby.} other {Zároveň se smaže # sazeb.}} Tuto akci nelze vrátit zpět.",
       "editRateTable": "Upravit tabulku sazeb",
       "effectiveFrom": "Platnost od",
       "effectiveRateRequired": "Pro tento spis, osobu a datum není nastavena platná sazba. Přidejte sazbu nebo zaznamenejte čas jako nefakturovatelný.",
@@ -485,7 +501,7 @@
       "tableNamePlaceholder": "např. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Stornovat záznam o vratce? Částka bude opět vedena jako nevrácená.",
+      "confirmVoid": "Částka bude opět vedena jako nevrácená.",
       "date": "Datum vrácení",
       "empty": "Zatím žádné vratky",
       "record": "Zaznamenat vratku",
@@ -494,7 +510,8 @@
       "unavailable": "Zkontrolujte, že datum vratky nepředchází vystavení dobropisu a částka nepřesahuje zůstatek k vrácení.",
       "unconfirmed": "Před dalším pokusem zkontrolujte historii vratek. Vratka už může být zaznamenaná.",
       "void": "Stornovat vratku",
-      "voidFirst": "Před stornováním platby stornujte související záznamy o vratkách."
+      "voidFirst": "Před stornováním platby stornujte související záznamy o vratkách.",
+      "voidTitle": "Stornovat vratku {amount}?"
     },
     "revertToDraft": "Vrátit do konceptu",
     "savedNarratives": {
@@ -539,6 +556,9 @@
       "logoSet": "Logo je nastavené. Tiskne se v záhlaví faktur tohoto profilu.",
       "registerEntry": "Zápis v rejstříku",
       "registrationId": "IČO",
+      "removeLogo": "Odebrat logo",
+      "removeLogoConsequence": "Soubor se smaže. Pokud budete chtít logo znovu používat, nahrajte ho znovu.",
+      "removeLogoTitle": "Odebrat logo na fakturách?",
       "replaceLogo": "Nahradit logo",
       "replyEmail": "E-mail pro odpovědi",
       "setDefault": "Nastavit jako výchozí",

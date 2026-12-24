@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 
 import { CancelledError } from "@tanstack/react-query";
 
@@ -26,13 +26,16 @@ import {
   APIError,
   apiFieldIssueMessage,
   isCancellation,
-  isUnconfirmedWriteError,
 } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
+import { GENERIC_FAILURE_TEXT_KEYS } from "@/lib/errors/generic-failure-texts";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
-import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import {
+  connectionFailureMessage,
+  userErrorFromThrown,
+} from "@/lib/errors/user-safe";
 
 import { notifySsoSignInRequired } from "./sso-sign-in-required";
 import { notifyTwoFactorSetupRequired } from "./two-factor-setup-required";
@@ -190,6 +193,41 @@ export const notifyUserProblem = (
   stellaToast.add(toast);
 };
 
+const isGenericFailureText = (text: unknown): boolean => {
+  const t = getCoreTranslator();
+  return GENERIC_FAILURE_TEXT_KEYS.some((key) => t(key) === text);
+};
+
+type FailureTextOptions = {
+  connectionFailure: string;
+  description: ReactNode;
+  fallback: string;
+};
+
+/**
+ * What a notice says of a lost connection. A caller's own words stay: the
+ * title names the action, a description names the next step or an outcome the
+ * caller has verified. The connection sentence takes the place of a generic or
+ * a missing text, once. A description equal to the title is an outcome to show
+ * beside the reason, as with a refusal that names its reason.
+ */
+const connectionFailureText = ({
+  connectionFailure,
+  description,
+  fallback,
+}: FailureTextOptions): { description?: ReactNode; title: string } => {
+  const ownDescription =
+    description === undefined ||
+    description === null ||
+    description === connectionFailure ||
+    isGenericFailureText(description)
+      ? undefined
+      : description;
+  return isGenericFailureText(fallback) || ownDescription === fallback
+    ? { description: ownDescription, title: connectionFailure }
+    : { description: ownDescription ?? connectionFailure, title: fallback };
+};
+
 export const notifyUserError = <Cause>(
   error: Cause & NamedCause<Cause>,
   fallback: string,
@@ -211,6 +249,10 @@ export const notifyUserError = <Cause>(
     isCancellation(error) ||
     (error instanceof CancelledError && error.silent)
   ) {
+    // Work that was called off says nothing, and leaves no progress toast.
+    if (toastId !== undefined) {
+      stellaToast.close(toastId);
+    }
     return false;
   }
   // A sign-in notice replaces the caller's progress toast, so none is left
@@ -229,12 +271,13 @@ export const notifyUserError = <Cause>(
   // The stable refusal id coalesces the API client's observer and local error
   // handlers; raw fetch and SDK errors also need to emit the same notice here.
   const refusal = actionAdmissionOutcome(error);
-  const title =
-    unconfirmedWriteMessage !== undefined && isUnconfirmedWriteError(error)
+  const connectionFailure = connectionFailureMessage(error);
+  const message =
+    unconfirmedWriteMessage !== undefined && connectionFailure !== null
       ? unconfirmedWriteMessage
       : userErrorFromThrown(error, fallback);
   reportUserVisibleError(error, feature, routeTemplate, {
-    notice: refusal?.messageKey ?? title,
+    notice: refusal?.messageKey ?? message,
     occurrence,
   });
   if (refusal) {
@@ -263,7 +306,7 @@ export const notifyUserError = <Cause>(
     }
     return false;
   }
-  if (showInPlace?.(title) === true) {
+  if (showInPlace?.(message) === true) {
     if (toastId !== undefined) {
       stellaToast.close(toastId);
     }
@@ -280,7 +323,13 @@ export const notifyUserError = <Cause>(
             code: setupCode,
           }),
         }),
-    title,
+    ...(connectionFailure === null || unconfirmedWriteMessage !== undefined
+      ? { title: message }
+      : connectionFailureText({
+          connectionFailure,
+          description: options.description,
+          fallback,
+        })),
     type: "error",
   } as const;
   if (toastId !== undefined) {
@@ -289,6 +338,24 @@ export const notifyUserError = <Cause>(
   }
   stellaToast.add(toast);
   return true;
+};
+
+/**
+ * What `notifyUserError` would say, for the open dialog that shows it instead,
+ * or null when the failure raised a notice with a step of its own.
+ */
+export const describeUserError = <Cause>(
+  error: Cause & NamedCause<Cause>,
+  fallback: string,
+): string | null => {
+  const shown: string[] = [];
+  notifyUserError<Cause>(error, fallback, {
+    showInPlace: (message) => {
+      shown.push(message);
+      return true;
+    },
+  });
+  return shown.at(0) ?? null;
 };
 
 /**

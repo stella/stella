@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Usuń notatkę o kroku {step}",
       "browserSiteDeleteNotes": "Usuń notatki",
       "browserSiteDeleteNotesFor": "Usuń notatki dla {site}",
+      "browserSiteDeleteNotesTitle": "Usunąć notatki dotyczące {site}?",
+      "browserSiteNoteDelete": "Usuń notatkę",
+      "browserSiteNoteDeleteTitle": "Usunąć notatkę o kroku {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Naprawione",
         "works": "Działa"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Usuń {site}",
       "browserSiteRemoveApproval": "Usuń zgodę",
       "browserSiteRemoveApprovalAndNotes": "Usuń zgodę i notatki",
+      "browserSiteRemoveApprovalAndNotesTitle": "Usunąć zgodę i notatki dotyczące {site}?",
       "browserSitesDescription": "Witryny, na których działa przeglądarka czatu. Na dozwolonej witrynie jej działania przebiegają bez pytania; notatki badawcze opisują, jak działa witryna, aby czat nie musiał uczyć się jej od nowa.",
       "browserSitesTitle": "Witryny",
       "cliDescription": "Zainstaluj klienta wiersza poleceń stella i zaloguj się, aby skryptować sprawy, dokumenty i szablony z terminala.",
@@ -635,6 +639,7 @@
       "disconnectSuccess": "Rozłączono {clientName}",
       "integrationsDescription": "Zewnętrzne usługi, z których AI może korzystać w Twoim imieniu, np. repozytorium dokumentów.",
       "integrationsEmpty": "Dodaj pierwszą usługę",
+      "integrationsOverLimit": "Połączono zbyt wiele usług. AI korzysta z narzędzi tylko pierwszych {max}; odłącz usługę, której nie potrzebujesz, aby zrobić miejsce na inną.",
       "integrationsTitle": "Połączone usługi",
       "mcpAnonymizedLabel": "Zanonimizowany punkt końcowy",
       "mcpAnonymizedShortNote": "Te same narzędzia, dane osobowe zamaskowane.",
@@ -861,6 +866,17 @@
         "ledes": "Fakturowanie elektroniczne (LEDES)",
         "title": "Projekty rozliczeń z AI"
       },
+      "citationStyle": {
+        "description": "Styl, w jakim kopiowane są cytowania.",
+        "example": "Przykład:",
+        "styles": {
+          "cz": "Styl czeski (ISO 690)",
+          "eu": "Styl instytucji UE",
+          "national": "Styl krajowy",
+          "oscola": "Styl brytyjski (OSCOLA)"
+        },
+        "title": "Styl cytowania"
+      },
       "connections": {
         "noneOffered": "SharePoint i OneDrive nie są skonfigurowane w tej instalacji. Poproś osobę, która nią zarządza, o ich skonfigurowanie."
       },
@@ -1005,6 +1021,9 @@
           "scimDescription": "Dostawca tożsamości może dodawać i usuwać członków na podstawie swoich grup. To ustawienie jest opcjonalne.",
           "scimGenerateToken": "Wygeneruj token",
           "scimRevokeToken": "Unieważnij",
+          "scimRevokeTokenConsequence": "Dostawca tożsamości nie będzie już mógł synchronizować za jego pomocą członków. Tej operacji nie można cofnąć.",
+          "scimRevokeTokenNamed": "Unieważnij token",
+          "scimRevokeTokenTitle": "Unieważnić token SCIM {token}?",
           "scimSetUp": "Skonfiguruj SCIM",
           "scimTitle": "Automatyczne zarządzanie członkami (SCIM)",
           "scimTokenCreated": "Utworzono token SCIM",

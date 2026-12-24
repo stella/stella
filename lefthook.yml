@@ -48,7 +48,11 @@ pre-commit:
       # --ignore-unknown, files in a language it does not format.
       run: bun fmt --staged --ignore-unknown {files}
     i18n:
-      glob: "apps/web/src/i18n/{namespaces/**/*.json,namespaces.json}"
+      # One pattern per line: inside braces after a path prefix, lefthook does
+      # not match a `**/` alternative.
+      glob:
+        - "apps/web/src/i18n/namespaces/**/*.json"
+        - "apps/web/src/i18n/namespaces.json"
       files: bun scripts/precommit-paths.ts
       # The sync runs packages/scripts tools and an apps/web script. The
       # script stages exactly the files the sync changed and refuses before
@@ -58,6 +62,14 @@ pre-commit:
       glob: "{.agents/skills,.ai/local-skills,.ai/shared/skills,.claude/skills}/**"
       files: bun scripts/precommit-paths.ts
       run: bash scripts/check-ai-skill-sources.sh
+    ui-api:
+      glob: "packages/ui/{package.json,src/**}"
+      files: bun scripts/precommit-paths.ts
+      run: bun scripts/ui-api-snapshot.ts
+    result-boundary:
+      glob: "{apps,packages}/**/*.{ts,tsx}"
+      files: bun scripts/precommit-paths.ts
+      run: bun scripts/check-result-boundary-enrolment.ts
     workflows:
       glob: "{.github/workflows/*.{yml,yaml},.github/actions/**/*.{yml,yaml}}"
       files: bun scripts/precommit-paths.ts

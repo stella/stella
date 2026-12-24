@@ -38,6 +38,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/registry-protocols/src/**/*.ts",
   "packages/normattiva/src/**/*.ts",
   "packages/png-encode/src/**/*.ts",
+  "packages/spreadsheet/src/**/*.ts",
   "packages/citations/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
@@ -365,6 +366,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/rate-limit/rate-limit.ts",
   "apps/api/src/lib/auth/feature-access/route.ts",
   "apps/api/src/lib/deployment-feature-route.ts",
+  // folio's tool executor reads comments through a bridge that answers with a
+  // list; it is the boundary that turns the bridge's throw into a refused call.
+  "apps/web/src/components/docx/docx-agent-bridge.ts",
   // TanStack Query consumes read failures through queryFn Promise rejection;
   // this adapter translates typed Result errors at that framework boundary.
   "apps/web/src/lib/errors/query-result.ts",
@@ -462,6 +466,13 @@ export const RESULT_BOUNDARY_GLOBS = [
   // Drizzle rolls back transaction callbacks through rejection; returning a
   // Result would commit their writes instead of preserving the original refusal.
   "apps/api/src/lib/db/transaction-abort.ts",
+  // Wraps a script handle's `transaction`, whose callers consume a refused read
+  // only through rejection, as they do a failed one; a value would let a script
+  // carry on past it.
+  "apps/api/src/lib/case-law/read-brake.ts",
+  // A deadline around payload reads that reject, as `withTimeout` does: its
+  // refusal has to end the run a reader's caller would otherwise carry on.
+  "apps/api/src/lib/legal-search/payload-deadline.ts",
   "apps/api/src/lib/workflow-queue.ts",
   // Queue worker entry point: BullMQ consumes the job's rejection, and the
   // run turns every failure into the export row's state.

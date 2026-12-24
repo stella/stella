@@ -417,6 +417,7 @@ export {
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   CLAUSE_DIRECTIVES_INVALID_CODE,
+  CHAT_ANSWER_AGAIN_ERROR_CODE,
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_HISTORY_CHANGED_ERROR_CODE,
   CHAT_INPUT_REFUSAL_CODE,
@@ -445,6 +446,7 @@ export type {
   ApiValidationConstraint,
   ApiValidationErrorValue,
   ApiValidationIssue,
+  ChatAnswerAgainErrorCode,
   ChatMessageEditErrorCode,
   FileSecurityRemediation,
   NormalizedApiError,
@@ -456,6 +458,7 @@ export {
   DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
   DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS,
   DOCUMENT_VERSION_UPLOAD_TRANSPORT,
+  FINALIZE_CLAIM_TIMEOUT_MS,
 } from "./document-version-upload";
 export type {
   DocumentVersionUploadFileMetadata,

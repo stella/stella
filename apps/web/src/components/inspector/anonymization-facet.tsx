@@ -7,6 +7,11 @@ import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  type ChatAnonEntityLabel,
+  GENERIC_CHAT_ANON_ENTITY_LABEL,
+  toChatAnonEntityLabel,
+} from "@stll/anonymize-chat";
 import { normalizeForExclusion } from "@stll/anonymize-chat/normalization";
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
@@ -18,6 +23,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useKeyedState,
@@ -57,6 +63,10 @@ import { env } from "@/env";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
+import {
+  ANONYMIZATION_LABEL_OPTIONS,
+  ANONYMIZATION_LABEL_TRANSLATION_KEY,
+} from "@/lib/anonymize/entity-label";
 import { useDocumentMaskPolicy } from "@/lib/anonymize/use-document-mask-policy";
 import { api } from "@/lib/api";
 import { keysOf, normalizeOptionalArray } from "@/lib/arrays";
@@ -65,7 +75,11 @@ import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feat
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import {
   AnonymizedExportNoTextError,
@@ -192,42 +206,6 @@ const ExceptionActions = ({
 };
 
 const EMPTY_ANONYMIZATION_ENTRIES = Object.freeze([]);
-
-// Map the anonymizer's English label strings (the pipeline
-// emits canonicals like "organization", "phone number") onto
-// the existing `common.anonymizationLabels.*` translation keys.
-// Detector output not in this map falls back to the raw label
-// string so unfamiliar categories still render something
-// readable.
-const LABEL_TRANSLATION_KEYS = {
-  misc: "common.anonymizationLabels.miscellaneous",
-  organization: "common.anonymizationLabels.organization",
-  person: "common.anonymizationLabels.person",
-  address: "common.anonymizationLabels.address",
-  country: "common.country",
-  "phone number": "common.anonymizationLabels.phoneNumber",
-  "email address": "common.anonymizationLabels.emailAddress",
-  date: "common.anonymizationLabels.date",
-  "date of birth": "common.anonymizationLabels.dateOfBirth",
-  "bank account number": "common.anonymizationLabels.bankAccountNumber",
-  iban: "common.anonymizationLabels.iban",
-  "tax identification number":
-    "common.anonymizationLabels.taxIdentificationNumber",
-  "identity card number": "common.anonymizationLabels.identityCardNumber",
-  "registration number": "common.anonymizationLabels.registrationNumber",
-  "case number": "caseLaw.columns.caseNumber",
-  "credit card number": "common.anonymizationLabels.creditCardNumber",
-  "passport number": "common.anonymizationLabels.passportNumber",
-  "monetary amount": "common.anonymizationLabels.monetaryAmount",
-  "land parcel": "common.anonymizationLabels.landParcel",
-} as const satisfies Record<string, TranslationKey>;
-
-type LabelOption = keyof typeof LABEL_TRANSLATION_KEYS;
-const LABEL_OPTIONS = keysOf(LABEL_TRANSLATION_KEYS);
-const DEFAULT_LABEL: LabelOption = "misc";
-
-const isLabelOption = (label: string): label is LabelOption =>
-  Object.hasOwn(LABEL_TRANSLATION_KEYS, label);
 
 type AnonymizationFacetProps = {
   /** A Word document exports through a print PDF but has no PDF viewer to scroll. */
@@ -385,9 +363,9 @@ const withDetectedGroupExpanded = (
   return next;
 };
 
-const emptyTermDraft = (): { value: string; label: LabelOption } => ({
+const emptyTermDraft = (): { value: string; label: ChatAnonEntityLabel } => ({
   value: "",
-  label: DEFAULT_LABEL,
+  label: GENERIC_CHAT_ANON_ENTITY_LABEL,
 });
 
 /**
@@ -504,18 +482,15 @@ export const AnonymizationFacet = ({
   const format = useFormatter();
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
-  const formatLabel = (label: string): string => {
-    // Older catalogs stored "other" before the runtime adopted "misc".
-    const key = label === "other" ? "misc" : label;
-    return isLabelOption(key) ? t(LABEL_TRANSLATION_KEYS[key]) : label;
-  };
+  const formatLabel = (label: string): string =>
+    t(ANONYMIZATION_LABEL_TRANSLATION_KEY[toChatAnonEntityLabel(label)]);
   const createMutation = useIdempotentMutation({
     mutationFn: async (
       vars: {
         workspaceId: string;
         entries: readonly {
           canonical: string;
-          label: string;
+          label: ChatAnonEntityLabel;
           variants?: readonly string[];
         }[];
       },
@@ -545,7 +520,7 @@ export const AnonymizationFacet = ({
 
       // No `onError` capture here: the only caller awaits `mutateAsync` inside
       // a try/catch that captures and toasts, so a handler here would report
-      // the same failure twice. `deleteMutation` below is fire-and-forget and
+      // the same failure twice. `deleteMutation` below has no such caller and
       // keeps its handler for that reason.
       return unwrapApiResponse(response);
     },
@@ -1015,6 +990,7 @@ export const AnonymizationFacet = ({
       <Form action={submitTerm}>
         <div className="flex flex-col gap-2 rounded-md border p-3">
           <Input
+            aria-label={t("inspector.anonymization.addPlaceholder")}
             autoComplete="off"
             disabled={createMutation.isPending}
             onChange={(event) =>
@@ -1024,11 +1000,11 @@ export const AnonymizationFacet = ({
             value={draft.value}
           />
           <div className="flex items-center gap-2">
-            <Combobox<LabelOption>
+            <Combobox<ChatAnonEntityLabel>
               autoHighlight
               disabled={createMutation.isPending}
               filter={matchesComboboxItem}
-              items={[...LABEL_OPTIONS]}
+              items={[...ANONYMIZATION_LABEL_OPTIONS]}
               itemToStringLabel={formatLabel}
               onValueChange={(next) => {
                 if (next) {
@@ -1050,7 +1026,7 @@ export const AnonymizationFacet = ({
               />
               <ComboboxPopup>
                 <ComboboxList>
-                  {(option: LabelOption) => (
+                  {(option: ChatAnonEntityLabel) => (
                     <ComboboxItem key={option} value={option}>
                       {formatLabel(option)}
                     </ComboboxItem>
@@ -1169,21 +1145,37 @@ export const AnonymizationFacet = ({
                     {format.number(hitCount)}
                   </Tooltip>
                 )}
-                <Button
-                  disabled={deleteMutation.isPending}
-                  disabledReason={t("common.deleting")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    deleteMutation.mutate({ workspaceId, entryId: entry.id });
+                <DestructiveConfirm
+                  cancelLabel={t("common.cancel")}
+                  confirmLabel={t("inspector.anonymization.deleteAction")}
+                  description={t("inspector.anonymization.deleteConsequence")}
+                  describeFailure={(error) =>
+                    describeUserError(error, t("errors.actionFailed"))
+                  }
+                  onConfirm={async () => {
+                    await deleteMutation.mutateAsync({
+                      workspaceId,
+                      entryId: entry.id,
+                    });
+                    return "done";
                   }}
-                  size="icon"
-                  variant="ghost"
-                >
-                  <Trash2 className="size-4" />
-                  <span className="sr-only">
-                    {t("inspector.anonymization.deleteAction")}
-                  </span>
-                </Button>
+                  title={t("common.deleteNamedTitle", {
+                    name: entry.canonical,
+                  })}
+                  trigger={
+                    <Button
+                      disabled={deleteMutation.isPending}
+                      disabledReason={t("common.deleting")}
+                      size="icon"
+                      variant="ghost"
+                    >
+                      <Trash2 className="size-4" />
+                      <span className="sr-only">
+                        {t("inspector.anonymization.deleteAction")}
+                      </span>
+                    </Button>
+                  }
+                />
               </div>
             </div>
           );

@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -75,8 +82,10 @@ const matterScopedId = createSafeId<"anonymizationBlacklistEntry">();
 
 const CREATED_AT = new Date("2026-01-02T03:04:05.000Z");
 
+type TermInput = Parameters<typeof normalizeAnonymizationBlacklistEntry>[0];
+
 type RunChangeOptions = {
-  add: { canonical: string; label: string }[];
+  add: TermInput[];
   remove: string[];
   by?: SafeId<"user">;
 };
@@ -163,31 +172,10 @@ beforeAll(async () => {
     });
     await tx.insert(anonymizationBlacklistEntries).values([
       {
-        // Never only removed, so its row has to survive every change.
-        id: keptId,
-        organizationId,
-        label: "Client",
-        canonical: "Project Juniper",
-        variants: ["Juniper"],
-        createdBy: originalAuthorId,
-        updatedBy: originalAuthorId,
-        createdAt: CREATED_AT,
-      },
-      {
-        // Named for removal, so the change drops it.
-        id: droppedId,
-        organizationId,
-        label: "Client",
-        canonical: "Stale Term",
-        variants: [],
-        createdBy: originalAuthorId,
-        updatedBy: originalAuthorId,
-      },
-      {
         // Another firm's firm-wide term.
         id: otherOrgId,
         organizationId: otherOrganizationId,
-        label: "Client",
+        label: "organization",
         canonical: "Project Juniper",
         variants: [],
         createdBy: originalAuthorId,
@@ -199,8 +187,46 @@ beforeAll(async () => {
         id: matterScopedId,
         organizationId,
         workspaceId,
-        label: "Witness",
+        label: "person",
         canonical: "Matter Only",
+        variants: [],
+        createdBy: originalAuthorId,
+        updatedBy: originalAuthorId,
+      },
+    ]);
+  });
+});
+
+/** Every test starts from the same list, whichever ran before it. */
+beforeEach(async () => {
+  await testDb.transaction(async (tx) => {
+    await tx.execute(sql.raw("RESET ROLE"));
+    await tx
+      .delete(anonymizationBlacklistEntries)
+      .where(
+        and(
+          eq(anonymizationBlacklistEntries.organizationId, organizationId),
+          isNull(anonymizationBlacklistEntries.workspaceId),
+        ),
+      );
+    await tx.insert(anonymizationBlacklistEntries).values([
+      {
+        // Never only removed, so its row has to survive every change.
+        id: keptId,
+        organizationId,
+        label: "organization",
+        canonical: "Project Juniper",
+        variants: ["Juniper"],
+        createdBy: originalAuthorId,
+        updatedBy: originalAuthorId,
+        createdAt: CREATED_AT,
+      },
+      {
+        // Named for removal, so the change drops it.
+        id: droppedId,
+        organizationId,
+        label: "organization",
+        canonical: "Stale Term",
         variants: [],
         createdBy: originalAuthorId,
         updatedBy: originalAuthorId,
@@ -222,12 +248,13 @@ afterAll(async () => {
 });
 
 test("a listed term is skipped, a new one is added and an unnamed one stays", async () => {
+  const before = await auditedEvents();
   expect(
     await runChange({
       // The first differs from the listed term only in case.
       add: [
-        { canonical: "PROJECT JUNIPER", label: "Counterparty" },
-        { canonical: "Fresh Term", label: "Client" },
+        { canonical: "PROJECT JUNIPER", label: "misc" },
+        { canonical: "Fresh Term", label: "organization" },
       ],
       remove: ["  stale TERM "],
     }),
@@ -237,7 +264,7 @@ test("a listed term is skipped, a new one is added and an unnamed one stays", as
   expect(rows).toHaveLength(2);
   expect(rows.find((row) => row.id === keptId)).toMatchObject({
     canonical: "Project Juniper",
-    label: "Client",
+    label: "organization",
     updatedBy: originalAuthorId,
   });
   expect(rows.find((row) => row.canonical === "Fresh Term")?.createdBy).toBe(
@@ -245,7 +272,7 @@ test("a listed term is skipped, a new one is added and an unnamed one stays", as
   );
 
   // The log counts the terms that moved and never names one.
-  const events = await auditedEvents();
+  const events = (await auditedEvents()).slice(before.length);
   expect(events).toEqual([
     {
       changes: null,
@@ -265,9 +292,10 @@ test("a listed term is skipped, a new one is added and an unnamed one stays", as
 
 test("repeating a change stores nothing twice and removes nothing more", async () => {
   const change = {
-    add: [{ canonical: "Fresh Term", label: "Client" }],
+    add: [{ canonical: "Fresh Term", label: "organization" }],
     remove: ["Stale Term"],
-  };
+  } satisfies RunChangeOptions;
+  await runChange(change);
   const before = await orgWideRows(organizationId);
   const audited = await auditedEvents();
   expect(await runChange(change)).toEqual({
@@ -284,7 +312,7 @@ test("repeating a change stores nothing twice and removes nothing more", async (
 test("a term named on both sides is rewritten and keeps its history", async () => {
   expect(
     await runChange({
-      add: [{ canonical: "PROJECT JUNIPER", label: "Counterparty" }],
+      add: [{ canonical: "PROJECT JUNIPER", label: "misc" }],
       remove: ["Project Juniper"],
     }),
   ).toEqual({ type: "changed", added: 1, removed: 1, total: 2 });
@@ -293,7 +321,7 @@ test("a term named on both sides is rewritten and keeps its history", async () =
   ).toEqual({
     id: keptId,
     canonical: "PROJECT JUNIPER",
-    label: "Counterparty",
+    label: "misc",
     createdBy: originalAuthorId,
     createdAt: CREATED_AT,
     updatedBy: userId,
@@ -302,11 +330,11 @@ test("a term named on both sides is rewritten and keeps its history", async () =
 
 test("two administrators who started from one list both keep their term", async () => {
   await runChange({
-    add: [{ canonical: "First Admin Term", label: "Client" }],
+    add: [{ canonical: "First Admin Term", label: "organization" }],
     remove: [],
   });
   await runChange({
-    add: [{ canonical: "Second Admin Term", label: "Client" }],
+    add: [{ canonical: "Second Admin Term", label: "organization" }],
     remove: [],
     by: originalAuthorId,
   });
@@ -314,9 +342,9 @@ test("two administrators who started from one list both keep their term", async 
     (await orgWideRows(organizationId)).map((row) => row.canonical).toSorted(),
   ).toEqual([
     "First Admin Term",
-    "Fresh Term",
-    "PROJECT JUNIPER",
+    "Project Juniper",
     "Second Admin Term",
+    "Stale Term",
   ]);
 });
 
@@ -330,13 +358,13 @@ test("a decomposed spelling is the same term and is stored composed", async () =
       .filter((canonical) => normalizeUnicode(canonical, "NFC") === composed);
 
   await runChange({
-    add: [{ canonical: decomposed, label: "Client" }],
+    add: [{ canonical: decomposed, label: "organization" }],
     remove: [],
   });
   expect(await spellings()).toEqual([composed]);
   expect(
     await runChange({
-      add: [{ canonical: composed, label: "Client" }],
+      add: [{ canonical: composed, label: "organization" }],
       remove: [],
     }),
   ).toMatchObject({ type: "changed", added: 0 });
@@ -353,7 +381,7 @@ test("a spelling only the database matches is refused, and nothing is stored", a
   const listed = "\u039F\u0394\u039F\u03A3";
   const added = "\u03BF\u03B4\u03BF\u03C3";
   await runChange({
-    add: [{ canonical: listed, label: "Client" }],
+    add: [{ canonical: listed, label: "organization" }],
     remove: [],
   });
   const before = await orgWideRows(organizationId);
@@ -362,8 +390,8 @@ test("a spelling only the database matches is refused, and nothing is stored", a
     try: async () =>
       await runChange({
         add: [
-          { canonical: "Beside it", label: "Client" },
-          { canonical: added, label: "Client" },
+          { canonical: "Beside it", label: "organization" },
+          { canonical: added, label: "organization" },
         ],
         remove: [],
       }),
@@ -379,11 +407,11 @@ test("a spelling only the database matches is refused, and nothing is stored", a
 test("a change past the limit is refused whole, and a full list still takes removals", async () => {
   const limit = LIMITS.anonymizationBlacklistEntriesPerOrganization;
   const before = await orgWideRows(organizationId);
-  const filler = Array.from({ length: limit }, (_, index) => ({
+  const filler = Array.from({ length: limit }, (_, index): TermInput => ({
     canonical: `Filler ${index}`,
-    label: "Client",
+    label: "organization",
   }));
-  expect(await runChange({ add: filler, remove: ["Fresh Term"] })).toEqual({
+  expect(await runChange({ add: filler, remove: ["Stale Term"] })).toEqual({
     type: "full",
     adding: limit,
     total: before.length - 1,
@@ -397,7 +425,7 @@ test("a change past the limit is refused whole, and a full list still takes remo
   });
   expect(
     await runChange({
-      add: [{ canonical: "One More", label: "Client" }],
+      add: [{ canonical: "One More", label: "organization" }],
       remove: [],
     }),
   ).toEqual({ type: "full", adding: 1, total: limit });
@@ -420,7 +448,7 @@ test("another organization's terms and this one's matter terms are untouched", a
     expect.objectContaining({
       id: otherOrgId,
       canonical: "Project Juniper",
-      label: "Client",
+      label: "organization",
       updatedBy: originalAuthorId,
     }),
   ]);
@@ -434,7 +462,7 @@ test("another organization's terms and this one's matter terms are untouched", a
     .from(anonymizationBlacklistEntries)
     .where(eq(anonymizationBlacklistEntries.workspaceId, workspaceId));
   expect(matterRows).toEqual([
-    { id: matterScopedId, label: "Witness", updatedBy: originalAuthorId },
+    { id: matterScopedId, label: "person", updatedBy: originalAuthorId },
   ]);
 });
 

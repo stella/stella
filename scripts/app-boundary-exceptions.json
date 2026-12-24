@@ -44,12 +44,6 @@
   {
     "kind": "source-import",
     "source": "apps/legal-atlas-runner/src/runners/case-law-ingest.ts",
-    "specifier": "@/api/env-base",
-    "target": "apps/api"
-  },
-  {
-    "kind": "source-import",
-    "source": "apps/legal-atlas-runner/src/runners/case-law-ingest.ts",
     "specifier": "@/api/lib/case-law/citation-authority",
     "target": "apps/api"
   },

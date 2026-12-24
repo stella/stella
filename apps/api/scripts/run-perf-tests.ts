@@ -26,6 +26,8 @@ const CORPUS_INDEX_FILES: ReadonlySet<string> = new Set([
 const SHARD_1_ONLY_FILES = new Set([
   "src/tests/query-perf/redaction-tombstones.test.ts",
   REQUEST_WORK_FILE,
+  // Shard 2 is the longer one, so the matter search scorecard runs here.
+  "src/tests/query-perf/global-search-score.test.ts",
 ]);
 const SHARED_SHARDED_FILE = "src/tests/query-perf/query-perf.test.ts";
 

@@ -526,6 +526,7 @@
       "blackoutHint": "Non è possibile verificare se le immagini o i disegni di queste pagine contengono testo sensibile. Puoi scaricare una copia in cui ogni pagina elencata è completamente oscurata.",
       "contextMenuAddAction": "Anonimizza selezione",
       "deleteAction": "Elimina termine",
+      "deleteConsequence": "Non sarà più anonimizzato in questa pratica, a meno che non lo aggiunga di nuovo.",
       "detectedHeading": "Rilevati in questo documento ({count})",
       "detectingMatches": "Rilevamento delle corrispondenze in questo documento…",
       "downloadAction": "Scarica PDF anonimizzato",

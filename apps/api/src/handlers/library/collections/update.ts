@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/library";
 
 import { libraryCollections } from "@/api/db/schema";
+import { libraryCollectionLimitError } from "@/api/handlers/library/collections/limit-error";
 import {
   libraryCollectionParamsSchema,
   updateLibraryCollectionBodySchema,
@@ -17,12 +18,11 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { lockTree } from "@/api/lib/db/tree-parent-guard";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-
-const MAX_COLLECTIONS_PER_ORG = 500;
 
 const config = {
   effect: "write",
@@ -76,14 +76,16 @@ const updateLibraryCollection = createSafeRootHandler(
           tree: "libraryCollections",
           scopeId: organizationId,
         });
-        const { rows: allCollections } = await readCapped(
-          tx
-            .select()
-            .from(libraryCollections)
-            .where(eq(libraryCollections.organizationId, organizationId)),
-          MAX_COLLECTIONS_PER_ORG,
-        );
-        const existing = allCollections.find((c) => c.id === collectionId);
+        const [existing] = await tx
+          .select()
+          .from(libraryCollections)
+          .where(
+            and(
+              eq(libraryCollections.id, collectionId),
+              eq(libraryCollections.organizationId, organizationId),
+            ),
+          )
+          .limit(1);
         if (!existing) {
           return { type: "not_found" as const };
         }
@@ -95,8 +97,22 @@ const updateLibraryCollection = createSafeRootHandler(
           body.color !== undefined ? body.color : existing.color;
 
         if (nextParentId !== existing.parentId && nextParentId !== null) {
+          // The cycle and depth checks hold only on the whole tree.
+          const collections = await readBounded(
+            tx
+              .select({
+                id: libraryCollections.id,
+                parentId: libraryCollections.parentId,
+              })
+              .from(libraryCollections)
+              .where(eq(libraryCollections.organizationId, organizationId)),
+            LIMITS.libraryCollectionsPerOrganization,
+          );
+          if (collections.type === "overflow") {
+            return { type: "limit_reached" as const };
+          }
           const parentById = new Map(
-            allCollections.map((c) => [c.id, c.parentId]),
+            collections.rows.map((c) => [c.id, c.parentId]),
           );
           if (!parentById.has(nextParentId)) {
             return { type: "parent_not_found" as const };
@@ -111,7 +127,7 @@ const updateLibraryCollection = createSafeRootHandler(
             cursor = parentById.get(cursor) ?? null;
           }
           const childrenByParent = new Map<string | null, string[]>();
-          for (const col of allCollections) {
+          for (const col of collections.rows) {
             const existingChildren = childrenByParent.get(col.parentId);
             if (existingChildren) {
               existingChildren.push(col.id);
@@ -160,6 +176,10 @@ const updateLibraryCollection = createSafeRootHandler(
         return { type: "updated" as const, row: updated };
       }),
     );
+
+    if (outcome.type === "limit_reached") {
+      return Result.err(libraryCollectionLimitError());
+    }
 
     if (outcome.type === "not_found" || outcome.type === "parent_not_found") {
       return Result.err(

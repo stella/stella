@@ -102,13 +102,18 @@ type Session = {
   newContext: (options?: { renderProbe?: boolean }) => Promise<BrowserContext>;
 };
 
+// Headless Chromium draws in software by default: one moving element then keeps
+// a whole core busy. On macOS the graphics chip takes over about 60% of that.
+const GPU_ARGS =
+  process.platform === "darwin" ? ["--enable-gpu", "--use-angle=metal"] : [];
+
 const openSession = async (options: DriveOptions): Promise<Session> => {
   if (!existsSync(STORAGE_STATE)) {
     throw new Error(
       `${STORAGE_STATE} is missing; run \`bun run agent:up\` first`,
     );
   }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: GPU_ARGS });
   return {
     browser,
     newContext: async (contextOptions) => {

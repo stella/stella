@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import type { DataBoxDirectionBasis } from "@stll/api-contract/data-box";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { RefreshCwIcon, Trash2Icon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -15,6 +16,7 @@ import { DATA_BOX_DIRECTION_LABEL_KEYS } from "@/features/correspondence/data-bo
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { describeUserError } from "@/lib/errors/user-toast";
 import {
   CORRESPONDENCE_PAGE_SIZE,
   CORRESPONDENCE_STATE_LABEL_KEYS,
@@ -131,6 +133,19 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
     return t("correspondence.addressNotConfigured");
   };
 
+  const changeAddress = {
+    className: "min-h-11",
+    disabled:
+      rotate.isPending ||
+      revoke.isPending ||
+      isPending ||
+      isError ||
+      data.status === "unconfigured",
+    disabledReason: resolveAddressChangeDisabledReason(),
+    size: "sm",
+    variant: "outline",
+  } as const;
+
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
       <div className="min-w-0">
@@ -149,39 +164,62 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
             variant="outline"
           />
         )}
-        {canUpdate && (
+        {canUpdate && !address && (
           <Button
-            className="min-h-11"
-            disabled={
-              rotate.isPending ||
-              revoke.isPending ||
-              isPending ||
-              isError ||
-              data.status === "unconfigured"
-            }
-            disabledReason={resolveAddressChangeDisabledReason()}
-            onClick={() => rotate.mutate({ workspaceId })}
-            size="sm"
-            variant="outline"
+            {...changeAddress}
+            onClick={() => rotate.mutate({ workspaceId, errorOwner: "toast" })}
           >
             <RefreshCwIcon className="size-4" />
-            {address
-              ? t("correspondence.rotateAddress")
-              : t("correspondence.createAddress")}
+            {t("correspondence.createAddress")}
           </Button>
         )}
         {canUpdate && address && (
-          <Button
-            className="min-h-11"
-            disabled={revoke.isPending || rotate.isPending}
-            disabledReason={t("common.saving")}
-            onClick={() => revoke.mutate({ workspaceId })}
-            size="sm"
-            variant="ghost"
-          >
-            <Trash2Icon className="size-4" />
-            {t("correspondence.revokeAddress")}
-          </Button>
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("correspondence.rotateAddress")}
+            description={t("correspondence.rotateConsequence")}
+            describeFailure={(error) =>
+              describeUserError(error, t("errors.actionFailed"))
+            }
+            onConfirm={async () => {
+              await rotate.mutateAsync({ workspaceId, errorOwner: "dialog" });
+              return "done";
+            }}
+            title={t("correspondence.rotateTitle", { address })}
+            trigger={
+              <Button {...changeAddress}>
+                <RefreshCwIcon className="size-4" />
+                {t("correspondence.rotateAddress")}
+              </Button>
+            }
+          />
+        )}
+        {canUpdate && address && (
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("correspondence.revokeAddress")}
+            description={t("correspondence.revokeConsequence")}
+            describeFailure={(error) =>
+              describeUserError(error, t("errors.actionFailed"))
+            }
+            onConfirm={async () => {
+              await revoke.mutateAsync({ workspaceId });
+              return "done";
+            }}
+            title={t("correspondence.revokeTitle", { address })}
+            trigger={
+              <Button
+                className="min-h-11"
+                disabled={revoke.isPending || rotate.isPending}
+                disabledReason={t("common.saving")}
+                size="sm"
+                variant="ghost"
+              >
+                <Trash2Icon className="size-4" />
+                {t("correspondence.revokeAddress")}
+              </Button>
+            }
+          />
         )}
       </div>
     </section>

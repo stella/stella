@@ -16,6 +16,7 @@ import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -240,8 +241,8 @@ test("single write-off refuses a status changed after its initial read", async (
   const id = await createEntry(BILLING_STATUS.SUBMITTED);
   const base = context().safeDb;
   let changed = false;
-  const safeDb: typeof base = async (operation, retry) => {
-    const result = await base(operation, retry);
+  const safeDb = interceptSafeDb(base, (run) => async (operation, retry) => {
+    const result = await run(operation, retry);
     if (
       !changed &&
       Result.isOk(result) &&
@@ -257,7 +258,7 @@ test("single write-off refuses a status changed after its initial read", async (
         .where(eq(timeEntries.id, id));
     }
     return result;
-  };
+  });
   const events: AuditEvent[] = [];
   expect(await runSingle(id, events, safeDb)).toEqual({
     code: 409,

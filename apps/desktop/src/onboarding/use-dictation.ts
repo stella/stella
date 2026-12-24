@@ -74,6 +74,8 @@ export type DictationSnapshot = DictationCleanupRoute & {
   customWords: DictationCustomWord[];
   /** Where speech is transcribed. */
   destination: "cloud" | "local";
+  /** The user picked the destination; until then setup suggests one. */
+  destinationChosen: boolean;
   enabled: boolean;
   failure: string | null;
   /** The key dictation listens for. */
@@ -137,6 +139,7 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   isDictationAccess(value["cloudAccess"]) &&
   (value["cloudModel"] === null || typeof value["cloudModel"] === "string") &&
   isCustomWords(value["customWords"]) &&
+  typeof value["destinationChosen"] === "boolean" &&
   (value["destination"] === "local" || value["destination"] === "cloud") &&
   typeof value["enabled"] === "boolean" &&
   (value["failure"] === null || typeof value["failure"] === "string") &&
@@ -182,7 +185,7 @@ export type DictationControls = {
   setCleanup: (enabled: boolean) => Promise<void>;
   setDestination: (
     destination: DictationSnapshot["destination"],
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   setCloudModel: (modelId: string) => Promise<void>;
   setShare: (piece: DictationSharedPiece, enabled: boolean) => Promise<void>;
   setLearnFromEdits: (choice: LearnFromEditsChoice) => Promise<void>;
@@ -282,9 +285,10 @@ export const useDictation = (): DictationControls => {
   const setDestination = async (
     destination: DictationSnapshot["destination"],
   ) => {
-    await run(async () =>
+    const saved = await run(async () =>
       invoke<unknown>("dictation_set_destination", { destination }),
     );
+    return saved !== null;
   };
 
   const setCloudModel = async (modelId: string) => {

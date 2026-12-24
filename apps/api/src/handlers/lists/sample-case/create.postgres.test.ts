@@ -7,7 +7,6 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   auditLogs,
   entities,
@@ -55,6 +54,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import createSampleCase, { loadSampleCase } from "./create";
 import { SAMPLE_FACTS } from "./sample-case.data";
@@ -256,7 +256,7 @@ describe.skipIf(!runPostgresTests)("atomic sample case loading", () => {
         userId,
         recordAuditEvent,
       } = fixture.first;
-      const safeDb = safeDbFromScoped(scopedDb);
+      const safeDb = toSafeDbMock(scopedDb);
       const featureAccessSnapshot = await scopedDb(
         async (tx) =>
           await resolveFeatureAccessSnapshot({ tx, organizationId, userId }),

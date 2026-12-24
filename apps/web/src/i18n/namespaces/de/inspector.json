@@ -526,6 +526,7 @@
       "blackoutHint": "Die Bilder oder Zeichnungen auf diesen Seiten lassen sich nicht auf vertraulichen Text prüfen. Sie können eine Kopie herunterladen, in der alle aufgeführten Seiten vollständig geschwärzt sind.",
       "contextMenuAddAction": "Auswahl anonymisieren",
       "deleteAction": "Begriff löschen",
+      "deleteConsequence": "Er wird in dieser Akte nicht mehr anonymisiert, sofern Sie ihn nicht erneut hinzufügen.",
       "detectedHeading": "In diesem Dokument erkannt ({count})",
       "detectingMatches": "Treffer in diesem Dokument werden erkannt…",
       "downloadAction": "Anonymisierte PDF herunterladen",

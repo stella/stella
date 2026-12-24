@@ -14,6 +14,10 @@ inputs:
     description: Space-separated docker compose services to start beyond the default stack; each caller declares what it actually exercises
     required: false
     default: ""
+  journey-services:
+    description: Space-separated parts of the stack that only some journeys need (pdf, ocr, mail, collab, features, legal)
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -74,6 +78,7 @@ runs:
       shell: bash
       env:
         EXTRA_SERVICES: ${{ inputs.extra-services }}
+        JOURNEY_SERVICES: ${{ inputs.journey-services }}
         CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
       run: |
         stack_log=$(mktemp)
@@ -82,6 +87,11 @@ runs:
         # Callers pass extra services as one space-separated string; split it
         # into argv words so an empty input adds no arguments at all.
         read -ra extra_services <<< "$EXTRA_SERVICES"
+        read -ra journey_services <<< "$JOURNEY_SERVICES"
+        journey_containers=$(bash .github/actions/setup-e2e-stack/journey-services.sh compose "${journey_services[@]}")
+        while IFS= read -r container; do
+          [[ -z "$container" ]] || extra_services+=("$container")
+        done <<< "$journey_containers"
 
         if ! bun scripts/ci-service-images.ts --pull-compose docker-compose.yml postgres rustfs valkey rustfs-setup "${extra_services[@]}" > "$RUNNER_TEMP/ci-compose.json" 2> "$stack_log"; then
           cat "$stack_log" >&2
@@ -152,21 +162,39 @@ runs:
         STELLA_LOCAL_DEV: "1"
       run: bun run --cwd apps/api scripts/seed-e2e-feature-access.ts
 
+    - name: Prepare the journey services
+      if: steps.stack.outcome == 'success'
+      shell: bash
+      env:
+        JOURNEY_SERVICES: ${{ inputs.journey-services }}
+      run: |
+        read -ra journey_services <<< "$JOURNEY_SERVICES"
+        bash .github/actions/setup-e2e-stack/journey-services.sh prepare "${journey_services[@]}"
+        bash .github/actions/setup-e2e-stack/journey-services.sh environment "${journey_services[@]}" > "$RUNNER_TEMP/journey-environment"
+        cat "$RUNNER_TEMP/journey-environment"
+        cat "$RUNNER_TEMP/journey-environment" >> "$GITHUB_ENV"
+
     - name: Start API server
       if: steps.stack.outcome == 'success'
       # `--watch` is for local dev; CI runs the server flat. Logs land in
       # /tmp/api.log so the "Upload server logs" step can publish them on
       # failure for debugging.
       shell: bash
+      env:
+        JOURNEY_SERVICES: ${{ inputs.journey-services }}
       run: |
         cd apps/api
         API_FEATURE_ACCESS_GRANTS="$(bun -p 'JSON.stringify(await Bun.file("../../.playwright/feature-access.json").json().then(fixture => fixture.grants))')"
         export API_FEATURE_ACCESS_GRANTS
         export FEATURE_LEGAL_LISTS=true
+        preloads=(--preload ./src/dev/register-mock-ai.ts)
+        if [[ " $JOURNEY_SERVICES " == *" features "* ]]; then
+          preloads+=(--preload ./scripts/grant-seeded-organization-features.ts)
+        fi
         # --preload registers the dev/test-only mock-AI generator; .env.example
         # sets USE_MOCK_AI=true, so e2e must route through the mock rather than
         # the real provider (which would fail on the placeholder API key).
-        NODE_ENV=development STELLA_LOCAL_DEV=1 E2E_DISABLE_AUTH_RATE_LIMIT=true nohup bun --port 3001 --preload ./src/dev/register-mock-ai.ts src/server.ts > /tmp/api.log 2>&1 &
+        NODE_ENV=development STELLA_LOCAL_DEV=1 E2E_DISABLE_AUTH_RATE_LIMIT=true E2E_PDF_SIGNING_HANDOFF_SECONDS=30 nohup bun --port 3001 "${preloads[@]}" src/server.ts > /tmp/api.log 2>&1 &
         echo $! > /tmp/api.pid
 
     - name: Wait for API
@@ -183,3 +211,12 @@ runs:
         echo "::error::API never came up"
         tail -200 /tmp/api.log || true
         exit 1
+
+    - name: Start the journey services
+      if: steps.stack.outcome == 'success'
+      shell: bash
+      env:
+        JOURNEY_SERVICES: ${{ inputs.journey-services }}
+      run: |
+        read -ra journey_services <<< "$JOURNEY_SERVICES"
+        bash .github/actions/setup-e2e-stack/journey-services.sh start "${journey_services[@]}"

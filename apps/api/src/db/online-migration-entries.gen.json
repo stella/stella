@@ -300,6 +300,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-library-shared-act-names-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-library-stated-citations-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -1554,6 +1559,19 @@
         "tableName": "invoices",
         "isUnique": true,
         "definitionBody": "ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE (workspace_id IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-contact-extraction-uploads-expiry-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "contact_extraction_uploads_expiry_idx",
+        "tableName": "contact_extraction_uploads",
+        "isUnique": false,
+        "definitionBody": "ON public.contact_extraction_uploads USING btree (expires_at, id)"
       }
     ]
   },
@@ -3310,6 +3328,11 @@
   },
   {
     "id": "repairs-library-last-editor-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-shared-act-names-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

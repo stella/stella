@@ -526,6 +526,7 @@
       "blackoutHint": "Nie można sprawdzić, czy obrazy lub rysunki na tych stronach zawierają poufny tekst. Możesz pobrać kopię, w której wszystkie wymienione strony będą całkowicie zaczernione.",
       "contextMenuAddAction": "Anonimizuj zaznaczenie",
       "deleteAction": "Usuń termin",
+      "deleteConsequence": "Nie będzie już anonimizowany w tej sprawie, chyba że dodasz go ponownie.",
       "detectedHeading": "Wykryto w tym dokumencie ({count})",
       "detectingMatches": "Wykrywanie dopasowań w tym dokumencie…",
       "downloadAction": "Pobierz zanonimizowany PDF",

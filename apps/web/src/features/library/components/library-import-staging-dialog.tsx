@@ -1,13 +1,11 @@
 import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import {
-  LIBRARY_PUBLICATION_YEAR_MAX,
-  LIBRARY_PUBLICATION_YEAR_MIN,
-} from "@stll/api-contract/library";
+import { LIBRARY_PUBLICATION_PLACE_MAX_LENGTH } from "@stll/api-contract/library";
+import { contributorsOfAuthorNames } from "@stll/api-contract/library-contributors";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import {
@@ -37,9 +35,8 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { authorsOfLines } from "@/features/library/book-authors";
 import { isMarkdownBook } from "@/features/library/book-files";
-import { BookAuthorsField } from "@/features/library/components/book-authors-field";
+import { ContributorsField } from "@/features/library/components/contributors-field";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import {
   type ChosenLibraryWork,
@@ -47,6 +44,13 @@ import {
 } from "@/features/library/components/library-work-choice";
 import { StagingPartsSection } from "@/features/library/components/staging-parts-section";
 import { StatedLinksReport } from "@/features/library/components/stated-links-report";
+import { TitlePageProposal } from "@/features/library/components/title-page-proposal";
+import {
+  contributorsOfRows,
+  rowsOf,
+} from "@/features/library/contributors.logic";
+import type { ContributorRow } from "@/features/library/contributors.logic";
+import { readPublicationYear } from "@/features/library/entered-year";
 import { importFailureMessage } from "@/features/library/import-failure";
 import { libraryEditionNames } from "@/features/library/library-edition-name";
 import {
@@ -174,41 +178,48 @@ const StagingMetadataFields = ({
   mode,
   titleSource,
   title,
-  authorLines,
+  people,
+  titlePage,
   primaryActEli,
   statuteChip,
   editionLabel,
   publicationYear,
   lawAsOf,
   publisher,
+  publicationPlace,
   isbn,
   onTitleChange,
-  onAuthorsChange,
+  onPeopleChange,
   onPrimaryActEliChange,
   onEditionLabelChange,
   onPublicationYearChange,
   onLawAsOfChange,
   onPublisherChange,
+  onPlaceChange,
   onIsbnChange,
 }: {
   mode: ImportMode;
   titleSource: string;
   title: string;
-  authorLines: readonly string[];
+  people: readonly ContributorRow[];
+  /** The proposal read from the file's first pages. */
+  titlePage: ReactNode;
   primaryActEli: string;
   statuteChip: string | null;
   editionLabel: string;
   publicationYear: string;
   lawAsOf: string | null;
   publisher: string;
+  publicationPlace: string;
   isbn: string;
   onTitleChange: (val: string) => void;
-  onAuthorsChange: (lines: readonly string[]) => void;
+  onPeopleChange: (people: readonly ContributorRow[]) => void;
   onPrimaryActEliChange: (val: string) => void;
   onEditionLabelChange: (val: string) => void;
   onPublicationYearChange: (val: string) => void;
   onLawAsOfChange: (val: string | null) => void;
   onPublisherChange: (val: string) => void;
+  onPlaceChange: (val: string) => void;
   onIsbnChange: (val: string) => void;
 }) => {
   const t = useTranslations();
@@ -217,6 +228,7 @@ const StagingMetadataFields = ({
   const yearInputId = useId();
   const lawAsOfLabelId = useId();
   const publisherInputId = useId();
+  const placeInputId = useId();
   const isbnInputId = useId();
   const eliInputId = useId();
 
@@ -242,13 +254,14 @@ const StagingMetadataFields = ({
               value={title}
             />
           </div>
-          <div className="flex flex-col gap-1">
-            <BookAuthorsField
-              lines={authorLines}
-              onLinesChange={onAuthorsChange}
+          <div className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+            <ContributorsField
+              onPeopleChange={onPeopleChange}
+              people={people}
             />
+            {titlePage}
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 sm:col-span-2">
             <Label htmlFor={eliInputId}>
               {t("internalLibrary.primaryStatuteLabel")}
               {statuteChip ? ` (${statuteChip})` : ""}
@@ -309,6 +322,18 @@ const StagingMetadataFields = ({
             onChange={(e) => onPublisherChange(e.target.value)}
             placeholder={t("internalLibrary.optionalPlaceholder")}
             value={publisher}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={placeInputId}>
+            {t("internalLibrary.placeLabel")}
+          </Label>
+          <Input
+            id={placeInputId}
+            maxLength={LIBRARY_PUBLICATION_PLACE_MAX_LENGTH}
+            onChange={(e) => onPlaceChange(e.target.value)}
+            placeholder={t("internalLibrary.optionalPlaceholder")}
+            value={publicationPlace}
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -496,7 +521,9 @@ const StagingDestinationSection = ({
                 }}
                 value={targetEditionId}
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  aria-label={t("internalLibrary.targetEditionLabel")}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -520,34 +547,17 @@ const StagingDestinationSection = ({
   );
 };
 
-type EnteredYear =
-  { type: "unknown" } | { type: "year"; year: number } | { type: "invalid" };
-
-const readPublicationYear = (entered: string): EnteredYear => {
-  const text = entered.trim();
-  if (text === "") {
-    return { type: "unknown" };
-  }
-  const year = /^\d{4}$/u.test(text)
-    ? parseIntegerToken(text, {
-        sign: "unsigned",
-        min: LIBRARY_PUBLICATION_YEAR_MIN,
-        max: LIBRARY_PUBLICATION_YEAR_MAX,
-      }).unwrapOr(null)
-    : null;
-  return year === null ? { type: "invalid" } : { type: "year", year };
-};
-
 type BuildManifestArgs = {
   mode: ImportMode;
   targetWorkId: string | null;
   targetEditionId: string | null;
   title: string;
-  authorLines: readonly string[];
+  people: readonly ContributorRow[];
   editionLabel: string;
   publicationYear: string;
   lawAsOf: string | null;
   publisher: string;
+  publicationPlace: string;
   isbn: string;
   primaryActEli: string;
   initialGroup: StagedImportPreview["plan"]["groups"][number] | null;
@@ -559,11 +569,12 @@ const buildImportCommitManifest = ({
   targetWorkId,
   targetEditionId,
   title,
-  authorLines,
+  people,
   editionLabel,
   publicationYear,
   lawAsOf,
   publisher,
+  publicationPlace,
   isbn,
   primaryActEli,
   initialGroup,
@@ -573,6 +584,7 @@ const buildImportCommitManifest = ({
   const trimmedTitle = title.trim();
   const trimmedEdition = editionLabel.trim();
   const trimmedPublisher = publisher.trim();
+  const trimmedPlace = publicationPlace.trim();
   const trimmedIsbn = isbn.trim();
   const trimmedEli = primaryActEli.trim();
 
@@ -585,12 +597,13 @@ const buildImportCommitManifest = ({
       ? { editionId: toSafeId<"libraryEdition">(targetEditionId) }
       : {}),
     ...(trimmedTitle.length > 0 ? { title: trimmedTitle } : {}),
-    authors: authorsOfLines(authorLines),
+    contributors: contributorsOfRows(people),
     workKind: "commentary" as const,
     ...(trimmedEdition.length > 0 ? { editionLabel: trimmedEdition } : {}),
     publicationYear: year.type === "year" ? year.year : null,
     editorialCutoffDate: lawAsOf,
     publisher: trimmedPublisher.length > 0 ? trimmedPublisher : null,
+    publicationPlace: trimmedPlace.length > 0 ? trimmedPlace : null,
     isbn: trimmedIsbn.length > 0 ? trimmedIsbn : null,
     language: initialGroup?.language ?? null,
     jurisdiction: initialGroup?.jurisdiction ?? null,
@@ -607,11 +620,12 @@ const buildImportCommitManifest = ({
 type InitialStagingState = {
   initialGroup: StagedImportPreview["plan"]["groups"][number] | null;
   title: string;
-  authorLines: readonly string[];
+  people: readonly ContributorRow[];
   editionLabel: string;
   publicationYear: string;
   lawAsOf: string | null;
   publisher: string;
+  publicationPlace: string;
   isbn: string;
   primaryActEli: string;
   mode: ImportMode;
@@ -639,11 +653,12 @@ const buildInitialStagingState = (
     return {
       initialGroup: null,
       title: "",
-      authorLines: [],
+      people: rowsOf([]),
       editionLabel: "",
       publicationYear: "",
       lawAsOf: null,
       publisher: "",
+      publicationPlace: "",
       isbn: "",
       primaryActEli: "",
       mode: "new_work",
@@ -657,7 +672,8 @@ const buildInitialStagingState = (
   return {
     initialGroup,
     title: initialGroup.suggestedTitle,
-    authorLines: initialGroup.authors,
+    // The file names people as whole strings; the person confirms any split.
+    people: rowsOf(contributorsOfAuthorNames(initialGroup.authors)),
     editionLabel: initialGroup.editionLabel ?? "",
     publicationYear:
       initialGroup.publicationYear === null
@@ -665,6 +681,7 @@ const buildInitialStagingState = (
         : String(initialGroup.publicationYear),
     lawAsOf: initialGroup.editorialCutoffDate,
     publisher: initialGroup.publisher ?? "",
+    publicationPlace: "",
     isbn: initialGroup.isbn ?? "",
     primaryActEli: initialGroup.primaryActEli ?? "",
     mode: target.kind,
@@ -765,6 +782,57 @@ const lacksDestination = (
   (mode === "new_edition" && targetWork === null) ||
   (mode === "append_parts" && targetEditionId === null);
 
+type CommitLibraryImportOptions = {
+  /** The collection a new book joins; null for none. */
+  collectionId: string | null;
+  files: StagedImportPreview["files"];
+  manifest: ReturnType<typeof buildImportCommitManifest>;
+};
+
+const commitLibraryImport = async ({
+  collectionId,
+  files,
+  manifest,
+}: CommitLibraryImportOptions) => {
+  const filesPayload = files.length === 1 && files[0] ? files[0] : files;
+
+  const committed = await invokeCapability(
+    "library.imports.create",
+    async (request) =>
+      unwrapApiResponse(
+        await api.library.imports.commit.post(
+          {
+            manifestJson: JSON.stringify(manifest),
+            files: filesPayload,
+          },
+          request,
+        ),
+      ),
+  );
+  if (
+    collectionId !== null &&
+    "workId" in committed &&
+    typeof committed.workId === "string"
+  ) {
+    const importedWorkId = committed.workId;
+    await invokeCapability(
+      "library.works.collections.update",
+      async (request) =>
+        unwrapApiResponse(
+          await api.library
+            .works({ workId: toSafeId<"libraryWork">(importedWorkId) })
+            .collections.put(
+              {
+                collectionIds: [toSafeId<"libraryCollection">(collectionId)],
+              },
+              request,
+            ),
+        ),
+    );
+  }
+  return committed;
+};
+
 export const LibraryImportStagingDialog = ({
   organizationId,
   preview,
@@ -778,7 +846,7 @@ export const LibraryImportStagingDialog = ({
   const { initialGroup, ...openedDraft } = initial;
 
   const [title, setTitle] = useState(initial.title);
-  const [authorLines, setAuthorLines] = useState(initial.authorLines);
+  const [people, setPeople] = useState(initial.people);
   const [editionLabel, setEditionLabel] = useState(initial.editionLabel);
   const [publicationYear, setPublicationYear] = useState(
     initial.publicationYear,
@@ -786,6 +854,9 @@ export const LibraryImportStagingDialog = ({
   // A file seldom says it, so the person does or it stays unknown.
   const [lawAsOf, setLawAsOf] = useState(initial.lawAsOf);
   const [publisher, setPublisher] = useState(initial.publisher);
+  const [publicationPlace, setPublicationPlace] = useState(
+    initial.publicationPlace,
+  );
   const [isbn, setIsbn] = useState(initial.isbn);
   const [primaryActEli, setPrimaryActEli] = useState(initial.primaryActEli);
   const [mode, setMode] = useState<ImportMode>(initial.mode);
@@ -820,60 +891,23 @@ export const LibraryImportStagingDialog = ({
         targetWorkId: targetWork?.id ?? null,
         targetEditionId,
         title,
-        authorLines,
+        people,
         editionLabel,
         publicationYear,
         lawAsOf,
         publisher,
+        publicationPlace,
         isbn,
         primaryActEli,
         initialGroup,
         parts,
       });
 
-      const filesPayload =
-        preview.files.length === 1 && preview.files[0]
-          ? preview.files[0]
-          : preview.files;
-
-      const committed = await invokeCapability(
-        "library.imports.create",
-        async (request) =>
-          unwrapApiResponse(
-            await api.library.imports.commit.post(
-              {
-                manifestJson: JSON.stringify(manifest),
-                files: filesPayload,
-              },
-              request,
-            ),
-          ),
-      );
-      if (
-        targetCollectionId !== null &&
-        mode === "new_work" &&
-        "workId" in committed &&
-        typeof committed.workId === "string"
-      ) {
-        const importedWorkId = committed.workId;
-        await invokeCapability(
-          "library.works.collections.update",
-          async (request) =>
-            unwrapApiResponse(
-              await api.library
-                .works({ workId: toSafeId<"libraryWork">(importedWorkId) })
-                .collections.put(
-                  {
-                    collectionIds: [
-                      toSafeId<"libraryCollection">(targetCollectionId),
-                    ],
-                  },
-                  request,
-                ),
-            ),
-        );
-      }
-      return committed;
+      return await commitLibraryImport({
+        collectionId: mode === "new_work" ? targetCollectionId : null,
+        files: preview.files,
+        manifest,
+      });
     },
     onSuccess: async (result) => {
       if (!result) {
@@ -915,11 +949,12 @@ export const LibraryImportStagingDialog = ({
     draftKey(openedDraft) !==
     draftKey({
       title,
-      authorLines,
+      people,
       editionLabel,
       publicationYear,
       lawAsOf,
       publisher,
+      publicationPlace,
       isbn,
       primaryActEli,
       mode,
@@ -942,6 +977,9 @@ export const LibraryImportStagingDialog = ({
   };
 
   const statuteChip = formatStatuteEliChip(primaryActEli);
+  const firstPart = parts.at(0);
+  const firstFile =
+    firstPart === undefined ? undefined : preview.files[firstPart.fileIndex];
   const yearInvalid =
     mode !== "append_parts" &&
     readPublicationYear(publicationYear).type === "invalid";
@@ -1027,12 +1065,29 @@ export const LibraryImportStagingDialog = ({
 
               {mode !== "append_parts" ? (
                 <StagingMetadataFields
-                  authorLines={authorLines}
+                  people={people}
+                  publicationPlace={publicationPlace}
+                  titlePage={
+                    firstFile === undefined ? null : (
+                      <TitlePageProposal
+                        file={firstFile}
+                        onUse={(proposal) => {
+                          if (proposal.contributors.length > 0) {
+                            setPeople(rowsOf(proposal.contributors));
+                          }
+                          if (proposal.publicationPlace !== null) {
+                            setPublicationPlace(proposal.publicationPlace);
+                          }
+                        }}
+                      />
+                    )
+                  }
                   editionLabel={editionLabel}
                   isbn={isbn}
                   lawAsOf={lawAsOf}
                   mode={mode}
-                  onAuthorsChange={setAuthorLines}
+                  onPeopleChange={setPeople}
+                  onPlaceChange={setPublicationPlace}
                   onEditionLabelChange={setEditionLabel}
                   onIsbnChange={setIsbn}
                   onLawAsOfChange={setLawAsOf}

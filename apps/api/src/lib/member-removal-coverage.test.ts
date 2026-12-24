@@ -315,6 +315,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "library_sections.page_provenance",
   "library_source_files.derived_metadata",
   "library_works.authors",
+  "library_works.contributors",
 ] as const;
 
 /** Member references both removal paths keep, and why. */
@@ -642,6 +643,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "template_chat_threads.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_fills.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "citation_style_user_choices.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_lookup_format_user_defaults.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",

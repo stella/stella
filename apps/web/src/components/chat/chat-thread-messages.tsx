@@ -196,6 +196,7 @@ import {
   savedPlaybookId,
 } from "@/components/chat/chat-ui-tools";
 import {
+  answerAgainRefusalKey,
   canForkAssistantMessage,
   canRetryAssistantMessage,
   canRetryChatRequest,
@@ -275,6 +276,7 @@ import {
 } from "@/components/references/reference.logic";
 import { AssistantAnswerMetadata } from "@/features/chat/answer-edit/assistant-answer-metadata";
 import { localRunLimitResetsAtFromThrown } from "@/features/chat/chat-local-run-limit";
+import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatQueueView } from "@/features/chat/chat-queue";
 import {
@@ -1004,7 +1006,7 @@ export const ChatThreadMessages = ({
         isAwaitingUser={awaitedAssistantMessageId === message.id}
         isGenerating={generationActive}
         isLatestAssistantMessage={message.id === retryableAssistantMessageId}
-        key={message.id}
+        key={chatMessageRowKey(message.id)}
         message={message}
         onAnswerEdited={turnAction(onAnswerEdited)}
         onAskUserEditingChange={onAskUserEditingChange}
@@ -1115,7 +1117,9 @@ export const ChatThreadMessages = ({
           );
           if (turn.type === "orphan") {
             return (
-              <ConsultDisclosureScope key={turn.body.at(0)?.message.id}>
+              <ConsultDisclosureScope
+                key={first && chatMessageRowKey(first.id)}
+              >
                 {body}
                 {live.afterTurn}
               </ConsultDisclosureScope>
@@ -1997,7 +2001,7 @@ export const ChatErrorMessage = ({
     onSendWithoutAnonymization !== undefined &&
     offersSendWithoutAnonymization(error);
   const refusal = chatRefusal(error);
-  const finalRefusalKey = finalChatRefusalKey(error);
+  const refusalKey = finalChatRefusalKey(error) ?? answerAgainRefusalKey(error);
   // A provider refusal shows its typed message and, for a known setup
   // problem, the fix; the provider's own wording is never shown.
   const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
@@ -2008,8 +2012,8 @@ export const ChatErrorMessage = ({
   let errorMessage = refusal?.message ?? t(chatErrorTranslationKey(error));
   if (isChatMessageEditRefusal(error)) {
     errorMessage = t("chat.editMessageRefused");
-  } else if (finalRefusalKey !== undefined) {
-    errorMessage = t(finalRefusalKey);
+  } else if (refusalKey !== undefined) {
+    errorMessage = t(refusalKey);
   } else if (rejectedInput) {
     errorMessage = t("errors.api.validation");
   }

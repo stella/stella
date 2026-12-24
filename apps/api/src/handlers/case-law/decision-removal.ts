@@ -288,6 +288,18 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     reason: "Erased or tombstoned by `eraseCorpusObjects` before removal.",
   },
   {
+    table: "case_law_dropped_copies",
+    type: "kept",
+    reason:
+      "The erasure denied what it could; a row left names an object whose removal is still owed.",
+  },
+  {
+    table: "case_law_saved_states",
+    type: "kept",
+    reason:
+      "A row left names a saved state the erased decision is still to be taken out of.",
+  },
+  {
     table: "case_law_raw_sweeps",
     type: "kept",
     reason: "The raw sweep ledger names objects, not the row.",

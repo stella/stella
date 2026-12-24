@@ -526,6 +526,7 @@
       "blackoutHint": "Az oldalakon lévő képeken vagy rajzokon nem ellenőrizhető, hogy van-e bizalmas szöveg. Letölthet egy másolatot, amelyben a felsorolt oldalak teljesen feketék.",
       "contextMenuAddAction": "Kijelölés anonimizálása",
       "deleteAction": "Kifejezés törlése",
+      "deleteConsequence": "Ebben az ügyben többé nem lesz anonimizálva, hacsak újra hozzá nem adja.",
       "detectedHeading": "Talált a dokumentumban ({count})",
       "detectingMatches": "Találatok keresése a dokumentumban…",
       "downloadAction": "Anonimizált PDF letöltése",

@@ -25,7 +25,11 @@ import {
   createMembershipScopedDb,
   TRANSACTION_DEADLINE,
 } from "@/api/db/scoped";
-import type { RlsDatabase, TransactionDeadline } from "@/api/db/scoped";
+import type {
+  RlsDatabase,
+  SnapshotSafeDb,
+  TransactionDeadline,
+} from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
@@ -198,14 +202,14 @@ type McpOperationDatabaseScope = {
    * MCP request. Returns false instead of minting scope for an unknown ID.
    */
   pinServerValidatedWorkspaceId: (workspaceId: SafeId<"workspace">) => boolean;
-  safeDb: SafeDb;
+  safeDb: SnapshotSafeDb;
   scopedDb: ScopedDb;
 };
 
-export type McpRequestDataAccess = Pick<
-  McpOperationDatabaseScope,
-  "safeDb" | "scopedDb"
->;
+export type McpRequestDataAccess = {
+  safeDb: SafeDb;
+  scopedDb: ScopedDb;
+};
 
 export type McpRequestContext = {
   /** Same-database corpus authority captured at member admission. */
@@ -896,7 +900,7 @@ export const createMcpOperationDatabases = (
     tokenWorkspaceIds: SafeId<"workspace">[] | undefined;
     userId: SafeId<"user">;
   },
-): McpRequestDataAccess => {
+): Pick<McpOperationDatabaseScope, "safeDb" | "scopedDb"> => {
   if (tokenWorkspaceIds !== undefined) {
     const explicitIdentity = {
       workspaceIds: tokenWorkspaceIds,

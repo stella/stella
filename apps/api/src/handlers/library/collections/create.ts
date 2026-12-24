@@ -8,18 +8,18 @@ import {
 } from "@stll/api-contract/library";
 
 import { libraryCollections } from "@/api/db/schema";
+import { libraryCollectionLimitError } from "@/api/handlers/library/collections/limit-error";
 import { createLibraryCollectionBodySchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { lockTree } from "@/api/lib/db/tree-parent-guard";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-
-const MAX_COLLECTIONS_PER_ORG = 500;
 
 const config = {
   effect: "write",
@@ -53,23 +53,27 @@ const createLibraryCollection = createSafeRootHandler(
 
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
+        await lockTree(tx, {
+          tree: "libraryCollections",
+          scopeId: organizationId,
+        });
+        const collections = await readBounded(
+          tx
+            .select({
+              id: libraryCollections.id,
+              parentId: libraryCollections.parentId,
+            })
+            .from(libraryCollections)
+            .where(eq(libraryCollections.organizationId, organizationId)),
+          LIMITS.libraryCollectionsPerOrganization - 1,
+        );
+        if (collections.type === "overflow") {
+          return { type: "limit_reached" as const };
+        }
+
         if (parentId !== null) {
-          await lockTree(tx, {
-            tree: "libraryCollections",
-            scopeId: organizationId,
-          });
-          const { rows: allCollections } = await readCapped(
-            tx
-              .select({
-                id: libraryCollections.id,
-                parentId: libraryCollections.parentId,
-              })
-              .from(libraryCollections)
-              .where(eq(libraryCollections.organizationId, organizationId)),
-            MAX_COLLECTIONS_PER_ORG,
-          );
           const parentById = new Map(
-            allCollections.map((c) => [c.id, c.parentId]),
+            collections.rows.map((c) => [c.id, c.parentId]),
           );
           if (!parentById.has(parentId)) {
             return { type: "parent_not_found" as const };
@@ -116,6 +120,10 @@ const createLibraryCollection = createSafeRootHandler(
         return { type: "created" as const, row };
       }),
     );
+
+    if (outcome.type === "limit_reached") {
+      return Result.err(libraryCollectionLimitError());
+    }
 
     if (outcome.type === "parent_not_found") {
       return Result.err(

@@ -24,7 +24,6 @@
     "folio.showDetails",
     "folio.somethingWentWrong",
     "folio.undo",
-    "internalLibrary.askAiAction",
     "internalLibrary.filterAll",
     "internalLibrary.findAction",
     "internalLibrary.footnotesHeading",
@@ -125,7 +124,9 @@
     "contacts.deleteContact",
     "contacts.emailTypes.other",
     "contacts.emailTypes.personal",
+    "contacts.fields.firstName",
     "contacts.fields.vatPayerUnknown",
+    "contacts.importStudio.fields.first_name",
     "contacts.importStudio.stepUpload",
     "contacts.phoneTypes.other",
     "contacts.search",
@@ -176,6 +177,9 @@
     "internalLibrary.chooseFiles",
     "internalLibrary.commentariesTab",
     "internalLibrary.contentsTab",
+    "internalLibrary.contributors.firstName",
+    "internalLibrary.contributors.people",
+    "internalLibrary.contributors.surname",
     "internalLibrary.filterShared",
     "internalLibrary.importing",
     "internalLibrary.jurisdictionLabel",
@@ -260,8 +264,10 @@
     "settings.organization.anonymization.labelPickerEmpty",
     "settings.organization.anonymization.labelPickerPlaceholder",
     "settings.organization.anonymization.title",
+    "settings.organization.auditLogsPerformerPeople",
     "settings.organization.auditResourceKinds.property",
     "settings.organization.practiceJurisdictions",
+    "settings.organization.sso.wizard.attributeSurname",
     "settings.organization.usageStatusCancelled",
     "skillHistory.comments",
     "skillHistory.reject",
@@ -741,6 +747,11 @@
     ],
     "internalLibrary.collectionsHeading": [
       "fr"
+    ],
+    "internalLibrary.contributors.roles.editor": [
+      "cs",
+      "es",
+      "sk"
     ],
     "internalLibrary.filterPrivate": [
       "it"

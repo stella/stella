@@ -88,6 +88,7 @@ export const StatusSelect = ({ value, onChange }: StatusSelectProps) => {
   return (
     <Select onValueChange={onChange} value={value}>
       <SelectTrigger
+        aria-label={t("status")}
         align="start"
         className="min-h-11 min-w-0 gap-1 border-none bg-transparent px-1.5 shadow-none"
         size="sm"
@@ -121,6 +122,7 @@ export const PrioritySelect = ({ value, onChange }: PrioritySelectProps) => {
   return (
     <Select onValueChange={onChange} value={value}>
       <SelectTrigger
+        aria-label={t("priority")}
         align="start"
         className="h-7 min-h-7 min-w-0 gap-1 border-none bg-transparent px-1.5 shadow-none"
         size="sm"
@@ -151,10 +153,12 @@ type WorkTypeSelectProps = {
 
 export const WorkTypeSelect = ({ value, onChange }: WorkTypeSelectProps) => {
   const t = useTranslations("tasks");
+  const tCommon = useTranslations("common");
 
   return (
     <Select onValueChange={onChange} value={value}>
       <SelectTrigger
+        aria-label={tCommon("type")}
         align="start"
         className="h-7 min-h-7 min-w-0 gap-1 border-none bg-transparent px-1.5 shadow-none"
         size="sm"

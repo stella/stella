@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { GitPullRequestIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
@@ -14,6 +16,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { useFormatter } from "@/i18n/formatting-context";
+import { describeUserError } from "@/lib/errors/user-toast";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 import type {
@@ -166,7 +169,7 @@ type ProposalActionBarProps = {
   updatingBase?: boolean;
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
-  onDelete: () => void;
+  onDelete: () => Promise<DestructiveConfirmOutcome>;
   onUpdateToCurrent: () => void;
   onDecide: (decision: SkillProposalDecision) => void;
   onBack: () => void;
@@ -293,9 +296,25 @@ export const ProposalActionBar = ({
         </>
       ) : null}
       {isAuthor && isOpen ? (
-        <Button onClick={onDelete} size="xs" variant="destructive-outline">
-          {t("common.delete")}
-        </Button>
+        <DestructiveConfirm
+          cancelLabel={t("common.cancel")}
+          confirmLabel={t("skillHistory.deleteProposal")}
+          description={t("skillHistory.deleteProposalConsequence")}
+          describeFailure={(error) =>
+            describeUserError(error, t("common.unexpectedError"))
+          }
+          onConfirm={onDelete}
+          title={
+            summary === ""
+              ? t("skillHistory.deleteProposalTitle")
+              : t("common.deleteNamedTitle", { name: summary })
+          }
+          trigger={
+            <Button size="xs" variant="destructive-outline">
+              {t("common.delete")}
+            </Button>
+          }
+        />
       ) : null}
       <Button onClick={onBack} size="xs" variant="ghost">
         {t("skillHistory.backToCurrent")}

@@ -45,6 +45,7 @@ import {
   fileChatThreads,
   templateChatThreads,
 } from "./chat";
+import { citationStyleUserChoices } from "./citation-styles";
 import {
   clauseCategories,
   clauses,
@@ -227,6 +228,7 @@ export const relations = defineRelations(
     businessRegistryCredentials,
     anonymizationAllowlistEntries,
     anonymizationBlacklistEntries,
+    citationStyleUserChoices,
     clauseCategories,
     clauses,
     clauseVariants,
@@ -1147,6 +1149,7 @@ export const relations = defineRelations(
     documentCounters: {},
     documentReferenceCounters: {},
     organizationSettings: {},
+    citationStyleUserChoices: {},
     businessRegistryCredentials: {},
     anonymizationAllowlistEntries: {},
     anonymizationBlacklistEntries: {},

@@ -53,11 +53,20 @@ import {
   type StoredCorpusWriteColumns,
   storedCorpusWriteIsComplete,
 } from "@/api/lib/legal-search/corpus-stored-write";
+import {
+  answerStandsForRead,
+  type EpochClock,
+  epochClock,
+} from "@/api/lib/legal-search/corpus-tombstone-answer";
 import type {
   CorpusTombstoneReader,
   CorpusTombstoneWriter,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
+import {
+  tombstonesBeforeDeadline,
+  withPayloadDeadline,
+} from "@/api/lib/legal-search/payload-deadline";
 import {
   reportStoredAstOutcome,
   type StoredAstReadOutcome,
@@ -76,7 +85,6 @@ import {
   readCorpusS3Range,
 } from "@/api/lib/s3";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
-import { withTimeout } from "@/api/lib/with-timeout";
 
 export { corpusContentHash, EMPTY_CORPUS_CONTENT_HASHES };
 export type { CorpusPayload };
@@ -272,7 +280,7 @@ const boundedCorpusIo = async <T>(
     timeoutMs = CORPUS_IO_TIMEOUT_MS,
   }: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<T> =>
-  await withTimeout(operation, {
+  await withPayloadDeadline(operation, {
     label: CORPUS_IO_TIMEOUT_LABEL[label],
     ...(signal === undefined ? {} : { signal }),
     timeoutMs,
@@ -785,6 +793,7 @@ type ReadableCorpusMemberOptions<T> = {
   location: PackedCorpusLocation;
   readTombstones: CorpusTombstoneReader;
   read: () => Promise<T>;
+  now?: EpochClock;
 };
 
 /** Revalidate erasure before serving either stored bytes or an immutable cache entry. */
@@ -792,10 +801,12 @@ export const withReadableCorpusMember = async <T>({
   location,
   readTombstones,
   read,
+  now = epochClock,
 }: ReadableCorpusMemberOptions<T>): Promise<
   Result<T, CorpusMemberTombstonedError>
 > => {
   const address = formatCorpusLocation(location);
+  const calledAtMs = now();
   const lookup = await Result.tryPromise(
     async () => await readTombstones([address]),
   );
@@ -820,6 +831,24 @@ export const withReadableCorpusMember = async <T>({
         message: `Corpus member is erased and is no longer served: ${address}`,
         location: address,
         refusal: "erased",
+      }),
+    );
+  }
+  // A "not refused" that was handed on for too long is no answer: an erasure
+  // since then is not in it. Every packed payload passes here, however its
+  // answer was handed on. No reader hands on such an answer; it asks again.
+  if (
+    !answerStandsForRead({
+      askedAtMs: lookup.value.askedAtMs ?? calledAtMs,
+      readAskedAtMs: calledAtMs,
+      nowMs: now(),
+    })
+  ) {
+    return Result.err(
+      new CorpusMemberTombstonedError({
+        message: `Corpus member status is too old; it is not served: ${address}`,
+        location: address,
+        refusal: "status-unread",
       }),
     );
   }
@@ -974,6 +1003,11 @@ export const readCorpusText = async (
   storedKey: string,
   { timeoutMs = CORPUS_IO_TIMEOUT_MS, signal, ...seams }: ReadCorpusTextOptions,
 ): Promise<string> => {
+  const answered = await tombstonesBeforeDeadline({
+    readTombstones: seams.readTombstones,
+    storedKey,
+    signal,
+  });
   const bytes = await boundedCorpusIo(
     "corpus-read-text",
     async (requestSignal) =>
@@ -981,6 +1015,7 @@ export const readCorpusText = async (
         storedKey,
         signal: requestSignal,
         ...seams,
+        readTombstones: answered,
       }),
     { timeoutMs, ...(signal === undefined ? {} : { signal }) },
   );
@@ -991,6 +1026,11 @@ export const readCorpusSections = async (
   storedKey: string,
   { signal, ...seams }: CorpusByteSourceSeams,
 ): Promise<DecisionSection[] | null> => {
+  const answered = await tombstonesBeforeDeadline({
+    readTombstones: seams.readTombstones,
+    storedKey,
+    signal,
+  });
   const bytes = await boundedCorpusIo(
     "corpus-read-sections",
     async (requestSignal) =>
@@ -998,6 +1038,7 @@ export const readCorpusSections = async (
         storedKey,
         signal: requestSignal,
         ...seams,
+        readTombstones: answered,
       }),
     { ...(signal === undefined ? {} : { signal }) },
   );
@@ -1031,6 +1072,11 @@ export const readSizedCorpusAst = async (
   storedKey: string,
   { signal, report, ...seams }: CorpusAstReadOptions,
 ): Promise<SizedCorpusAst> => {
+  const answered = await tombstonesBeforeDeadline({
+    readTombstones: seams.readTombstones,
+    storedKey,
+    signal,
+  });
   const bytes = await boundedCorpusIo(
     "corpus-read-ast",
     async (requestSignal) =>
@@ -1038,6 +1084,7 @@ export const readSizedCorpusAst = async (
         storedKey,
         signal: requestSignal,
         ...seams,
+        readTombstones: answered,
       }),
     { ...(signal === undefined ? {} : { signal }) },
   );

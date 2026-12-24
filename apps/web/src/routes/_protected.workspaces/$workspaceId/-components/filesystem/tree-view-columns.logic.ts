@@ -94,6 +94,13 @@ export const DEFAULT_EXTRA_WIDTH_PX = 128;
 export const MIN_COLUMN_WIDTH_PX = 80;
 /** The narrowest the Name column gets before the tree scrolls sideways. */
 const NAME_MIN_WIDTH = "10rem";
+/** The width the Name column keeps until every other column is at its minimum. */
+const NAME_PREFERRED_WIDTH = "20rem";
+/** The gap between two columns: `gap-x-4` in the tree's grid classes. */
+const COLUMN_GAP_REM = 1;
+/** Both inline paddings of a row: `px-2` in the tree's grid classes. */
+const ROW_PADDING_REM = 1;
+const ACTIONS_COL_REM = 2;
 
 /** The trailing actions track `buildGridTemplate` ends every template with. */
 const ACTIONS_COL_RE = / 2rem$/u;
@@ -106,25 +113,44 @@ const ACTIONS_COL_RE = / 2rem$/u;
  * columns (their headers truncate) instead of cutting the last one off at
  * the scroll edge; only once every column is at its minimum does the tree
  * scroll. A width someone dragged a column to is kept as it is.
+ *
+ * The other columns yield before Name does. A grid grows a track with a fixed
+ * maximum before a flexible one, so Name asks for its preferred width as its
+ * minimum, less whatever the list (the size container, `100cqi`) cannot give
+ * once the others are at their minimum. Not a percentage: the header and a
+ * row's content area share these tracks but not their width.
  */
 export const buildGridTemplate = (
-  extraColumns: readonly ExtraColumn[],
+  extraColumns: readonly Pick<ExtraColumn, "id">[],
   widths: Readonly<Record<string, number>>,
 ): string => {
+  const extraTracks = extraColumns.map(({ id }) => {
+    const stored = widths[id];
+    return stored === undefined
+      ? {
+          minimumPx: MIN_COLUMN_WIDTH_PX,
+          track: `minmax(${MIN_COLUMN_WIDTH_PX}px, ${DEFAULT_EXTRA_WIDTH_PX}px)`,
+        }
+      : { minimumPx: stored, track: `${stored}px` };
+  });
   const nameWidth = widths[NAME_COL_ID];
+  const extraMinimumPx = extraTracks.reduce(
+    (sum, { minimumPx }) => sum + minimumPx,
+    0,
+  );
+  const spacingRem =
+    ROW_PADDING_REM +
+    ACTIONS_COL_REM +
+    COLUMN_GAP_REM * (extraTracks.length + 1);
   const nameTrack =
-    nameWidth !== undefined
-      ? `${nameWidth}px`
-      : `minmax(${NAME_MIN_WIDTH}, 1fr)`;
-  const extraTracks = extraColumns
-    .map((col) => {
-      const stored = widths[col.id];
-      return stored !== undefined
-        ? `${stored}px`
-        : `minmax(${MIN_COLUMN_WIDTH_PX}px, ${DEFAULT_EXTRA_WIDTH_PX}px)`;
-    })
-    .join(" ");
-  return `${nameTrack}${extraTracks ? ` ${extraTracks}` : ""} 2rem`;
+    nameWidth === undefined
+      ? `minmax(clamp(${NAME_MIN_WIDTH}, calc(100cqi - ${extraMinimumPx}px - ${spacingRem}rem), ${NAME_PREFERRED_WIDTH}), 1fr)`
+      : `${nameWidth}px`;
+  return [
+    nameTrack,
+    ...extraTracks.map(({ track }) => track),
+    `${ACTIONS_COL_REM}rem`,
+  ].join(" ");
 };
 
 /**
@@ -138,5 +164,5 @@ export const filesystemRowContentStyle = (gridTemplate: string) =>
     gridTemplateColumns: gridTemplate.replace(ACTIONS_COL_RE, ""),
     alignItems: "center",
     alignSelf: "stretch",
-    columnGap: "1rem",
+    columnGap: `${COLUMN_GAP_REM}rem`,
   }) as const;

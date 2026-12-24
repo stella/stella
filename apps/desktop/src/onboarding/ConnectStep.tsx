@@ -5,7 +5,6 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -16,6 +15,8 @@ import {
   DESKTOP_TELEMETRY_WINDOWS,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
+import { ConnectScene } from "./SetupScenes";
+import type { ConnectionState } from "./SetupScenes";
 import type { StepProps } from "./step-props";
 import { StepFooter } from "./StepFooter";
 
@@ -47,6 +48,7 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
 
   const signIn = async () => {
     setFailed(false);
+    setWaiting(false);
     const result = await Result.tryPromise(async () =>
       invoke("open_stella_account"),
     );
@@ -62,11 +64,19 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
     setWaiting(true);
   };
 
+  let connection: ConnectionState = waiting ? "waiting" : "apart";
+  if (snapshot.linked) {
+    connection = "joined";
+  }
+
   return (
     <>
-      <h1 className="text-xl font-semibold">{t("connectTitle")}</h1>
-      <p className="text-muted-foreground mt-1 max-w-md text-sm leading-relaxed">
-        {waiting && !snapshot.linked ? t("connectWaiting") : t("connectBody")}
+      <ConnectScene connection={connection} />
+      <h1 className="text-3xl font-light tracking-tight">
+        {t("connectTitle")}
+      </h1>
+      <p className="text-muted-foreground mt-2 max-w-md text-sm leading-relaxed">
+        {t("connectWhy")}
       </p>
       <div className="bg-card mt-5 flex items-center gap-3 rounded-xl border px-4 py-3">
         <StellaAppIcon className="size-9 rounded-lg" />
@@ -85,6 +95,11 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
                 : t("connectNotConnected")}
             </TruncatedText>
           )}
+          {snapshot.linked ? null : (
+            <p className="text-muted-foreground text-sm text-pretty">
+              {waiting ? t("connectWaiting") : t("connectBody")}
+            </p>
+          )}
           {snapshot.linked && account?.name ? (
             <TruncatedText
               className="text-muted-foreground text-sm"
@@ -94,19 +109,12 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
             </TruncatedText>
           ) : null}
         </div>
-        {snapshot.linked ? (
+        {/* Without a name to stand beside, the row's title says it. */}
+        {snapshot.linked && account ? (
           <span className="text-success-foreground text-sm font-medium">
             {t("connectConnected")}
           </span>
-        ) : (
-          <Button
-            onClick={() => {
-              void signIn();
-            }}
-          >
-            {t("connectSignIn")}
-          </Button>
-        )}
+        ) : null}
       </div>
       {failed ? (
         <p className="text-destructive-foreground mt-3 text-sm" role="alert">
@@ -115,23 +123,20 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
       ) : null}
       <StepFooter
         onBack={onBack}
+        // One main action, always here: signing in, then going on.
         primary={
-          <Button
-            disabled={!snapshot.linked}
-            disabledReason={t(waiting ? "connectWaiting" : "connectTitle")}
-            onClick={onContinue}
-          >
-            {t("continue")}
-          </Button>
+          snapshot.linked
+            ? { label: t("continue"), onAct: onContinue }
+            : {
+                label: t("connectSignIn"),
+                onAct: () => {
+                  void signIn();
+                },
+              }
         }
         secondary={
-          snapshot.linked ? null : (
-            <Button onClick={onContinue} variant="ghost">
-              {t("skip")}
-            </Button>
-          )
+          snapshot.linked ? null : { label: t("skip"), onAct: onContinue }
         }
-        snapshot={snapshot}
       />
     </>
   );

@@ -3,6 +3,7 @@
     "addressNotConfigured": "Configurez la correspondance entrante avant de créer une adresse.",
     "addressTitle": "Adresse e-mail du dossier",
     "assertedOriginal": "En-têtes d’origine (selon l’expéditeur du transfert)",
+    "attachmentCountMismatch": "Pièces jointes au message original : {expected, number}. Pièces classées ici : {linked, number}. Vérifiez le message original.",
     "authResults": {
       "fail": "Échec",
       "pass": "Réussie",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Signature d’origine vérifiée (<identifier>d={domain}</identifier>)",
     "receivedAt": "Reçu",
     "revokeAddress": "Révoquer l’adresse",
+    "revokeConsequence": "Les e-mails envoyés à cette adresse n’arriveront plus dans le dossier. Cette action est irréversible.",
+    "revokeTitle": "Révoquer {address} ?",
     "rotateAddress": "Renouveler l’adresse",
+    "rotateConsequence": "Le dossier reçoit une nouvelle adresse. Les e-mails envoyés à l’ancienne adresse n’arriveront plus dans le dossier. Cette action est irréversible.",
+    "rotateTitle": "Renouveler {address} ?",
     "sentAt": "Envoyé le",
     "sharedMailboxFiler": "Boîte partagée {address}, approuvée par {approver}",
     "statedInFile": "En-têtes (selon le fichier)",
@@ -1217,6 +1222,8 @@
       "recentClients": "Clients récents",
       "removeClient": "Retirer le client",
       "removeParty": "Retirer la partie",
+      "removePartyConsequence": "Le contact reste dans vos contacts.",
+      "removePartyTitle": "Retirer {name} des parties du dossier ?",
       "searchContacts": "Rechercher des contacts…"
     },
     "pdf": {
@@ -1340,7 +1347,6 @@
       "placeSignatureFirst": "Placez d’abord la signature sur la page.",
       "previousPage": "Page précédente",
       "selection": {
-        "explainPassagePrompt": "Explique ce passage de {citation} :\n\n« {quote} »",
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}-{end}"
       },

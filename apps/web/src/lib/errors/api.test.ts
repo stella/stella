@@ -11,6 +11,7 @@ import {
   CATEGORY_NOT_FOUND_ERROR_CODE,
   CLAUSE_LIMIT_ERROR_CODE,
 } from "@stll/api-contract/error";
+import { LIBRARY_COLLECTION_LIMIT_REACHED_CODE } from "@stll/api-contract/library";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
 
@@ -18,6 +19,8 @@ import messages from "@/i18n/langs/en.json";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 
 import {
+  APIError,
+  apiErrorOrigin,
   isDisplayableAPIError,
   isPreviewUnavailableError,
   isUnconfirmedWriteError,
@@ -150,6 +153,46 @@ describe("transport failures", () => {
 
     expect(error.message).toBe(expectedMessage);
   });
+
+  test.each([
+    { transportKind: "network" },
+    { transportKind: "timeout" },
+    { transportKind: "aborted" },
+  ] as const)(
+    "a request that ended with $transportKind cannot carry a status",
+    ({ transportKind }) => {
+      expect(() => apiErrorOrigin({ status: 503, transportKind })).toThrow(
+        "has no status",
+      );
+      expect(apiErrorOrigin({ status: 0, transportKind })).toEqual({
+        status: 0,
+        transportKind,
+      });
+    },
+  );
+
+  // Typed as plain numbers, as a status read back from data is.
+  const statuses: number[] = [0, 503];
+  test.each(statuses)(
+    "a status of %i that arrives as a number says whether the server answered",
+    (status) => {
+      const unanswered = status === 0;
+      const errors = [
+        new APIError({ status, message: "Lost" }),
+        new APIError({
+          ...apiErrorOrigin({ status, transportKind: undefined }),
+          message: "Lost",
+        }),
+        toAPIError({ status, value: "Lost" }),
+      ];
+
+      for (const error of errors) {
+        expect(error.status).toBe(status);
+        expect(error.transportKind).toBe(unanswered ? "network" : undefined);
+        expect(isUnconfirmedWriteError(error)).toBe(unanswered);
+      }
+    },
+  );
 
   test("keeps an aborted request distinct from a network failure", () => {
     const error = toAPIError({
@@ -300,6 +343,11 @@ test("clause, category and memory refusals tell the user what to do next", () =>
   for (const [status, code, message] of [
     [400, CLAUSE_LIMIT_ERROR_CODE, messages.clauses.limitReached],
     [400, CATEGORY_LIMIT_REACHED_CODE, messages.templates.categoryLimitReached],
+    [
+      409,
+      LIBRARY_COLLECTION_LIMIT_REACHED_CODE,
+      messages.internalLibrary.collectionLimitReached,
+    ],
     [409, "memory_already_everywhere", messages.memory.everywhere.alreadySaved],
     [409, "memory_content_changed", messages.memory.everywhere.changed],
     [409, "memory_not_in_use", messages.memory.everywhere.changed],

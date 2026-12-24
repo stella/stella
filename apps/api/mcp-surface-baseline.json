@@ -152,9 +152,9 @@
       "default": {"title": 23, "description": 269, "inputSchema": 847, "outputSchema": 880, "annotations": 101, "payloadUtf8Bytes": 2273}
     },
     "list_tasks": {
-      "advanced": {"title": 10, "description": 257, "inputSchema": 1540, "outputSchema": 1295, "annotations": 88, "payloadUtf8Bytes": 3332},
-      "anonymized": {"title": 10, "description": 257, "inputSchema": 1540, "outputSchema": 1295, "annotations": 88, "payloadUtf8Bytes": 3332},
-      "default": {"title": 10, "description": 257, "inputSchema": 1540, "outputSchema": 1295, "annotations": 88, "payloadUtf8Bytes": 3332}
+      "advanced": {"title": 10, "description": 206, "inputSchema": 1540, "outputSchema": 1339, "annotations": 88, "payloadUtf8Bytes": 3325},
+      "anonymized": {"title": 10, "description": 206, "inputSchema": 1540, "outputSchema": 1339, "annotations": 88, "payloadUtf8Bytes": 3325},
+      "default": {"title": 10, "description": 206, "inputSchema": 1540, "outputSchema": 1339, "annotations": 88, "payloadUtf8Bytes": 3325}
     },
     "list_templates": {
       "advanced": {"title": 14, "description": 466, "inputSchema": 632, "outputSchema": 2502, "annotations": 92, "payloadUtf8Bytes": 3852},

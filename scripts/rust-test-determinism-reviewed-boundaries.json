@@ -103,5 +103,20 @@
     "file": "apps/desktop/src-tauri/src/local_store.rs",
     "line": "let result = std::process::Command::new(\"/bin/sh\")",
     "reason": "the umask is process-global, so the local file creation test re-runs itself in a child process under umask 0 instead of changing the umask of the shared test binary"
+  },
+  {
+    "file": "apps/desktop/src-tauri/crates/macos-park/src/windows_clipboard_turn.rs",
+    "line": "thread::sleep(PAUSE); // kit-allow: polls the clipboard another program holds",
+    "reason": "stands in for a program that retries opening the clipboard on its own clock, with the pause and the attempts it documents; Windows offers no event for a clipboard that becomes free"
+  },
+  {
+    "file": "apps/desktop/src-tauri/crates/macos-park/src/windows_clipboard_turn.rs",
+    "line": "thread::sleep(PAUSE * 3); // kit-allow: the stand-in program is silent for longer than one attempt",
+    "reason": "the stand-in program keeps the clipboard's owner waiting for longer than one attempt; that silence is the subject of the test"
+  },
+  {
+    "file": "apps/desktop/src-tauri/crates/macos-park/src/windows_clipboard_turn.rs",
+    "line": "let mut process = Command::new(std::env::current_exe().unwrap())",
+    "reason": "Windows asks the program that owns the clipboard for its content, so the owner has to be another process; the process boundary is the subject of the test"
   }
 ]

@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useLatestCallback,
@@ -387,61 +388,28 @@ export const DeleteTranscriptDialog = ({
   onDeleted: (item: HistoryListItem) => void;
 }) => {
   const t = useTranslations("transcribe");
-  const [state, setState] = useState<"idle" | "deleting" | "failed">("idle");
-  const remove = async (target: HistoryListItem) => {
-    setState("deleting");
-    const result = await Result.tryPromise(async () =>
-      invoke("transcribe_history_delete", { id: target.id }),
-    );
-    if (Result.isError(result)) {
-      setState("failed");
-      return;
-    }
-    setState("idle");
-    onDeleted(target);
-  };
   return (
-    <AlertDialog
+    <DestructiveConfirm
+      cancelLabel={t("history.cancel")}
+      confirmLabel={t("history.delete")}
+      describeFailure={() => t("history.deleteFailed")}
+      description={t("history.deleteDescription", {
+        name: recordingTitle(item?.fileName ?? ""),
+      })}
+      onConfirm={async () => {
+        if (item !== null) {
+          await invoke("transcribe_history_delete", { id: item.id });
+          onDeleted(item);
+        }
+        return "done";
+      }}
       onOpenChange={(open) => {
-        if (!open && state !== "deleting") {
-          setState("idle");
+        if (!open) {
           onClose();
         }
       }}
       open={item !== null}
-    >
-      <AlertDialogPopup>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("history.deleteTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("history.deleteDescription", {
-              name: recordingTitle(item?.fileName ?? ""),
-            })}
-          </AlertDialogDescription>
-          {state === "failed" ? (
-            <p className="text-destructive text-sm text-pretty" role="alert">
-              {t("history.deleteFailed")}
-            </p>
-          ) : null}
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("history.cancel")}
-          </AlertDialogClose>
-          <Button
-            disabled={state === "deleting"}
-            disabledReason={t("history.deleting")}
-            onClick={() => {
-              if (item !== null) {
-                void remove(item);
-              }
-            }}
-            variant="destructive"
-          >
-            {t("history.delete")}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogPopup>
-    </AlertDialog>
+      title={t("history.deleteTitle")}
+    />
   );
 };

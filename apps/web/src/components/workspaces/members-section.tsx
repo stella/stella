@@ -5,16 +5,9 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-  DialogTrigger,
-} from "@stll/ui/dialog";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { DialogTrigger } from "@stll/ui/dialog";
 import { PlusIcon, TrashIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 import { cn } from "@stll/ui/utils";
@@ -28,7 +21,7 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { toAPIError } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError } from "@/lib/errors/user-toast";
 import type { QueryView } from "@/lib/query-view.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -158,8 +151,8 @@ const MemberRow = ({
     },
   });
 
-  const handleRemove = () => {
-    removeMember.mutate(
+  const handleRemove = async (): Promise<DestructiveConfirmOutcome> => {
+    await removeMember.mutateAsync(
       { workspaceId, userId: member.userId },
       {
         onSuccess: () => {
@@ -168,11 +161,9 @@ const MemberRow = ({
             type: "success",
           });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
+    return "done";
   };
 
   return (
@@ -187,41 +178,26 @@ const MemberRow = ({
         secondaryText={member.user?.email ?? null}
       />
       {canUpdate && membersCount > 1 && (
-        <Dialog>
-          <DialogTrigger
-            render={
-              <Button
-                aria-label={t("common.removeMember")}
-                className="ms-auto"
-                size="icon-xs"
-                variant="ghost"
-              />
-            }
-          >
-            <TrashIcon className="size-3.5" />
-          </DialogTrigger>
-          <DialogPopup>
-            <DialogHeader>
-              <DialogTitle>{t("common.removeMember")}</DialogTitle>
-              <DialogDescription>
-                {t("workspaces.members.removeMemberConfirm")}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <DialogClose render={<Button variant="outline" />}>
-                {t("common.cancel")}
-              </DialogClose>
-              <Button
-                disabled={removeMember.isPending}
-                disabledReason={t("common.removing")}
-                onClick={handleRemove}
-                variant="destructive"
-              >
-                {t("common.removeMember")}
-              </Button>
-            </DialogFooter>
-          </DialogPopup>
-        </Dialog>
+        <DestructiveConfirm
+          cancelLabel={t("common.cancel")}
+          confirmLabel={t("common.removeMember")}
+          describeFailure={(error) =>
+            describeUserError(error, t("errors.actionFailed"))
+          }
+          description={t("workspaces.members.removeMemberConfirm")}
+          onConfirm={handleRemove}
+          title={t("common.removeMember")}
+          trigger={
+            <Button
+              aria-label={t("common.removeMember")}
+              className="ms-auto"
+              size="icon-xs"
+              variant="ghost"
+            >
+              <TrashIcon className="size-3.5" />
+            </Button>
+          }
+        />
       )}
     </li>
   );

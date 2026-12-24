@@ -7,8 +7,6 @@
  * phrase, the rest of a dictation is an instruction for AI cleanup.
  */
 
-import { panic } from "better-result";
-
 export type VoiceCommand = "instruction" | "stop";
 
 export type VoicePhrases =
@@ -40,20 +38,5 @@ export const isVoicePhrases = (value: unknown): value is VoicePhrases => {
       return "phrases" in value && isStrings(value.phrases);
     default:
       return false;
-  }
-};
-
-/** The phrases a dictation listens for. */
-export const listenedPhrases = (phrases: VoicePhrases): string[] => {
-  switch (phrases.mode) {
-    case "builtIn":
-      return phrases.builtIn;
-    case "own":
-      return phrases.phrases;
-    case "off":
-      return [];
-    default:
-      phrases satisfies never;
-      return panic("Unhandled voice phrases mode");
   }
 };

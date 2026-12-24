@@ -14,7 +14,7 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/admin",
 });
 const { useState } = await import("react");
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { createProviderCredentialDraft } =
@@ -180,9 +180,10 @@ describe("BYOK provider rows", () => {
       screen.getByRole("button", { name: labels.removeProvider }),
     );
     expect(removed).toEqual([]);
-    expect(await screen.findByRole("alertdialog")).toBeDefined();
     fireEvent.click(
-      screen.getByRole("button", { name: messages.common.confirm }),
+      within(
+        await screen.findByRole("alertdialog", { name: labels.removeProvider }),
+      ).getByRole("button", { name: labels.removeProvider }),
     );
     await waitFor(() =>
       expect(screen.queryByText(MASKED_KEY) === null).toBe(true),

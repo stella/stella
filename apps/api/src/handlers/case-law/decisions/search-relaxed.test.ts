@@ -17,9 +17,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
   CORPUS_INDEX_INCOMPLETE_ANSWER,
-  type CorpusIndexAggregateBatchInput,
   type CorpusIndexAggregations,
-  type CorpusIndexBatchedAggregation,
   corpusIndexBudgetExpiry,
   CorpusIndexError,
   type CorpusIndexIncompleteAnswer,
@@ -35,6 +33,7 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
 import { isRecord } from "@/api/lib/type-guards";
+import { batchAnsweredBy } from "@/api/tests/helpers/aggregation-batch";
 
 import {
   allTermsHeld,
@@ -58,19 +57,6 @@ type OneAggregation = (input: {
   query: string;
   aggs: Record<string, unknown>;
 }) => Promise<AggregationAnswer>;
-
-/** A batch reader whose searches `answer` answers one by one. */
-const batchOf =
-  (answer: OneAggregation) =>
-  async <TAggregation extends CorpusIndexBatchedAggregation>({
-    aggregations,
-  }: CorpusIndexAggregateBatchInput<TAggregation>) =>
-    await Promise.all(
-      aggregations.map(async (aggregation) => ({
-        aggregation,
-        answer: await answer(aggregation),
-      })),
-    );
 
 /** `count` distinct words, as a query's terms. */
 const wordsOf = (count: number) =>
@@ -225,12 +211,12 @@ describe("when the words are counted one by one", () => {
       filter: "jurisdiction:CZE",
       decisionCountField: "document_id",
       queries: ["text:a", "text:b"],
-      aggregate: async ({ query, filter, aggs }) => {
+      aggregateBatch: batchAnsweredBy(async ({ query, filter, aggs }) => {
         asked.push({ query, filter, aggs });
         return Result.ok({
           decisions: { value: query === "text:a" ? 12.0000001 : 3 },
         });
-      },
+      }),
     });
     expect(counts.unwrap()).toEqual([12, 3]);
     expect(asked).toContainEqual({
@@ -247,9 +233,106 @@ describe("when the words are counted one by one", () => {
       filter: undefined,
       decisionCountField: "document_id",
       queries: ["text:a"],
-      aggregate: async () => Result.ok({ decisions: {} }),
+      aggregateBatch: batchAnsweredBy(async () => Result.ok({ decisions: {} })),
     });
     expect(Result.isError(counts)).toBe(true);
+  });
+});
+
+describe("the counts read in one batch", () => {
+  const COUNT_READ = {
+    observer: "unobserved",
+    indexId: "fixture-index",
+    filter: "jurisdiction:CZE",
+    decisionCountField: "document_id",
+  } as const;
+
+  /** What the engine answers for one query, by kind. */
+  const ENGINE_ANSWERS = {
+    counted: (count: number) => Result.ok({ decisions: { value: count } }),
+    unreadable: () => Result.ok({ decisions: {} }),
+    refused: (count: number) =>
+      Result.err(
+        new CorpusIndexError({ message: `refused ${count}`, status: 400 }),
+      ),
+    unreachable: () =>
+      Result.err(
+        new CorpusIndexError({ message: "gone", reach: "unreachable" }),
+      ),
+  } as const;
+
+  const answersArbitrary = fc.array(
+    fc.record({
+      count: fc.nat(),
+      kind: fc.oneof(
+        { arbitrary: fc.constant("counted" as const), weight: 6 },
+        {
+          arbitrary: fc.constantFrom(
+            "unreadable" as const,
+            "refused" as const,
+            "unreachable" as const,
+          ),
+          weight: 1,
+        },
+      ),
+    }),
+    { maxLength: 9 },
+  );
+
+  const settledCounts = (
+    read: Awaited<ReturnType<typeof readTermDecisionCounts>>,
+  ) =>
+    Result.isOk(read)
+      ? { counts: read.value }
+      : {
+          code: read.error.code,
+          status: read.error.status,
+          message: read.error.message,
+        };
+
+  test("term decision counts: one batch answers what one read per query answers", async () => {
+    await assertProperty(
+      "term decision counts: one batch answers what one read per query answers",
+      fc.asyncProperty(answersArbitrary, async (planned) => {
+        const answer = async ({ query }: { query: string }) => {
+          const { count, kind } =
+            planned[Number(query)] ?? panic("Expected a planned query");
+          return await Promise.resolve(ENGINE_ANSWERS[kind](count));
+        };
+        const queries = planned.map((_, index) => String(index));
+
+        // One read per query, the first failing one in order deciding.
+        const oneByOne: number[] = [];
+        let expected: ReturnType<typeof settledCounts> = { counts: oneByOne };
+        for (const query of queries) {
+          // db-await-in-loop: an in-memory fake, read in the query's order.
+          const single = await readTermDecisionCounts({
+            ...COUNT_READ,
+            queries: [query],
+            aggregateBatch: batchAnsweredBy(answer),
+          });
+          if (Result.isError(single)) {
+            expected = settledCounts(single);
+            break;
+          }
+          oneByOne.push(single.value[0] ?? panic("Expected one count"));
+        }
+
+        let requests = 0;
+        const batched = await readTermDecisionCounts({
+          ...COUNT_READ,
+          queries,
+          aggregateBatch: async (input) => {
+            requests += 1;
+            const answered = await batchAnsweredBy(answer)(input);
+            // An answer is matched to its query by its tag, not its place.
+            return answered.toReversed();
+          },
+        });
+        expect(settledCounts(batched)).toEqual(expected);
+        expect(requests).toBe(queries.length === 0 ? 0 : 1);
+      }),
+    );
   });
 });
 
@@ -367,7 +450,7 @@ test.each(["complete", "truncated", "missing"] as const)(
       queries: [...MEMBERSHIP.keys()],
       observer: "unobserved",
       indexId: "fixture-index",
-      aggregateBatch: batchOf(async ({ query, aggs }) => {
+      aggregateBatch: batchAnsweredBy(async ({ query, aggs }) => {
         queries.push(query);
         expect(query).toContain('document_id: IN ["two" "four"]');
         expect(aggs).toMatchObject({
@@ -428,7 +511,7 @@ test.each([
       queries: ["term"],
       observer: "unobserved",
       indexId: "fixture-index",
-      aggregateBatch: batchOf(async () => Result.ok({ term_coverage })),
+      aggregateBatch: batchAnsweredBy(async () => Result.ok({ term_coverage })),
     });
     if (Result.isOk(result)) {
       expect.unreachable("Incomplete coverage must fail");
@@ -458,7 +541,7 @@ test("an unavailable coverage read returns its tagged failure", async () => {
     queries: ["term"],
     observer: "unobserved",
     indexId: "fixture-index",
-    aggregateBatch: batchOf(async () => Result.err(cause)),
+    aggregateBatch: batchAnsweredBy(async () => Result.err(cause)),
   });
   if (Result.isOk(result)) {
     expect.unreachable("Unavailable coverage must fail");
@@ -478,7 +561,7 @@ const coverageFailure = async (cause: CorpusIndexError) => {
     queries: ["term"],
     observer: "unobserved",
     indexId: "fixture-index",
-    aggregateBatch: batchOf(async () => Result.err(cause)),
+    aggregateBatch: batchAnsweredBy(async () => Result.err(cause)),
   });
   return Result.isOk(result)
     ? expect.unreachable("A failed coverage read must fail")
@@ -533,7 +616,7 @@ test.each([
     queries: ["term"],
     observer: "unobserved",
     indexId: "fixture-index",
-    aggregateBatch: batchOf(async () =>
+    aggregateBatch: batchAnsweredBy(async () =>
       Result.ok({
         term_coverage: {
           buckets,

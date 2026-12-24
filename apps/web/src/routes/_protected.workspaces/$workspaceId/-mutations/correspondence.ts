@@ -83,6 +83,8 @@ export const useRotateCorrespondenceAddress = () => {
       workspaceId,
     }: {
       workspaceId: string;
+      /** The confirmation that replaces an address shows its own failure. */
+      errorOwner: "toast" | "dialog";
     }): Promise<void> => {
       const response = await api
         .workspaces({ workspaceId })
@@ -94,7 +96,7 @@ export const useRotateCorrespondenceAddress = () => {
         queryKey: correspondenceKeys.address(workspaceId),
       });
     },
-    onError: (error) => {
+    onError: (error, { errorOwner }) => {
       analytics.captureError(error, {
         fingerprintKey: "useRotateCorrespondenceAddress:failure",
         scope: {
@@ -102,7 +104,9 @@ export const useRotateCorrespondenceAddress = () => {
           handlerId: "useRotateCorrespondenceAddress:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
+      if (errorOwner === "toast") {
+        notifyUserError(error, t("errors.actionFailed"));
+      }
     },
   });
 };
@@ -110,7 +114,6 @@ export const useRotateCorrespondenceAddress = () => {
 export const useRevokeCorrespondenceAddress = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const t = useTranslations();
 
   return useMutation({
     mutationFn: async ({
@@ -136,7 +139,6 @@ export const useRevokeCorrespondenceAddress = () => {
           handlerId: "useRevokeCorrespondenceAddress:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
     },
   });
 };

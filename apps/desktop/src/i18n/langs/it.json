@@ -53,6 +53,8 @@
     "appNameOnlyApps": "App di cui si registra solo il nome",
     "batchCreated": "{count, plural, one {# bozza creata} other {# bozze create}}",
     "batchFailed": "Non è stato possibile creare le bozze. Riprova.",
+    "batchMissingRate": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o registra questo tempo come non fatturabile.",
+    "batchMissingRateAskAdministrator": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o registra questo tempo come non fatturabile.",
     "billingDraftsForgetPreference": "Dimentica preferenza",
     "billingDraftsGranted": "Redige le descrizioni delle tue registrazioni del tempo.",
     "billingDraftsManaged": "Il tuo studio ha disattivato le bozze di stella AI su questo computer.",
@@ -122,10 +124,11 @@
       "billed": "Fatturabili {duration}",
       "entered": "{duration} inseriti",
       "label": "La giornata rispetto al foglio ore",
+      "left": "da inserire",
       "missing": "{duration} non registrati",
+      "nothingLeft": "Nulla da inserire",
       "recorded": "{duration} registrati",
-      "unassigned": "{duration} da inserire",
-      "unassignedWithSkipped": "{duration} da inserire ({skipped} saltati)",
+      "skipped": "Saltati: {duration}",
       "unknown": "sconosciuto"
     },
     "dayNavigation": "Giorno",
@@ -157,7 +160,6 @@
       },
       "aiDraftProvider": "il provider AI usato dal tuo studio, oppure quello di stella AI",
       "control": "Non viene registrato nulla finché non premi Avvia registrazione. Metti in pausa, escludi app o elimina qualsiasi giorno quando vuoi.",
-      "detailsStay": "I titoli delle finestre, i nomi dei documenti e i domini dei siti restano su questo computer, a meno che non compaiano in una registrazione del tempo che crei o che tu non chieda una bozza di stella AI",
       "never": {
         "audio": "Audio del microfono",
         "keystrokes": "Tasti premuti o testo digitato",
@@ -245,6 +247,8 @@
     "matterLearningSaveFailed": "Non è stato possibile salvare le tue regole per le pratiche.",
     "matterNamesFailed": "Non è stato possibile caricare i nomi delle pratiche.",
     "matterRuleDelete": "Elimina regola",
+    "matterRuleDeleteConsequence": "{rule}. Le nuove attività non verranno più classificate in base a questa regola. Questa azione non può essere annullata.",
+    "matterRuleDeleteTitle": "Eliminare questa regola?",
     "matterRuleFiles": "Assegna a {matter}",
     "matterRuleInvalidSite": "Inserisci il dominio di un sito di al massimo 253 caratteri.",
     "matterRulePreviewConflict": "Conflitti tra regole di pari lunghezza",
@@ -330,7 +334,6 @@
       "emptyPastDay": "In questo giorno non è stata registrata alcuna attività.",
       "entryBilled": "{worked} · fatturati {billed}",
       "entryNotBilled": "{worked} · non fatturato",
-      "job": "Trasforma il lavoro registrato in registrazioni del tempo.",
       "makeEntry": "Crea registrazione del tempo",
       "mattersUnavailable": "Pratiche non disponibili",
       "noMatches": "Nessun lavoro corrisponde alla ricerca.",
@@ -763,7 +766,7 @@
     "organizationName": "Organizzazione",
     "pdfSignAppearance": "Firma",
     "pdfSignCertificate": "Certificato di firma",
-    "pdfSignDocument": "Documento",
+    "pdfSignDetails": "Dettagli",
     "pdfSignDownloadDriver": "Scarica il driver",
     "pdfSignDriverMissing": "Una carta inserita in un lettore richiede il driver {vendor}, che non è installato. Installalo per firmare con quella carta.",
     "pdfSignDriverNeedsUpdate": "Il driver {vendor} installato non è compatibile con il processore di questo Mac. Installane la versione più recente per firmare con quella carta.",
@@ -813,7 +816,6 @@
     "pdfSignExpires": "Valida fino al",
     "pdfSignInvisible": "Invisibile",
     "pdfSignIssuer": "Emesso da",
-    "pdfSignMatter": "Pratica",
     "pdfSignNoIdentities": "Nel Portachiavi non è disponibile alcun certificato di firma. Collega la tua smart card o il tuo token, oppure aggiungi il certificato al Portachiavi.",
     "pdfSignNoIdentitiesCertificateStore": "Nell’archivio certificati non è disponibile alcun certificato di firma. Collega la tua smart card o il tuo token, oppure aggiungi il certificato all’archivio.",
     "pdfSignOnToken": "Memorizzato su {tokenLabel}",
@@ -861,7 +863,8 @@
     "cleanup": {
       "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "descriptionCloud": "stella AI corregge anche gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
-      "title": "Pulisci con l’AI"
+      "title": "Pulisci con l’AI",
+      "toldAppKind": "Riceve il tipo di app, ad esempio posta, chat o documento, non il nome dell’app."
     },
     "cleanupInstructions": {
       "description": "Come preferisci che sia scritto il tuo testo, per esempio una variante ortografica o parole da evitare. La pulizia le segue dove le sue regole lo consentono e non cambia mai ciò che hai detto.",
@@ -1011,7 +1014,7 @@
     },
     "failureKeptInHistory": "Il testo è nella cronologia degli Appunti.",
     "fix": {
-      "description": "Seleziona in qualsiasi app le parole che una dettatura ha sbagliato e premi {shortcut} per scrivere come si scrivono. stella legge la selezione solo quando premi la scorciatoia.",
+      "description": "Seleziona le parole sbagliate in qualsiasi app, poi premi {shortcut} per correggerle.",
       "taken": "Un’altra app sta usando {shortcut}. Lo stesso è disponibile nel menu Dettatura dell’icona di stella.",
       "title": "Scorciatoia da tastiera per correggere una dettatura"
     },
@@ -1041,10 +1044,10 @@
       "transcription": "Trascrizione"
     },
     "holdKey": {
-      "description": "Tienilo premuto da solo per dettare. Un tocco rapido, o una scorciatoia che lo usa, non fa nulla.",
+      "description": "Le altre scorciatoie con questo tasto continuano a funzionare.",
       "openKeyboardSettings": "Apri le impostazioni Tastiera",
       "right": "{key} destro",
-      "systemResponds": "Anche macOS risponde a {shortcut}, ad esempio aprendo il selettore emoji. Nelle impostazioni Tastiera, scegli «Nessuna azione» per questo tasto.",
+      "systemResponds": "Anche macOS usa {shortcut}, ad esempio per le emoji. Imposta «Nessuna azione» nelle impostazioni Tastiera.",
       "title": "Tasto da tenere premuto",
       "unavailable": "stella non può rilevare {shortcut} su questo computer. Scegli un altro tasto.",
       "waiting": "stella rileverà {shortcut} non appena avrà l’accesso Accessibilità."
@@ -1060,8 +1063,8 @@
         "hold": "Disattivata",
         "holdOrLock": "Premi due volte"
       },
-      "description": "Premi {shortcut} due volte in rapida successione per dettare senza tenerlo premuto. Premi di nuovo {shortcut} per terminare, oppure Esc per annullare.",
-      "descriptionSpace": "Premi {shortcut} due volte in rapida successione, oppure tienilo premuto e premi Spazio, per dettare senza tenerlo premuto. Premi di nuovo {shortcut} per terminare, oppure Esc per annullare.",
+      "description": "Premi {shortcut} due volte, poi parla. Premilo di nuovo per terminare, o Esc per annullare.",
+      "descriptionSpace": "Premi {shortcut} due volte, o tienilo premuto e premi Spazio, poi parla. Premilo di nuovo per terminare, o Esc per annullare.",
       "title": "Mani libere"
     },
     "language": {
@@ -1101,6 +1104,7 @@
       "systemDefault": "Predefinito di sistema",
       "systemDefaultNamed": "Predefinito di sistema ({name})",
       "test": "Prova il microfono",
+      "testShort": "Prova",
       "title": "Microfono"
     },
     "modelAttribution": "Modello vocale: Parakeet Ultra di Moondream, basato su NVIDIA Parakeet TDT 0.6B v3, convertito in GGUF da handy-computer. CC BY 4.0.",
@@ -1172,14 +1176,14 @@
     "removeFailed": "Non è stato possibile rimuovere il modello vocale. Riprova.",
     "removeModel": "Rimuovi",
     "retype": {
-      "description": "Premi {shortcut} per digitare di nuovo l’ultima dettatura nella posizione del cursore. Viene conservata solo in memoria, finché è nella cronologia degli Appunti.",
+      "description": "{shortcut} la digita di nuovo dove si trova il cursore.",
       "taken": "Un’altra app sta usando {shortcut}. Lo stesso è disponibile nel menu Dettatura dell’icona di stella.",
       "title": "Scorciatoia da tastiera per l’ultima dettatura"
     },
     "settingsUnread": "Non è stato possibile caricare le tue impostazioni.",
     "shortcutTaken": "Un’altra app sta usando {shortcut}.",
     "sounds": {
-      "description": "Riproduci un suono breve e discreto all’avvio e all’arresto della registrazione.",
+      "description": "Un suono breve e discreto all’inizio e alla fine della registrazione.",
       "title": "Suoni"
     },
     "speechBackend": {
@@ -1191,13 +1195,13 @@
     },
     "speechModel": "Modello vocale",
     "stopPhrases": {
-      "description": "In una dettatura a mani libere, pronuncia una di queste frasi e fai una pausa per terminare. La frase non viene digitata.",
+      "description": "Pronuncia una di queste frasi per terminare. La frase non viene digitata.",
       "phrases": "Frasi che terminano una dettatura",
       "title": "Termina a voce"
     },
     "title": "Dettatura",
     "transcribeRecording": {
-      "description": "Trasforma in testo un file del dittafono, una nota vocale o la registrazione di una riunione fino a 4 ore.",
+      "description": "Trasforma in testo una nota vocale o una riunione fino a 4 ore.",
       "failed": "Non è stato possibile aprire la finestra. Riprova.",
       "open": "Apri",
       "title": "Trascrivi una registrazione"
@@ -1336,136 +1340,85 @@
     "takenOverTitle": "Modifica spostata su un altro dispositivo"
   },
   "onboarding": {
-    "activityBody": "Scopri come hai impiegato la giornata di lavoro e trasformala in bozze di registrazioni del tempo. Decidi tu cosa viene registrato e cosa viene inviato.",
+    "activityBody": "Trasforma la tua giornata di lavoro in bozze di registrazioni del tempo.",
+    "activityDisclosureTitle": "Cosa viene registrato e inviato",
+    "activityEssentials": "Registra quale app usi, in forma cifrata su questo computer. Mai schermate o tasti premuti.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Redigi le descrizioni con stella AI",
-        "body": "stella AI può redigere la descrizione di ogni registrazione del tempo. Consentilo ora, oppure alla prima revisione di una giornata.",
-        "withdraw": "Puoi revocare il consenso in qualsiasi momento nelle Impostazioni."
-      },
-      "calls": {
-        "body": "Conta il tempo che passi in chiamata.",
-        "title": "Chiamate"
-      },
       "details": {
-        "body": "Scegli cosa registra Attività. I titoli delle finestre e i nomi dei documenti ti aiutano a distinguere le pratiche quando rivedi la giornata.",
-        "browsers": "I browser registrano i titoli delle schede solo dopo il tuo consenso. Attività te lo chiede per ogni browser la prima volta che lo rileva.",
+        "accessibility": "Per leggere i titoli delle finestre",
+        "body": "Aiutano a distinguere le pratiche. Restano su questo computer finché non li usi in una registrazione del tempo o in una bozza AI.",
+        "browsers": "Attività lo chiede separatamente per ogni browser.",
+        "choiceNotes": {
+          "appNamesOnly": "Ad esempio Microsoft Word",
+          "withDetails": "Ad esempio Rinnovo locazione.docx; su Mac, anche la cartella del documento"
+        },
         "choices": {
-          "appNamesOnly": "Registra solo i nomi delle app",
-          "withDetails": "Registra anche i titoli delle finestre e i nomi dei documenti"
+          "appNamesOnly": "Solo nomi delle app",
+          "withDetails": "Nomi delle app e titoli delle finestre"
         },
         "choose": "Scegline una per continuare.",
-        "title": "Titoli delle finestre e documenti"
+        "title": "Anche i titoli delle finestre?"
       },
       "screens": {
-        "aiDrafts": "Bozze AI",
-        "calls": "Chiamate",
         "details": "Dettagli",
         "recording": "Panoramica"
       },
       "starting": "Avvio della registrazione…"
     },
     "activityStoryDraft": "Bozza",
-    "activityStoryRecordTitle": "Registrato",
-    "activityStoryReviewCaption": "Controlli la giornata e scegli la pratica",
-    "activityStoryReviewTitle": "Rivedi",
-    "activityStorySendCaption": "Scegli cosa esce da questo computer",
-    "activityStorySendTitle": "Invii",
-    "activityTitle": "Attività, spiegata",
     "back": "Indietro",
-    "connectBody": "L’accesso si apre nel tuo browser. stella desktop conserva solo una chiave del dispositivo su questo computer.",
+    "connectBody": "L’accesso si apre nel browser.",
     "connectConnected": "Connesso",
     "connectFailed": "stella desktop non è riuscita ad aprire il tuo browser. Riprova.",
     "connectNotConnected": "Non connesso",
     "connectSignIn": "Accedi",
     "connectTitle": "Connetti il tuo account stella",
     "connectWaiting": "Completa l’accesso nel tuo browser. Questa finestra si aggiorna da sola.",
+    "connectWhy": "Vedi qui le tue pratiche e salva i documenti direttamente al loro interno.",
     "continue": "Continua",
-    "dictationAccessibility": "Permette a stella di digitare ciò che hai detto nell’app che stai usando.",
+    "dictationAccessibility": "Per scrivere ciò che dici",
     "dictationDownloadContinues": "Puoi continuare. Il download prosegue in background.",
     "dictationFailed": "stella desktop non è riuscita ad attivare la dettatura. Riprova.",
-    "dictationMicrophone": "Permette a stella di sentirti mentre tieni premuta la scorciatoia.",
+    "dictationMicrophone": "Per sentirti",
     "dictationSetup": {
-      "app": {
-        "body": "La pulizia con l’AI può scrivere in base all’app in cui detti, così un’email sembra un’email e un messaggio di chat un messaggio di chat.",
-        "instruction": "Per cambiare come viene scritta una singola dettatura, alla fine pronuncia «{phrase}» e poi come, per esempio «rendilo più formale».",
-        "notStored": "stella non ne conserva nulla.",
-        "off": "Con la pulizia disattivata, il testo viene digitato com’è stato trascritto e nulla va alla pulizia con l’AI.",
-        "sentAppKind": "Riceve il tipo di app, ad esempio posta, chat o documento, non il nome dell’app.",
-        "title": "Adatta il testo all’app"
-      },
-      "context": {
-        "body": "Facoltativo e disattivato finché non lo attivi. Viene letto solo quando avvii una dettatura e va solo alla pulizia con l’AI. stella non ne conserva nulla.",
-        "title": "Dai più contesto alla pulizia"
-      },
-      "learning": {
-        "body": "Quando correggi due volte nello stesso modo una parola dettata, stella può scriverla a modo tuo da quel momento in poi. Resta disattivato finché non lo attivi qui e puoi disattivarlo in qualsiasi momento nelle Impostazioni.",
-        "title": "Impara da come correggi"
+      "cleanup": {
+        "cloud": "Corregge errori e formattazione. Il testo viene inviato al provider AI della tua organizzazione.",
+        "computer": "Corregge errori e formattazione con il tuo account Claude, o con il provider AI della tua organizzazione se Claude non è disponibile."
       },
       "microphone": {
-        "body": "Tieni premuto {shortcut} e parla: il testo appare dove stai scrivendo. Prima consenti il microfono, così stella può sentirti.",
-        "bodyMac": "Tieni premuto {shortcut} e parla: il testo appare dove stai scrivendo. Prima consenti il microfono, così stella può sentirti, e Accessibilità, così può digitare il testo.",
-        "choose": "Microfono con cui dettare",
-        "handsFree": "Per una dettatura lunga, premi {shortcut} due volte in rapida successione e parla senza tenerlo premuto. Premilo di nuovo per terminare.",
-        "stopPhrase": "Oppure pronuncia «{phrase}» e fai una pausa.",
-        "title": "Permetti a stella di sentirti"
+        "body": "Tieni premuto {shortcut}, parla e rilascia. Il testo appare dove stai scrivendo.",
+        "title": "Parla invece di digitare"
       },
       "screens": {
-        "app": "Pulizia",
-        "context": "Contesto",
-        "learning": "Modifiche",
         "microphone": "Microfono",
-        "transcription": "Trascrizione",
-        "words": "Parole"
+        "transcription": "Trascrizione"
       },
       "transcription": {
         "body": "Puoi cambiarlo in seguito nelle Impostazioni.",
         "bodyLocal": "Il modello vocale funziona qui, quindi la dettatura funziona anche offline.",
-        "cloudBody": "Nulla da scaricare. Il tuo audio viene inviato a stella e, tramite il provider AI di stella, al provider del modello che scegli. stella non lo conserva.",
+        "cloudBody": "Qualità superiore. L’audio viene inviato a un provider AI; stella non lo conserva.",
         "cloudTitle": "stella AI",
-        "localBody": "Funziona offline. Il tuo audio non lascia mai questo computer.",
+        "localBody": "Funziona offline. L’audio non lascia mai questo computer.",
         "localModel": "Richiede il modello vocale ({size} MB), scaricato una sola volta.",
         "localTitle": "Su questo computer",
-        "title": "Dove vuoi trascrivere la tua voce?",
+        "title": "Dove viene trascritta la tua voce?",
         "titleLocal": "La tua voce viene trascritta su questo computer"
-      },
-      "words": {
-        "body": "Aggiungi nomi e termini che stella deve scrivere a modo tuo, come il tuo studio, i tuoi clienti o termini in un’altra lingua. L’elenco parte vuoto.",
-        "examples": {
-          "client": "Il nome di un cliente",
-          "firm": "Il nome del tuo studio",
-          "term": "Un termine che usi"
-        },
-        "examplesLabel": "Idee:",
-        "title": "Insegna a stella le tue parole"
       }
     },
     "done": "Fatto",
     "doneBodyMac": "stella desktop si trova nella barra dei menu.",
     "doneBodyOther": "stella desktop si trova nell’area di notifica.",
-    "doneBodyWindows": "stella desktop si trova nell’area di notifica. Windows può nascondere le nuove icone sotto ^; trascina stella desktop sulla barra delle applicazioni per tenerlo in vista.",
+    "doneBodyWindows": "stella desktop si trova nell’area di notifica. Se l’icona finisce sotto ^, trascinala sulla barra delle applicazioni.",
     "doneTitle": "Tutto pronto",
     "enablingDictation": "Attivazione della dettatura…",
     "errorLoad": "stella desktop non è riuscita a caricare la configurazione.",
     "fixBody": "stella desktop ne ha bisogno per qualcosa che hai configurato. Riattivalo, oppure scegli Non ora per non ricevere più la richiesta.",
     "fixTitle": "Un’autorizzazione è stata disattivata",
-    "getStarted": "Per iniziare",
     "guideAllowed": "stella desktop è autorizzata",
     "guideWaiting": "Attiva stella desktop nell’elenco qui sopra per consentire Accessibilità.",
     "howActivity": "Attività",
-    "howActivityBody": "Scopri come hai impiegato la giornata e trasformala in bozze di registrazioni del tempo. Disattivata finché non la avvii.",
-    "howBody": "Nulla viene acquisito o caricato finché non usi una funzione.",
     "howClipboard": "Appunti",
-    "howClipboardBody": "Copia come al solito, poi premi {shortcut} per scegliere tra ciò che hai copiato.",
     "howDictation": "Dettatura",
-    "howDictationBody": "Tieni premuta una scorciatoia e parla: il testo appare nell’app che stai usando. Puoi attivarla in un passaggio successivo.",
-    "howDocuments": "Apri nella tua app per documenti",
-    "howDocumentsBody": "Scegli Apri su un documento in stella. Quando salvi, la modifica torna in stella come nuova versione.",
-    "howDocumentsNamed": "Apri in {app}",
-    "howSigning": "Firma PDF",
-    "howSigningBodyMac": "Scegli «Firma con stella desktop» su un PDF in stella. Il tuo certificato resta nel portachiavi o sulla smart card e il PDF firmato torna in stella come nuova versione.",
-    "howSigningBodyPc": "Scegli «Firma con stella desktop» su un PDF in stella. Il tuo certificato resta nell’archivio certificati o sulla smart card e il PDF firmato torna in stella come nuova versione.",
-    "howTitle": "Come funziona stella desktop",
     "introduceActivityBody": "Attività è ora disponibile per il tuo account: scopri come hai impiegato la giornata di lavoro e trasformala in bozze di registrazioni del tempo.",
     "introduceActivityTitle": "Novità: cronologia delle attività",
     "introduceDictationTitle": "Novità: dettatura",
@@ -1482,27 +1435,47 @@
     "notNow": "Non ora",
     "openActivity": "Apri attività",
     "openSettings": "Apri impostazioni",
-    "permissionsBody": "Ogni autorizzazione è una tua scelta. Puoi modificarle in seguito nelle Impostazioni.",
-    "permissionsTitleMac": "Configura questo Mac",
-    "permissionsTitlePc": "Configura questo PC",
     "progress": "Passaggio {current} di {total}",
+    "ready": {
+      "activity": "La tua giornata e le sue bozze.",
+      "clipboard": "Riusa ciò che hai copiato.",
+      "dictation": "Tieni premuto, parla e rilascia.",
+      "notifications": "Quando un documento è pronto",
+      "openAtLogin": "Così le scorciatoie funzionano sempre"
+    },
+    "scenes": {
+      "clauseRepairs": "Il conduttore segnala senza indugio al locatore qualsiasi danno.",
+      "clauseTerm": "La locazione ha una durata di cinque anni dalla data di consegna.",
+      "clip": "Il locatore restituisce il deposito cauzionale entro 30 giorni.",
+      "draftReady": "Registrazione del tempo da rivedere",
+      "entry": "Esaminata la bozza di locazione e proposte modifiche alla clausola sul deposito cauzionale.",
+      "heard": "ehm allora per favore mandami il il contratto di locazione firmato entro entro venerdì",
+      "matterEmployment": "Controversia di lavoro",
+      "matterShares": "Acquisizione di quote",
+      "matterTrademark": "Registrazione marchio",
+      "sidebar": {
+        "chat": "Chat",
+        "library": "Biblioteca",
+        "matters": "Pratiche",
+        "organization": "La tua organizzazione",
+        "search": "Cerca"
+      },
+      "typed": "Per favore, mandami il contratto di locazione firmato entro venerdì.",
+      "versionSaved": "Versione 4 salvata"
+    },
+    "setByOrganization": "Impostato dalla tua organizzazione",
     "skip": "Salta",
     "skipRest": "Salta il resto",
-    "staysLocalMac": "Resta su questo Mac",
-    "staysLocalPc": "Resta su questo PC",
     "tryAgain": "Riprova",
-    "tryBody": "Copia un testo qualsiasi, poi premi {shortcut} per aprire la cronologia degli appunti.",
+    "tryBody": "Copia un testo, poi premi {shortcut}. Trovi anche ciò che hai copiato prima, pronto da incollare.",
     "tryChange": "Cambia scorciatoia",
     "tryExtraModifier": "Hai premuto {pressed}. Usa {shortcut}.",
     "tryKeepGoing": "Continua…",
     "tryMissingModifiers": "Tieni premuto {modifiers}, poi premi {key}.",
-    "tryTitle": "Prova la cronologia degli appunti",
+    "tryTitle": "Tutto ciò che hai copiato, a portata di mano",
     "tryUnfocused": "Clicca prima qui. stella desktop rileva i tasti solo mentre questa finestra è in primo piano.",
     "tryWaiting": "In attesa della scorciatoia",
-    "tryWrongKey": "Hai premuto {pressed}. Tieni premuto {modifiers} e premi {key}.",
-    "welcomeBodyMac": "Modifica i documenti nelle tue app e tieni a portata di mano ciò che copi. Tutto parte dalla barra dei menu.",
-    "welcomeBodyOther": "Modifica i documenti nelle tue app e tieni a portata di mano ciò che copi. Tutto parte dall’area di notifica.",
-    "welcomeTitle": "Benvenuto in stella desktop"
+    "tryWrongKey": "Hai premuto {pressed}. Tieni premuto {modifiers} e premi {key}."
   },
   "settings": {
     "account": "Account",
@@ -1525,6 +1498,8 @@
     "copyDiagnostics": "Copia la diagnostica",
     "desktopBenefit": "File Office e cronologia locale degli appunti",
     "developmentBuild": "Build di sviluppo",
+    "diagnostics": "Qualcosa non funziona?",
+    "diagnosticsDescription": "Incolla i dati diagnostici nel messaggio per l’assistenza.",
     "disconnect": "Disconnetti",
     "disconnectConfirmation": "Le trascrizioni e le correzioni di dettatura apprese conservate su questo computer per questo account vengono eliminate. In stella web non viene eliminato nulla.",
     "disconnectTitle": "Disconnettere questo computer?",
@@ -1670,9 +1645,19 @@
     "waiting": "In attesa dei tasti…",
     "windowsKeyReserved": "Windows riserva a sé le scorciatoie con il tasto Windows. Usa Ctrl o Alt."
   },
+  "signingCertificates": {
+    "expired": "Scaduto",
+    "issuedBy": "Emesso da {issuer}, valido fino al {date}",
+    "lookAgain": "Cerca di nuovo",
+    "looking": "Ricerca dei certificati…",
+    "title": "I tuoi certificati",
+    "unreadable": "Impossibile leggere i certificati. Cerca di nuovo.",
+    "validUntil": "Valido fino al {date}"
+  },
   "signingDriver": {
     "choose": "Scegli file del driver",
-    "description": "Se stella desktop non trova da solo il driver della tua smart card o del tuo token, scegli il file del driver (PKCS #11) del fornitore della tua carta. Viene usato solo per firmare PDF.",
+    "chosenTitle": "Driver della carta",
+    "description": "Scegli il file del driver del fornitore della tua carta.",
     "notice": {
       "action_failed": "Operazione non riuscita. Riprova.",
       "missing": "Questo file non esiste più. Scegli di nuovo il file del driver.",
@@ -1680,7 +1665,7 @@
       "not_a_library": "Questo file non è un driver per smart card. Scegli il file PKCS #11 del fornitore della tua carta."
     },
     "remove": "Rimuovi",
-    "title": "Driver della smart card"
+    "title": "La tua carta o il tuo token non c’è?"
   },
   "transcribe": {
     "cleaned": {
@@ -1726,8 +1711,9 @@
     },
     "drop": {
       "choose": "Scegli un file",
-      "description": "File di dittafono, memo vocali, messaggi vocali, registrazioni di riunioni o l’audio di un video.",
+      "description": "Una dettatura, una nota vocale, una riunione o un video. Ottieni un testo pulito da copiare o salvare.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR e video MP4 o MOV. Fino a 4 ore.",
+      "formatsLabel": "Quali file vanno bene?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR e video MP4 o MOV. Fino a 4 ore.",
       "record": "Registra",
       "release": "Rilascia per trascrivere",
@@ -1752,7 +1738,6 @@
       "deleteDescription": "{name} e il relativo testo ripulito vengono eliminati da questo computer. Le copie salvate altrove restano.",
       "deleteFailed": "Non è stato possibile eliminare la trascrizione. Riprova.",
       "deleteTitle": "Eliminare questa trascrizione?",
-      "deleting": "Eliminazione…",
       "discardChanges": "Scarta le modifiche",
       "empty": "Scegli una registrazione per creare la tua prima trascrizione.",
       "gone": "Questa trascrizione non è più conservata. Copia il testo per mantenere le modifiche.",

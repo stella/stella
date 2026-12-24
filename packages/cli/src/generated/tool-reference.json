@@ -387,7 +387,7 @@
   {
     "access": "read",
     "command": ["task", "list"],
-    "description": "List tasks. Pass matter_id to list one matter's tasks, or omit it to list tasks across every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
+    "description": "List tasks. Omit matter_id to cover every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
     "name": "list_tasks",
     "title": "List tasks"
   },
@@ -1985,6 +1985,13 @@
     "title": "library.editions.get"
   },
   {
+    "access": "write",
+    "command": ["capability", "library", "editions-readings-create"],
+    "description": "Read the stored files of a library edition again into a new revision. The text people read stays until the new one is ready, and stays for good when the reading fails. What was entered about the book is not changed.",
+    "name": "capability:library.editions.readings.create",
+    "title": "library.editions.readings.create"
+  },
+  {
     "access": "read",
     "command": ["capability", "library", "editions-search"],
     "description": "Server-side full-text search across all section shards of an edition's active revision.",
@@ -2006,9 +2013,16 @@
     "title": "library.editions.sections.get"
   },
   {
+    "access": "write",
+    "command": ["capability", "library", "editions-update"],
+    "description": "Correct what the library says of a book: its title and people with their roles, and the edition's label, year, publisher, place of publication and ISBN. Fields left out stay as they are.",
+    "name": "capability:library.editions.update",
+    "title": "library.editions.update"
+  },
+  {
     "access": "read",
     "command": ["capability", "library", "get"],
-    "description": "Read one internal library work with all editions, revisions, and durable ingestion job status.",
+    "description": "Read one internal library work with its editions, revisions, and durable ingestion job status. editionsTruncated says that more exist than are listed.",
     "name": "capability:library.get",
     "title": "library.get"
   },
@@ -2043,7 +2057,7 @@
   {
     "access": "write",
     "command": ["capability", "library", "update"],
-    "description": "Update bibliographic metadata (title, authors, kind, language, jurisdiction, primary act ELI) for an internal library work.",
+    "description": "Update bibliographic metadata (title, people with their roles, kind, language, jurisdiction, primary act ELI) for an internal library work.",
     "name": "capability:library.update",
     "title": "library.update"
   },
@@ -2451,7 +2465,7 @@
   {
     "access": "read",
     "command": ["capability", "matters", "correspondence-get"],
-    "description": "Read one matter correspondence record with its filers and attachments. When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox, the files of the message as attachments, and in dataBoxContacts the organization contacts whose data boxes list the sender or recipient box ID (null on email). A pec record is an uploaded Italian certified email: certifiedEmail carries the provider's certification data as stated in the file (kind, certified sender and recipients, delivery outcome, certification time, provider message ID; the provider signature is not verified), and from, to, subject and body are the original message's when the file carries it.",
+    "description": "Read one matter correspondence record with its filers and attachments. When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox, the linked files as attachments (compare their count with dataBox.expectedAttachmentCount when present to detect incomplete filing), and in dataBoxContacts the organization contacts whose data boxes list the sender or recipient box ID (null on email). A pec record is an uploaded Italian certified email: certifiedEmail carries the provider's certification data as stated in the file (kind, certified sender and recipients, delivery outcome, certification time, provider message ID; the provider signature is not verified), and from, to, subject and body are the original message's when the file carries it.",
     "name": "capability:matters.correspondence.get",
     "title": "matters.correspondence.get"
   },
@@ -2925,7 +2939,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "get"],
-    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
+    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the citation style (null while the primary practice jurisdiction decides it), myCitationStyle, the one the caller picked for themselves over it (null when none), the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
     "name": "capability:organization-settings.get",
     "title": "organization-settings.get"
   },
@@ -3028,7 +3042,7 @@
   {
     "access": "write",
     "command": ["capability", "organization-settings", "update"],
-    "description": "Change the organization's general settings: document processing mode, matter-number pattern, padding, whether titles show that number, whether notification emails and push alerts include details, prompt caching, organization AI instructions, memory extraction, time policy, and time zone. Only the fields you pass are written and the matter-number pattern is validated against its padding first. Turning document processing off is refused while an automatic run is still going. Practice jurisdictions are set through organization-settings.practice-jurisdictions.update.",
+    "description": "Change the organization's general settings: document processing mode, matter-number pattern, padding, whether titles show that number, whether notification emails and push alerts include details, prompt caching, organization AI instructions, memory extraction, time policy, citation style, and time zone. Only the fields you pass are written and the matter-number pattern is validated against its padding first. Turning document processing off is refused while an automatic run is still going. Practice jurisdictions are set through organization-settings.practice-jurisdictions.update.",
     "name": "capability:organization-settings.update",
     "title": "organization-settings.update"
   },
@@ -3665,7 +3679,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "comments-list"],
-    "description": "List the comments anchored to an agent skill, oldest first, across its revisions and proposals. Each carries the character range and the quoted text it was written against, and whether it has been resolved.",
+    "description": "List the comments anchored to an agent skill, oldest first, across its revisions and proposals. Each carries the character range and the quoted text it was written against, and whether it has been resolved. Pass nextCursor back as cursor for the next page.",
     "name": "capability:skills.comments.list",
     "title": "skills.comments.list"
   },
@@ -4040,7 +4054,7 @@
   {
     "access": "read",
     "command": ["capability", "tasks", "entity-links-list"],
-    "description": "List every link one task has, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete.",
+    "description": "List the links one task has, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete. Pass nextCursor back as cursor for the next page.",
     "name": "capability:tasks.entity-links.list",
     "title": "tasks.entity-links.list"
   },
@@ -4418,7 +4432,7 @@
   {
     "access": "read",
     "command": ["capability", "time-entries", "csv-export"],
-    "description": "Export a matter's client time entries as CSV text, one row per entry with date, timekeeper name, activity group, work item, minutes, rate, amount, billable flag, status, task and activity codes, and narratives. Filter by date-worked range, status, and work item. Unlike the LEDES export this includes non-billable and written-off entries; the row count is capped.",
+    "description": "Export all of a matter's client time entries as CSV text, one row per entry with date, timekeeper name, activity group, work item, minutes, rate, amount, billable flag, status, task and activity codes, and narratives. Filter by date-worked range, status, and work item. Unlike the LEDES export this includes non-billable and written-off entries.",
     "name": "capability:time-entries.csv.export",
     "title": "time-entries.csv.export"
   },
@@ -4446,7 +4460,7 @@
   {
     "access": "read",
     "command": ["capability", "time-entries", "ledes-export"],
-    "description": "Export a matter's client time entries as a LEDES 1998B e-billing file. Only billable, charged, not-written-off entries are included, so the selection is narrower than the CSV export of the same filters. Refused when an included entry has no effective rate, or when the selection spans more than one currency, which the format cannot represent.",
+    "description": "Export all of a matter's client time entries as one LEDES 1998B e-billing file. Only billable, charged, not-written-off entries are included, so the selection is narrower than the CSV export of the same filters. Refused when an included entry has no effective rate, or when the selection spans more than one currency, which the format cannot represent.",
     "name": "capability:time-entries.ledes.export",
     "title": "time-entries.ledes.export"
   },

@@ -17,6 +17,14 @@
  * decision arrived since is attached. A refusal by the publisher or its robots
  * rules ends the run with an error before its next request.
  *
+ * Every run with `--apply` writes all of the walk's sentence records again,
+ * so load a walk with one large `--limit`, not with many small ones. The run
+ * holds the maintenance lane from the end of its plan to its own end.
+ *
+ * Every record's reads and writes wait for the shared load governor, and no
+ * request is sent while it holds. A run held past the governor's longest hold,
+ * or stopped, saves `load.json` first; running it again goes on from there.
+ *
  * Never run by a pull request, a deployment or a schedule: an operator runs it
  * with the owner's approval. Both source rows must exist with their terms.
  */
@@ -28,16 +36,16 @@ import {
   IMPORT_SOURCE_KEYS,
   type ImportSourceKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
+import { Temporal } from "@stll/time";
 
+import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
 import { createSkCollectionConnector } from "@/api/handlers/case-law/ingestion/adapters/sk-collections";
+import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { recordImportSnapshot } from "@/api/handlers/case-law/ingestion/import-snapshot";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
+import { underRenewingSourceLease } from "@/api/handlers/case-law/ingestion/source-record-writer";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   enterCaseLawMaintenanceLane,
@@ -47,25 +55,23 @@ import {
   portalHoldsEcli,
   readSkCourtIndexHeldDecisions,
 } from "@/api/lib/case-law/sk-court-index-held";
-import { errorTag } from "@/api/lib/errors/utils";
-import {
-  type CaseLawSourceIngestionLease,
-  withCaseLawSourceIngestionLease,
-} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   allowsDerivedAi,
   isRedistributable,
 } from "@/api/lib/legal-search/corpus-source";
+import { logger } from "@/api/lib/observability/logger";
 import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
+import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { flagInteger } from "@/api/scripts/repair-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 import {
   extendSkCourtIndexLoadLedger,
   loadSkCourtIndex,
-  planSkCourtIndexLoad,
-  readSkCourtIndexLoadLedger,
+  openSkCourtIndexLoad,
+  settleSkCourtIndexLoad,
+  skCourtIndexLoadGovernor,
   type SkCourtIndexLoadOutcome,
-  type SkCourtIndexLoadPorts,
   type SkCourtIndexLoadResult,
   summarizeSkCourtIndexTexts,
   textsToAskFor,
@@ -79,7 +85,7 @@ import {
 } from "@/api/scripts/sk-court-index-run-file";
 
 const USAGE =
-  "Usage: bun run src/scripts/sk-court-index-load.ts (--dir <folder> | --prefix operator-output/<folder>/) [--apply] [--limit n] [--ask-again]";
+  "Usage: bun run src/scripts/sk-court-index-load.ts (--dir <folder> | --prefix operator-output/<folder>/) [--apply] [--limit n] [--ask-again]\nEvery --apply run writes all sentence records again: prefer one large --limit to many small ones.";
 const DEFAULT_LIMIT = 200;
 
 /** The source's id, once its row states terms the load may write under. */
@@ -114,37 +120,6 @@ const requireSource = async (
   }
   return source.id;
 };
-
-type WriterOptions = {
-  scopedDb: ScopedDb;
-  sourceId: SafeId<"caseLawSource">;
-  lease: CaseLawSourceIngestionLease;
-};
-
-/** Writes one record through the pipeline, under the source's lease. */
-const writerFor =
-  ({ scopedDb, sourceId, lease }: WriterOptions) =>
-  async (input: IngestionResult) => {
-    await lease.beforeDatabaseMark();
-    const observationOrder = await allocateSourceObservationOrder({
-      leaseToken: lease.leaseToken,
-      scopedDb,
-      sourceId,
-    });
-    const written = await processDecision({
-      input,
-      sourceId,
-      scopedDb,
-      observedAt: new Date(),
-      observationOrder,
-    });
-    if (written.isErr()) {
-      return { status: "failed", reason: errorTag(written.error) } as const;
-    }
-    return written.value.status === PROCESS_DECISION_STATUS.RETRYABLE
-      ? ({ status: "failed", reason: written.value.reason } as const)
-      : ({ status: "written" } as const);
-  };
 
 const printOutcomes = (
   kind: string,
@@ -183,19 +158,15 @@ await runScriptWithErrorOutput(async () => {
     usage: USAGE,
   });
   const run = requireCompleteSkCourtIndexRun(await loadSkCourtIndexRun(store));
-  const { ingestionDb } = apply
-    ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession();
-  const plan = planSkCourtIndexLoad(
-    run,
-    await ingestionDb(
-      async (tx) => await readSkCourtIndexHeldDecisions(tx, run.entries),
-    ),
-  );
-  const ledger = readSkCourtIndexLoadLedger(
-    run,
-    await store.readJson(SK_COURT_INDEX_RUN_FILES.LOAD),
-  );
+  const { ingestionDb: planDb } = await openCaseLawReadOnlySession({
+    reads: "paged",
+  });
+  const { lane, ledger, plan } = await openSkCourtIndexLoad(run, {
+    readHeld: async () =>
+      await readSkCourtIndexHeldDecisions(planDb, run.entries),
+    enterLane: async () => (apply ? await enterCaseLawMaintenanceLane() : null),
+    readSaved: async () => await store.readJson(SK_COURT_INDEX_RUN_FILES.LOAD),
+  });
   const unloaded = [...plan.texts, ...plan.unsettled];
   const texts = values["ask-again"]
     ? unloaded
@@ -211,10 +182,11 @@ await runScriptWithErrorOutput(async () => {
     corpusWritePending: plan.unsettled.map(({ record }) => record.ecli),
     reported: plan.reported,
   });
-  if (!apply) {
+  if (lane === null) {
     process.exit(0);
   }
 
+  const { ingestionDb } = lane;
   const textSourceId = await requireSource(
     ingestionDb,
     IMPORT_SOURCE_KEYS.SK_NSS_INDEX,
@@ -223,6 +195,8 @@ await runScriptWithErrorOutput(async () => {
     ingestionDb,
     IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES,
   );
+  const stop = openScriptStop();
+  const clock = () => Temporal.Now.instant().epochMilliseconds;
   await refreshS3();
   await refreshCorpusS3();
   const connector = createSkCollectionConnector({ status: "enabled" });
@@ -243,32 +217,50 @@ await runScriptWithErrorOutput(async () => {
     });
     return summary;
   };
-  const underLeaseOf =
-    (
-      sourceId: SafeId<"caseLawSource">,
-    ): SkCourtIndexLoadPorts["underTextLease"] =>
-    async (phase) =>
-      await withCaseLawSourceIngestionLease(
-        { scopedDb: ingestionDb, sourceId },
-        async (lease) =>
-          await phase({
-            write: writerFor({ scopedDb: ingestionDb, sourceId, lease }),
-            renew: lease.beforeDatabaseMark,
-          }),
-      );
+  const underLeaseOf = (sourceId: SafeId<"caseLawSource">) =>
+    underRenewingSourceLease({
+      scopedDb: ingestionDb,
+      sourceId,
+      signal: stop.signal,
+    });
   const loaded = await loadSkCourtIndex({ ...plan, texts }, limit, {
-    readDecisionPdf: async (ecli) =>
-      await connector.readDecisionPdf({ run, ecli }),
+    readDecisionPdf: async (ecli, signal) =>
+      await connector.readDecisionPdf({ run, ecli, signal }),
     portalHoldsEcli: async (ecli) =>
       await ingestionDb(async (tx) => await portalHoldsEcli(tx, ecli)),
     underTextLease: underLeaseOf(textSourceId),
     underSentenceLease: underLeaseOf(sentenceSourceId),
+    governor: skCourtIndexLoadGovernor({
+      config: schedulerBackfillConfig(),
+      verdictReader: (config) => {
+        const readVerdict = createDatabaseLoadVerdictReader({
+          db: { transaction: async (work) => await ingestionDb(work) },
+          tableName: "case_law_decisions",
+          config,
+          clock,
+          warn: logger.warn,
+        });
+        return async () => await readVerdict();
+      },
+      clock,
+      sleep: stop.sleep,
+    }),
+    onHold: (hold) => {
+      logger.info("case_law.sk_court_index_load.governor_held", hold);
+    },
   });
-  const walkTexts = await save(loaded);
+  const walkTexts = await settleSkCourtIndexLoad(loaded, {
+    save,
+    releaseLane: lane.release,
+  });
   printOutcomes("text", loaded.texts);
   printOutcomes("sentences", loaded.sentences);
   for (const [status, count] of Object.entries(walkTexts.counts)) {
     console.info(`walk_text ${status}=${String(count)}`);
+  }
+  if (loaded.end.status === "held") {
+    console.info(`stopped=governor verdict=${loaded.end.verdict}`);
+    process.exit(governedRunExitCode({ type: "stopped" }));
   }
   switch (loaded.end.status) {
     case "finished":

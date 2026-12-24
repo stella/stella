@@ -9,6 +9,7 @@ import { compareByLocale } from "@stll/collation";
 import { assignableRoles } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import { CircleHelpIcon } from "@stll/ui/icons";
@@ -23,6 +24,7 @@ import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
+import { describeUserError } from "@/lib/errors/user-toast";
 import { organizationAiClientAccessOptions } from "@/lib/organization/ai-client-access";
 import { useManageOrganizationGroups } from "@/lib/organization/groups";
 import {
@@ -339,8 +341,9 @@ const MemberActions = ({
 }: MemberActionsProps) => {
   const t = useTranslations();
   const [dialog, setDialog] = useState<"remove" | "reset" | null>(null);
-  const handleConfirm = async () => {
+  const handleConfirm = async (): Promise<DestructiveConfirmOutcome> => {
     await mutation.mutateAsync(id);
+    return "done";
   };
   const handleOpenChange = (open: boolean) => {
     if (!open) {
@@ -385,6 +388,9 @@ const MemberActions = ({
           confirmation={email}
           confirmLabel={t("common.removeMember")}
           description={name}
+          describeFailure={(error) =>
+            describeUserError(error, t("errors.actionFailed"))
+          }
           inputLabel={t("organization.members.typeEmailToConfirm", { email })}
           loading={mutation.isPending}
           onConfirm={handleConfirm}

@@ -1581,10 +1581,8 @@ const cancelMemberDesktopSessions = async ({
   });
   for (;;) {
     // db-await-in-loop: each transition removes the locked page from the open set.
-    const { rows: sessions, truncated } = await lockMemberDesktopEditPage(
-      tx,
-      desktopScope,
-    );
+    const page = await lockMemberDesktopEditPage(tx, desktopScope);
+    const sessions = page.type === "complete" ? page.rows : page.shown;
     if (sessions.length === 0) {
       break;
     }
@@ -1618,7 +1616,7 @@ const cancelMemberDesktopSessions = async ({
     if (changed.length !== sessions.length) {
       panic("Locked desktop sessions changed during member removal");
     }
-    if (!truncated) {
+    if (page.type === "complete") {
       break;
     }
   }

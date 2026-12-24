@@ -100,6 +100,7 @@
     "allow-local-skill-folders-remove",
     "allow-keep-awake-get-settings",
     "allow-keep-awake-set-settings",
+    "allow-signing-certificates",
     "allow-signing-driver-get",
     "allow-signing-driver-pick",
     "allow-signing-driver-remove",

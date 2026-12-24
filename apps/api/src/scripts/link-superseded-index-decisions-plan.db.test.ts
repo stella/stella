@@ -9,6 +9,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { defaultConfig, type VerdictKind } from "@stll/db-load-gate/health";
 import { type DocumentAst, hasUsableAst } from "@stll/legal-ast/document-ast";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -46,6 +47,7 @@ import {
   selectRepublishedDecisionCandidates,
 } from "@/api/scripts/link-republished-decisions-plan";
 import {
+  linkSupersededIndexDecisions,
   planSupersededIndexDecisions,
   selectSupersededIndexDecisions,
 } from "@/api/scripts/link-superseded-index-decisions-plan";
@@ -213,6 +215,88 @@ test("the copy retires under the portal's row, and its identity moves with it", 
       ),
   );
   expect((await liveIds()).toSorted()).toEqual([copy, portal].toSorted());
+});
+
+test("linking follows the load governor page by page, and a stopped run is finished by the next", async () => {
+  const stored: { copy: string; pair: ReturnType<typeof pairOf> }[] = [];
+  for (const number of [1, 2, 3]) {
+    const ecli = `ECLI:SK:NSSSR:2024:960000000${String(number)}.1`;
+    // db-await-in-loop: three fixture pairs, in the order they are linked
+    const copy = await store(indexSource, { ecli });
+    const portal = await store(portalSource, { ecli });
+    stored.push({ copy, pair: pairOf(copy, portal) });
+  }
+  const run = async (verdict: () => VerdictKind, laneIsFree = true) => {
+    let now = 1_000_000;
+    const linked: string[][] = [];
+    const end = await linkSupersededIndexDecisions({
+      pairs: stored.map(({ pair }) => pair),
+      checkedContentHash: new Map(
+        stored.map(({ pair }) => [pair.canonical.id, CONTENT]),
+      ),
+      pageSize: 1,
+      underLane: async (work) =>
+        laneIsFree
+          ? {
+              type: "ran",
+              value: await work(
+                async (page) =>
+                  await db.transaction(
+                    async (tx) => await page(testTransaction(tx)),
+                  ),
+              ),
+            }
+          : { type: "busy" },
+      synchronize: async () => await Promise.resolve(),
+      governor: {
+        readVerdict: async () =>
+          await Promise.resolve({ kind: verdict(), signals: [] }),
+        config: { ...defaultConfig, busyWindows: [] },
+        clock: () => now,
+        sleep: async (milliseconds) => {
+          now += milliseconds;
+          await Promise.resolve();
+        },
+      },
+      signal: new AbortController().signal,
+      onHold: () => undefined,
+      onLinked: (outcomes) => {
+        linked.push(outcomes.map(({ type }) => type));
+      },
+    });
+    return { end, linked };
+  };
+  let asked = 0;
+  expect(
+    await run(() => {
+      asked += 1;
+      // Asked before the lane and again in it: one page is linked.
+      return asked <= 2 ? "normal" : "stop";
+    }),
+  ).toEqual({
+    end: { type: "stopped", stop: "governor", left: 2 },
+    linked: [["linked"]],
+  });
+  expect(await run(() => "normal", false)).toEqual({
+    end: { type: "stopped", stop: "lane-busy", left: 3 },
+    linked: [],
+  });
+  expect(await liveIds()).toHaveLength(5);
+  asked = 0;
+  expect(
+    await run(() => {
+      asked += 1;
+      return asked === 2 ? "unknown" : "normal";
+    }),
+  ).toEqual({
+    end: { type: "complete" },
+    linked: [["separate_already_retired"], ["linked"], ["linked"]],
+  });
+  // A page held inside the lane gives it back and is asked about again.
+  expect(asked).toBe(8);
+  expect((await liveIds()).toSorted()).toEqual(
+    stored.map(({ pair }) => pair.canonical.id).toSorted(),
+  );
 });
 
 test("a copy stays when the portal's text is not the one that was checked", async () => {

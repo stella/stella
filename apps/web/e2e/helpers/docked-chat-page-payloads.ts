@@ -165,6 +165,9 @@ export const dockedChatPagePayloads = ({
       organizationId,
       title: "Docked chat commentary fixture",
       authors: ["Fixture Author"],
+      contributors: [
+        { name: { type: "unsplit", name: "Fixture Author" }, role: "author" },
+      ],
       workKind: "commentary",
       language: "en",
       jurisdiction: "cz",
@@ -181,6 +184,7 @@ export const dockedChatPagePayloads = ({
       editionLabel: "1st edition",
       publicationYear: 2026,
       publisher: null,
+      publicationPlace: null,
       isbn: null,
       primaryActEliOverride: null,
       editorialCutoffDate: null,

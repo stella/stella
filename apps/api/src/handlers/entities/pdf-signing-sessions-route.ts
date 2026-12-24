@@ -2,6 +2,7 @@ import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 
 import cancelPdfSigningSessionFromDesktop from "@/api/handlers/entities/pdf-signing-cancel";
 import submitPdfSigningCertificate from "@/api/handlers/entities/pdf-signing-certificate";
+import readPdfSigningPreview from "@/api/handlers/entities/pdf-signing-preview";
 import redeemPdfSigningHandoffEndpoint, {
   createRedeemPdfSigningHandoffEndpoint,
 } from "@/api/handlers/entities/pdf-signing-redeem-handoff";
@@ -30,6 +31,9 @@ export const createPdfSigningSessionsRoute = (
       },
       "/pdf-signing-sessions/:sessionId/certificate": {
         POST: submitPdfSigningCertificate,
+      },
+      "/pdf-signing-sessions/:sessionId/preview": {
+        POST: readPdfSigningPreview,
       },
       "/pdf-signing-sessions/:sessionId/signature": {
         POST: submitPdfSigningSignature,

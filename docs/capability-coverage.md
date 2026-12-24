@@ -357,9 +357,11 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `library.editions.coverages.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-coverages-update` |
 | `library.editions.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `source`, which JSON cannot carry. No JSON-transport alternative: A library edition requires an uploaded source file. |
 | `library.editions.get` | read | stella:read | — | generic invoke → `stella capability library editions-get` |
+| `library.editions.readings.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-readings-create` |
 | `library.editions.search` | read | stella:read | — | generic invoke → `stella capability library editions-search` |
 | `library.editions.sections.citations.list` | read | stella:read | — | generic invoke → `stella capability library editions-sections-citations-list` |
 | `library.editions.sections.get` | read | stella:read | — | generic invoke → `stella capability library editions-sections-get` |
+| `library.editions.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-update` |
 | `library.get` | read | stella:read | — | generic invoke → `stella capability library get` |
 | `library.imports.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.commits.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.commits.create with the manifest and upload IDs. |
 | `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.previews.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.previews.create with the upload IDs. |
@@ -942,13 +944,13 @@ mechanics, and similar), not gaps in coverage.
 | human_confirmation | 5 |
 | mcp_transport | 12 |
 | native_device | 6 |
-| native_tool_ui | 26 |
+| native_tool_ui | 27 |
 | organization_export | 2 |
 | provider_secret | 49 |
 | public_indexing | 15 |
 | realtime_stream | 11 |
 | search_ui | 27 |
-| session_token_exchange | 26 |
-| ui_navigation_state | 14 |
+| session_token_exchange | 27 |
+| ui_navigation_state | 15 |
 | upload_mechanics | 40 |
 | url_preview | 2 |

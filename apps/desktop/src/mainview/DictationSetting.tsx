@@ -997,11 +997,11 @@ const DictationCleanupSection = ({
   const placed = offersCleanupPlace(snapshot);
   const description = () => {
     if (placed) {
-      return t("cleanup.description");
+      return `${t("cleanup.description")} ${t("cleanup.toldAppKind")}`;
     }
     return snapshot.destination === "cloud"
-      ? t("cleanup.descriptionCloud")
-      : `${t("cleanup.description")} ${t("cleanupPlace.cloudDescription")}`;
+      ? `${t("cleanup.descriptionCloud")} ${t("cleanup.toldAppKind")}`
+      : `${t("cleanup.description")} ${t("cleanup.toldAppKind")} ${t("cleanupPlace.cloudDescription")}`;
   };
 
   return (

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import nodePath from "node:path";
 
@@ -6,53 +7,46 @@ import {
   parseSource,
   walk,
 } from "../packages/scripts/src/syntax-tree";
+import {
+  publicLawListNames,
+  publicLawListReads,
+  UNRESOLVED_SURFACE,
+} from "./public-law-list-names";
 
 /**
  * Every consumer of the public country lists names the surface it serves.
  *
- * Two lists exist: the countries whose pages are public (decision and statute
- * pages, sitemaps, crawl rules) and the countries admitted to search (search
- * handlers, MCP, chat). A consumer reads exactly one of them. A source file
- * that mentions either list and is not registered here fails, so a new
+ * Three lists exist: the countries whose decisions resolve by identity, the
+ * countries whose pages are public (decision and statute pages, sitemaps, crawl
+ * rules) and the countries admitted to search (search handlers, MCP, chat). A
+ * consumer reads exactly one of them. A source file that reads a list under any
+ * name its defining modules export and is not registered here fails, so a new
  * consumer cannot ship without choosing.
  */
 
-type SurfaceCategory = "pages" | "sitemap" | "crawl" | "search" | "mcp";
+type SurfaceCategory =
+  "identity" | "pages" | "sitemap" | "crawl" | "search" | "mcp";
 
 const LIST_READ_BY_CATEGORY = {
+  identity: "identity",
   pages: "pages",
   sitemap: "pages",
   crawl: "pages",
   search: "search",
   mcp: "search",
-} as const satisfies Record<SurfaceCategory, "pages" | "search">;
+} as const satisfies Record<SurfaceCategory, "identity" | "pages" | "search">;
 
-const SEARCH_LIST_TOKENS = [
-  "PUBLIC_CASE_LAW_COUNTRIES",
-  "PUBLIC_LEGISLATION_COUNTRIES",
-  "isPublicCaseLawCountry",
-  "publicCaseLawCountryFromParam",
-  "publicCaseLawCountry(",
-  "isPublicStatuteCountry",
-  "isPublicLegislationCountry",
-  "publicLegislationCountry(",
-];
-
-const PAGES_LIST_TOKENS = [
-  "PUBLIC_CASE_LAW_PAGE_COUNTRIES",
-  "PUBLIC_LEGISLATION_PAGE_COUNTRIES",
-  "isPublicCaseLawPageCountry",
-  "publicCaseLawPageCountryFromParam",
-  "publicCaseLawPageCountry(",
-  "isPublicStatutePageCountry",
-  "isPublicLegislationPageCountry",
-];
-
-const SEARCH_SURFACE_LITERAL = /surface: "search"|, "search"\)/u;
-const PAGES_SURFACE_LITERAL = /surface: "pages"|, "pages"\)/u;
+const SURFACE_LITERAL = {
+  identity: /surface: "identity"/u,
+  pages: /surface: "pages"|, "pages"\)/u,
+  search: /surface: "search"|, "search"\)/u,
+} as const satisfies Record<"identity" | "pages" | "search", RegExp>;
 
 const CONSUMERS = {
+  // Decisions and IDs resolved by identity.
+  "apps/api/src/handlers/legal-resolve/decision.ts": "identity",
   // Decision and statute pages, and the API reads that serve them.
+  "apps/api/src/handlers/case-law/decisions/lookup-by-identity.ts": "pages",
   "apps/api/src/handlers/case-law/public-routes.ts": "pages",
   "apps/api/src/lib/case-law/decision-badges.ts": "pages",
   "apps/api/src/lib/document-citations/read-links.ts": "pages",
@@ -160,7 +154,7 @@ const CONSUMERS = {
   "packages/mcp-apps/src/case-law-results/view.tsx": "mcp",
 } as const satisfies Record<string, SurfaceCategory>;
 
-/** Files that define both lists for their layer; they must expose both. */
+/** Files that define the lists for their layer; they must expose both. */
 const DEFINERS = [
   "apps/web/src/features/case-law/case-law-jurisdiction.ts",
   "apps/web/src/lib/statutes/statute-route.ts",
@@ -353,8 +347,68 @@ const repoRoot = nodePath.resolve(import.meta.dir, "..");
 const readSource = async (path: string) =>
   await Bun.file(nodePath.resolve(repoRoot, path)).text();
 
-const mentionsAny = (source: string, tokens: readonly string[]) =>
-  tokens.some((token) => source.includes(token));
+const isProductSource = (path: string) =>
+  !path.includes("node_modules") &&
+  !path.includes("/generated/") &&
+  !/\.(test|spec|fixtures?|gen|d)\.tsx?$/u.test(path);
+
+const CONTRACT_SOURCES = "packages/api-contract/src/";
+/**
+ * Reads the search list to state which citations are counted; its exports
+ * admit no country to a surface.
+ */
+const CONTRACT_LIST_READER = `${CONTRACT_SOURCES}statute-citation-tracking.ts`;
+const listNames = publicLawListNames(
+  await Promise.all(
+    [
+      ...[
+        ...new Bun.Glob(`${CONTRACT_SOURCES}**/*.ts`).scanSync({
+          cwd: repoRoot,
+        }),
+      ].filter(
+        (path) => isProductSource(path) && path !== CONTRACT_LIST_READER,
+      ),
+      ...DEFINERS,
+    ].map(readSource),
+  ),
+);
+
+const READ_BATCH = 64;
+
+/** Every product source that calls a helper or reads a list, in one pass. */
+const scanCountryReaders = async () => {
+  const helperCallers: string[] = [];
+  const listReaders: string[] = [];
+  const paths = [
+    ...new Bun.Glob("{apps,packages}/*/src/**/*.{ts,tsx}").scanSync({
+      cwd: repoRoot,
+    }),
+  ].filter(
+    (path) =>
+      !path.includes("node_modules") &&
+      !/\.(test|spec|fixtures?|gen|d)\.tsx?$/u.test(path),
+  );
+  for (let start = 0; start < paths.length; start += READ_BATCH) {
+    const batch = paths.slice(start, start + READ_BATCH);
+    const sources = await Promise.all(batch.map(readSource));
+    for (const [index, path] of batch.entries()) {
+      const source = sources[index] ?? panic(`Unread source: ${path}`);
+      if (path.startsWith("apps/") && helperCalls(source).length > 0) {
+        helperCallers.push(path);
+      }
+      if (
+        isProductSource(path) &&
+        !path.startsWith(CONTRACT_SOURCES) &&
+        publicLawListReads(path, source, listNames).size > 0
+      ) {
+        listReaders.push(path);
+      }
+    }
+  }
+  return { helperCallers, listReaders };
+};
+
+const countryReaders = await scanCountryReaders();
 
 describe("public law surface consumers", () => {
   test("each domain derives both serving lists from its own capability", async () => {
@@ -462,23 +516,76 @@ describe("public law surface consumers", () => {
     async (path, category) => {
       const source = await readSource(path);
       const reads = LIST_READ_BY_CATEGORY[category];
-      const own = reads === "pages" ? PAGES_LIST_TOKENS : SEARCH_LIST_TOKENS;
-      const other = reads === "pages" ? SEARCH_LIST_TOKENS : PAGES_LIST_TOKENS;
-      const ownLiteral =
-        reads === "pages" ? PAGES_SURFACE_LITERAL : SEARCH_SURFACE_LITERAL;
-      const otherLiteral =
-        reads === "pages" ? SEARCH_SURFACE_LITERAL : PAGES_SURFACE_LITERAL;
+      const named = publicLawListReads(path, source, listNames);
 
-      expect(mentionsAny(source, own) || ownLiteral.test(source)).toBe(true);
-      expect(mentionsAny(source, other)).toBe(false);
-      expect(otherLiteral.test(source)).toBe(false);
+      expect([...named].filter((surface) => surface !== reads)).toEqual([]);
+      expect(named.has(reads) || SURFACE_LITERAL[reads].test(source)).toBe(
+        true,
+      );
+      // Resolving by identity next to a search is a choice its call states.
+      for (const surface of ["pages", "search"] as const) {
+        if (surface !== reads) {
+          expect(SURFACE_LITERAL[surface].test(source)).toBe(false);
+        }
+      }
     },
   );
 
-  test.each(DEFINERS)("%s defines both lists", async (path) => {
-    const source = await readSource(path);
-    expect(mentionsAny(source, SEARCH_LIST_TOKENS)).toBe(true);
-    expect(mentionsAny(source, PAGES_LIST_TOKENS)).toBe(true);
+  test.each(DEFINERS)("%s defines the page and search lists", async (path) => {
+    const reads = publicLawListReads(path, await readSource(path), listNames);
+    expect(reads).toContain("search");
+    expect(reads).toContain("pages");
+  });
+
+  test("a new name for a list counts as soon as its module exports it", () => {
+    const names = publicLawListNames([
+      `import { publicCountriesFor as countriesFor } from "./capability";
+      const SEARCHED = countriesFor("caseLaw", "search");
+      export const SEARCH_COUNTRIES = SEARCHED;
+      export const isSearched = (country: string) => SEARCH_COUNTRIES.includes(country);`,
+      `import { SEARCH_COUNTRIES as COUNTRIES } from "./search";
+      const SEARCHED = ["private to this module"];
+      export const OTHER = SEARCHED;
+      export const BY_SURFACE = {
+        pages: publicCountriesFor("caseLaw", "pages"),
+        search: COUNTRIES,
+      } as const satisfies Record<string, readonly string[]>;
+      export const countriesOf = (surface: "pages" | "search") => BY_SURFACE[surface];`,
+    ]);
+    expect(names).toEqual({
+      lists: new Map([
+        ["SEARCH_COUNTRIES", "search"],
+        ["isSearched", "search"],
+      ]),
+      tables: new Set(["BY_SURFACE"]),
+    });
+    const reads = (source: string) => [
+      ...publicLawListReads("reader.ts", source, names),
+    ];
+    expect(reads("// isSearched is described here only")).toEqual([]);
+    expect(
+      reads('import { isSearched as open } from "./search"; open("CZE");'),
+    ).toEqual(["search"]);
+    expect(
+      reads('import { BY_SURFACE as lists } from "./table"; use(lists.pages);'),
+    ).toEqual(["pages"]);
+    expect(
+      reads(
+        'import * as table from "./table"; use(table.BY_SURFACE["search"]);',
+      ),
+    ).toEqual(["search"]);
+    expect(
+      reads(
+        'import type { isSearched } from "./search"; type A = typeof isSearched;',
+      ),
+    ).toEqual([]);
+    for (const indirect of [
+      "use(BY_SURFACE[surface]);",
+      "const { pages } = BY_SURFACE;",
+      'publicCountriesFor("caseLaw", surface);',
+    ]) {
+      expect(reads(indirect)).toEqual([UNRESOLVED_SURFACE]);
+    }
   });
 
   test.each(Object.entries(SQL_HELPER_CALLERS))(
@@ -506,54 +613,23 @@ describe("public law surface consumers", () => {
     ).toEqual(['"pages"', "countries", '"search"']);
   });
 
-  test("no unregistered source file calls a country-list SQL helper", async () => {
+  test("no unregistered source file calls a country-list SQL helper", () => {
     const registered = new Set<string>([
       ...Object.keys(SQL_HELPER_CALLERS),
       ...SQL_HELPER_DEFINERS,
     ]);
-    const glob = new Bun.Glob("apps/*/src/**/*.{ts,tsx}");
-    const unregistered: string[] = [];
-    for await (const path of glob.scan({ cwd: repoRoot })) {
-      if (
-        path.includes("node_modules") ||
-        /\.(test|spec|fixtures?|gen|d)\.tsx?$/u.test(path) ||
-        registered.has(path)
-      ) {
-        continue;
-      }
-      if (helperCalls(await readSource(path)).length > 0) {
-        unregistered.push(path);
-      }
-    }
-    expect(unregistered).toEqual([]);
+    expect(
+      countryReaders.helperCallers.filter((path) => !registered.has(path)),
+    ).toEqual([]);
   });
 
-  test("no unregistered source file reads either list", async () => {
+  test("no unregistered source file reads a list", () => {
     const registered = new Set<string>([
       ...Object.keys(CONSUMERS),
       ...DEFINERS,
     ]);
-    const glob = new Bun.Glob("{apps,packages}/*/src/**/*.{ts,tsx}");
-    const unregistered: string[] = [];
-    for await (const path of glob.scan({ cwd: repoRoot })) {
-      if (
-        path.includes("node_modules") ||
-        path.includes("/generated/") ||
-        path.startsWith("packages/api-contract/src/") ||
-        /\.(test|spec|fixtures?|gen|d)\.tsx?$/u.test(path) ||
-        registered.has(path)
-      ) {
-        continue;
-      }
-      const source = await readSource(path);
-      if (
-        mentionsAny(source, SEARCH_LIST_TOKENS) ||
-        mentionsAny(source, PAGES_LIST_TOKENS) ||
-        source.includes("publicCountriesFor")
-      ) {
-        unregistered.push(path);
-      }
-    }
-    expect(unregistered).toEqual([]);
+    expect(
+      countryReaders.listReaders.filter((path) => !registered.has(path)),
+    ).toEqual([]);
   });
 });

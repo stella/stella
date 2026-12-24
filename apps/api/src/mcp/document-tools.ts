@@ -203,6 +203,7 @@ import {
   readDocumentDefaultTextFieldSpecs,
   readDocumentDiffTextFieldSpecs,
   readDocumentVersionDetailTextFieldSpecs,
+  redactFieldContents,
 } from "./document-tools-text-fields";
 
 const PROPERTY_WRITE_METHODS = {
@@ -610,6 +611,25 @@ const loadVersionHistory = async ({
     })),
     nextCursor: page.nextCursor,
   };
+};
+
+/**
+ * A field's content as `read_document` returns it. The previews and conversion
+ * states of a file serve the web interface and repeat parts of the document,
+ * so no caller receives them.
+ */
+const documentFieldContent = (content: FieldContent) => {
+  if (content.type !== "file") {
+    return content;
+  }
+  const {
+    pdfDerivative: _pdfDerivative,
+    placeholder: _placeholder,
+    thumbnailDerivative: _thumbnailDerivative,
+    thumbnailFileId: _thumbnailFileId,
+    ...file
+  } = content;
+  return file;
 };
 
 type CurrentDocumentForState = {
@@ -1087,7 +1107,7 @@ const loadPagedDocumentCitations = async ({
   entityId,
   cursor,
 }: {
-  context: McpToolContext;
+  context: AuthorizedMcpRequestContext;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   cursor: string;
@@ -1150,6 +1170,10 @@ const projectMcpDocumentCitations = (
     }),
   );
 
+type ReadDocumentVersion = v.InferInput<
+  typeof READ_DOCUMENT_VERSION_PROJECTION
+>;
+
 const readSpecificDocumentVersion = async ({
   context,
   workspaceId,
@@ -1157,7 +1181,7 @@ const readSpecificDocumentVersion = async ({
   ownerName,
   versionIdInput,
 }: {
-  context: McpToolContext;
+  context: AuthorizedMcpRequestContext;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   ownerName: string;
@@ -1203,14 +1227,21 @@ const readSpecificDocumentVersion = async ({
     version: {
       ...versionMeta,
       createdAt: versionRow.createdAt.toISOString(),
-      fields: versionFields,
+      fields: versionFields.map((field) => ({
+        ...field,
+        content: documentFieldContent(field.content),
+      })),
     },
   });
   const textFields = runTextFieldSpecs(
     readDocumentVersionDetailTextFieldSpecs(workspaceId),
     payload,
   );
-  return structuredEgressPlan({ payload, textFields });
+  return structuredEgressPlan<ReadDocumentVersion, typeof payload>({
+    payload,
+    textFields,
+    redactInAnonymized: () => redactFieldContents(payload.version.fields),
+  });
 };
 
 const handleReadDocumentTool: TypedMcpToolHandler<
@@ -1370,7 +1401,10 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     documentId: current.entityId,
     kind: current.kind,
     name: current.name,
-    fields: current.fields,
+    fields: current.fields.map((field) => ({
+      ...field,
+      content: documentFieldContent(field.content),
+    })),
     ...(effectiveCitationsStatus === undefined
       ? {}
       : { citationsStatus: effectiveCitationsStatus }),
@@ -1400,7 +1434,11 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     payload,
   );
 
-  return structuredEgressPlan({ payload, textFields });
+  return structuredEgressPlan({
+    payload,
+    textFields,
+    redactInAnonymized: () => redactFieldContents(payload.fields),
+  });
 };
 
 const saveDocumentArgsSchema = nullAsAbsent(

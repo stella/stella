@@ -161,6 +161,7 @@ export const useDocumentMarks = ({
     });
 
   const { create, remove, update } = useOptimisticMarkMutations({
+    deleteErrorOwner: "caller",
     handlerId: "document-annotations",
     queryKey: options.queryKey,
     create: async ({ spans, ...input }: CreateDocumentMarkInput) =>

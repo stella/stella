@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { panic } from "better-result";
 
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
 import type { MicrophonesSnapshot } from "../../src/mainview/dictation-microphone";
@@ -31,6 +32,7 @@ import {
   SETTINGS_DICTATION,
   SETUP_PERMISSIONS,
   SHORTCUT,
+  SIGNING_CERTIFICATES,
   SIGNING_DRIVER,
 } from "./fixtures/desktop-window-snapshots";
 import {
@@ -74,26 +76,47 @@ export const WINDOW_VARIANTS = [
   { language: "en", platform: "windows", scheme: "light" },
 ] as const satisfies readonly WindowVariant[];
 
+/** The menu the native side lists with every feature on. */
+export const TRAY_MENU: OnboardingSnapshot["trayMenu"] = [
+  [
+    { feature: "clipboard", label: "Clipboard", submenu: false },
+    { feature: "dictation", label: "Dictate", submenu: true },
+    { feature: null, label: "Transcribe", submenu: false },
+    { feature: "activity", label: "Activity", submenu: true },
+  ],
+  [{ feature: null, label: "Settings", submenu: false }],
+  [{ feature: null, label: "Quit stella desktop", submenu: false }],
+];
+
 const tour = (step: OnboardingSnapshot["step"]): OnboardingSnapshot => ({
   activityAvailable: true,
+  clipboardAvailable: true,
   activityPermissions: ["accessibility"],
   dictationAvailable: true,
   dictationPermissions: ["microphone", "accessibility"],
-  documentApp: { iconDataUrl: null, name: "Microsoft Word" },
   linked: false,
   mode: { type: "tour" },
   step,
   steps: [...ONBOARDING_STEPS],
   // The native side reads the icon's place for the last step only.
   trayLocation: step === "done" ? { along: 0.78, edge: "top" } : null,
+  trayMenu: step === "done" ? TRAY_MENU : [],
+  menuBarIcons: {
+    battery: null,
+    controlCenter: null,
+    search: null,
+    wifi: null,
+  },
 });
 
-/** Every screen the setup window shows: the tour's steps and both other modes. */
+/** Every screen the setup window shows: the tour's steps and both other modes.
+ *  The tour's first step is the opening, which asks for nothing and passes by
+ *  itself: `openHeldOpening` shows it. */
 export const ONBOARDING_SCREENS = [
   ...ONBOARDING_STEPS.map((step, index) => ({
     name: `${String(index + 1).padStart(2, "0")}-${step}`,
     snapshot: tour(step),
-  })),
+  })).filter(({ snapshot }) => snapshot.step !== "welcome"),
   {
     name: "fix",
     snapshot: {
@@ -150,20 +173,29 @@ type WindowFixture = {
   microphones: MicrophonesSnapshot;
   language: string;
   onboarding: OnboardingSnapshot | null;
+  /** Where a step change leads; without it the native side never answers and
+   *  the step stays on view. */
+  onboardingNext?: OnboardingSnapshot | undefined;
   permissions: PermissionsSnapshot;
   /** What the OS answers when the window asks for a permission. */
   requestOutcome: PermissionStatus;
   shortcut: ClipboardShortcutSnapshot;
   /** The smart card driver setting, or null where it is not offered. */
+  signingCertificates: unknown;
   signingDriver: unknown;
   /** The clipboard settings, where the window shows them. */
   clipboardSettings?: unknown;
 };
 
+const opened = new WeakSet<Page>();
+
+/** One window per page: which of two fixtures a page would load first is up
+ *  to the browser's engine. */
 const openWindow = async (
   page: Page,
   {
     fixture,
+    motion = "reduce",
     path,
     platform,
     scheme,
@@ -171,6 +203,7 @@ const openWindow = async (
     windowLabel,
   }: {
     fixture: WindowFixture;
+    motion?: "no-preference" | "reduce" | undefined;
     path: string;
     platform: DesktopTestPlatform;
     scheme: "dark" | "light";
@@ -178,8 +211,12 @@ const openWindow = async (
     windowLabel: string;
   },
 ) => {
+  if (opened.has(page)) {
+    panic("Open each window on a page of its own.");
+  }
+  opened.add(page);
   await page.setViewportSize(size);
-  await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: motion });
   await page.addInitScript((userAgent) => {
     Object.defineProperty(navigator, "userAgent", { get: () => userAgent });
   }, DESKTOP_USER_AGENTS[platform]);
@@ -199,6 +236,7 @@ const openWindow = async (
       // No install status either, read the same as the refusal with local agents off.
       harness_get_status: () => null,
       local_skill_folders_get: () => null,
+      signing_certificates: () => data.signingCertificates,
       signing_driver_get: () => data.signingDriver,
       clipboard_get_settings: () => data.clipboardSettings ?? null,
       local_linked_folders_get: () => null,
@@ -223,6 +261,15 @@ const openWindow = async (
       // The updater is idle, so About shows only its check button.
       updater_state: () => ({ revision: 1, state: { status: "idle" } }),
       onboarding_get_snapshot: () => data.onboarding,
+      onboarding_advance: async () => {
+        if (!data.onboardingNext) {
+          return await Promise.withResolvers<never>().promise;
+        }
+        data.onboarding = data.onboardingNext;
+        return data.onboarding;
+      },
+      // Opens the browser; the account arrives with the next snapshot.
+      open_stella_account: () => null,
       permissions_get_snapshot: () => data.permissions,
       permissions_open_settings: () => null,
       permissions_request: (args) => {
@@ -252,7 +299,10 @@ const openWindow = async (
       dictation_notice_get_state: () => data.dictationNotice,
       dictation_notice_respond: () => null,
       dictation_open_keyboard_settings: () => null,
-      dictation_get_cloud_models: () => data.cloudModels,
+      dictation_get_cloud_models: () =>
+        data.cloudModels === "pending"
+          ? Promise.withResolvers<never>().promise
+          : data.cloudModels,
       dictation_get_cleanup_models: () => data.cleanupModels,
       // Nothing learned yet; Settings lists no fixes.
       dictation_learned_get: () => ({ fixes: [] }),
@@ -288,7 +338,6 @@ const openWindow = async (
               "shareTextBeforeCursor",
             ],
             ["dictation_set_learn_from_edits", "choice", "learnFromEdits"],
-            ["dictation_set_destination", "destination", "destination"],
             ["dictation_set_cloud_model", "modelId", "cloudModel"],
             ["dictation_set_custom_words", "words", "customWords"],
             ["dictation_set_app_settings", "settings", "appSettings"],
@@ -301,6 +350,15 @@ const openWindow = async (
           },
         ]),
       ),
+      // A saved destination is the user's choice from then on.
+      dictation_set_destination: (args) => {
+        data.dictation = {
+          ...data.dictation,
+          destination: args["destination"],
+          destinationChosen: true,
+        };
+        return data.dictation;
+      },
       // The native side answers the choice with the built-in phrases it
       // keeps offering.
       ...Object.fromEntries(
@@ -384,17 +442,32 @@ const openWindow = async (
     }),
   });
   await page.goto(path);
+  // Until React's first render the window shows an empty frame; a run's first
+  // page is also compiled in that time.
+  await expect(page.locator("#root > main:empty")).toHaveCount(0, {
+    timeout: 30_000,
+  });
 };
 
-/** Opens the setup window on one snapshot of the native flow. */
-export const openOnboardingWindow = async (
+type OnboardingWindowOptions = WindowVariant & {
+  /** What the reader's system asks of movement; less of it by default. */
+  motion?: "no-preference" | "reduce";
+  /** What stella AI offers, a model without labels first by default;
+   *  "pending" never answers. */
+  cloudModels?: unknown;
+  /** The dictation snapshot; dictation on and ready by default. */
+  dictation?: Record<string, unknown>;
+  requestOutcome?: PermissionStatus;
+  /** The step that follows; without it the window stays on its step. */
+  next?: OnboardingSnapshot;
+  /** The rows the native side reports; all of setup's by default. */
+  permissions?: PermissionsSnapshot;
+};
+
+const loadOnboardingWindow = async (
   page: Page,
   snapshot: OnboardingSnapshot,
-  options: WindowVariant & {
-    /** The dictation snapshot; dictation on and ready by default. */
-    dictation?: Record<string, unknown>;
-    requestOutcome?: PermissionStatus;
-  },
+  options: OnboardingWindowOptions,
 ) => {
   await openWindow(page, {
     fixture: {
@@ -403,24 +476,75 @@ export const openOnboardingWindow = async (
       activity: null,
       appState: APP_STATE,
       cleanupModels: CLEANUP_MODELS,
-      cloudModels: CLOUD_MODELS,
+      cloudModels: options.cloudModels ?? CLOUD_MODELS,
       dictation: options.dictation ?? DICTATION_READY,
       language: options.language,
       microphones: MICROPHONES,
       onboarding: snapshot,
-      permissions: SETUP_PERMISSIONS,
+      onboardingNext: options.next,
+      permissions: options.permissions ?? SETUP_PERMISSIONS,
       requestOutcome: options.requestOutcome ?? "granted",
       shortcut: SHORTCUT,
+      signingCertificates: null,
       signingDriver: null,
     },
+    motion: options.motion,
     path: "/",
     platform: options.platform,
     scheme: options.scheme,
     size: DESKTOP_WINDOW_SIZES.onboarding,
     windowLabel: "onboarding",
   });
+};
+
+/** Opens the setup window on one snapshot of the native flow. */
+export const openOnboardingWindow = async (
+  page: Page,
+  snapshot: OnboardingSnapshot,
+  options: OnboardingWindowOptions,
+) => {
+  await loadOnboardingWindow(page, snapshot, options);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await settle(page);
+};
+
+/** Opens setup from its start and holds the opening at its first frame, so
+ *  that a test, and not the computer's speed, decides when it goes on. */
+export const openHeldOpening = async (
+  page: Page,
+  options: OnboardingWindowOptions,
+) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_changes, observer) => {
+      const pane = document.querySelector("[data-opening]");
+      if (!(pane instanceof HTMLElement)) {
+        return;
+      }
+      observer.disconnect();
+      for (const animation of pane.getAnimations({ subtree: true })) {
+        animation.pause();
+      }
+      pane.dataset["held"] = "";
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await loadOnboardingWindow(page, tour("welcome"), options);
+  const opening = page.locator("[data-opening][data-held]");
+  await expect(opening).toHaveCount(1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  return opening;
+};
+
+/** Shows the opening as it stands once everything in it has arrived. */
+export const finishOpening = async (opening: Locator) => {
+  await opening.evaluate((pane) => {
+    for (const animation of pane.getAnimations({ subtree: true })) {
+      if (animation.effect?.getComputedTiming().endTime !== Infinity) {
+        animation.finish();
+      }
+    }
+  });
 };
 
 /** Opens the panel dictation shows when it could not hear the microphone. */
@@ -450,6 +574,7 @@ export const openDictationNoticeWindow = async (
       permissions: PERMISSIONS,
       requestOutcome: "granted",
       shortcut: SHORTCUT,
+      signingCertificates: null,
       signingDriver: null,
     },
     path: "/",
@@ -462,11 +587,12 @@ export const openDictationNoticeWindow = async (
   await settle(page);
 };
 
-/** The pages every platform shows; Signing is macOS only. */
+/** The pages macOS and Windows show. */
 export const SETTINGS_PAGES = [
   "general",
   "dictation",
   "clipboard",
+  "signing",
   "agents",
   "activity",
   "notifications",
@@ -474,11 +600,7 @@ export const SETTINGS_PAGES = [
   "about",
 ] as const;
 
-/** Pages only macOS shows. */
-export const MAC_SETTINGS_PAGES = ["signing"] as const;
-
-export type SettingsPage =
-  (typeof SETTINGS_PAGES)[number] | (typeof MAC_SETTINGS_PAGES)[number];
+export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
 /** Opens the settings window, linked to an account, on one page. */
 export const openSettingsWindow = async (
@@ -510,6 +632,7 @@ export const openSettingsWindow = async (
       permissions: PERMISSIONS,
       requestOutcome: "granted",
       shortcut: SHORTCUT,
+      signingCertificates: SIGNING_CERTIFICATES,
       signingDriver: SIGNING_DRIVER,
       clipboardSettings: CLIPBOARD_SETTINGS,
     },
@@ -662,6 +785,11 @@ export const windowGeometryViolations = async (page: Page, inset: number) =>
       if (rect.width === 0 || rect.height === 0) {
         return;
       }
+      // The picture beside a setup step is decoration that runs off its
+      // half of the window on purpose; `setup-screens` measures it.
+      if (owner.closest("[data-slot=setup-stage]")) {
+        return;
+      }
       const edge = (side: string, distance: number) => {
         if (distance < minimum - 0.5) {
           violations.push(
@@ -753,15 +881,15 @@ export const windowGeometryViolations = async (page: Page, inset: number) =>
 /**
  * The height and type size of every text control inside `scope`, buttons
  * and fields alike, measured on the box a reader sees. Switches, checkboxes,
- * tabs and the items of a segmented control have scales of their own, and a
- * fact with a tooltip is text, not a control.
+ * tabs, the items of a segmented control and the row that unfolds a section
+ * have scales of their own, and a fact with a tooltip is text, not a control.
  */
 export const controlMetrics = async (page: Page, scope: string) =>
   await page.evaluate(
     (container) =>
       [
         ...document.querySelectorAll(
-          `${container} button:not([role=switch], [role=checkbox], [role=tab], [data-slot=toggle-group-item], [data-slot=tooltip-trigger].decoration-dotted), ${container} [data-slot=input-control]`,
+          `${container} button:not([role=switch], [role=checkbox], [role=tab], [data-slot=toggle-group-item], [data-slot=accordion-trigger], [data-slot=combobox-trigger], [data-slot=tooltip-trigger].decoration-dotted), ${container} [data-slot=input-control]`,
         ),
       ]
         .filter((control) => control.getBoundingClientRect().height > 1)

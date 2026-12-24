@@ -554,21 +554,15 @@
   },
   {
     "file": "apps/api/src/db/root.ts",
-    "fingerprint": "57c8f6dfa3c26235e99334770055285271363d1e7855df269af9afbc08ed30bd",
+    "fingerprint": "62a65968b61173cda084c9eedc65460ffa4ec5a66699439ce822d065ad0858ce",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/db/root.ts: Existing root transaction runner on rawRlsDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/db/root.ts",
-    "fingerprint": "97e5d610eeec30d3f3085a59755f3d2e0b889580b82f1a225589aa501934c321",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/db/root.ts: Existing root transaction runner on rawRlsDb; opens the owning database transaction for this module."
+    "reason": "The scoped-transaction pool with a first statement now also forwards the caller's transaction config; the same single root transaction, no additional lock acquisition."
   },
   {
     "file": "apps/api/src/db/scoped.ts",
-    "fingerprint": "a9c829732216e477ad9cad45d49db28b92871eeb251287aa0e346e34dcbd82df",
+    "fingerprint": "e8de14cb539f110d42fdd4bfff5d8b53eac469fc1f15bbb59d38e723325ca0f7",
     "count": 1,
-    "reason": "The scoped transaction runner opens the same transaction; it also passes on whether a service actor's settings statement holds the organization row, through the lock owner."
+    "reason": "The scoped transaction runner opens the same transaction and takes its locks in the same order, through the lock owner. A snapshot read first sends SET TRANSACTION, which locks nothing and makes the transaction read only, so it cannot take a row lock; every other caller sends the same statements as before."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
@@ -1574,6 +1568,12 @@
     "reason": "transaction-boundary in apps/api/src/lib/case-law/maintenance-lane.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
   {
+    "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
+    "fingerprint": "c5ad77f2472e3fc4366316fa1ad9efac89d357c4e2bc248358a43bb1cdb48d52",
+    "count": 1,
+    "reason": "Each forwards to a pool's own transaction: the wrapper around the scoped pool in db/root.ts is gone (the pool's method is exposed as it is), and the case-law read session wraps the pool it is given to pass one snapshot isolation level at BEGIN; no additional lock acquisition."
+  },
+  {
     "file": "apps/api/src/lib/case-law/provision-state-backfill/backfill.ts",
     "fingerprint": "95069cf8262cf0f39f8ad5767a2ac92907237966d8dbadca46a52349feacb167",
     "count": 1,
@@ -1837,9 +1837,9 @@
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",
-    "fingerprint": "32d59fa77eb4289c0c0bc1a117ca5b11458371d387b3bc9deda20e43a4a18628",
+    "fingerprint": "2549ffaa6ac8946adeb343310c294922f33429798bff95f693a4e5251640261b",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
+    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: a recorded drop also requests a workspace announcement that goes out after commit; same transaction and row locks, no additional acquisition."
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",

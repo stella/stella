@@ -15,10 +15,12 @@ import {
   createMaintenanceLaneSession,
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
+  holdCaseLawMaintenanceLaneWithin,
   laneEntryFailure,
 } from "@/api/lib/case-law/maintenance-lane";
 import { CASE_LAW_MAINTENANCE_LANE_CHANNEL } from "@/api/lib/db/aggregate-lock";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
+import { logger } from "@/api/lib/observability/logger";
 
 /** What a lane-line statement does, by the one thing only it contains. */
 const lineStatementKind = (statement: string): string => {
@@ -29,11 +31,19 @@ const lineStatementKind = (statement: string): string => {
     ["pg_advisory_unlock_shared", "leave the line"],
     ["<< 32) | $2::bigint)", "return the ticket"],
     ["CASE WHEN EXISTS", "try behind the line"],
+    ["FROM pg_catalog.pg_locks l", "read the holder"],
   ] as const;
   return (
     kinds.find(([marker]) => statement.includes(marker))?.[1] ??
     panic(`Unexpected lane statement: ${statement}`)
   );
+};
+
+const HOLDER_ROW = {
+  pid: 41,
+  application_name: "bulk-load",
+  backend_start: "2026-12-23 10:00:00+00",
+  client_addr: null,
 };
 
 const API_SRC = path.resolve(import.meta.dir, "../..");
@@ -630,6 +640,7 @@ describe("case-law maintenance lane", () => {
         "try behind the line": { granted: false },
         "join the line": { granted: true, pid: 7 },
         "draw a ticket": { ticket: 1, granted: true },
+        "read the holder": HOLDER_ROW,
         "try from the line": { same_backend: true, granted: true },
       };
       let ended = 0;
@@ -671,6 +682,7 @@ describe("case-law maintenance lane", () => {
       // Joined the line on backend 7, then drew ticket 1.
       [{ granted: true, pid: 7 }],
       [{ ticket: 1, granted: true }],
+      [HOLDER_ROW],
       [{ same_backend: true, granted: false }],
       [{ same_backend: true, granted: true }],
       [{}],
@@ -698,6 +710,7 @@ describe("case-law maintenance lane", () => {
       "try behind the line",
       "join the line",
       "draw a ticket",
+      "read the holder",
       "try from the line",
       "try from the line",
       "return the ticket",
@@ -706,6 +719,154 @@ describe("case-law maintenance lane", () => {
     expect(statements.join("\n")).not.toMatch(/pg_advisory_lock\(/u);
     await hold.release();
   });
+
+  // The lane never frees: the run gives up at its budget, says who holds the
+  // lane, leaves the line and ends its session without ever holding it.
+  test("a whole run whose wait ran out names the holder and holds nothing", async () => {
+    const kinds: string[] = [];
+    let clock = 0;
+    let ended = 0;
+    const replies: Record<string, Record<string, unknown>> = {
+      "try behind the line": { granted: false },
+      "join the line": { granted: true, pid: 7 },
+      "draw a ticket": { ticket: 1, granted: true },
+      "try from the line": { same_backend: true, granted: false },
+      "read the holder": HOLDER_ROW,
+    };
+    const outcome = await holdCaseLawMaintenanceLaneWithin({
+      laneWaitMs: 5000,
+      sql: {
+        unsafe: async (statement) => {
+          const kind = lineStatementKind(statement);
+          kinds.push(kind);
+          return await Promise.resolve([replies[kind] ?? {}]);
+        },
+        end: async () => {
+          ended += 1;
+          await Promise.resolve();
+        },
+      },
+      now: () => clock,
+      random: () => 0.5,
+      sleep: async (milliseconds) => {
+        clock += milliseconds;
+        await Promise.resolve();
+      },
+      listen: null,
+    });
+    expect(outcome).toEqual({
+      status: "busy",
+      holder: {
+        pid: 41,
+        applicationName: "bulk-load",
+        backendStart: "2026-12-23 10:00:00+00",
+        clientAddr: null,
+      },
+    });
+    expect(clock).toBe(5000);
+    expect(kinds).toContain("leave the line");
+    expect(ended).toBe(1);
+  });
+
+  test("the warning of a whole run that waits names the holder", async () => {
+    const schedule = spyOn(globalThis, "setTimeout");
+    const warn = spyOn(logger, "warn");
+    const replies: Record<string, Record<string, unknown>> = {
+      "try behind the line": { granted: false },
+      "join the line": { granted: true, pid: 7 },
+      "draw a ticket": { ticket: 1, granted: true },
+      "read the holder": HOLDER_ROW,
+      "try from the line": { same_backend: true, granted: true },
+    };
+    try {
+      const hold = await holdCaseLawMaintenanceLane({
+        sql: {
+          unsafe: async (statement) =>
+            await Promise.resolve([
+              statement.includes("AS released")
+                ? { released: true }
+                : (replies[lineStatementKind(statement)] ?? {}),
+            ]),
+          end: async () => {},
+        },
+        // The lane is still held here: the warning comes due while waiting.
+        sleep: async () => {
+          const due = schedule.mock.calls.find(([, ms]) => ms === 30_000)?.[0];
+          if (typeof due !== "function") {
+            panic("Expected the wait warning to be scheduled");
+          }
+          due();
+          await Promise.resolve();
+        },
+        listen: null,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        "case_law.maintenance_lane.waiting",
+        expect.objectContaining({
+          "maintenanceLane.holderPid": 41,
+          "maintenanceLane.holderApplication": "bulk-load",
+        }),
+      );
+      await hold.release();
+    } finally {
+      schedule.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  // The holder is read for a message only. `granted` is what the tries from
+  // the line answer: the read as the run queues fails in both cases, the read
+  // after the budget only where the lane never frees.
+  for (const { granted, reads, outcome } of [
+    { granted: true, reads: 1, outcome: { status: "held" } },
+    {
+      granted: false,
+      reads: 2,
+      outcome: { status: "busy", holder: "unknown" },
+    },
+  ]) {
+    test(`a holder that cannot be read leaves a whole run ${outcome.status}`, async () => {
+      const warn = spyOn(logger, "warn");
+      let clock = 0;
+      const replies: Record<string, Record<string, unknown>> = {
+        "try behind the line": { granted: false },
+        "join the line": { granted: true, pid: 7 },
+        "draw a ticket": { ticket: 1, granted: true },
+        "try from the line": { same_backend: true, granted },
+      };
+      try {
+        expect(
+          await holdCaseLawMaintenanceLaneWithin({
+            laneWaitMs: 5000,
+            sql: {
+              unsafe: async (statement) => {
+                const kind = lineStatementKind(statement);
+                if (kind === "read the holder") {
+                  throw new TypeError("permission denied");
+                }
+                return await Promise.resolve([replies[kind] ?? {}]);
+              },
+              end: async () => {},
+            },
+            now: () => clock,
+            random: () => 0.5,
+            sleep: async (milliseconds) => {
+              clock += milliseconds;
+              await Promise.resolve();
+            },
+            listen: null,
+          }),
+        ).toMatchObject(outcome);
+        expect(
+          warn.mock.calls.filter(
+            ([event]) => event === "case_law.maintenance_lane.holder_unread",
+          ),
+        ).toHaveLength(reads);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  }
 
   test("a failed unlock closes its session", async () => {
     const failure = new TypeError("Lane unlock failed");

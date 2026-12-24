@@ -231,7 +231,7 @@ if (supplied === null) {
 // read-only session makes that a property of the connection, not a promise.
 const { ingestionDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({ reads: "paged" });
 
 const source = (
   await ingestionDb((tx) =>

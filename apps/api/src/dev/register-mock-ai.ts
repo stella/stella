@@ -28,6 +28,7 @@ import {
   mockAiCancellationSignal,
   mockAiContinuousChunks,
 } from "@/api/dev/mock-ai-cancellation";
+import { answerMockTranslation } from "@/api/dev/mock-ai-document-translation";
 import {
   mockClaimGrades,
   mockExtractedClaims,
@@ -989,8 +990,10 @@ export const createMockTextAdapter = (modelId: string): AnyTextAdapter => ({
   },
   chatStream: mockTextChatStream,
   structuredOutput: async ({ outputSchema, chatOptions }) => {
-    await Promise.resolve();
-    const data = mockStructuredData(outputSchema, chatOptions.messages);
+    const data =
+      (await answerMockTranslation(
+        getLatestUserText([...chatOptions.messages]),
+      )) ?? mockStructuredData(outputSchema, chatOptions.messages);
     return {
       data,
       rawText: JSON.stringify(data),
@@ -1388,6 +1391,22 @@ export const mockStructuredData = (
           contactType: "person",
         },
       ],
+    };
+  }
+
+  // library.readTitlePage: names are kept only where the pages state them, so
+  // a recording needs a book whose title page names these.
+  if ("placeOfPublication" in properties) {
+    return {
+      people: [
+        {
+          kind: "person",
+          role: "author",
+          surnameOrName: "Vzorová",
+          givenName: "Jana",
+        },
+      ],
+      placeOfPublication: "Praha",
     };
   }
 

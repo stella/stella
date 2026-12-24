@@ -526,6 +526,7 @@
       "blackoutHint": "These pages contain images or drawings that can’t be checked for sensitive text. You can download a copy with each listed page completely blacked out.",
       "contextMenuAddAction": "Anonymize selection",
       "deleteAction": "Delete term",
+      "deleteConsequence": "It will no longer be anonymized in this matter unless you add it again.",
       "detectedHeading": "Detected in this document ({count})",
       "detectingMatches": "Detecting matches in this document…",
       "downloadAction": "Download anonymized PDF",

@@ -2,6 +2,7 @@ import { spyOn } from "bun:test";
 
 import type { CorpusEngineReadMethod } from "@/api/lib/legal-search/corpus-engine-reads";
 import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import { batchAnsweredBy } from "@/api/tests/helpers/aggregation-batch";
 
 type FakeCorpusEngineAnswers = Pick<
   CorpusIndexClient,
@@ -21,17 +22,7 @@ export const installFakeCorpusEngine = (
   const spies = {
     aggregate: spyOn(engine, "aggregate").mockImplementation(aggregate),
     aggregateBatch: spyOn(engine, "aggregateBatch").mockImplementation(
-      async ({ aggregations, ...request }) =>
-        await Promise.all(
-          aggregations.map(async (aggregation) => ({
-            aggregation,
-            answer: await aggregate({
-              ...request,
-              query: aggregation.query,
-              aggs: aggregation.aggs,
-            }),
-          })),
-        ),
+      batchAnsweredBy(aggregate),
     ),
     scoredSearch: spyOn(engine, "scoredSearch").mockImplementation(
       scoredSearch,

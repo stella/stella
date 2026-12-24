@@ -52,8 +52,7 @@ const FILE_SUFFIX = " - chronology";
 const overflowsCell = (rows: readonly ChronologyRow[]) =>
   rows.some((row) =>
     CHRONOLOGY_COLUMNS.some(
-      ({ key }) =>
-        Array.from(row[key]).length > SPREADSHEET_EXPORT_LIMITS.cellTextChars,
+      ({ key }) => row[key].length > SPREADSHEET_EXPORT_LIMITS.cellTextChars,
     ),
   );
 

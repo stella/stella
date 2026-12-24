@@ -83,6 +83,21 @@ export const drainReactScheduler = async (): Promise<void> => {
 };
 
 /**
+ * Install the happy-dom globals, keeping the runtime's own `queueMicrotask`.
+ * React DOM takes that function once, when it is first loaded, and schedules
+ * every update outside act() with it. A window's version does nothing once
+ * the window has closed, so a file evaluated again under a new window
+ * (`--rerun-each`) would wait for renders that never come.
+ */
+export const registerDomEnvironment = (
+  ...options: Parameters<typeof GlobalRegistrator.register>
+): void => {
+  const runtimeQueueMicrotask = globalThis.queueMicrotask;
+  GlobalRegistrator.register(...options);
+  globalThis.queueMicrotask = runtimeQueueMicrotask;
+};
+
+/**
  * Remove the happy-dom globals only after React has run every scheduled task,
  * so no callback can touch `window` once it is gone. Updates that land outside
  * act(), such as a popup opening on its own timer while a test waits for it,

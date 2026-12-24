@@ -23,7 +23,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { useFormatter } from "@/i18n/formatting-context";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   deleteMemory as deleteMemoryRequest,
   updateMemory as updateMemoryRequest,
@@ -122,7 +122,6 @@ export const MemoryRow = ({
         fingerprintKey: "MemoryRow.delete:failure",
         scope: { type: "handler", handlerId: "MemoryRow.delete:failure" },
       });
-      notifyUserError(error, tErrors("actionFailed"));
     },
   });
 
@@ -177,12 +176,17 @@ export const MemoryRow = ({
         confirmLabel: commonT("delete"),
         confirmation: commonT("delete"),
         description: t("deleteDescription"),
+        describeFailure: (error) =>
+          describeUserError(error, tErrors("actionFailed")),
         inputLabel: t("deleteConfirmation", {
           confirmation: commonT("delete"),
         }),
         title: t("deleteTitle"),
       },
-      onConfirm: () => deleteMemory.mutate(),
+      onConfirm: async () => {
+        await deleteMemory.mutateAsync();
+        return "done";
+      },
     } as const satisfies RowAction;
 
     if (memory.status === "archived") {

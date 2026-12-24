@@ -34,7 +34,11 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  DestructiveConfirm,
+  DestructiveConfirmDialog,
+} from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { ExternalLinkIcon } from "@stll/ui/icons";
@@ -65,7 +69,7 @@ import { SSO_PROTOCOL_NAMES } from "@/features/sso/sso-providers";
 import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { SsoDomains } from "./sso-domains";
@@ -182,16 +186,15 @@ const SsoConnections = ({
         type: "success",
       });
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
-  const confirmDeleteProvider = async () => {
-    if (pendingDelete !== null) {
-      await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
-    }
-  };
+  const confirmDeleteProvider =
+    async (): Promise<DestructiveConfirmOutcome> => {
+      if (pendingDelete !== null) {
+        await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
+      }
+      return "done";
+    };
 
   return (
     <SettingsSection
@@ -279,13 +282,16 @@ const SsoConnections = ({
         confirmation={pendingDeleteLabel}
         confirmLabel={t("common.delete")}
         description={pendingDeleteLabel}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: pendingDeleteLabel,
         })}
         loading={deleteProviderMutation.isPending}
         onConfirm={confirmDeleteProvider}
         onOpenChange={(open) => {
-          if (!open && !deleteProviderMutation.isPending) {
+          if (!open) {
             setPendingDelete(null);
           }
         }}
@@ -765,9 +771,6 @@ const SsoScim = ({
       });
       await onChanged();
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
   return (
@@ -849,16 +852,39 @@ const SsoScim = ({
             }
           >
             {token.status === "active" && (
-              <Button
-                disabled={revokeTokenMutation.isPending}
-                disabledReason={t("common.loading")}
-                onClick={() => revokeTokenMutation.mutate(token.id)}
-                size="sm"
-                type="button"
-                variant="muted-destructive"
-              >
-                {t("settings.organization.sso.active.scimRevokeToken")}
-              </Button>
+              <DestructiveConfirm
+                cancelLabel={t("common.cancel")}
+                confirmLabel={t(
+                  "settings.organization.sso.active.scimRevokeTokenNamed",
+                )}
+                description={t(
+                  "settings.organization.sso.active.scimRevokeTokenConsequence",
+                )}
+                describeFailure={(error) =>
+                  describeUserError(error, t("errors.actionFailed"))
+                }
+                onConfirm={async () => {
+                  await revokeTokenMutation.mutateAsync(token.id);
+                  return "done";
+                }}
+                title={t(
+                  "settings.organization.sso.active.scimRevokeTokenTitle",
+                  {
+                    token: token.id,
+                  },
+                )}
+                trigger={
+                  <Button
+                    disabled={revokeTokenMutation.isPending}
+                    disabledReason={t("common.loading")}
+                    size="sm"
+                    type="button"
+                    variant="muted-destructive"
+                  >
+                    {t("settings.organization.sso.active.scimRevokeToken")}
+                  </Button>
+                }
+              />
             )}
           </SettingsRow>
         ))}

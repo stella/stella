@@ -296,7 +296,12 @@ type DeleteWorkspaceVars = {
   workspaceId: string;
 };
 
-export const useDeleteWorkspace = () => {
+/** `errorOwner` is `dialog` where a confirmation shows the failure itself. */
+export const useDeleteWorkspace = ({
+  errorOwner,
+}: {
+  errorOwner: "toast" | "dialog";
+}) => {
   const analytics = useAnalytics();
 
   return useResourceMutation({
@@ -324,7 +329,9 @@ export const useDeleteWorkspace = () => {
         fingerprintKey: "useDeleteWorkspace:failure",
         scope: { type: "handler", handlerId: "useDeleteWorkspace:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      if (errorOwner === "toast") {
+        notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      }
     },
   });
 };

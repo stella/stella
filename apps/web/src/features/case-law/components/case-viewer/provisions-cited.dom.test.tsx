@@ -3,7 +3,10 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { resolvedCitedWork } from "@/features/case-law/queries/cited-statute.fixture";
+import {
+  listedStatuteVersion,
+  resolvedCitedWork,
+} from "@/features/case-law/queries/cited-statute.fixture";
 import { toSafeId } from "@/lib/safe-id";
 import type { provisionPreviewOptions } from "@/lib/statutes/provision-preview";
 
@@ -28,6 +31,8 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { ProvisionsCited } = await import("./provisions-cited");
 const { decisionProvisionsInfiniteOptions, statutesResolveOptions } =
   await import("@/features/case-law/queries/provisions");
+const { statuteVersionsOptions } =
+  await import("@/features/statutes/queries/statutes");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const decisionId = toSafeId<"caseLawDecision">(
   "00000000-0000-4000-8000-000000000002",
@@ -70,7 +75,11 @@ const civilProvision = (overrides: Parameters<typeof provision>[0]) =>
     sentenceText: "The decision applies section 1 of the Civil Code.",
     ...overrides,
   });
-const mount = (items: ReturnType<typeof provision>[], resolveTitle = false) => {
+const mount = (
+  items: ReturnType<typeof provision>[],
+  resolveTitle = false,
+  versionValidTo: string | null = null,
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { enabled: false, retry: false } },
   });
@@ -92,19 +101,25 @@ const mount = (items: ReturnType<typeof provision>[], resolveTitle = false) => {
   });
   if (resolveTitle) {
     const work = { asOf: "2024-01-01", country: "CZE", eli: workEli };
-    const resolved = [
-      resolvedCitedWork(work, {
-        id: toSafeId<"legislationDocument">(
-          "00000000-0000-4000-8000-000000000003",
-        ),
-        language: "cs",
-        slug: "40-1964-sb",
-        title,
-        versionValidFrom: "1964-01-01",
-        versionValidTo: null,
-      }),
-    ] satisfies ResolvedWorks;
+    const version = {
+      id: toSafeId<"legislationDocument">(
+        "00000000-0000-4000-8000-000000000003",
+      ),
+      language: "cs",
+      slug: "40-1964-sb",
+      title,
+      versionValidFrom: "1964-01-01",
+      versionValidTo,
+    };
+    const resolved = [resolvedCitedWork(work, version)] satisfies ResolvedWorks;
     client.setQueryData(statutesResolveOptions([work]).queryKey, resolved);
+    client.setQueryData(statuteVersionsOptions(version.id).queryKey, [
+      listedStatuteVersion({
+        ...version,
+        country: work.country,
+        eli: work.eli,
+      }),
+    ]);
   }
   const appRouter = createRouter({
     routeTree: createRootRoute(),
@@ -358,6 +373,26 @@ test("a resolved provision fetches wording on focus and retries into a valid sta
     "/law/cze/statutes/40-1964-sb",
   );
   expect(statuteLink.getAttribute("href")).toContain("#s1");
+});
+
+test("a provision of an ended act is read on the act's last day in force", async () => {
+  const requests: URL[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      requests.push(
+        new URL(input instanceof Request ? input.url : String(input)),
+      );
+      throw new Error("preview unavailable");
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  mount([civilProvision({ workEli })], true, "2014-01-01");
+  screen.getByRole("button", { name: /§ 1/u }).focus();
+  await waitFor(() =>
+    expect(
+      requests.map(({ searchParams }) => searchParams.get("asOf")),
+    ).toEqual(["2013-12-31"]),
+  );
 });
 
 test("EU provisions open EUR-Lex without resolving hosted text", async () => {

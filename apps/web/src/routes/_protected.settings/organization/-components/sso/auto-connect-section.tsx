@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/auto-connect";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import {
@@ -39,7 +40,7 @@ import {
   trustOrgAutoConnectIssuer,
 } from "@/features/auto-connect/auto-connect-api";
 import { useTextSubmission } from "@/hooks/use-text-submission";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -151,15 +152,13 @@ const TrustedIssuers = ({
         type: "success",
       });
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
-  const confirmRemove = async () => {
+  const confirmRemove = async (): Promise<DestructiveConfirmOutcome> => {
     if (pendingRemove !== null) {
       await removeMutation.mutateAsync(pendingRemove.id);
     }
+    return "done";
   };
 
   if (issuers.length === 0) {
@@ -209,11 +208,14 @@ const TrustedIssuers = ({
         confirmation={pendingIssuer}
         confirmLabel={t("common.remove")}
         description={t("settings.organization.autoConnect.removeDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", { name: pendingIssuer })}
         loading={removeMutation.isPending}
         onConfirm={confirmRemove}
         onOpenChange={(open) => {
-          if (!open && !removeMutation.isPending) {
+          if (!open) {
             setPendingRemove(null);
           }
         }}

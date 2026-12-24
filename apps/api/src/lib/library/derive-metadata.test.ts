@@ -304,3 +304,16 @@ describe("the day of the law of a new edition", () => {
     expect(cutoffOfNewEdition(undefined, files.slice(0, 1))).toBeNull();
   });
 });
+
+test("the authors a file states are proposed as they would be stored", () => {
+  const { authors } = deriveLibraryFileMetadata({
+    filename: "Book.pdf",
+    format: "pdf",
+    sha256Hex: "a".repeat(64),
+    byteSize: 0,
+    bytes: new Uint8Array(),
+    openingText: "",
+    pdfInfo: { author: "Jana \u202EVymyšlená\u202C; \u2066\u2069" },
+  });
+  expect(authors?.value).toEqual(["Jana Vymyšlená"]);
+});

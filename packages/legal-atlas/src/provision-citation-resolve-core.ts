@@ -1904,6 +1904,40 @@ export const resolveActCitation = ({
 };
 
 /**
+ * The day from which a name that acts bore in turn means the act it is read
+ * for on `citedOn`; null for a name no other act bore before.
+ */
+export const sharedActNameSince = ({
+  text,
+  profile,
+  citedOn,
+}: Pick<ResolveWithProfileOptions, "citedOn" | "profile" | "text">):
+  string | null => {
+  const matches = matchNamedActs(normalize(text), compiledFor(profile));
+  const days = matches.flatMap(({ start, end, entry }) => {
+    if (entry.citedUntil === undefined || entry.citedUntil > citedOn) {
+      return [];
+    }
+    const later = matches.filter(
+      (other) =>
+        other.start === start &&
+        other.end === end &&
+        !sameWork(other.entry.identifier, entry.identifier) &&
+        (other.entry.citedFrom === undefined ||
+          other.entry.citedFrom <= citedOn),
+    );
+    // The newer act may take effect later than the older one ends.
+    return later.length === 0
+      ? []
+      : [
+          entry.citedUntil,
+          ...later.flatMap((other) => other.entry.citedFrom ?? []),
+        ];
+  });
+  return days.toSorted().at(-1) ?? null;
+};
+
+/**
  * The name with its head in the nominative (`zákona o obětech trestných
  * činů` → `zákon o obětech trestných činů`), the form a stored title states;
  * null when the name is not a head of the profile followed by more words.

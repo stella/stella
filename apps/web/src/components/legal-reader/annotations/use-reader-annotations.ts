@@ -129,6 +129,11 @@ type ReaderAnnotations = {
   mode: "authenticated" | "guest";
 };
 
+const annotationRoute = (id: string) =>
+  api.reader.annotations({
+    annotationId: toSafeId<"legalReaderAnnotation">(id),
+  });
+
 /**
  * The reader's marks on the document on screen, with the three ways to change
  * them. One hook for both corpora and both kinds of reader: with an account
@@ -161,6 +166,7 @@ export const useReaderAnnotations = (
   const data = dataView.type === "items" ? dataView.items : undefined;
 
   const { create, remove, update } = useOptimisticAnnotationMutations({
+    deleteErrorOwner: "toast",
     handlerId: `reader-annotations.${target.type}`,
     create: async (input: CreateAnnotationInput) => {
       const response = await submitIntent.run({
@@ -172,18 +178,10 @@ export const useReaderAnnotations = (
     },
     pendingInput: (input) => input,
     queryKey,
-    remove: async (id: string) => {
-      const response = await api.reader
-        .annotations({ annotationId: toSafeId<"legalReaderAnnotation">(id) })
-        .delete();
-      return unwrapApiResponse(response);
-    },
-    update: async ({ id, ...change }: UpdateAnnotationInput) => {
-      const response = await api.reader
-        .annotations({ annotationId: toSafeId<"legalReaderAnnotation">(id) })
-        .patch(change);
-      return unwrapApiResponse(response);
-    },
+    remove: async (id: string) =>
+      unwrapApiResponse(await annotationRoute(id).delete()),
+    update: async ({ id, ...change }: UpdateAnnotationInput) =>
+      unwrapApiResponse(await annotationRoute(id).patch(change)),
   });
 
   // Whatever this tab still holds from before the reader had an account.

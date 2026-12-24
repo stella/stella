@@ -86,7 +86,6 @@ import { useDocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useDocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import { useDocxCheckpointAutosave } from "./use-docx-checkpoint-autosave";
-import { useDocxComments } from "./use-docx-comments";
 import { useDocxCompatibility } from "./use-docx-compatibility";
 import { useDocxEditOpening } from "./use-docx-edit-opening";
 import { useDocxEditorMode } from "./use-docx-editor-mode";
@@ -115,6 +114,7 @@ import type {
   FolioCollaborationRoomState,
 } from "./use-folio-collaboration-room";
 import { useRetainedStylePickerLabel } from "./use-retained-style-picker-label";
+import { useShownDocument } from "./use-shown-document";
 
 const noop = () => undefined;
 
@@ -287,10 +287,30 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     resetCompatibility();
   }, [editTargetKey, fieldId, resetCompatibility]);
 
+  // Hold the last editing buffer so the editor doesn't swap to the
+  // preview buffer during the save transition (`state` becomes
+  // "saving" with no buffer of its own). Without this we'd reload the
+  // editor against `previewFile.buffer` for the few hundred ms before
+  // the parent unmounts us — and the Stella fallback would flash.
+  /* oxlint-disable react/refs -- editing buffers and the derived editor buffer are intentionally latched in refs across the save transition */
+  const editorBuffer = resolveAndPreserveDocxEditorBuffer({
+    collaborationSeedBuffer: collaborationSession?.seedDocumentBuffer ?? null,
+    fieldId,
+    lastEditingBufferRef,
+    preservedLoadedBufferRef,
+    previewBuffer: previewFile?.buffer,
+    state,
+  });
+  /* oxlint-enable react/refs */
+  const { documentLoad, editorKey, noteDocumentLoaded, noteEditorError } =
+    useShownDocument({ collaborationSession, editorBuffer, previewFile });
+
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
     compatibility,
+    documentLoad,
+    editorRef,
     editSession,
     fieldId,
     isEditing,
@@ -342,7 +362,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
   });
-  const comments = useDocxComments(autosave.handleChange);
 
   const { handleFinalize } = useDocxSessionFinish({
     finishAfterCheckpoints: autosave.finishAfterCheckpoints,
@@ -375,24 +394,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
-  // Hold the last editing buffer so the editor doesn't swap to the
-  // preview buffer during the save transition (`state` becomes
-  // "saving" with no buffer of its own). Without this we'd reload the
-  // editor against `previewFile.buffer` for the few hundred ms before
-  // the parent unmounts us — and the Stella fallback would flash.
-  /* oxlint-disable react/refs -- editing buffers and the derived editor buffer are intentionally latched in refs across the save transition */
-  const editorBuffer = resolveAndPreserveDocxEditorBuffer({
-    collaborationSeedBuffer: collaborationSession?.seedDocumentBuffer ?? null,
-    fieldId,
-    lastEditingBufferRef,
-    preservedLoadedBufferRef,
-    previewBuffer: previewFile?.buffer,
-    state,
-  });
-  /* oxlint-enable react/refs */
-
   const toolbarExtra = (
     <DocxEditorToolbarExtra
+      isLoadingDraft={opening.isLoadingDraft}
       actionBarControls={actionBarControls}
       autosaveStatus={autosaveStatus}
       showAutosave={isUnlocked && !collaborationRuntime.isCollaborativeEditing}
@@ -434,8 +438,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   }
 
   const canEdit = isUnlocked && !autosave.isClosing;
-  const previewIdentity = previewFile.fileId;
-  comments.resetCommentsForDocument(previewIdentity);
 
   return (
     <div
@@ -460,24 +462,22 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
       <DocxEditorAiOverlay
-        key={`ai-${previewIdentity}`}
+        key={`ai-${previewFile.fileId}`}
         closing={autosave.isClosing}
         onEditAttempt={opening.handleLockedEditAttempt}
         citationCheckCard={view.citationCheckCard}
         canSafelyEdit={compatibility?.canSafelyEdit}
         canUnlock={canUnlock}
-        docxComments={comments.docxComments}
         editorRef={editorRef}
         entityId={entityId}
         fieldId={fieldId}
         fileName={previewFile.fileName}
         isUnlocked={canEdit}
-        onDocxCommentsChange={comments.handleAiDocxCommentsChange}
         requestEditMode={requestEditMode}
         workspaceId={workspaceId}
       >
         <DocxEditor
-          key={`docx-${previewIdentity}-${collaborationSession?.roomId ?? "local"}`}
+          key={editorKey}
           ref={editorHandle}
           accessibleName={previewFile.fileName}
           autoOpenReviewSidebar={false}
@@ -486,17 +486,19 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           // press inside the editor; the registry covers the rest.
           keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
           className="folio-docx-preview folio-peek h-full"
-          comments={comments.docxComments}
-          onCommentsChange={comments.handleEditorDocxCommentsChange}
           documentBuffer={editorBuffer}
           initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
           mode={canEdit ? editorMode : "viewing"}
           onModeChange={handleEditorModeChange}
-          onCompatibilityChange={handleCompatibilityChange}
+          onCompatibilityChange={(next) => {
+            noteDocumentLoaded();
+            handleCompatibilityChange(next);
+          }}
+          onError={noteEditorError}
           {...view.editorProps}
           plugins={evidence.plugins}
           derivedFields={evidence.derivedFields}
-          showToolbar={showActionBar ? true : isUnlocked}
+          showToolbar={showActionBar || opening.showsEditTools}
           toolbarExtra={toolbarExtra}
           {...(activeCollaboration !== undefined
             ? { collaboration: activeCollaboration }
@@ -555,6 +557,7 @@ const resolveAndPreserveDocxEditorBuffer = ({
 };
 
 type DocxEditorToolbarExtraProps = {
+  isLoadingDraft: boolean;
   autosaveStatus: AutosaveStatus;
   showAutosave: boolean;
   actionBarControls: ReactNode;
@@ -568,6 +571,7 @@ type DocxEditorToolbarExtraProps = {
 };
 
 const DocxEditorToolbarExtra = ({
+  isLoadingDraft,
   autosaveStatus,
   showAutosave,
   actionBarControls,
@@ -577,6 +581,7 @@ const DocxEditorToolbarExtra = ({
   showActionBar,
 }: DocxEditorToolbarExtraProps) => (
   <>
+    {isLoadingDraft && <DocxDraftLoadingStatus />}
     {showAutosave && <DocxAutosaveStatus status={autosaveStatus} />}
     {!showActionBar && collaborationState.room !== null && (
       <CollaborationStatusIndicator status={collaborationState.status} />
@@ -682,6 +687,15 @@ const DocxEditorBlockingErrorMessage = ({
       description={description}
       title={title}
     />
+  );
+};
+
+const DocxDraftLoadingStatus = () => {
+  const t = useTranslations();
+  return (
+    <span className="text-foreground-muted px-2 text-xs" role="status">
+      {t("folio.loadingDocument")}
+    </span>
   );
 };
 
@@ -962,6 +976,7 @@ const DocxLoadingToolbar = ({
 
 const DocxLoadingPriorityExtra = () => {
   const t = useTranslations("folio");
+  const tFileDetail = useTranslations("fileDetail");
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -980,6 +995,7 @@ const DocxLoadingPriorityExtra = () => {
       </Button>
       <StSelect value="all-markup" onValueChange={noop}>
         <StSelectTrigger
+          aria-label={tFileDetail("redlinePreview")}
           size="sm"
           className="h-8 min-h-0 w-[132px] min-w-0 shrink-0 border-transparent bg-transparent text-xs text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
         >

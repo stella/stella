@@ -65,10 +65,11 @@ const readPortalPage = async (
  * Every held decision an index record could name: any source's decision under
  * a listed ECLI, and the portal's decisions of the court under a listed file
  * number, which can carry another ECLI. Other rows are dropped page by page,
- * so what is kept grows with the index and not with the corpus.
+ * so what is kept grows with the index and not with the corpus. Each batch is
+ * a transaction of its own, so a long walk holds none open.
  */
 export const readSkCourtIndexHeldDecisions = async (
-  tx: Transaction,
+  read: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>,
   entries: readonly SkCourtIndexEntry[],
 ): Promise<SkCourtIndexHeldDecision[]> => {
   const eclis = [
@@ -86,8 +87,11 @@ export const readSkCourtIndexHeldDecisions = async (
   const held = new Map<string, SkCourtIndexHeldDecision>();
   for (let start = 0; start < eclis.length; start += ECLI_BATCH_SIZE) {
     const batch = eclis.slice(start, start + ECLI_BATCH_SIZE);
-    const rows = await selectDecisions(tx).where(
-      and(isHeld(), inArray(caseLawDecisions.ecli, batch)),
+    const rows = await read(
+      async (tx) =>
+        await selectDecisions(tx).where(
+          and(isHeld(), inArray(caseLawDecisions.ecli, batch)),
+        ),
     );
     for (const row of rows) {
       held.set(row.id, row);
@@ -95,9 +99,10 @@ export const readSkCourtIndexHeldDecisions = async (
   }
   let after: SafeId<"caseLawDecision"> | null = null;
   for (;;) {
+    const startsAfter: SafeId<"caseLawDecision"> | null = after;
     const page: Awaited<ReturnType<typeof readPortalPage>> =
       // db-await-in-loop: keyset pages of one read; each starts after the last.
-      await readPortalPage(tx, after);
+      await read(async (tx) => await readPortalPage(tx, startsAfter));
     for (const row of page) {
       if (row.fileNumber !== null && fileNumbers.has(row.fileNumber)) {
         held.set(row.id, row);

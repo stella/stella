@@ -11,6 +11,7 @@ import {
   setComputerOnline,
   widestPermission,
 } from "./computer";
+import { RENDER_BUDGET_TAG } from "./scenarios";
 
 // How many React commits each step of choosing where a new chat runs takes,
 // counted by the dev-only render-storm canary (`RENDER_COMMIT_COUNT_GLOBAL`).
@@ -140,31 +141,33 @@ const STEP_ACTIONS = {
 for (const key of STEPS) {
   const { step, commits: budget } = COMMIT_BUDGET[key];
 
-  test(`a new chat takes at most ${String(budget)} commits to ${step}`, async ({
-    page,
-  }) => {
-    const action = STEP_ACTIONS[key];
-    await openNewChat(page);
-    if ("before" in action) {
-      await action.before(page);
-    }
+  test(
+    `a new chat takes at most ${String(budget)} commits to ${step}`,
+    { tag: RENDER_BUDGET_TAG },
+    async ({ page }) => {
+      const action = STEP_ACTIONS[key];
+      await openNewChat(page);
+      if ("before" in action) {
+        await action.before(page);
+      }
 
-    // The step ends on the state the member sees: the chips' names, the menu
-    // closed, the text typed.
-    const before = await readCommits(page);
-    await action.act(page);
-    const commits = (await readCommits(page)) - before;
+      // The step ends on the state the member sees: the chips' names, the menu
+      // closed, the text typed.
+      const before = await readCommits(page);
+      await action.act(page);
+      const commits = (await readCommits(page)) - before;
 
-    test.info().annotations.push({
-      type: "commits",
-      description: `${step}: ${String(commits)} of ${String(budget)}`,
-    });
-    // The number goes to the run's output as well as its report.
-    process.stdout.write(
-      `composer commits: ${JSON.stringify({ step, commits, budget })}\n`,
-    );
-    // Every step commits: zero is a broken counter.
-    expect(commits, step).toBeGreaterThan(0);
-    expect(commits, step).toBeLessThanOrEqual(budget);
-  });
+      test.info().annotations.push({
+        type: "commits",
+        description: `${step}: ${String(commits)} of ${String(budget)}`,
+      });
+      // The number goes to the run's output as well as its report.
+      process.stdout.write(
+        `composer commits: ${JSON.stringify({ step, commits, budget })}\n`,
+      );
+      // Every step commits: zero is a broken counter.
+      expect(commits, step).toBeGreaterThan(0);
+      expect(commits, step).toBeLessThanOrEqual(budget);
+    },
+  );
 }

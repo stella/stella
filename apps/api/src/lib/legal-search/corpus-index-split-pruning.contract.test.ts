@@ -215,7 +215,7 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
         },
         counts: async () => {
           const counts = await readRankedTermDecisionCounts({
-            aggregate: client.aggregate,
+            aggregateBatch: client.aggregateBatch,
             observer: "unobserved",
             indexId,
             filter: readRoute.aggregationFilter,

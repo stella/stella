@@ -2,10 +2,16 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type {
+  RecordCellState,
+  RecordProvenance,
+  RecordResult,
+} from "@stll/api-contract/record-cell";
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 import { cents } from "@stll/money";
 
 import { BILLING_STATUS, INVOICE_BILLING_PURPOSE } from "@/api/db/schema";
+import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { encryptContent } from "@/api/lib/content-encryption";
@@ -17,6 +23,7 @@ import {
 } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import type { Filled } from "@/api/tests/helpers/filled";
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
@@ -363,6 +370,14 @@ const expectNoSeedLeak = (
       `Seed ${seed} leaked into the anonymized result`,
     ).not.toContain(seed);
   }
+};
+
+/** An error answer, or one without the seeded cell, holds no seed either. */
+const expectReturnedCell = (result: CallToolResult, fieldId: string): void => {
+  expect(result.isError).not.toBe(true);
+  expect(JSON.parse(parseResultText(result))).toMatchObject({
+    version: { fields: [{ id: fieldId }] },
+  });
 };
 
 /**
@@ -1211,6 +1226,179 @@ describe("MCP anonymization canary corpus", () => {
       expectSeedsQueuedForAnonymization([versionFieldValueSeed]);
     },
   );
+
+  /**
+   * One cell of every column type, record state and record result, with all it
+   * can hold; a new one, or a new part of one at any depth, does not compile
+   * without a value here.
+   */
+  const cellsOfEveryType = (seed: () => string): FieldContent[] => {
+    const provenance = () =>
+      ({
+        url: `https://example.com/${seed()}`,
+        retrievedAt: "2026-01-01T00:00:00.000Z",
+        sha256: "0".repeat(64),
+        sourceDataAsOf: seed(),
+      }) satisfies Filled<RecordProvenance>;
+    const records = () => [{ name: seed(), count: 2 }, { name: seed() }];
+    const results = {
+      one: { kind: "one", record: { name: seed() } },
+      many: { kind: "many", records: records(), selected: 0 },
+      candidates: { kind: "candidates", records: records(), selected: 1 },
+    } satisfies {
+      [TKind in RecordResult["kind"]]: Filled<
+        Extract<RecordResult, { kind: TKind }>
+      >;
+    };
+    const states = {
+      "input-needs-review": {
+        status: "input-needs-review",
+        input: { query: seed() },
+        issues: [{ key: "query", code: "invalid", message: seed() }],
+      },
+      "not-found": {
+        status: "not-found",
+        input: { query: seed() },
+        provenance: provenance(),
+      },
+      resolved: {
+        status: "resolved",
+        input: { query: seed() },
+        provenance: provenance(),
+        result: results.one,
+      },
+    } satisfies {
+      [TStatus in RecordCellState["status"]]: Filled<
+        Extract<RecordCellState, { status: TStatus }>
+      >;
+    };
+    const recordCell = (state: RecordCellState): FieldContent => ({
+      version: 1,
+      type: "record",
+      schemaVersion: 1,
+      state,
+    });
+    const byType = {
+      text: { version: 1, type: "text", value: seed() },
+      "single-select": { version: 1, type: "single-select", value: seed() },
+      "multi-select": {
+        version: 1,
+        type: "multi-select",
+        value: [seed(), seed()],
+      },
+      clip: {
+        version: 1,
+        type: "clip",
+        url: `https://example.com/${seed()}`,
+        snippet: seed(),
+        citation: seed(),
+        jurisdiction: seed(),
+        sourceType: seed(),
+      },
+      file: {
+        version: 1,
+        type: "file",
+        id: "00000000-0000-4000-8000-0000000f0001",
+        fileName: seed(),
+        mimeType: "application/pdf",
+        sizeBytes: 1,
+        encrypted: false,
+        sha256Hex: "0".repeat(64),
+        pdfFileId: "00000000-0000-4000-8000-0000000f0002",
+        pdfDerivative: {
+          status: "failed",
+          reason: "processing",
+          conversionRefusal: { kind: "unsupported_field", fieldType: seed() },
+        },
+        thumbnailFileId: "00000000-0000-4000-8000-0000000f0003",
+        placeholder: seed(),
+        thumbnailDerivative: { status: "not-required" },
+        scanWarnings: [seed()],
+      },
+      person: {
+        version: 1,
+        type: "person",
+        userId: "user_2",
+        name: seed(),
+        image: `https://example.com/${seed()}.png`,
+      },
+      record: {
+        version: 1,
+        type: "record",
+        schemaVersion: 1,
+        state: states.resolved,
+      },
+      date: { version: 1, type: "date", value: seed() },
+      int: { version: 1, type: "int", value: 1, currency: "EUR" },
+      money: { version: 1, type: "money", amountCents: 1, currency: "EUR" },
+      error: { version: 1, type: "error" },
+      pending: { version: 1, type: "pending" },
+      unsupported: { version: 1, type: "unsupported" },
+    } satisfies {
+      [TType in FieldContent["type"]]: Filled<
+        Extract<FieldContent, { type: TType }>
+      >;
+    };
+    return [
+      ...Object.values(byType),
+      recordCell(states["input-needs-review"]),
+      recordCell(states["not-found"]),
+      recordCell({ status: "resolved", result: results.many }),
+      recordCell({ status: "resolved", result: results.candidates }),
+    ];
+  };
+
+  for (const [index, { type }] of cellsOfEveryType(() => "").entries()) {
+    documentCanary(
+      `read_document leaves no text of a ${type} cell as written (${index})`,
+      async (tool) => {
+        const seeds: string[] = [];
+        const content = cellsOfEveryType(() => {
+          const next = mkSeed(tool, 100 + seeds.length);
+          seeds.push(next);
+          return next;
+        })[index];
+        const tx = {
+          query: {
+            entities: {
+              findFirst: async () => ({
+                workspaceId: "00000000-0000-4000-8000-0000000a0001",
+                kind: "document",
+                name: "Doc",
+              }),
+            },
+            entityVersions: {
+              findFirst: async () => ({
+                id: "00000000-0000-4000-8000-000000030001",
+                versionNumber: 1,
+                stamp: null,
+                label: null,
+                description: null,
+                createdAt: new Date("2026-01-01"),
+                fields: [{ id: "field_1", propertyId: "prop_1", content }],
+              }),
+            },
+          },
+        };
+        const context = buildContext({ tx });
+
+        const response = await mcpToolHandler(
+          DOCUMENT_TOOL_SET,
+          "read_document",
+        )({
+          args: {
+            document_id: "00000000-0000-4000-8000-0000000e0001",
+            version_id: "00000000-0000-4000-8000-000000030001",
+          },
+          context,
+        });
+        const result = await finalize(context, response);
+
+        expectReturnedCell(result, "field_1");
+        expectNoSeedLeak(result, seeds);
+      },
+    );
+  }
 
   // read_document's compare_with_version_id branch diffs two DOCX versions
   // loaded from S3 (loadEntityVersionDocxText -> buildLineDiffSegments).

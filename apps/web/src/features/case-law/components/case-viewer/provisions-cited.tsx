@@ -7,9 +7,10 @@ import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import {
-  pickVersionAt,
+  pickCitedVersion,
   referencesOutsideVersion,
   versionCoversDate,
+  wordingDayOf,
 } from "@stll/api-contract/statute-version";
 import { euProvisionSourceUrl } from "@stll/legal-atlas/eu-provision-citations";
 import {
@@ -44,13 +45,13 @@ import {
   publisherInconsistentCitedWorks,
   statuteByCitedWork,
   statutesResolveOptions,
-  statuteVersionsOptions,
 } from "@/features/case-law/queries/provisions";
 import type {
   CitedWorkAtDate,
   ResolvedCitedStatute,
 } from "@/features/case-law/queries/provisions";
 import { useProvisionPartRenderer } from "@/features/case-law/use-provision-part-renderer";
+import { statuteVersionsOptions } from "@/features/statutes/queries/statutes";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { optionalArray } from "@/lib/arrays";
 import { decisionDateToIso } from "@/lib/decision-date";
@@ -323,8 +324,11 @@ const WorkReferences = ({
     // which is why the versions read is not started for them.
     const version = versionCoversDate(statute, asOf)
       ? statute
-      : pickVersionAt(optionalArray(versions), asOf);
-    return version === null ? null : { ...version, day: asOf };
+      : pickCitedVersion(optionalArray(versions), asOf);
+    // An act that had ended by then is read on its last day in force.
+    return version === null
+      ? null
+      : { ...version, day: wordingDayOf(version, asOf) };
   };
 
   const { basis, exceptions } = summarizeProvisionVersions(group.provisions);

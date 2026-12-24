@@ -159,6 +159,8 @@ export const scanBundledConsumers = (
         commands = packageCommands(contents);
       } else if (isWorkflow(path)) {
         commands = workflowCommands(contents);
+      } else if (path.endsWith(".sh")) {
+        commands = shellBuildCommands(contents);
       } else if (isBuildScript(path) && contents.includes("Bun")) {
         commands = bunBuildCalls(path, contents);
       }
@@ -233,7 +235,7 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
-    file: ".github/workflows/ci.yml",
+    file: "scripts/ci/start-network-canary.sh",
     command:
       'bun build packages/agent-engine/scripts/mcp-canary-server.ts --target=node --outfile="$RUNNER_TEMP/mcp-canary-server.mjs"',
     bootCheck: {
@@ -390,6 +392,15 @@ export const BUNDLED_CONSUMERS = [
       type: "none",
       reason:
         "The analysis build produces a metafile for inspection and is not a shipped artifact.",
+    },
+  },
+  {
+    file: "apps/extension/scripts/build.ts",
+    command: "Bun.build(entrypoints: [entry])",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-browser",
     },
   },
   {

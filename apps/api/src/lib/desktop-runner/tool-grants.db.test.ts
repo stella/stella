@@ -5,8 +5,6 @@ import { and, eq } from "drizzle-orm";
 import fc from "fast-check";
 import * as v from "valibot";
 
-import { harnessSessionId } from "@stll/agent-engine";
-import type { HarnessEvent, HarnessToolCall } from "@stll/agent-engine";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   chatLocalRunRequestSchema,
@@ -25,7 +23,6 @@ import {
   desktopRunnerToolGrants,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
-import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
@@ -33,10 +30,9 @@ import { admitRunCall } from "@/api/lib/desktop-runner/tool-grants";
 import type { ShownCall } from "@/api/lib/desktop-runner/tool-grants";
 import {
   adoptedSource,
-  createComputer,
-  harnessChunks,
-  isAsk,
+  askingComputer,
   localSource,
+  readTurn,
 } from "@/api/tests/helpers/fake-local-computer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -216,6 +212,18 @@ describe("the member's approval of a stella call", () => {
     expect(await call(runId)).toBe("not_approved");
   });
 
+  test("holds for its own run when another run's request has the same id", async () => {
+    const requestId = Bun.randomUUIDv7();
+    const runs = [await seedRun(), await seedRun()];
+    for (const runId of runs) {
+      await answer(runId, await ask(runId, SHOWN, requestId));
+    }
+    for (const runId of runs) {
+      expect(await call(runId)).toBe("approved");
+      expect(await call(runId)).toBe("not_approved");
+    }
+  });
+
   test.each(["deny", "approve_for_session"] as const)(
     "is not given by the answer %s",
     async (decision) => {
@@ -264,36 +272,58 @@ describe("the member's approval of a stella call", () => {
 
   test("is not used up by a call the run is told to stop during", async () => {
     const runId = await approvedRun();
-    let stopped: Promise<unknown> | undefined;
     // SAFETY: the test database exposes the same Drizzle query APIs as the
     // owner connection the runner runs on.
     const runnerDb = asTestRaw<DesktopRunnerDb>(db);
+    const stopThenClaim: DesktopRunnerDb["transaction"] = async (
+      ...transaction
+    ) => {
+      await db.insert(desktopRunnerCommands).values({
+        runId,
+        kind: "run.interrupt",
+        commandKey: Bun.randomUUIDv7(),
+        payload: {},
+      });
+      return await runnerDb.transaction(...transaction);
+    };
     const admission = await admitRunCall(
-      {
-        select: runnerDb.select.bind(runnerDb),
-        update: (table) => {
-          // Queued on the one connection ahead of the update itself.
-          stopped ??= db
-            .insert(desktopRunnerCommands)
-            .values({
-              runId,
-              kind: "run.interrupt",
-              commandKey: Bun.randomUUIDv7(),
-              payload: {},
-            })
-            .execute();
-          return runnerDb.update(table);
-        },
-      },
+      { select: runnerDb.select.bind(runnerDb), transaction: stopThenClaim },
       { owner, runId, toolName: TOOL, args: ARGS },
     );
-    await stopped;
     expect(admission).toEqual({ type: "run_unavailable" });
     const [grant] = await db
       .select({ usedAt: desktopRunnerToolGrants.usedAt })
       .from(desktopRunnerToolGrants)
       .where(eq(desktopRunnerToolGrants.runId, runId));
     expect(grant?.usedAt).toBeNull();
+  });
+
+  test("is used up in the order the member gave it", async () => {
+    const runId = await seedRun();
+    const requestIds = [await ask(runId), await ask(runId)];
+    // Answered in the other order than asked.
+    for (const requestId of requestIds.toReversed()) {
+      await answer(runId, requestId);
+    }
+    const given = await db
+      .select({ requestId: desktopRunnerToolGrants.requestId })
+      .from(desktopRunnerToolGrants)
+      .where(eq(desktopRunnerToolGrants.runId, runId))
+      .orderBy(
+        desktopRunnerToolGrants.approvedAt,
+        desktopRunnerToolGrants.requestId,
+      );
+    expect(given).toHaveLength(2);
+    for (const { requestId } of given) {
+      const admission = await control.admitRunCall({
+        owner,
+        runId,
+        toolName: TOOL,
+        args: ARGS,
+      });
+      expect(admission.unwrap()).toMatchObject({ type: "approved", requestId });
+    }
+    expect(await call(runId)).toBe("not_approved");
   });
 
   test("ends with the run", async () => {
@@ -338,70 +368,10 @@ describe("the member's approval of a stella call", () => {
   });
 });
 
-type AskOptions = { kind?: "mcp_tool" | "command"; opened?: boolean };
-
-/**
- * A computer whose harness asks about `toolCall`, offering every answer, and
- * the position its question has among the run's events.
- */
-const askingComputer = async (
-  toolCall: { name: string; input: unknown },
-  { kind = "mcp_tool", opened = true }: AskOptions = {},
-) => {
-  const asked: HarnessToolCall = {
-    id: "call-1",
-    ...toolCall,
-    ...(toolCall.name.startsWith("mcp__other__") ? {} : { servedBy: "stella" }),
-  };
-  const events: HarnessEvent[] = [
-    {
-      type: "session.started",
-      sessionId: harnessSessionId("session-grant"),
-      continuation: { type: "fresh" },
-    },
-    { type: "tool.started", toolCall: asked },
-    {
-      type: "approval.requested",
-      request: {
-        requestId: Bun.randomUUIDv7(),
-        kind,
-        toolCall: asked,
-        paths: [],
-        fields: [],
-        grants: [],
-        lasting: null,
-        toolNamedBy: "harness",
-        reason: null,
-        options: [
-          { id: "accept", decision: "approve" },
-          { id: "acceptForSession", decision: "approve_for_session" },
-          { id: "decline", decision: "deny" },
-        ],
-      },
-    },
-    { type: "turn.completed", usage: null, boundary: null },
-  ];
-  const computer = createComputer();
-  const chunks = (await harnessChunks(events)).filter(
-    ({ type }) => opened || type !== EventType.TOOL_CALL_START,
-  );
-  computer.events(chunks);
-  computer.finish();
-  return { computer, askedAt: chunks.findIndex(isAsk) + 1 };
-};
-
-const readTurn = async (source: AsyncIterable<PublicStreamChunk>) => {
-  const chunks: PublicStreamChunk[] = [];
-  for await (const chunk of source) {
-    chunks.push(chunk);
-  }
-  return chunks;
-};
-
 /** What the turn records when a harness asks about `toolCall`. */
 const askedCalls = async (
   toolCall: { name: string; input: unknown },
-  options?: AskOptions,
+  options?: Parameters<typeof askingComputer>[1],
 ) => {
   const { computer } = await askingComputer(toolCall, options);
   await readTurn(localSource(computer)(new AbortController().signal));

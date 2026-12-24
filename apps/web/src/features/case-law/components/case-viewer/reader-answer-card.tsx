@@ -18,6 +18,8 @@ import {
 } from "@stll/decision-reader/reader-answer-paragraph-names";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
@@ -36,6 +38,7 @@ import { InlineDecisionCitation } from "@/components/references/inline-decision-
 import { inlineDecisionCitationText } from "@/components/references/inline-decision-citation.logic";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useFormatter } from "@/i18n/formatting-context";
+import { describeUserError } from "@/lib/errors/user-toast";
 
 import { AnnotationVisibilityToggle } from "./analysis/annotation-visibility-toggle";
 import type { ReaderAnswerCitationTarget } from "./reader-answer-citation.logic";
@@ -315,7 +318,7 @@ type ReaderAnswerActionsProps = {
   languagePicker: ReactNode;
   /** The reader's own answer, with generation on: it can be changed. */
   ownsGeneration: boolean;
-  onDelete: () => void;
+  onDelete: () => Promise<DestructiveConfirmOutcome>;
   onRegenerate: () => void;
   onVisibility: (visibility: ReaderAnnotationVisibility) => void;
 };
@@ -336,6 +339,7 @@ const ReaderAnswerActions = ({
   onVisibility,
 }: ReaderAnswerActionsProps) => {
   const t = useTranslations();
+  const [deleting, setDeleting] = useState(false);
   return (
     <EntityActions
       actions={
@@ -346,13 +350,25 @@ const ReaderAnswerActions = ({
                 icon: <Trash2Icon aria-hidden="true" />,
                 variant: "destructive",
                 disabled: busy,
-                onClick: onDelete,
+                onClick: () => setDeleting(true),
               },
             ]
           : []
       }
       label={t("common.actions")}
     >
+      <DestructiveConfirm
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("readerAnswers.delete")}
+        description={t("readerAnswers.deleteConsequence")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
+        onConfirm={onDelete}
+        onOpenChange={setDeleting}
+        open={deleting}
+        title={t("readerAnswers.deleteTitle")}
+      />
       <div className="-ms-1 flex items-center gap-0.5">
         <CopyControl iconOnly size="icon-xs" text={copyText} variant="muted" />
         {ownsGeneration && (
@@ -477,7 +493,7 @@ export type ReaderAnswerCardProps = {
   generationMode: "enabled" | "gated";
   onFollowUp: (question: string) => void;
   onRegenerate: () => void;
-  onDelete: () => void;
+  onDelete: () => Promise<DestructiveConfirmOutcome>;
   onVisibility: (visibility: ReaderAnnotationVisibility) => void;
   onCitation: (citation: ReaderAnswerCitation) => void;
   active: boolean;

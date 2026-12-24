@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/legal-search/expansion-vocabulary.ts",
+  "delta": 1,
+  "reason": "The dictionary build counts one bounded batch of text per statement, in turn, so a scan over the whole corpus takes one connection and one core of a live instance."
+}

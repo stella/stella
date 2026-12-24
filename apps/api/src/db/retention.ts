@@ -10,6 +10,10 @@ export const TABLE_RETENTION = {
     ttlColumn: "claimed_at",
     sweeper: "requests.sweepReceipts",
   },
+  contact_extraction_uploads: {
+    ttlColumn: "expires_at",
+    sweeper: "contacts.sweepExtractionUploads",
+  },
   desktop_time_entry_batches: {
     boundedBy:
       "One receipt per authenticated account, organization and idempotency key; cascade-deleted with its account or organization.",
@@ -306,6 +310,10 @@ export const TABLE_RETENTION = {
   },
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
+  },
+  citation_style_user_choices: {
+    boundedBy:
+      "Authenticated account-owned formatting preferences and deletion.",
   },
   template_lookup_format_user_defaults: {
     boundedBy:

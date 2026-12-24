@@ -6,6 +6,12 @@ import {
   IMPORT_SOURCE_KEYS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  combine,
+  defaultConfig,
+  type VerdictKind,
+} from "@stll/db-load-gate/health";
+import { busyWindow } from "@stll/db-load-gate/indicators";
 
 import {
   SK_COURT_INDEX_VERSION,
@@ -16,8 +22,11 @@ import {
 import {
   extendSkCourtIndexLoadLedger,
   loadSkCourtIndex,
+  openSkCourtIndexLoad,
   planSkCourtIndexLoad,
   readSkCourtIndexLoadLedger,
+  settleSkCourtIndexLoad,
+  skCourtIndexLoadGovernor,
   type SkCourtIndexLoadPorts,
   summarizeSkCourtIndexTexts,
   textsToAskFor,
@@ -107,6 +116,17 @@ type FakePorts = Pick<
   renew: (source: "text" | "sentence") => Promise<void>;
   /** The source another run holds. */
   busy: "text" | "sentence" | null;
+  /** The database's verdict each time the governor asks. */
+  verdict: () => VerdictKind;
+  /** Reads the verdict in place of `verdict`, under the load's settings. */
+  verdictReader: Parameters<
+    typeof skCourtIndexLoadGovernor
+  >[0]["verdictReader"];
+  /** Runs in each wait the governor places. */
+  onSleep: () => void;
+  signal: AbortSignal;
+  /** The governor's clock. */
+  clock: { now: number };
 };
 
 const ports = (
@@ -129,6 +149,12 @@ const ports = (
       await Promise.resolve();
     },
     busy: null,
+    verdict: () => "normal",
+    verdictReader: () => async () =>
+      await Promise.resolve({ kind: fakes.verdict(), signals: [] }),
+    onSleep: () => undefined,
+    signal: new AbortController().signal,
+    clock: { now: 1_000_000 },
     ...overrides,
   };
   const under =
@@ -138,7 +164,7 @@ const ports = (
     ): SkCourtIndexLoadPorts["underTextLease"] =>
     async (phase) => {
       if (fakes.busy === source) {
-        return null;
+        return Result.ok(null);
       }
       log.push(`${source} lease taken`);
       const result = await phase({
@@ -150,9 +176,10 @@ const ports = (
           log.push(`${source} lease renewed`);
           await fakes.renew(source);
         },
+        signal: fakes.signal,
       });
       log.push(`${source} lease released`);
-      return result;
+      return Result.ok(result);
     };
   return {
     written,
@@ -161,6 +188,19 @@ const ports = (
     portalHoldsEcli: fakes.portalHoldsEcli,
     underTextLease: under("text", fakes.writeText),
     underSentenceLease: under("sentence", write),
+    governor: skCourtIndexLoadGovernor({
+      config: defaultConfig,
+      verdictReader: fakes.verdictReader,
+      clock: () => fakes.clock.now,
+      sleep: async (milliseconds) => {
+        fakes.clock.now += milliseconds;
+        fakes.onSleep();
+        await Promise.resolve();
+      },
+    }),
+    onHold: ({ verdict }) => {
+      log.push(`held by ${verdict}`);
+    },
   };
 };
 
@@ -505,4 +545,298 @@ test("a text whose corpus write is unfinished is reported apart and written agai
     unsettled: [],
     alreadyLoaded: 1,
   });
+});
+
+test("a busy database delays the request and the write, and no request goes out meanwhile", async () => {
+  const [first, second] = [skNssIndexEntry(1), skNssIndexEntry(2)];
+  // Held before the first request, and again before that text is written.
+  const verdicts: VerdictKind[] = ["stop", "unknown", "normal", "stop"];
+  const run = ports({
+    verdict: () => verdicts.shift() ?? "normal",
+    readDecisionPdf: async () => {
+      run.log.push("requested");
+      return await Promise.resolve(
+        Result.ok({ status: "read" as const, bytes: skNssIndexPdf() }),
+      );
+    },
+  });
+  const loaded = await loadSkCourtIndex(
+    { texts: [first, second], sentences: [] },
+    2,
+    run,
+  );
+  expect(loaded.end).toEqual({ status: "finished" });
+  expect(run.log).toEqual([
+    "text lease taken",
+    "held by stop",
+    "held by unknown",
+    "text lease renewed",
+    "requested",
+    "held by stop",
+    "text written",
+    "text lease renewed",
+    "requested",
+    "text written",
+    "text lease released",
+    "sentence lease taken",
+    "sentence lease released",
+  ]);
+});
+
+test("a run the governor stops keeps its ledger, and the next run goes on from it", async () => {
+  const records = [1, 2, 3].map((index) => skNssIndexEntry(index));
+  const [first, ...others] = records;
+  const run = runOf(records);
+  const plan = planSkCourtIndexLoad(run, []);
+  const asked: string[] = [];
+  let calm = true;
+  const readDecisionPdf: SkCourtIndexLoadPorts["readDecisionPdf"] = async (
+    ecli,
+  ) => {
+    asked.push(ecli);
+    return await Promise.resolve(Result.ok({ status: "no-document" as const }));
+  };
+  const empty = readSkCourtIndexLoadLedger(run, null);
+  const held = await loadSkCourtIndex(
+    { texts: textsToAskFor(plan.texts, empty), sentences: records },
+    3,
+    ports({
+      readDecisionPdf: async (ecli, signal) => {
+        calm = false;
+        return await readDecisionPdf(ecli, signal);
+      },
+      verdict: () => (calm ? "normal" : "stop"),
+    }),
+  );
+  expect(held).toEqual({
+    end: { status: "held", verdict: "stop" },
+    texts: [{ ecli: String(first?.record.ecli), status: "no-document" }],
+    sentences: [],
+  });
+  const ledger = readSkCourtIndexLoadLedger(
+    run,
+    structuredClone(extendSkCourtIndexLoadLedger(empty, held)),
+  );
+  const rest = await loadSkCourtIndex(
+    { texts: textsToAskFor(plan.texts, ledger), sentences: [] },
+    3,
+    ports({ readDecisionPdf }),
+  );
+  expect(asked).toEqual([String(first?.record.ecli), ...eclis(others)]);
+  expect(
+    summarizeSkCourtIndexTexts(
+      plan,
+      extendSkCourtIndexLoadLedger(ledger, rest),
+      rest.texts,
+    ).settled,
+  ).toBe(true);
+});
+
+test("a stopped task ends a hold at once and keeps what was collected", async () => {
+  const records = [1, 2].map((index) => skNssIndexEntry(index));
+  const stop = new AbortController();
+  const reason = new DOMException("The task was stopped", "AbortError");
+  let writes = 0;
+  const loaded = await loadSkCourtIndex(
+    { texts: records, sentences: records },
+    2,
+    ports({
+      signal: stop.signal,
+      verdict: () => (writes === 0 ? "normal" : "stop"),
+      writeText: async () => {
+        writes += 1;
+        return await Promise.resolve({ status: "written" as const });
+      },
+      onSleep: () => {
+        if (writes === 1) {
+          stop.abort(reason);
+        }
+      },
+    }),
+  );
+  expect(loaded).toEqual({
+    end: { status: "interrupted", cause: reason },
+    texts: [{ ecli: String(eclis(records).at(0)), status: "written" }],
+    sentences: [],
+  });
+});
+
+test("a hold past the longest saves the run, frees the lane, and the next run goes on", async () => {
+  const records = [1, 2].map((index) => skNssIndexEntry(index));
+  const run = runOf(records);
+  const plan = planSkCourtIndexLoad(run, []);
+  let laneHeld = false;
+  let saved: unknown = null;
+  const runOnce = async (verdict: VerdictKind) => {
+    expect(laneHeld).toBe(false);
+    laneHeld = true;
+    // Inside the default busy window, which a longest hold would not count.
+    const startedAt = Date.UTC(2026, 11, 23, 5, 45);
+    const clock = { now: startedAt };
+    const ledger = readSkCourtIndexLoadLedger(run, saved);
+    const loaded = await loadSkCourtIndex(
+      { texts: textsToAskFor(plan.texts, ledger), sentences: [] },
+      2,
+      ports({
+        clock,
+        verdict: () => verdict,
+        readDecisionPdf: async () =>
+          await Promise.resolve(Result.ok({ status: "no-document" })),
+      }),
+    );
+    await settleSkCourtIndexLoad(loaded, {
+      save: async (result) => {
+        expect(laneHeld).toBe(true);
+        saved = structuredClone(extendSkCourtIndexLoadLedger(ledger, result));
+        await Promise.resolve();
+      },
+      releaseLane: async () => {
+        laneHeld = false;
+        await Promise.resolve();
+      },
+    });
+    return { loaded, heldMinutes: (clock.now - startedAt) / 60_000 };
+  };
+  const held = await runOnce("stop");
+  expect(held.loaded.end).toEqual({ status: "held", verdict: "stop" });
+  expect(held.heldMinutes).toBeGreaterThanOrEqual(15);
+  expect(held.heldMinutes).toBeLessThan(20);
+  const next = await runOnce("normal");
+  expect(next.loaded.end).toEqual({ status: "finished" });
+  expect(next.loaded.texts).toHaveLength(2);
+});
+
+test("a busy window holds the load without a request or a write, and ends it", async () => {
+  const [text, sentence] = [skNssIndexEntry(1), skNssIndexEntry(2)];
+  // 06:45 in Prague: more than an hour of the default busy window is left.
+  const startedAt = Date.UTC(2026, 11, 23, 5, 45);
+  for (const plan of [
+    { texts: [text], sentences: [sentence] },
+    { texts: [], sentences: [sentence] },
+  ]) {
+    const clock = { now: startedAt };
+    let requests = 0;
+    const fakes = ports({
+      clock,
+      verdictReader: (config) => async () =>
+        await Promise.resolve(
+          combine([busyWindow({ now: () => clock.now, config })]),
+        ),
+      readDecisionPdf: async () => {
+        requests += 1;
+        return await Promise.resolve(
+          Result.ok({ status: "read", bytes: skNssIndexPdf() }),
+        );
+      },
+    });
+    const loaded = await loadSkCourtIndex(plan, 1, fakes);
+    expect(loaded.end.status).toBe("held");
+    expect(requests).toBe(0);
+    expect(fakes.written).toEqual([]);
+    const heldMinutes = (clock.now - startedAt) / 60_000;
+    expect(heldMinutes).toBeGreaterThanOrEqual(15);
+    expect(heldMinutes).toBeLessThan(20);
+  }
+});
+
+test("a stop during a request ends the load, and the next run asks for that decision again", async () => {
+  const records = [1, 2, 3].map((index) => skNssIndexEntry(index));
+  const run = runOf(records);
+  const plan = planSkCourtIndexLoad(run, []);
+  const [first, second, third] = eclis(records);
+  const reason = new DOMException("The task was stopped", "AbortError");
+  let saved: unknown = null;
+  const runOnce = async (stopAt: string | undefined) => {
+    const stop = new AbortController();
+    const ledger = readSkCourtIndexLoadLedger(run, saved);
+    const asked: string[] = [];
+    const loaded = await loadSkCourtIndex(
+      { texts: textsToAskFor(plan.texts, ledger), sentences: [] },
+      3,
+      ports({
+        signal: stop.signal,
+        readDecisionPdf: async (ecli, signal) => {
+          asked.push(ecli);
+          if (ecli !== stopAt) {
+            return await Promise.resolve(Result.ok({ status: "no-document" }));
+          }
+          const waiting = Promise.withResolvers<undefined>();
+          signal.addEventListener("abort", () => {
+            waiting.resolve(undefined);
+          });
+          stop.abort(reason);
+          await waiting.promise;
+          return Result.err(
+            new SkCollectionIssueError({
+              message: "Decision document request failed",
+              issueUrl: "https://example.test/",
+            }),
+          );
+        },
+      }),
+    );
+    await settleSkCourtIndexLoad(loaded, {
+      save: async (result) => {
+        saved = structuredClone(extendSkCourtIndexLoadLedger(ledger, result));
+        await Promise.resolve();
+      },
+      releaseLane: () => panic("Only a held run gives the lane back early"),
+    });
+    return { asked, end: loaded.end, texts: loaded.texts };
+  };
+  expect(await runOnce(second)).toEqual({
+    asked: [String(first), String(second)],
+    end: { status: "interrupted", cause: reason },
+    texts: [{ ecli: String(first), status: "no-document" }],
+  });
+  const next = await runOnce(undefined);
+  expect(next.asked).toEqual([String(second), String(third)]);
+  expect(next.end).toEqual({ status: "finished" });
+});
+
+test("the lane is entered once the plan is read, and sees what the run before it saved", async () => {
+  const records = [1, 2].map((index) => skNssIndexEntry(index));
+  const run = runOf(records);
+  const [first, second] = eclis(records);
+  const empty = readSkCourtIndexLoadLedger(run, null);
+  const log: string[] = [];
+  let saved = empty;
+  const opened = await openSkCourtIndexLoad(run, {
+    readHeld: async () => {
+      log.push("plan read");
+      return await Promise.resolve([]);
+    },
+    // Another run ends, and saves its outcomes, while this one waits.
+    enterLane: async () => {
+      saved = extendSkCourtIndexLoadLedger(empty, {
+        texts: [{ ecli: String(first), status: "no-document" }],
+        sentences: [],
+      });
+      log.push("lane entered");
+      return await Promise.resolve("lane");
+    },
+    readSaved: async () => {
+      log.push("outcomes read");
+      return await Promise.resolve(saved);
+    },
+  });
+  expect(log).toEqual(["plan read", "lane entered", "outcomes read"]);
+  expect(eclis(opened.plan.texts)).toEqual([String(first), String(second)]);
+  expect(eclis(textsToAskFor(opened.plan.texts, opened.ledger))).toEqual([
+    String(second),
+  ]);
+});
+
+test("a plan whose read fails never enters the lane", async () => {
+  const cause = new DOMException("The read was refused", "AbortError");
+  const opened = await Result.tryPromise({
+    try: async () =>
+      await openSkCourtIndexLoad(runOf([skNssIndexEntry()]), {
+        readHeld: async () => await Promise.reject(cause),
+        enterLane: () => panic("The lane must stay free"),
+        readSaved: async () => await Promise.resolve(null),
+      }),
+    catch: (error) => error,
+  });
+  expect(opened).toEqual(Result.err(cause));
 });

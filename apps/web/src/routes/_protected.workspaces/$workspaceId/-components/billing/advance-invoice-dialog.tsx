@@ -1,7 +1,6 @@
 import { Suspense, useId, useState } from "react";
 
 import {
-  useIsMutating,
   useMutation,
   useQueryClient,
   useSuspenseQuery,
@@ -33,6 +32,7 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -64,14 +64,16 @@ type AdvanceInvoiceVars = {
   amountMinor: number;
 };
 
-/**
- * Creates the draft and its one line. The dialog holds it rather than the
- * form, so a retry after the form was closed repeats the same submission.
- */
-const useCreateAdvanceInvoice = () => {
+const advanceInvoiceKey = (workspaceId: string) => [
+  ...invoicesKeys.all(workspaceId),
+  "createAdvanceInvoice",
+];
+
+/** Creates the draft and its one line. */
+const useCreateAdvanceInvoice = (workspaceId: string) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const submit = useIdempotentSubmit();
+  const submit = useIdempotentSubmit(advanceInvoiceKey(workspaceId));
   return resourceMutation({
     mutation: "createAdvanceInvoice",
     queryClient,
@@ -166,7 +168,7 @@ export const AdvanceInvoiceDialog = ({
   open,
   onOpenChange,
 }: AdvanceInvoiceDialogProps) => {
-  const createAdvanceInvoice = useCreateAdvanceInvoice();
+  const t = useTranslations();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
@@ -174,6 +176,9 @@ export const AdvanceInvoiceDialog = ({
           <Suspense
             fallback={
               <div className="flex flex-col gap-3 p-4">
+                <DialogTitle className="sr-only">
+                  {t("billing.invoices.newAdvance")}
+                </DialogTitle>
                 <Skeleton className="h-5 w-40" />
                 <Skeleton className="h-9 w-full" />
                 <Skeleton className="h-9 w-full" />
@@ -182,7 +187,6 @@ export const AdvanceInvoiceDialog = ({
           >
             <AdvanceInvoiceForm
               key={workspaceId}
-              createAdvanceInvoice={createAdvanceInvoice}
               onClose={() => onOpenChange(false)}
               workspaceId={workspaceId}
             />
@@ -196,10 +200,8 @@ export const AdvanceInvoiceDialog = ({
 const AdvanceInvoiceForm = ({
   workspaceId,
   onClose,
-  createAdvanceInvoice,
 }: {
   workspaceId: string;
-  createAdvanceInvoice: ReturnType<typeof useCreateAdvanceInvoice>;
   onClose: () => void;
 }) => {
   const t = useTranslations();
@@ -223,13 +225,9 @@ const AdvanceInvoiceForm = ({
   const amountMinor =
     amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
   const trimmed = description.trim();
-  const mutationKey = [
-    ...invoicesKeys.all(workspaceId),
-    "createAdvanceInvoice",
-  ];
-  const pending = useIsMutating({ mutationKey }) > 0;
+  const flight = useSharedFlight(advanceInvoiceKey(workspaceId));
+  const createAdvanceInvoice = useCreateAdvanceInvoice(workspaceId);
   const create = useMutation({
-    mutationKey,
     mutationFn: createAdvanceInvoice,
     onSuccess: async (created) => {
       // The write already started this read; the draft opens once it is in.
@@ -267,8 +265,7 @@ const AdvanceInvoiceForm = ({
     }
   };
   const submission = useBlockingSubmission({
-    busy: pending,
-    validate: () => queryClient.isMutating({ mutationKey }) === 0,
+    sharedFlight: flight,
     onSubmit: submitAdvance,
   });
 

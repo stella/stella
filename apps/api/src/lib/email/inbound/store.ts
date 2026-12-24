@@ -17,6 +17,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
 import {
   evaluateInboundAcceptance,
   type InboundFiler,
@@ -160,6 +161,7 @@ export const createInboundMailStore =
                   receivedAt: new Date(receivedAt),
                 })
                 .onConflictDoNothing({ target: correspondenceDropLogs.id });
+              announceCorrespondenceChanged(matter.id);
               return { status: "dropped", reason };
             };
             if (address.revokedAt || matter.status !== "active") {

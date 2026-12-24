@@ -259,10 +259,6 @@ export const DOC_SOURCES = {
     dependencies: ["lucide-react", "lucide-react-native", "lucide-static"],
     url: "https://lucide.dev/llms.txt",
   },
-  WXT: {
-    dependencies: ["wxt"],
-    url: "https://wxt.dev/llms.txt",
-  },
   Yjs: {
     dependencies: ["yjs", "y-protocols"],
     url: "https://docs.yjs.dev/llms.txt",

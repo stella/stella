@@ -6,8 +6,7 @@ import {
   createBrowserResponseContract,
 } from "@stll/api-contract/operations";
 import { chatTurnResumeProbeSchema } from "@stll/chat/resume-contract";
-
-import { CSV_PARSE_STATUS, parseCSVWithMetadata } from "@/api/lib/csv";
+import { CSV_PARSE_STATUS, parseCSVWithMetadata } from "@stll/spreadsheet/csv";
 
 export const browserBindings = {
   probe: chatTurnResumeProbeSchema,

@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 
 import { useNativeStatus } from "./AgentSubscriptionsSection";
 import {
@@ -21,13 +22,10 @@ const readSigningDriver = async () => invoke<unknown>("signing_driver_get");
  * helper process that signs PDFs. It renders nothing where the native side
  * refuses the read (any platform but macOS).
  */
-export const SigningDriverSection = ({
-  renderGroup,
-}: {
-  renderGroup: (content: React.JSX.Element) => React.JSX.Element;
-}) => {
+export const SigningDriverSection = () => {
   const t = useTranslations("signingDriver");
   const tDialog = useTranslations("dialog");
+  const tShortcut = useTranslations("shortcut");
   const [driver, refresh] = useNativeStatus({
     read: readSigningDriver,
     event: SIGNING_DRIVER_CHANGED_EVENT,
@@ -51,12 +49,35 @@ export const SigningDriverSection = ({
     ? "action_failed"
     : driver.problem;
 
-  return renderGroup(
-    <div className="flex flex-col gap-3 px-4 py-3">
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-muted-foreground min-w-0 flex-1 text-sm leading-relaxed">
-          {t("description")}
-        </p>
+  return (
+    <SettingsSection>
+      <SettingsRow
+        description={
+          driver.path === null ? (
+            t("description")
+          ) : (
+            <bdi className="wrap-anywhere">{driver.path}</bdi>
+          )
+        }
+        footer={
+          notice === null ? null : (
+            <p className="text-destructive-foreground text-sm" role="alert">
+              {t(`notice.${notice}`)}
+            </p>
+          )
+        }
+        title={driver.path === null ? t("title") : t("chosenTitle")}
+      >
+        {driver.path === null ? null : (
+          <Button
+            onClick={() => {
+              void send(async () => invoke("signing_driver_remove"));
+            }}
+            variant="ghost"
+          >
+            {t("remove")}
+          </Button>
+        )}
         <Button
           disabled={picking}
           disabledReason={tDialog("waitingForFolderSelection")}
@@ -69,27 +90,9 @@ export const SigningDriverSection = ({
           }}
           variant="outline"
         >
-          {t("choose")}
+          {driver.path === null ? t("choose") : tShortcut("change")}
         </Button>
-      </div>
-      {driver.path === null ? null : (
-        <div className="flex items-center justify-between gap-4">
-          <p className="min-w-0 flex-1 text-xs break-all">{driver.path}</p>
-          <Button
-            onClick={() => {
-              void send(async () => invoke("signing_driver_remove"));
-            }}
-            variant="ghost"
-          >
-            {t("remove")}
-          </Button>
-        </div>
-      )}
-      {notice === null ? null : (
-        <p className="text-destructive text-sm" role="alert">
-          {t(`notice.${notice}`)}
-        </p>
-      )}
-    </div>,
+      </SettingsRow>
+    </SettingsSection>
   );
 };
