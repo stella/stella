@@ -131,6 +131,7 @@ import {
   NO_DECISION_PASSAGE_NUMBERS,
 } from "@/api/handlers/chat/decision-passage-numbers";
 import type { DecisionPassageNumbers } from "@/api/handlers/chat/decision-passage-numbers";
+import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
   buildLocalRunActiveDraftPrompt,
   buildLocalRunActiveFilePrompt,
@@ -139,6 +140,7 @@ import {
   buildLocalRunWorkspaceSections,
   LOCAL_RUN_MATTER_MENTIONS_RULE,
 } from "@/api/handlers/chat/local-run-prompt";
+import type { LocalRunEditorText } from "@/api/handlers/chat/local-run-prompt";
 import type {
   LocalRunMcpTools,
   LocalRunSkillTool,
@@ -681,6 +683,8 @@ type LocalRunPromptTarget = LocalRunMcpTools & {
   webSearch: ChatLocalRunWebSearch;
   /** How stella's write tools run at the turn's permission level. */
   stellaWrites: ChatLocalRunStellaWrites;
+  /** What the run was handed of the active file; nothing without one. */
+  openFile?: LocalRunOpenFile | null | undefined;
 };
 
 export const CLOUD_PROMPT_TARGET = {
@@ -2334,6 +2338,16 @@ const localRunOpenText = (snapshot: ActiveDocxEditSnapshot) => {
     blockCount: contentBlockCount,
     blockTextMaxChars: ACTIVE_DOCX_EDIT_BLOCK_TEXT_MAX_CHARS,
   };
+};
+
+const localRunEditorText = ({
+  docxEditSnapshot,
+  supportsDocxEdits,
+}: ActiveFilePromptContext): LocalRunEditorText => {
+  if (docxEditSnapshot !== undefined) {
+    return { type: "listed", text: localRunOpenText(docxEditSnapshot) };
+  }
+  return { type: supportsDocxEdits === true ? "unseen" : "none" };
 };
 
 /**
@@ -4317,12 +4331,10 @@ export const buildActiveFileSection = ({
           buildActiveEmailCitationPrompt(activeFile),
           buildActiveOfficeCitationPrompt(activeFile),
         ],
+        editor: localRunEditorText(activeFile),
         entityId: activeFile.entityId,
         fileName: activeFile.fileName,
-        openText:
-          activeFile.docxEditSnapshot === undefined
-            ? null
-            : localRunOpenText(activeFile.docxEditSnapshot),
+        openFile: promptTarget.openFile ?? null,
         tools: promptTarget.stellaTools,
         workspaceId,
       });

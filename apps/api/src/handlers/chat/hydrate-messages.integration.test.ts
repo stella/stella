@@ -286,6 +286,15 @@ describe("chat attachment hydration provenance", () => {
     ]);
   });
 
+  test("a turn on the computer copies no more files than its run has room for", async () => {
+    const attachments = await localRunAttachmentsOf({
+      maxFiles: 0,
+      messages: [attachmentMessage(ownFileId, STORED_NAME)],
+      safeDb,
+    });
+    expect(attachments.unwrap()).toEqual([]);
+  });
+
   test("a turn on the computer copies no file of a thread the member does not read", async () => {
     const attachments = await localRunAttachmentsOf({
       messages: [attachmentMessage(foreignFileId, "other-tenant-brief.txt")],

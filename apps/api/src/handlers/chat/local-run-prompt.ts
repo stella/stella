@@ -1,12 +1,19 @@
 import { panic } from "better-result";
+import path from "node:path";
 
 import {
   CHAT_ENTITY_HREF_TEMPLATE,
   CHAT_WORKSPACE_HREF_TEMPLATE,
 } from "@stll/api-contract";
+import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 
+import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import type { SafeId } from "@/api/lib/branded-types";
-import { promptJson, quotedPromptName } from "@/api/lib/prompt-safety";
+import {
+  promptJson,
+  quotedPromptName,
+  sanitizePromptLine,
+} from "@/api/lib/prompt-safety";
 import type {
   RegisteredMcpToolInput,
   RegisteredMcpToolName,
@@ -147,6 +154,14 @@ type LocalRunOpenText = {
   blockTextMaxChars: number;
 };
 
+/** What came with the message of a DOCX that may be under edit. */
+export type LocalRunEditorText =
+  /** No editor: what is saved is all there is. */
+  | { type: "none" }
+  /** An editor whose text did not come with the message. */
+  | { type: "unseen" }
+  | { type: "listed"; text: LocalRunOpenText };
+
 const NO_EDITING_TOOL =
   "You have no tool here that changes it, puts suggestions or tracked changes into the editor, or adds comments. Never say or imply that you did.";
 const WORDING_IN_ANSWER =
@@ -168,25 +183,89 @@ const openTextLines = (text: LocalRunOpenText): string[] => [
 const blockList = (label: string, { blocks }: LocalRunOpenText): string =>
   [`${label}:`, "```json", promptJson(blocks), "```"].join("\n");
 
+/**
+ * A file name is untrusted text: one the prompt would have to clean cannot be
+ * written out as the path to open, so its folder is named instead.
+ */
+const placeInFolder = (filePath: string): string => {
+  const shown = sanitizePromptLine({
+    maxLength: filePath.length,
+    text: filePath,
+  });
+  return shown === filePath && !filePath.includes("`")
+    ? `at \`${filePath}\``
+    : `in \`${path.posix.dirname(filePath)}/\`, as the only file there`;
+};
+
+type OpenFileLinesOptions = {
+  editor: LocalRunEditorText;
+  entityId: SafeId<"entity">;
+  openFile: LocalRunOpenFile | null;
+  readContent: string | null;
+};
+
+/** Where the run reads the open file: its folder, stella's tool, or neither. */
+const openFileLines = ({
+  editor,
+  entityId,
+  openFile,
+  readContent,
+}: OpenFileLinesOptions): (string | null)[] => {
+  const inFolder = openFile?.copy.type === "in_folder" ? openFile.copy : null;
+  const olderVersion =
+    openFile?.version === "historical"
+      ? "The user has an older version of the document open, and this tool reads the latest one: never present its text as the open version's. "
+      : "";
+  const unsaved = {
+    none: "",
+    unseen:
+      " Changes the user has made in the editor since it was last saved are not in it, and you cannot see them: say so when they could matter.",
+    listed:
+      " Changes the user has made in the editor since it was last saved are not in it, only in the block list below.",
+  }[editor.type];
+  return [
+    inFolder === null
+      ? null
+      : `ITS FILE: The version the user has open is in your folder ${placeInFolder(inFolder.attachment.path)}, as saved in stella.${unsaved} Read it there with your own tools, and leave that file as it is.`,
+    openFile?.copy.type === "too_large"
+      ? `ITS FILE: The file is larger than ${String(CHAT_CONTEXT_FILE_MAX_MEGABYTES)} MB, so it was not copied to your folder.${
+          readContent === null
+            ? " You cannot read it in this run: say so, and ask the user for the part they mean."
+            : ""
+        }`
+      : null,
+    readContent === null
+      ? null
+      : `${
+          inFolder === null
+            ? `READING IT: Call ${readContent}`
+            : `ITS TEXT IN STELLA: When you cannot read the file itself (a scan, a format your tools do not open), call ${readContent}`
+        } with \`${DOCUMENT_ID}: "${entityId}"\`. ${olderVersion}It returns Markdown (headings, tables, and lists preserved) for DOCX files and plain text otherwise, one window at a time from the beginning. If the answer is not in the first window, call it again with \`cursor\` set to the previous response's \`nextCursor\` until you find it or \`nextCursor\` comes back null.`,
+  ];
+};
+
 type LocalRunActiveFileOptions = {
   /** The citation sections of an open e-mail or Office file. */
   citationSections: readonly string[];
+  editor: LocalRunEditorText;
   entityId: SafeId<"entity">;
   fileName: string;
-  /** Null when no editor text came with the message. */
-  openText: LocalRunOpenText | null;
+  /** Null when the run gets no version of it (`openFileForLocalRun`). */
+  openFile: LocalRunOpenFile | null;
   tools: LocalRunStellaTools;
   workspaceId: SafeId<"workspace">;
 };
 
 export const buildLocalRunActiveFilePrompt = ({
   citationSections,
+  editor,
   entityId,
   fileName,
-  openText,
+  openFile,
   tools,
   workspaceId,
 }: LocalRunActiveFileOptions): string => {
+  const openText = editor.type === "listed" ? editor.text : null;
   const readContent = servedTool(tools, "read_content_across_matters");
   const listDocuments = servedTool(tools, "list_documents");
   const searchMatters = servedTool(tools, "search_across_matters");
@@ -196,9 +275,7 @@ export const buildLocalRunActiveFilePrompt = ({
       text: fileName,
     })} (document id ${entityId}, in the matter with id ${workspaceId}) in the inspector sidebar.`,
     'DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what\'s going on", "summarize this", "what does it say", "explain", and similar), and answer ONLY from that file. For an e-mail, its attachments are part of this scope: when the answer depends on one, read it by the document id the e-mail\'s read returned and cite that document for its contents.',
-    readContent === null
-      ? null
-      : `READING IT: Call ${readContent} with \`${DOCUMENT_ID}: "${entityId}"\`. It returns Markdown (headings, tables, and lists preserved) for DOCX files and plain text otherwise, one window at a time from the beginning. If the answer is not in the first window, call it again with \`cursor\` set to the previous response's \`nextCursor\` until you find it or \`nextCursor\` comes back null.`,
+    ...openFileLines({ editor, entityId, openFile, readContent }),
     ...(openText === null ? [] : openTextLines(openText)),
     ...citationSections.filter((section) => section.length > 0),
     `CHANGING THE OPEN DOCUMENT: ${NO_EDITING_TOOL} ${WORDING_IN_ANSWER} ${COPY_IN_OUTPUTS}`,
@@ -221,7 +298,7 @@ export const buildLocalRunActiveDraftPrompt = ({
   openText: LocalRunOpenText;
 }): string =>
   joinLines([
-    `ACTIVE UNSAVED DRAFT: The user is viewing and editing the generated DOCX draft ${quotedPromptName({ maxLength: 200, text: fileName })} in the inspector. It is not saved in any matter, so stella's tools cannot read it; its text is in the block list below.`,
+    `ACTIVE UNSAVED DRAFT: The user is viewing and editing the generated DOCX draft ${quotedPromptName({ maxLength: 200, text: fileName })} in the inspector. It is not saved in any matter, so stella's tools cannot read it and your folder has no file of it; its text is in the block list below.`,
     ...openTextLines(openText),
     `CHANGING THE OPEN DRAFT: ${NO_EDITING_TOOL} ${WORDING_IN_ANSWER} ${COPY_IN_OUTPUTS}`,
     blockList("Open document blocks", openText),

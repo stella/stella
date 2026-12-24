@@ -19,13 +19,23 @@ import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerHarnessReport,
 } from "@stll/api-contract/desktop-runner";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatThreads, chatTurns, featureEnrolments } from "@/api/db/schema";
+import {
+  chatThreads,
+  chatTurns,
+  entities,
+  entityVersions,
+  featureEnrolments,
+  fields,
+  properties,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { envBase } from "@/api/env-base";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
@@ -44,10 +54,14 @@ import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import type {
   DesktopRunnerControl,
   PickedDesktop,
+  StartLocalRunInput,
 } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
+import { createFileKey } from "@/api/lib/files/utils";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   asTestConnectorTools,
@@ -101,6 +115,7 @@ const orgAIConfig = {
 const testState = createTestState({ file: import.meta.path, config: env });
 const streamChatMock = createChatStreamMock();
 const picks: { harness: string; userId: string }[] = [];
+const starts: StartLocalRunInput[] = [];
 const control = asTestRaw<DesktopRunnerControl>({
   pickDesktop: async ({
     owner,
@@ -115,6 +130,13 @@ const control = asTestRaw<DesktopRunnerControl>({
       approvedFolderIds: [],
     };
     return await Promise.resolve(Result.ok(picked));
+  },
+  readChatRunSession: async () =>
+    await Promise.resolve(Result.ok({ type: "fresh" })),
+  // Records what the run would start with; no computer takes it.
+  startRun: async (input: StartLocalRunInput) => {
+    starts.push(input);
+    return await Promise.resolve(Result.ok({ type: "too_large" }));
   },
 });
 
@@ -225,6 +247,7 @@ const firstSend = (
   {
     commandId,
     messageId,
+    opened,
     runId,
     runMode,
   }: {
@@ -232,6 +255,8 @@ const firstSend = (
     commandId?: string;
     /** A retry resends its message under the first attempt's id. */
     messageId?: SafeId<"chatMessage">;
+    /** The document open beside a chat of matter A1. */
+    opened?: ChatSendRequest["activeFile"];
     runId?: string;
     runMode?: "agent";
   } = {},
@@ -249,6 +274,9 @@ const firstSend = (
     ...(runMode === undefined ? {} : { runMode }),
     sendMode: CHAT_SEND_MODE.rawOverride,
     threadId,
+    ...(opened === undefined
+      ? {}
+      : { activeFile: opened, workspaceId: ids.wsA1 }),
   };
   return asTestRaw<SendMessageCtx>({
     body: {
@@ -267,7 +295,8 @@ const firstSend = (
       { id: ids.wsA2, status: "active" },
     ],
     getActiveWorkspaceIds: async () => [ids.wsA1, ids.wsA2],
-    getWorkspaceAccess: async () => null,
+    getWorkspaceAccess: async (id: SafeId<"workspace">) =>
+      opened !== undefined && id === ids.wsA1 ? { id, status: "active" } : null,
     memberRole: sessionMemberRole("owner"),
     getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
     pinServerValidatedWorkspaceId: () => false,
@@ -281,6 +310,7 @@ const firstSend = (
     set: { headers: {}, status: 200 },
     session: { activeOrganizationId: ids.orgA },
     user: { id: ids.userA1 },
+    ...(opened === undefined ? {} : { workspaceId: ids.wsA1 }),
   });
 };
 
@@ -293,15 +323,17 @@ const storedRunTarget = async (threadId: SafeId<"chatThread">) => {
   return row === undefined ? undefined : chatRunTargetOf(row);
 };
 
+/** The run a turn's place hands it to on the member's computer, if any. */
+const computerRunOf = (place: ChatStreamPlace | undefined) =>
+  place?.type === "computer" ? place.run : undefined;
+
 /** The computer run the send handed its turn to, if any. */
-const handedOff = () => {
-  const place = asTestRaw<{ place: ChatStreamPlace }[][]>(
-    streamChatMock.mock.calls,
-  )
-    .at(-1)
-    ?.at(0)?.place;
-  return place?.type === "computer" ? place.run : undefined;
-};
+const handedOff = () =>
+  computerRunOf(
+    asTestRaw<{ place: ChatStreamPlace }[][]>(streamChatMock.mock.calls)
+      .at(-1)
+      ?.at(0)?.place,
+  );
 
 /** The turn the thread stores, if the send was accepted. */
 const storedTurnId = async (threadId: SafeId<"chatThread">) =>
@@ -397,6 +429,201 @@ describe("a new chat's first send bound for the member's computer", () => {
     const turnId = await storedTurnId(takenThread);
     expect(turnId).toBeDefined();
     expect(taken.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turnId ?? "");
+  });
+});
+
+type StoredDocumentOptions = {
+  fileName: string;
+  mimeType: string;
+  sizeBytes?: number;
+};
+
+/** A stored document in matter A1, with the file its version holds. */
+const storedDocument = async ({
+  fileName,
+  mimeType,
+  sizeBytes = 2048,
+}: StoredDocumentOptions) => {
+  const document = {
+    fileName,
+    mimeType,
+    entityId: toSafeId<"entity">(Bun.randomUUIDv7()),
+    fieldId: toSafeId<"field">(Bun.randomUUIDv7()),
+    fileId: Bun.randomUUIDv7(),
+    propertyId: toSafeId<"property">(Bun.randomUUIDv7()),
+    versionId: toSafeId<"entityVersion">(Bun.randomUUIDv7()),
+  };
+  await testDb.insert(properties).values({
+    id: document.propertyId,
+    workspaceId: ids.wsA1,
+    name: "File",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+    status: "fresh",
+  });
+  await testDb.insert(entities).values({
+    id: document.entityId,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name: "Lease",
+  });
+  await testDb.insert(entityVersions).values({
+    id: document.versionId,
+    entityId: document.entityId,
+    workspaceId: ids.wsA1,
+  });
+  await testDb
+    .update(entities)
+    .set({ currentVersionId: document.versionId })
+    .where(eq(entities.id, document.entityId));
+  await testDb.insert(fields).values({
+    id: document.fieldId,
+    workspaceId: ids.wsA1,
+    propertyId: document.propertyId,
+    entityVersionId: document.versionId,
+    content: {
+      version: 1,
+      type: "file",
+      id: document.fileId,
+      fileName,
+      mimeType,
+      sizeBytes,
+      encrypted: false,
+      sha256Hex: "a".repeat(64),
+      pdfFileId: null,
+    },
+  });
+  return document;
+};
+
+type StoredDocument = Awaited<ReturnType<typeof storedDocument>>;
+
+const sendWithOpen = async (
+  document: StoredDocument,
+  runTarget: ChatSendRequest["runTarget"],
+) => {
+  streamChatMock.mockClear();
+  const result = await sendMessage.handler(
+    firstSend(newThreadId(), runTarget, {
+      opened: {
+        entityId: document.entityId,
+        fileFieldId: document.fieldId,
+        fileName: document.fileName,
+        supportsDocxEdits: document.mimeType === DOCX_MIME_TYPE,
+      },
+    }),
+  );
+  return { call: streamChatMock.mock.calls.at(-1)?.at(0), result };
+};
+
+/** The files the run a send handed over starts with. */
+const startedWith = async (
+  call: Awaited<ReturnType<typeof sendWithOpen>>["call"],
+) => {
+  starts.length = 0;
+  const { signal } = new AbortController();
+  for await (const _chunk of computerRunOf(call?.place)?.stream({
+    abortSignal: signal,
+    chatRunId: "run-open-document",
+    chatTurnId: toSafeId<"chatTurn">(Bun.randomUUIDv7()),
+    handOverSignal: signal,
+    instructions: "Answer the member.",
+    messages: [{ role: "user", content: "Summarise the open lease" }],
+    resume: undefined,
+  }) ?? []) {
+    // Drained: the run's start is what is read below.
+  }
+  return starts.map((start) => start.attachments.map((file) => file.path));
+};
+
+describe("a document open beside a chat bound for the member's computer", () => {
+  const documents: StoredDocument[] = [];
+  const stored = async (options: StoredDocumentOptions) => {
+    const document = await storedDocument(options);
+    documents.push(document);
+    return document;
+  };
+
+  afterAll(async () => {
+    await testDb.delete(entities).where(
+      inArray(
+        entities.id,
+        documents.map(({ entityId }) => entityId),
+      ),
+    );
+    await testDb.delete(properties).where(
+      inArray(
+        properties.id,
+        documents.map(({ propertyId }) => propertyId),
+      ),
+    );
+  });
+
+  test("is copied into the run's folder and the prompt names its place there", async () => {
+    const document = await stored({
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+
+    const { call, result } = await sendWithOpen(document, CODEX);
+
+    expect(result).toBeInstanceOf(Response);
+    const path = `attachments/${document.fileId}/Lease.docx`;
+    expect(await startedWith(call)).toEqual([[path]]);
+    expect(call?.systemUntrusted).toContain(`at \`${path}\``);
+    // The run is served no tools here: none of the cloud chat's is named.
+    expect(call?.systemUntrusted).not.toMatch(
+      /execute_typescript|suggest_changes|ask-user|create-document/u,
+    );
+  });
+
+  test("a scan is read from the folder, and only a cloud turn carries it in the message", async () => {
+    const s3 = startFakeS3();
+    try {
+      const scan = await stored({
+        fileName: "Signed lease.pdf",
+        mimeType: PDF_MIME_TYPE,
+      });
+      s3.put(
+        envBase.S3_BUCKET,
+        createFileKey({
+          fileId: scan.fileId,
+          mimeType: PDF_MIME_TYPE,
+          organizationId: ids.orgA,
+          workspaceId: ids.wsA1,
+        }),
+        "%PDF-1.7\n%%EOF",
+        PDF_MIME_TYPE,
+      );
+      const inline = "is attached directly as a PDF";
+
+      const local = await sendWithOpen(scan, CODEX);
+      expect(local.result).toBeInstanceOf(Response);
+      expect(await startedWith(local.call)).toEqual([
+        [`attachments/${scan.fileId}/Signed lease.pdf`],
+      ]);
+      expect(JSON.stringify(local.call?.messages)).not.toContain(inline);
+
+      const cloud = await sendWithOpen(scan, undefined);
+      expect(cloud.result).toBeInstanceOf(Response);
+      expect(JSON.stringify(cloud.call?.messages)).toContain(inline);
+    } finally {
+      s3.stop();
+    }
+  });
+
+  test("a file too large to copy is named as not copied and the send goes on", async () => {
+    const document = await stored({
+      fileName: "Data room index.pdf",
+      mimeType: PDF_MIME_TYPE,
+      sizeBytes: FILE_SIZE_LIMIT_BYTES.chatContextFile + 1,
+    });
+
+    const { call, result } = await sendWithOpen(document, CODEX);
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await startedWith(call)).toEqual([[]]);
+    expect(call?.systemUntrusted).toContain("was not copied to your folder");
   });
 });
 

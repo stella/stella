@@ -6752,8 +6752,11 @@ export const localRunAttachmentsOf = async ({
   messages,
   safeDb,
   binaryOnly = false,
+  maxFiles = MAX_RUN_ATTACHMENTS,
 }: Pick<HydrateMessagesProps, "messages" | "safeDb"> & {
   binaryOnly?: boolean | undefined;
+  /** What the run may still take beside its other files. */
+  maxFiles?: number | undefined;
 }) =>
   await Result.gen(async function* () {
     const files = yield* Result.await(readUserFilesByIds({ messages, safeDb }));
@@ -6771,7 +6774,7 @@ export const localRunAttachmentsOf = async ({
             COMPLETION_ATTACHMENT_MIME_TYPES.has(
               file.mimeType.toLowerCase(),
             )) &&
-          attachments.size < MAX_RUN_ATTACHMENTS
+          attachments.size < maxFiles
         ) {
           attachments.set(file.id, {
             path: localRunFilePath(file),

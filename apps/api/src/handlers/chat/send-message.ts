@@ -35,6 +35,7 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
+import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { resolveUiLocale } from "@stll/locales";
@@ -192,6 +193,8 @@ import type {
   LocalChatRun,
   LocalRunAppIssuer,
 } from "@/api/handlers/chat/local-run-chunks";
+import { openFileForLocalRun } from "@/api/handlers/chat/local-run-open-file";
+import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
@@ -4290,7 +4293,7 @@ export const createSendMessage = (
                     participants: () =>
                       chatConsultParticipants({
                         accessibleWorkspaceIds,
-                        attachments: chatContext.localRunAttachments,
+                        attachments: chatContext.messageAttachments,
                         featureAccessSnapshot,
                         organizationId: session.activeOrganizationId,
                         recordAuditEvent,
@@ -4546,6 +4549,8 @@ type PrepareChatContextResult = Result<
     hydratedMessages: ChatMessage[];
     /** The files a turn on the member's computer copies into its folder. */
     localRunAttachments: readonly LocalRunAttachment[];
+    /** The files the member attached, which a consult's models read too. */
+    messageAttachments: readonly LocalRunAttachment[];
     promptCacheKey: string;
     /**
      * Server-built scaffold. Safe to send to the LLM verbatim.
@@ -4580,12 +4585,14 @@ type PrepareChatContextResult = Result<
  */
 const auditedLocalRunAttachments = async ({
   binaryOnly = false,
+  maxFiles,
   messages,
   recordAuditEvent,
   safeDb,
   workspaceId,
 }: {
   binaryOnly?: boolean | undefined;
+  maxFiles?: number | undefined;
   messages: ChatMessage[];
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -4593,7 +4600,7 @@ const auditedLocalRunAttachments = async ({
 }) =>
   await Result.gen(async function* () {
     const attachments = yield* Result.await(
-      localRunAttachmentsOf({ binaryOnly, messages, safeDb }),
+      localRunAttachmentsOf({ binaryOnly, maxFiles, messages, safeDb }),
     );
     if (attachments.length > 0) {
       yield* Result.await(
@@ -4666,6 +4673,21 @@ const prepareChatContext = async ({
       practiceJurisdictions.map((jurisdiction) => jurisdiction.countryCode),
     );
 
+    const openFile =
+      copiesFilesToComputer && activeFile !== undefined && workspaceId !== null
+        ? yield* Result.await(
+            openFileForLocalRun({
+              activeFile,
+              organizationId,
+              recordAuditEvent,
+              safeDb,
+              workspaceId,
+            }),
+          )
+        : null;
+    const openFileAttachments =
+      openFile?.copy.type === "in_folder" ? [openFile.copy.attachment] : [];
+
     const promptAndMessagesResult = await Result.allAsync([
       buildChatSystemPromptParts({
         ...(caseLawDb === undefined ? {} : { caseLawDb }),
@@ -4692,7 +4714,10 @@ const prepareChatContext = async ({
         requestedSkillNames: requestedSkillNames(messageWindow),
         skillBindingScope,
         threadId,
-        promptTarget,
+        promptTarget:
+          promptTarget.type === "local_run"
+            ? { ...promptTarget, openFile }
+            : promptTarget,
         browserExtension,
         userContext,
         userId,
@@ -4718,12 +4743,13 @@ const prepareChatContext = async ({
             })
           : error,
       );
-    const localRunAttachments =
+    const messageAttachments =
       copiesFilesToComputer || readsLocalConsultAttachments
         ? yield* Result.await(
             auditedLocalRunAttachments({
               binaryOnly:
                 !copiesFilesToComputer && readsLocalConsultAttachments,
+              maxFiles: MAX_RUN_ATTACHMENTS - openFileAttachments.length,
               messages: messageWindow,
               recordAuditEvent,
               safeDb,
@@ -4735,6 +4761,7 @@ const prepareChatContext = async ({
     const messagesWithActiveFileFallback = yield* Result.await(
       attachActiveFileFallbackWhenExtractionIsEmpty({
         activeFile,
+        openFile,
         hydratedMessages,
         organizationId,
         recordAuditEvent,
@@ -4772,13 +4799,16 @@ const prepareChatContext = async ({
       activeSkillContext: systemPrompt.activeSkillContext,
       decisionPassageNumbers: systemPrompt.decisionPassageNumbers,
       hydratedMessages: messagesWithMentionContext,
-      localRunAttachments,
+      localRunAttachments: [...openFileAttachments, ...messageAttachments],
+      messageAttachments,
       mentionedEntities,
     });
   });
 
 type AttachActiveFileFallbackWhenExtractionIsEmptyProps = {
   activeFile: IncomingActiveFile | undefined;
+  /** What a run on the member's computer was handed of the file. */
+  openFile: LocalRunOpenFile | null;
   hydratedMessages: ChatMessage[];
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
@@ -4790,6 +4820,7 @@ type AttachActiveFileFallbackWhenExtractionIsEmptyProps = {
 
 const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
   activeFile,
+  openFile,
   hydratedMessages,
   organizationId,
   recordAuditEvent,
@@ -4801,7 +4832,8 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
   Result<ChatMessage[], HandlerError<404 | 422 | 500> | SafeDbError>
 > =>
   await Result.gen(async function* () {
-    if (activeFile === undefined) {
+    // The run is told its file was too large to copy; the send goes on.
+    if (activeFile === undefined || openFile?.copy.type === "too_large") {
       return Result.ok(hydratedMessages);
     }
     if (
@@ -4845,6 +4877,14 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
         zipNameCodePage,
       }),
     );
+    // As for an attached file: the run reads a PDF from its copy, and text it
+    // could not extract without tools stays in the message.
+    if (
+      openFile?.copy.type === "in_folder" &&
+      activeFileFallback.type === "pdf"
+    ) {
+      return Result.ok(hydratedMessages);
+    }
     // A withdrawal during storage access or parsing must fence the model delivery too.
     const delivered = yield* Result.await(
       safeDb(async (tx) => {
