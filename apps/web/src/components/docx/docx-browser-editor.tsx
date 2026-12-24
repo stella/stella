@@ -358,13 +358,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     onUnlockedChange?.(isUnlocked);
   }, [isUnlocked, onUnlockedChange]);
 
-  useActiveDocxRegistration({
-    editorRef,
-    entityId,
-    fieldId,
-    isUnlocked,
-    requestEditMode,
-  });
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
   const autosave = useDocxCheckpointAutosave({
@@ -377,6 +370,17 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     saveCheckpoint: editSession.saveCheckpoint,
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
+  });
+
+  // The final snapshot is taken while the draft closes, so nothing may change
+  // the document then, the inspector included.
+  const canEdit = isUnlocked && !autosave.isClosing;
+  useActiveDocxRegistration({
+    editorRef,
+    entityId,
+    fieldId,
+    canEdit,
+    requestEditMode,
   });
 
   const { handleFinalize } = useDocxSessionFinish({
@@ -452,8 +456,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   if (previewFile === null || editorBuffer === undefined) {
     return loadingFallback;
   }
-
-  const canEdit = isUnlocked && !autosave.isClosing;
 
   return (
     <div
