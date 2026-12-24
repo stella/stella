@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "ضع التوقيع على الصفحة أولًا.",
       "previousPage": "الصفحة السابقة",
       "selection": {
-        "explainPassagePrompt": "اشرح هذا المقطع من {citation}:\n\n«{quote}»",
         "pageLocator": "ص. {page}",
         "pageRangeLocator": "ص. {start}–{end}"
       },

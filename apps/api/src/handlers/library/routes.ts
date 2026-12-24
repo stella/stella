@@ -14,6 +14,7 @@ import updateLibraryEditionAnnotation from "@/api/handlers/library/editions/anno
 import setLibraryEditorialCoverages from "@/api/handlers/library/editions/coverages/update";
 import uploadLibraryEdition from "@/api/handlers/library/editions/create";
 import getLibraryEdition from "@/api/handlers/library/editions/get";
+import readLibraryEditionAgain from "@/api/handlers/library/editions/readings/create";
 import searchLibraryEdition from "@/api/handlers/library/editions/search";
 import listLibrarySectionCitations from "@/api/handlers/library/editions/sections/citations/list";
 import getLibrarySection from "@/api/handlers/library/editions/sections/get";
@@ -91,6 +92,9 @@ export const libraryRoute = routes(
     "/editions/:editionId/annotations/:annotationId": {
       PATCH: updateLibraryEditionAnnotation,
       DELETE: deleteLibraryEditionAnnotation,
+    },
+    "/editions/:editionId/readings": {
+      POST: readLibraryEditionAgain,
     },
     "/editions/:editionId/search": {
       GET: searchLibraryEdition,

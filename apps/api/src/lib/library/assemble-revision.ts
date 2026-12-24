@@ -154,12 +154,33 @@ const commitAssembledRevision = async ({
  * batch (keyed by SHA-256), namespaces slugs deterministically, builds a
  * hierarchical TOC, commits atomically, and triggers citation extraction.
  */
+type PartTocOptions = {
+  part: MultiPartRevisionInput;
+  firstPartSection: AssembledSection;
+  children: LibraryTocNode[];
+};
+
+/** The entry a file of several top-level headings gets in the contents. */
+const tocNodeOfPart = ({
+  part: { partLabel, volumeLabel },
+  firstPartSection: { id, sectionIndex, slug },
+  children,
+}: PartTocOptions): LibraryTocNode => ({
+  title: volumeLabel ? `${volumeLabel}: ${partLabel}` : partLabel,
+  slug,
+  sectionId: id,
+  sectionIndex,
+  headingLevel: 1,
+  children,
+});
+
 export const assembleMultiPartLibraryRevision = async ({
   safeDb,
   organizationId,
   editionId,
   revisionId,
   replacesRevisionId,
+  unitsMissingBefore = null,
   parts,
   processingMode,
   lawReaders,
@@ -172,6 +193,12 @@ export const assembleMultiPartLibraryRevision = async ({
   revisionId: SafeId<"libraryRevision">;
   /** The active revision whose files `parts` was built from. */
   replacesRevisionId: SafeId<"libraryRevision"> | null;
+  /**
+   * For the same files read again: how many of their units the text people read
+   * is without. A reading that is without more, as when text recognition is off
+   * now, is not published in its place.
+   */
+  unitsMissingBefore?: number | null;
   parts: readonly MultiPartRevisionInput[];
   processingMode: DocumentProcessingMode;
   /** What was read of the law before the revision was stored. */
@@ -262,16 +289,9 @@ export const assembleMultiPartLibraryRevision = async ({
       if (partTocNodes.length === 1 && partTocNodes[0]) {
         combinedToc.push(partTocNodes[0]);
       } else if (firstPartSection) {
-        combinedToc.push({
-          title: part.volumeLabel
-            ? `${part.volumeLabel}: ${part.partLabel}`
-            : part.partLabel,
-          slug: firstPartSection.slug,
-          sectionId: firstPartSection.id,
-          sectionIndex: firstPartSection.sectionIndex,
-          headingLevel: 1,
-          children: partTocNodes,
-        });
+        combinedToc.push(
+          tocNodeOfPart({ part, firstPartSection, children: partTocNodes }),
+        );
       }
     } else {
       pushEach(combinedToc, partTocNodes);
@@ -303,7 +323,10 @@ export const assembleMultiPartLibraryRevision = async ({
     truncated: anyTruncated,
     warnings: combinedWarnings,
   };
-  const parseStatus = anyTruncated ? "incomplete" : "ready";
+  const losesUnits =
+    unitsMissingBefore !== null &&
+    totalExpectedUnits - totalExtractedUnits > unitsMissingBefore;
+  const parseStatus = anyTruncated || losesUnits ? "incomplete" : "ready";
 
   const committed = await commitAssembledRevision({
     safeDb,

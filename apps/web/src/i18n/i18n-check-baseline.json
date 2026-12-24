@@ -24,7 +24,6 @@
     "folio.showDetails",
     "folio.somethingWentWrong",
     "folio.undo",
-    "internalLibrary.askAiAction",
     "internalLibrary.filterAll",
     "internalLibrary.findAction",
     "internalLibrary.footnotesHeading",

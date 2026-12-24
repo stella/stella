@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { QueryKey, QueryMeta } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import {
   chatQueueChangedRealtimeEvent,
@@ -12,8 +12,10 @@ import {
   resourceSetUpdatedRealtimeEvent,
   timersChangedRealtimeEvent,
 } from "@stll/api-contract";
+import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceMemberPreview } from "@/lib/workspaces/queries/workspace-member-previews";
 
@@ -54,7 +56,10 @@ const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
 const { activeChatRunsOptions } = await import("@/features/chat/active-runs");
+const { setChatConsult, takeChatConsult } =
+  await import("@/features/chat/chat-consult-store");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
+const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
 const { timeTimersOptions } = await import("@/features/time-timers/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
@@ -172,6 +177,7 @@ const mount = () => {
     notifications,
     otherFirmContacts,
     pendingApprovals: pendingApprovals.queryKey,
+    queryClient,
     timers: timers.queryKey,
   };
 };
@@ -228,6 +234,181 @@ test("a chat read or pin change refreshes the chat lists only", async () => {
   expect(view.isStale(view.activeRuns)).toBe(false);
   expect(view.isStale(view.notifications)).toBe(false);
   expect(view.isStale(view.contactsList)).toBe(false);
+});
+
+test("a chat-threads change refreshes active shared chats, skips already-ended ones, drops inactive shared chat caches without wiping their drafts or consult state, and leaves owned chats fresh", async () => {
+  const view = mount();
+  const openSharedId = toChatThreadId("shared-open");
+  const endedSharedId = toChatThreadId("shared-ended");
+  const closedSharedId = toChatThreadId("shared-closed");
+  const ownedId = toChatThreadId("owned-open");
+
+  const openSharedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: openSharedId,
+    allowMissingThread: true,
+    contextKind: "active-file",
+  });
+  const endedSharedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: endedSharedId,
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+  const closedSharedRef = {
+    scope: "global" as const,
+    threadId: closedSharedId,
+  };
+  const closedSharedKey = chatKeys.thread(ORGANIZATION, {
+    ...closedSharedRef,
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+  const closedThreadKey = getChatThreadKey(closedSharedRef);
+  const closedSiblingKeys = [
+    chatKeys.messageRewrite(ORGANIZATION, closedSharedRef, "m-2", "rw-1"),
+    chatKeys.recap(ORGANIZATION, closedSharedRef, "m-2"),
+    chatKeys.suggestedPrompts(ORGANIZATION, closedSharedRef, "m-2"),
+    chatKeys.shares(ORGANIZATION, closedSharedRef),
+    chatKeys.draftMeta(ORGANIZATION, closedSharedRef),
+    chatKeys.answerSnapshot({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      messageId: "m-2",
+      revision: 1,
+    }),
+    chatKeys.answerHistory({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      messageId: "m-2",
+      revision: 1,
+    }),
+    chatKeys.threadTitle(ORGANIZATION, { threadId: closedSharedId }),
+    chatKeys.limitReminder(ORGANIZATION, USER, closedThreadKey),
+    chatKeys.queue(ORGANIZATION, USER, closedSharedId),
+    chatKeys.backgroundTasks(ORGANIZATION, USER, closedSharedId),
+    chatKeys.toolGrants(ORGANIZATION, USER, closedSharedId),
+    chatKeys.localFilesUndo(ORGANIZATION, USER, closedSharedId, "m-2"),
+    chatKeys.localRunStepOutput({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      callId: "call-1",
+    }),
+  ];
+  const ownedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: ownedId,
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+
+  view.queryClient.setQueryData(openSharedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: true,
+    messages: [{ id: "m-1" }],
+  });
+  view.queryClient.setQueryData(endedSharedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: false,
+    messages: [],
+  });
+  view.queryClient.setQueryData(closedSharedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: true,
+    messages: [{ id: "m-2" }],
+  });
+  for (const siblingKey of closedSiblingKeys) {
+    view.queryClient.setQueryData(siblingKey, { cached: true });
+  }
+  setChatConsult(closedSharedRef, { workers: [] });
+  const attachment = {
+    type: "file" as const,
+    id: "att-1",
+    file: new File(["x"], "brief.docx"),
+    filename: "brief.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  };
+  useChatDraftStore.getState().setDraft(closedThreadKey, {
+    attachments: [attachment],
+    doc: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "My unsent draft note" }],
+        },
+      ],
+    },
+    updatedAt: 1,
+  });
+  view.queryClient.setQueryData(ownedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.owner },
+    threadExists: true,
+    messages: [{ id: "m-3" }],
+  });
+
+  const openQueryFn = mock(async () => ({
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: false,
+    messages: [],
+  }));
+  const endedQueryFn = mock(async () => ({
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: false,
+    messages: [],
+  }));
+  const openObserver = new QueryObserver(view.queryClient, {
+    queryKey: openSharedKey,
+    queryFn: openQueryFn,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const endedObserver = new QueryObserver(view.queryClient, {
+    queryKey: endedSharedKey,
+    queryFn: endedQueryFn,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const unsubOpen = openObserver.subscribe(() => undefined);
+  const unsubEnded = endedObserver.subscribe(() => undefined);
+  try {
+    await act(async () => {
+      FakeEventSource.opened.at(0)?.push(chatThreadsChangedRealtimeEvent());
+    });
+
+    expect(openQueryFn).toHaveBeenCalledTimes(1);
+    expect(endedQueryFn).toHaveBeenCalledTimes(0);
+    expect(view.isStale(ownedKey)).toBe(false);
+    // All server-fetched cache entries for the inactive shared thread are
+    // dropped so reopening re-reads the server, while drafts, attachments, and
+    // consult state stay intact because a generic chat-threads event does not
+    // confirm sharing ended.
+    expect(view.queryClient.getQueryData(closedSharedKey)).toBeUndefined();
+    for (const siblingKey of closedSiblingKeys) {
+      expect(view.queryClient.getQueryData(siblingKey)).toBeUndefined();
+    }
+    expect(takeChatConsult(closedSharedRef)).toEqual({ workers: [] });
+    const preservedDraft = useChatDraftStore
+      .getState()
+      .getDraft(closedThreadKey);
+    expect(preservedDraft?.attachments).toEqual([attachment]);
+    expect(preservedDraft?.doc).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "My unsent draft note" }],
+        },
+      ],
+    });
+  } finally {
+    unsubOpen();
+    unsubEnded();
+    setChatConsult(closedSharedRef, null);
+    useChatDraftStore.getState().clearDraft(closedThreadKey);
+  }
 });
 
 test("a queue change refreshes the open chats' queues only", async () => {

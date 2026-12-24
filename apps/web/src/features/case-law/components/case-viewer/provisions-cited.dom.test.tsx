@@ -29,11 +29,10 @@ const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { ProvisionsCited } = await import("./provisions-cited");
-const {
-  decisionProvisionsInfiniteOptions,
-  statutesResolveOptions,
-  statuteVersionsOptions,
-} = await import("@/features/case-law/queries/provisions");
+const { decisionProvisionsInfiniteOptions, statutesResolveOptions } =
+  await import("@/features/case-law/queries/provisions");
+const { statuteVersionsOptions } =
+  await import("@/features/statutes/queries/statutes");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const decisionId = toSafeId<"caseLawDecision">(
   "00000000-0000-4000-8000-000000000002",

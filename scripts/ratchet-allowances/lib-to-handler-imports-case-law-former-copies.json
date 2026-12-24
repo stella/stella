@@ -1,0 +1,5 @@
+{
+  "metric": "lib-to-handler-imports",
+  "delta": 1,
+  "reason": "The scheduled raw storage pass runs the removal of former copies, which rewrites a load's saved rows through the bulk load's own save format. That format lives with the bulk load; a copy in lib would be a second reader and writer of it."
+}

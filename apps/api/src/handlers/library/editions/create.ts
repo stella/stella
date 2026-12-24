@@ -6,11 +6,14 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { LIBRARY_WORK_NOT_FOUND_CODE } from "@stll/api-contract/library";
 import { Temporal } from "@stll/time";
 
-import { libraryEditions, libraryWorks } from "@/api/db/schema";
 import {
-  extractCitations,
-  normalizeDecisionIdentifierValueIn,
-} from "@/api/handlers/case-law/ingestion/citation-extractor";
+  libraryEditions,
+  libraryIngestionJobs,
+  libraryRevisions,
+  libraryWorks,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { libraryCaseLawExtractor } from "@/api/handlers/library/case-law-citations";
 import {
   libraryWorkParamsSchema,
   uploadEditionMetadataFields,
@@ -18,7 +21,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { retirePublishedObjectCleanupIntentsInTransaction } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -86,6 +89,55 @@ const config = {
   params: libraryWorkParamsSchema,
   body: uploadLibraryEditionBodySchema,
 } satisfies HandlerConfig;
+
+type StoredEditionScope = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+  revisionId: SafeId<"libraryRevision">;
+  jobId: SafeId<"libraryIngestionJob">;
+};
+
+/** An edition, its revision and its reading job; null once it is deleted. */
+const readStoredEdition = async ({
+  tx,
+  organizationId,
+  editionId,
+  revisionId,
+  jobId,
+}: StoredEditionScope) => {
+  const [edition] = await tx
+    .select(LIBRARY_EDITION_COLUMNS)
+    .from(libraryEditions)
+    .where(
+      and(
+        eq(libraryEditions.id, editionId),
+        eq(libraryEditions.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  const [revision] = await tx
+    .select()
+    .from(libraryRevisions)
+    .where(
+      and(
+        eq(libraryRevisions.id, revisionId),
+        eq(libraryRevisions.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  const [job] = await tx
+    .select()
+    .from(libraryIngestionJobs)
+    .where(
+      and(
+        eq(libraryIngestionJobs.id, jobId),
+        eq(libraryIngestionJobs.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  return edition && revision && job ? { edition, revision, job } : null;
+};
 
 const uploadLibraryEdition = createSafeRootHandler(
   config,
@@ -185,7 +237,7 @@ const uploadLibraryEdition = createSafeRootHandler(
         return panic("Library edition insert returned no row");
       }
 
-      const { revision, job } = await recordLibraryRevision({
+      const { job } = await recordLibraryRevision({
         tx,
         organizationId,
         editionId,
@@ -225,16 +277,14 @@ const uploadLibraryEdition = createSafeRootHandler(
               editionLabel: edition.editionLabel,
               sourceFilename: edition.sourceFilename,
               sourceByteSize: edition.sourceByteSize,
-              revisionId: revision.id,
+              revisionId,
             },
           },
         },
       });
 
       return {
-        edition,
-        revision,
-        job,
+        jobId: job.id,
         processingMode: await libraryProcessingMode(tx, organizationId),
       };
     });
@@ -266,44 +316,38 @@ const uploadLibraryEdition = createSafeRootHandler(
       ],
       processingMode: persisted.value.processingMode,
       lawReaders,
-      caseLawExtractor: {
-        extractCitations,
-        normalizeDecisionIdentifierValueIn,
-      },
+      caseLawExtractor: libraryCaseLawExtractor,
       recordAuditEvent,
     });
 
-    const { edition, revision, job } = persisted.value;
-    return Result.ok(
-      Result.isOk(processed)
-        ? {
-            edition: {
-              ...edition,
-              activeRevisionId:
-                processed.value.parseStatus === "ready" ? revisionId : null,
-            },
-            revision: {
-              ...revision,
-              parseStatus: processed.value.parseStatus,
-            },
-            job: { ...job, status: "completed" as const },
-            statedLinks: processed.value.citations,
-          }
-        : {
-            edition,
-            revision: {
-              ...revision,
-              parseStatus: "failed" as const,
-              errorMessage: processed.error.message,
-            },
-            job: {
-              ...job,
-              status: "failed" as const,
-              lastErrorMessage: processed.error.message,
-            },
-            statedLinks: { type: "not_stored" } as const,
-          },
+    // The reading has moved all three rows on since they were inserted.
+    const stands = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await readStoredEdition({
+            tx,
+            organizationId,
+            editionId,
+            revisionId,
+            jobId: persisted.value.jobId,
+          }),
+      ),
     );
+    if (!stands) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: LIBRARY_WORK_NOT_FOUND_CODE,
+          message: "The library work was deleted while its book was read",
+        }),
+      );
+    }
+    return Result.ok({
+      ...stands,
+      statedLinks: Result.isOk(processed)
+        ? processed.value.citations
+        : ({ type: "not_stored" } as const),
+    });
   },
 );
 

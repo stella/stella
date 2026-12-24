@@ -346,6 +346,10 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Removed decision ids: the removal writes them on the ingestion role and
   // the withdrawal status view reads them as owner; request code never does.
   "case_law_removed_decisions",
+  // Former addresses of stored text: owner-run triggers record them and the
+  // ingestion role's erasures take them; request code never reads them.
+  "case_law_dropped_copies",
+  "case_law_saved_states",
   // The settlement queue: owner-run triggers enqueue delete tasks, the
   // ingestion role's settlement leases and drops them; request code never
   // reads them.

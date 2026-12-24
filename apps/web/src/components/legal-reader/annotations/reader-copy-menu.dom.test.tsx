@@ -74,7 +74,6 @@ const CAPITALIZED = `R${TODAY.slice(1)}`;
 
 const Bar = ({ target }: { target: ReaderAnnotationTarget }) => {
   const barRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const copy = useSelectionCopyControl({
     ownsSelection: () => false,
@@ -86,7 +85,6 @@ const Bar = ({ target }: { target: ReaderAnnotationTarget }) => {
         barRef={barRef}
         copy={copy}
         doc={document}
-        menuRef={menuRef}
         onOpenChange={setOpen}
         open={open}
         selected={{ cleanText: "slovo", locator: null, spans: [] }}
