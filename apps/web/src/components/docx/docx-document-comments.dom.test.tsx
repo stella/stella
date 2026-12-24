@@ -78,12 +78,6 @@ afterAll(async () => {
 
 type Mode = "editing" | "suggesting" | "viewing";
 
-const START_MODES: Record<Mode, Mode> = {
-  editing: "editing",
-  suggesting: "suggesting",
-  viewing: "viewing",
-};
-
 const openEditor = async (documentBuffer: ArrayBuffer, startMode: Mode) => {
   let changes = 0;
   const ref = React.createRef<DocxEditorRef>();
@@ -1236,53 +1230,72 @@ const STEPS = {
   },
 };
 
-for (const startMode of Object.values(START_MODES)) {
-  test(`every comment that is not deleted is in the saved file, whatever the edits from ${startMode} on`, async () => {
-    const source = await commentedDocument();
-    await assertProperty(
-      `docx-document-comments-survive-edits-${startMode}`,
-      fc.asyncProperty(
-        fc.array(
-          fc.record({
-            mode: fc.constantFrom("editing" as const, "suggesting" as const),
-            pick: fc.nat({ max: 20 }),
-            step: fc.constantFrom(...Object.entries(STEPS)),
-          }),
-          { minLength: 1, maxLength: 6 },
-        ),
-        async (steps) => {
-          const opened = await openEditor(source.bytes, startMode);
-          try {
-            const expected: ExpectedComments = new Map(
-              source.comments.map(({ id, ...comment }) => [id, comment]),
-            );
-            for (const {
-              mode,
-              pick,
-              step: [, run],
-            } of steps) {
-              await opened.setMode(mode);
-              await run(opened, expected, pick);
-            }
-            await settled(opened);
+/** Any run of edits, from `startMode` on, keeps what it does not delete. */
+const editsKeepComments = async (startMode: Mode) => {
+  const source = await commentedDocument();
+  return fc.asyncProperty(
+    fc.array(
+      fc.record({
+        mode: fc.constantFrom("editing" as const, "suggesting" as const),
+        pick: fc.nat({ max: 20 }),
+        step: fc.constantFrom(...Object.entries(STEPS)),
+      }),
+      { minLength: 1, maxLength: 6 },
+    ),
+    async (steps) => {
+      const opened = await openEditor(source.bytes, startMode);
+      try {
+        const expected: ExpectedComments = new Map(
+          source.comments.map(({ id, ...comment }) => [id, comment]),
+        );
+        for (const {
+          mode,
+          pick,
+          step: [, run],
+        } of steps) {
+          await opened.setMode(mode);
+          await run(opened, expected, pick);
+        }
+        await settled(opened);
 
-            const saved = await savedComments(opened);
-            expect(saved.comments).toEqual(
-              [...expected]
-                .map(([id, comment]) => ({ id, ...comment }))
-                .toSorted((left, right) => left.id - right.id),
-            );
-            expect(saved.ranges).toEqual(
-              expect.arrayContaining(
-                source.ids.filter((id) => expected.has(id)),
-              ),
-            );
-          } finally {
-            cleanup();
-          }
-        },
-      ),
-      { numRuns: 4 },
-    );
-  });
-}
+        const saved = await savedComments(opened);
+        expect(saved.comments).toEqual(
+          [...expected]
+            .map(([id, comment]) => ({ id, ...comment }))
+            .toSorted((left, right) => left.id - right.id),
+        );
+        expect(saved.ranges).toEqual(
+          expect.arrayContaining(source.ids.filter((id) => expected.has(id))),
+        );
+      } finally {
+        cleanup();
+      }
+    },
+  );
+};
+
+const COMMENT_RUNS = { numRuns: 4 };
+
+test("every comment that is not deleted is in the saved file, whatever the edits from editing on", async () => {
+  await assertProperty(
+    "every comment that is not deleted is in the saved file, whatever the edits from editing on",
+    await editsKeepComments("editing"),
+    COMMENT_RUNS,
+  );
+});
+
+test("every comment that is not deleted is in the saved file, whatever the edits from suggesting on", async () => {
+  await assertProperty(
+    "every comment that is not deleted is in the saved file, whatever the edits from suggesting on",
+    await editsKeepComments("suggesting"),
+    COMMENT_RUNS,
+  );
+});
+
+test("every comment that is not deleted is in the saved file, whatever the edits from viewing on", async () => {
+  await assertProperty(
+    "every comment that is not deleted is in the saved file, whatever the edits from viewing on",
+    await editsKeepComments("viewing"),
+    COMMENT_RUNS,
+  );
+});

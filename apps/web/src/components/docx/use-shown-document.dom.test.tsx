@@ -32,7 +32,7 @@ const shownIn = (editorBuffer: ArrayBuffer, roomId?: string) => ({
 
 test("the document given last is on screen once its own load ended", () => {
   assertProperty(
-    "docx-shown-document-follows-loads",
+    "the document given last is on screen once its own load ended",
     fc.property(
       fc.array(
         fc.constantFrom("preview", "draft", "other room", "loaded", "error"),
