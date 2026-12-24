@@ -164,7 +164,7 @@ const syncSharepointLink = createSafeHandler(
         async (tx) =>
           await recordLastCheck({
             tx,
-            linkId: link.id,
+            link,
             workspaceId,
             userId: user.id,
             lastCheck: SHAREPOINT_LINK_LAST_CHECK.missed,

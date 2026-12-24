@@ -981,6 +981,78 @@ describe("pulling a document's file on request", () => {
     });
   });
 
+  // Another check, push or member can get to the link while Microsoft answers.
+  test.each([
+    {
+      late: "refused",
+      arrange: () => {
+        graph.refuseAll({ status: 500 });
+      },
+      meanwhile: () => ({
+        generation: sql`${sharepointFileLinks.generation} + 1`,
+        checkFailures: 0,
+      }),
+      result: { status: 502 },
+      stays: () => ({ syncUserId: ids.userA1, checkFailures: 0 }),
+    },
+    {
+      late: "unchanged",
+      arrange: () => undefined,
+      meanwhile: () => ({
+        generation: sql`${sharepointFileLinks.generation} + 1`,
+        checkFailures: 1,
+      }),
+      result: { result: "superseded" },
+      stays: () => ({ syncUserId: ids.userA1, checkFailures: 1 }),
+    },
+    {
+      late: "newer",
+      arrange: () => {
+        graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+      },
+      meanwhile: () => ({ syncUserId: ids.userA2, checkFailures: 1 }),
+      result: { result: "superseded" },
+      stays: () => ({ syncUserId: ids.userA2, checkFailures: 1 }),
+    },
+  ])(
+    "a late $late answer leaves what the link says since",
+    async ({ arrange, meanwhile, result, stays }) => {
+      const entityId = await seedKeptDocument();
+      arrange();
+      let moved = false;
+      const answerLate: typeof globalThis.fetch = Object.assign(
+        async (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: RequestInit,
+        ) => {
+          if (!moved) {
+            moved = true;
+            await testDb
+              .update(sharepointFileLinks)
+              .set(meanwhile())
+              .where(eq(sharepointFileLinks.entityId, entityId));
+          }
+          return await graph.fetch(input, init);
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+
+      const answer = await syncLink(entityId, answerLate);
+
+      expect(moved).toBe(true);
+      expect(
+        answer instanceof HttpStatusResponse
+          ? { status: refusalOf(answer).status }
+          : answer,
+      ).toMatchObject(result);
+      expect(await storedLink(entityId)).toMatchObject({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        ...stays(),
+      });
+      expect(await documentVersionCount(fixture, entityId)).toBe(1);
+    },
+  );
+
   test("a newer file that waits for an open document shows as waiting", async () => {
     const entityId = await seedKeptDocument();
     await openDesktopEditSession(fixture, entityId);

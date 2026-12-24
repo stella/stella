@@ -190,7 +190,8 @@ export const recordLinkChange = async ({
 
 type RecordLastCheckOptions = {
   tx: Transaction;
-  linkId: SafeId<"sharepointFileLink">;
+  /** The link as the check read it. */
+  link: { id: SafeId<"sharepointFileLink">; generation: number };
   workspaceId: SafeId<"workspace">;
   /** The member the link is checked for, who asked for this check. */
   userId: SafeId<"user">;
@@ -198,18 +199,20 @@ type RecordLastCheckOptions = {
 };
 
 /**
- * Whether a check a member asked for read the file. One that missed counts
- * as a miss without moving the background check's schedule.
+ * Records whether a check a member asked for read the file. One that missed
+ * counts as a miss without moving the background check's schedule. Returns
+ * false when the link moved on or has another keeper since the check read it;
+ * the newer record stands.
  */
 export const recordLastCheck = async ({
   tx,
-  linkId,
+  link,
   workspaceId,
   userId,
   lastCheck,
-}: RecordLastCheckOptions): Promise<void> => {
+}: RecordLastCheckOptions): Promise<boolean> => {
   // audit: skip - says whether the last check read the file; what it found is audited
-  await tx
+  const recorded = await tx
     .update(sharepointFileLinks)
     .set({
       checkFailures:
@@ -219,10 +222,13 @@ export const recordLastCheck = async ({
     })
     .where(
       and(
-        eq(sharepointFileLinks.id, linkId),
+        eq(sharepointFileLinks.id, link.id),
         eq(sharepointFileLinks.workspaceId, workspaceId),
+        eq(sharepointFileLinks.generation, link.generation),
         eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
         eq(sharepointFileLinks.syncUserId, userId),
       ),
-    );
+    )
+    .returning({ id: sharepointFileLinks.id });
+  return recorded.length > 0;
 };
