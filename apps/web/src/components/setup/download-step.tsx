@@ -222,7 +222,7 @@ const DesktopLink = () => {
       fingerprintKey: "DesktopLink.share:failure",
       scope: { type: "handler", handlerId: "DesktopLink.share:failure" },
     });
-    notifyUserError(shared.error, t("errors.actionFailed"));
+    notifyUserError(shared.error, t("onboarding.shareLinkFailed"));
   };
   return (
     <Button

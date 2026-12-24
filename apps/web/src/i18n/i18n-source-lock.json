@@ -5849,6 +5849,7 @@
   "onboarding.scenes.versionSaved": "Version 4 saved",
   "onboarding.scenes.yourDocuments": "Your documents",
   "onboarding.shareLink": "Share link",
+  "onboarding.shareLinkFailed": "The link was not shared",
   "onboarding.someInvitesFailed": "{count, plural, one {# invitation failed} other {# invitations failed}}",
   "onboarding.stepAi": "AI",
   "onboarding.stepApps": "Apps",

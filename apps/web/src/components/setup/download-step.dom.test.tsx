@@ -121,5 +121,8 @@ test("closing the share sheet is not reported as a failure, a refusal is", async
   await waitFor(() => expect(shared).toHaveBeenCalledTimes(1));
   fireEvent.click(button);
   await waitFor(() => expect(notice).toHaveBeenCalledTimes(1));
+  expect(notice.mock.calls.at(0)?.at(0)).toMatchObject({
+    title: messages.onboarding.shareLinkFailed,
+  });
   expect(shared).toHaveBeenCalledTimes(2);
 });
