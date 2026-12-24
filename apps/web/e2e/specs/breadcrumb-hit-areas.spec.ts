@@ -78,11 +78,10 @@ const expectSeparateHitAreas = async (
     if (width === PHONE_WIDTH && phonePane === "sheet") {
       await closePhoneSheet(page);
     }
-    const crumbs = await trail
-      .locator('[data-slot="breadcrumb-item"]:visible')
-      .all();
-    expect(crumbs.length).toBeGreaterThan(0);
-    for (const crumb of crumbs) {
+    const crumbs = trail.locator('[data-slot="breadcrumb-item"]:visible');
+    // The header is built anew for a width, and `all` does not wait for it.
+    await expect(crumbs.first()).toBeVisible();
+    for (const crumb of await crumbs.all()) {
       // A caret may show only while the pointer is on its crumb.
       await crumb.hover();
       await expect
