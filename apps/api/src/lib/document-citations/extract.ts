@@ -21,7 +21,10 @@ import {
   US_CITATION_WORK_LIMIT,
 } from "@stll/case-law-parsers/us-citation-scanner";
 import { pushEach } from "@stll/collections";
-import { createEventLoopSlicer } from "@stll/concurrency/event-loop";
+import {
+  createEventLoopSlicer,
+  nextMacrotask,
+} from "@stll/concurrency/event-loop";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
@@ -634,31 +637,24 @@ export const extractDocumentCitations = (
   return step.value;
 };
 
-let lastReading: Promise<unknown> = Promise.resolve();
+/** One for the process: readers with a pause each would add up their slices. */
+const giveWay = createEventLoopSlicer();
 
 /**
  * `extractDocumentCitations` for a process that serves requests as well: a
  * text of 2,000,000 characters takes 0.2 to 0.7 s of CPU time, so other work
- * runs between its windows. Texts are read one after another, because readers
- * that resume in the same turn would add up their slices.
+ * runs between its windows. Texts handed in together are read one after another.
  */
 export const extractDocumentCitationsInSlices = async (
   options: ExtractOptions,
 ): Promise<ExtractDocumentCitationsResult> => {
-  const previous = lastReading;
-  const { promise, resolve: finish } = Promise.withResolvers<undefined>();
-  lastReading = promise;
-  await previous;
-  try {
-    const giveWay = createEventLoopSlicer();
-    const scan = scanDocumentCitations(options);
-    let step = scan.next();
-    while (step.done !== true) {
-      await giveWay();
-      step = scan.next();
+  const scan = scanDocumentCitations(options);
+  await nextMacrotask();
+  for (;;) {
+    await giveWay();
+    const step = scan.next();
+    if (step.done === true) {
+      return step.value;
     }
-    return step.value;
-  } finally {
-    finish(undefined);
   }
 };
