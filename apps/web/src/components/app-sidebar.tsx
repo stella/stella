@@ -1455,10 +1455,7 @@ export const MatterItem = ({
                 aria-label={
                   isExpanded ? t("common.showLess") : t("common.showMore")
                 }
-                className={cn(
-                  "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute end-1 top-1 z-10 border-0 group-data-[collapsible=icon]:hidden before:hidden focus-visible:ring-1 focus-visible:ring-offset-0",
-                  ROW_END_ARRIVAL_CLASS,
-                )}
+                className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute end-1 top-1 z-10 border-0 group-data-[collapsible=icon]:hidden before:hidden focus-visible:ring-1 focus-visible:ring-offset-0"
                 onClick={onExpandedChange}
                 size="icon-xs"
                 type="button"
@@ -1470,6 +1467,7 @@ export const MatterItem = ({
               className={cn(
                 "size-3.5 transition-transform duration-150",
                 isExpanded && "rotate-90",
+                ROW_END_ARRIVAL_CLASS,
               )}
               flip={!isExpanded}
               icon={ChevronRightIcon}
