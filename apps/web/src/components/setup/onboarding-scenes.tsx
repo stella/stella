@@ -35,12 +35,11 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { countryName } from "@/lib/jurisdictions";
 
 import type { CountrySources } from "./country-sources.logic";
-import { ONBOARDING_PICTURE_CLASS_NAME } from "./onboarding-layout.pending";
+import {
+  GROWING_PICTURE_CLASS_NAME,
+  OnboardingPicture,
+} from "./onboarding-layout.pending";
 import { OnboardingSidebarFrame } from "./sidebar-preview.pending";
-
-/** A picture grows with its stage, so it leads on a large screen too. */
-const GROWING_PICTURE_CLASS_NAME =
-  "@xl:zoom-125 @2xl:zoom-150 @4xl:zoom-175 @6xl:zoom-210";
 
 /**
  * The pictures beside the onboarding steps: each shows what the step sets
@@ -50,24 +49,14 @@ const GROWING_PICTURE_CLASS_NAME =
 const SceneGroup = ({
   children,
   name,
-  width = "max-w-100",
+  width,
 }: {
   children: ReactNode;
   name: string;
   width?: string;
 }) => (
   <SetupScene name={name}>
-    <div className={ONBOARDING_PICTURE_CLASS_NAME}>
-      <div
-        className={cn(
-          "flex w-full flex-col gap-3",
-          GROWING_PICTURE_CLASS_NAME,
-          width,
-        )}
-      >
-        {children}
-      </div>
-    </div>
+    <OnboardingPicture width={width}>{children}</OnboardingPicture>
   </SetupScene>
 );
 
@@ -108,27 +97,22 @@ const SampleDocument = ({ matter }: { matter: string }) => (
 /** The sidebar everyone in the team will open, named as it is typed. */
 export const TeamScene = ({ teamName }: { teamName: string }) => {
   const t = useTranslations();
-  const matters = [
-    t("onboarding.scenes.matterLease"),
-    t("onboarding.scenes.matterShares"),
-    t("onboarding.scenes.matterEmployment"),
-  ];
   return (
-    <SceneGroup name="team" width="max-w-85">
+    <SetupScene name="team">
       <OnboardingSidebarFrame
         label={(id) => t(id)}
-        matters={matters.map((name) => (
-          <div
-            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm"
-            key={name}
-          >
-            <MatterIcon
-              className="size-4 shrink-0"
-              matter={{ color: null, id: name, name }}
-            />
-            <PictureText>{name}</PictureText>
-          </div>
-        ))}
+        matter={(id) => {
+          const name = t(id);
+          return (
+            <div className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
+              <MatterIcon
+                className="size-4 shrink-0"
+                matter={{ color: null, id: name, name }}
+              />
+              <PictureText>{name}</PictureText>
+            </div>
+          );
+        }}
         navLabel={(id) => <PictureText className="flex-1">{t(id)}</PictureText>}
         organization={
           teamName.trim() === "" ? undefined : (
@@ -141,7 +125,7 @@ export const TeamScene = ({ teamName }: { teamName: string }) => {
           )
         }
       />
-    </SceneGroup>
+    </SetupScene>
   );
 };
 

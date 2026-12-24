@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
 import {
-  ONBOARDING_PICTURE_CLASS_NAME,
   OnboardingLayoutShell,
   SetupMain,
 } from "@/components/setup/onboarding-layout.pending";
@@ -28,11 +27,7 @@ export const OnboardingPending = framePendingView(() => (
           currentStep={onboardingStepIndex("organization")}
         />
       }
-      picture={
-        <div className={ONBOARDING_PICTURE_CLASS_NAME}>
-          <OnboardingSidebarFrame />
-        </div>
-      }
+      picture={<OnboardingSidebarFrame />}
     >
       <OrganizationStepPending />
     </OnboardingLayoutShell>

@@ -15,10 +15,31 @@ import { ThemeLanguagePickerPending } from "@/components/theme-language-picker.p
 import { onboardingGlass } from "./onboarding-steps.logic";
 import type { OnboardingStep } from "./onboarding-steps.logic";
 
-/** Where a picture of one group sits: in the middle of the stage, or on a
- *  phone from its top and off its lower edge. */
-export const ONBOARDING_PICTURE_CLASS_NAME =
-  "absolute inset-x-6 top-6 bottom-0 flex flex-col items-center md:inset-y-0 md:justify-center";
+/** A picture grows with its stage, so it leads on a large screen too. */
+export const GROWING_PICTURE_CLASS_NAME =
+  "@xl:zoom-125 @2xl:zoom-150 @4xl:zoom-175 @6xl:zoom-210";
+
+/** A picture of one group: in the middle of the stage, or on a phone from its
+ *  top and off its lower edge. */
+export const OnboardingPicture = ({
+  children,
+  width = "max-w-100",
+}: {
+  children: ReactNode;
+  width?: string | undefined;
+}) => (
+  <div className="absolute inset-x-6 top-6 bottom-0 flex flex-col items-center md:inset-y-0 md:justify-center">
+    <div
+      className={cn(
+        "flex w-full flex-col gap-3",
+        GROWING_PICTURE_CLASS_NAME,
+        width,
+      )}
+    >
+      {children}
+    </div>
+  </div>
+);
 
 type OnboardingLayoutShellProps = {
   children: ReactNode;
