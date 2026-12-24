@@ -5,7 +5,14 @@
  * Selects only `entities.kind = 'document'` rows whose `extracted_content`
  * has `citations_outcome IN ('not_indexed', 'failed')`, and checks the
  * `db/backfill-runtime.ts` load gate before each write batch.
+ *
+ * `unfinished` lists the documents that still wait after a write, and
+ * `nextCursor` stays before the first of them, so the next run tries them
+ * again beside the documents that follow (exit status 1; a null cursor then
+ * means from the beginning). Only a cursor the operator writes by hand
+ * passes one.
  */
+import { Result } from "better-result";
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
@@ -17,8 +24,10 @@ import { rootDb } from "@/api/db/root";
 import { entities, extractedContent } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { errorSystemFields } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import { createCursorPage } from "@/api/lib/pagination";
+import { pgErrorFields } from "@/api/lib/pg-error";
 import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 
 const PAGE_SIZE = 100;
@@ -52,8 +61,32 @@ const defaultLoadVerdict = createDatabaseLoadVerdictReader({
   warn: logger.warn,
 });
 
+type ReadPage = typeof readPage;
+
+type ReadUnfinishedOptions = {
+  after: SafeId<"entity"> | undefined;
+  /** The last document of the page just written. */
+  pageEnd: SafeId<"entity">;
+  read: ReadPage;
+};
+
+/**
+ * The documents up to the end of a written page that still wait. Indexing
+ * stores the search text even when a citation lookup fails, and stores
+ * nothing when the document changed meanwhile, so only the stored outcome
+ * says that a document is done.
+ */
+const readUnfinished = async ({
+  after,
+  pageEnd,
+  read,
+}: ReadUnfinishedOptions) =>
+  (await read(after))
+    .map(({ entityId }) => entityId)
+    .filter((entityId) => entityId <= pageEnd);
+
 type BackfillDependencies = {
-  read?: typeof readPage;
+  read?: ReadPage;
   refresh?: (id: SafeId<"entity">) => Promise<void>;
   readLoadVerdict?: () => Promise<Verdict>;
 };
@@ -91,23 +124,50 @@ export const backfillDocumentCitations = async (
         dryRun: false,
         held: true,
         scanned: 0,
+        unfinished: [],
         nextCursor: after ?? null,
       };
     }
     for (const { entityId } of page.items) {
-      // Each entity rebuild owns its locks and decrypted text.
-      await refresh(entityId);
+      // Each entity rebuild owns its locks and decrypted text. One that fails
+      // leaves its document waiting and does not hold up the others.
+      const refreshed = await Result.tryPromise(
+        async () => await refresh(entityId),
+      );
+      if (refreshed.isErr()) {
+        logger.error("document_citations.backfill_failed", {
+          entityId,
+          ...errorSystemFields(refreshed.error.cause),
+          ...pgErrorFields(refreshed.error.cause),
+        });
+      }
     }
   }
+  const pageEnd = page.items.at(-1)?.entityId;
+  const unfinished =
+    values.write && pageEnd !== undefined
+      ? await readUnfinished({ after, pageEnd, read })
+      : [];
+  const firstUnfinished = unfinished.at(0);
   return {
     dryRun: !values.write,
     held: false,
     scanned: page.items.length,
-    nextCursor: page.nextCursor,
+    unfinished,
+    nextCursor:
+      firstUnfinished === undefined
+        ? page.nextCursor
+        : (page.items.findLast(({ entityId }) => entityId < firstUnfinished)
+            ?.entityId ??
+          after ??
+          null),
   };
 };
 
 if (import.meta.main) {
   const result = await backfillDocumentCitations(process.argv.slice(2));
   process.stdout.write(`${JSON.stringify(result)}\n`);
+  if (result.unfinished.length > 0) {
+    process.exitCode = 1;
+  }
 }

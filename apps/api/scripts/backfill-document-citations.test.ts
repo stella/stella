@@ -1,10 +1,13 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 import * as v from "valibot";
 
 import type { Verdict } from "@stll/db-load-gate/health";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 
 import { backfillDocumentCitations } from "./backfill-document-citations";
 
@@ -18,13 +21,136 @@ const stopVerdict = async (): Promise<Verdict> => ({
   signals: [],
 });
 
+/** What a stored document answers, attempt by attempt, until it is indexed. */
+type Setback = "lookup_failed" | "superseded" | "threw";
+
+/** The stored outcomes the script selects by, and indexing that moves them. */
+const storedDocuments = (setbacks: ReadonlyMap<string, readonly Setback[]>) => {
+  const ids = [...setbacks.keys()].toSorted();
+  const waiting = new Set(ids);
+  const attempts = new Map<string, number>();
+  return {
+    ids,
+    waiting,
+    attempts,
+    read: async (after: SafeId<"entity"> | undefined) =>
+      ids
+        .filter((id) => waiting.has(id) && (!after || id > after))
+        .slice(0, 101)
+        .map((id) => ({ entityId: toSafeId<"entity">(id) })),
+    refresh: async (id: SafeId<"entity">) => {
+      const attempt = attempts.get(id) ?? 0;
+      attempts.set(id, attempt + 1);
+      const setback = setbacks.get(id)?.at(attempt);
+      if (setback === "threw") {
+        throw new Error("the stored text cannot be read");
+      }
+      if (setback === undefined) {
+        waiting.delete(id);
+      }
+    },
+  };
+};
+
+test("a document whose citations were not stored stays ahead of the cursor", async () => {
+  const [first, second, third] = Array.from({ length: 3 }, () =>
+    String(createSafeId<"entity">()),
+  ).toSorted();
+  if (first === undefined || second === undefined || third === undefined) {
+    panic("Three documents were created");
+  }
+  const stored = storedDocuments(
+    new Map([
+      [first, []],
+      [second, ["lookup_failed"]],
+      [third, []],
+    ]),
+  );
+  const run = async (args: string[]) =>
+    await backfillDocumentCitations(["--write", ...args], {
+      read: stored.read,
+      refresh: stored.refresh,
+      readLoadVerdict: proceedVerdict,
+    });
+  // The others are indexed; the cursor waits before the one that is not.
+  expect(await run([])).toEqual({
+    dryRun: false,
+    held: false,
+    scanned: 3,
+    unfinished: [second],
+    nextCursor: first,
+  });
+  expect([...stored.waiting]).toEqual([second]);
+  expect(await run(["--after", first])).toEqual({
+    dryRun: false,
+    held: false,
+    scanned: 1,
+    unfinished: [],
+    nextCursor: null,
+  });
+  expect(stored.attempts.get(second)).toBe(2);
+});
+
+test(
+  "following the cursor never passes a document that is not indexed",
+  async () => {
+    await assertProperty(
+      "document citation backfill never passes an unfinished document",
+      fc.asyncProperty(
+        fc.array(
+          fc.array(
+            fc.constantFrom<Setback>("lookup_failed", "superseded", "threw"),
+            { maxLength: 3 },
+          ),
+          { minLength: 1, maxLength: 220 },
+        ),
+        async (documents) => {
+          const stored = storedDocuments(
+            new Map(
+              documents.map((setbacks) => [
+                String(createSafeId<"entity">()),
+                setbacks,
+              ]),
+            ),
+          );
+          let cursor: string | null = null;
+          // Every round indexes a document or uses up one of its setbacks.
+          for (let round = 0; round < documents.length * 4 + 1; round++) {
+            const result = await backfillDocumentCitations(
+              cursor === null ? ["--write"] : ["--write", "--after", cursor],
+              {
+                read: stored.read,
+                refresh: stored.refresh,
+                readLoadVerdict: proceedVerdict,
+              },
+            );
+            cursor = result.nextCursor;
+            const reached = cursor;
+            const passed = stored.ids.filter(
+              (id) => reached !== null && id <= reached,
+            );
+            expect(passed.filter((id) => stored.waiting.has(id))).toEqual([]);
+            if (cursor === null && result.unfinished.length === 0) {
+              break;
+            }
+          }
+          expect([...stored.waiting]).toEqual([]);
+        },
+      ),
+    );
+  },
+  propertyTestTimeout(15_000),
+);
+
 test("dry run and write use the same exclusive cursor without processing the lookahead", async () => {
   const ids = Array.from({ length: 101 }, () =>
     createSafeId<"entity">(),
   ).toSorted();
-  const read = async (after: SafeId<"entity"> | undefined) =>
-    ids.filter((id) => !after || id > after).map((entityId) => ({ entityId }));
   const processed: SafeId<"entity">[] = [];
+  const read = async (after: SafeId<"entity"> | undefined) =>
+    ids
+      .filter((id) => !processed.includes(id) && (!after || id > after))
+      .map((entityId) => ({ entityId }));
   const refresh = async (id: SafeId<"entity">) => {
     processed.push(id);
   };
@@ -37,6 +163,7 @@ test("dry run and write use the same exclusive cursor without processing the loo
     dryRun: true,
     held: false,
     scanned: 100,
+    unfinished: [],
     nextCursor: String(ids[99]),
   });
   expect(processed).toEqual([]);
@@ -55,6 +182,7 @@ test("dry run and write use the same exclusive cursor without processing the loo
     dryRun: false,
     held: false,
     scanned: 1,
+    unfinished: [],
     nextCursor: null,
   });
   expect(processed).toEqual(ids);
@@ -74,6 +202,7 @@ test("holds writes without advancing cursor when the database load gate pauses",
     dryRun: false,
     held: true,
     scanned: 0,
+    unfinished: [],
     nextCursor: null,
   });
   expect(processed).toEqual([]);
