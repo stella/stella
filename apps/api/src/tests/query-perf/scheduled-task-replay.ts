@@ -3,7 +3,6 @@ import { TransactionRollbackError } from "drizzle-orm";
 
 import type { TransactionOf } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
-import { createAggregateSavepointDatabase } from "@/api/lib/db/aggregate-lock";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import type {
@@ -125,12 +124,13 @@ export const measureScheduledTaskReplay = async ({
       recording = true;
       const outcome = await task(
         asTestRaw<SchedulerTaskContext>({
-          // The owned savepoint database: the task's own transactions,
-          // `withAggregateTransaction` included, nest under the measured one,
-          // and its plain reads run in it.
-          db: Object.assign(createAggregateSavepointDatabase(tx), {
+          // The task's transactions nest under the measured one, each with a
+          // lock history of its own: in a real run they are separate
+          // transactions, so no lock order holds between them.
+          db: {
             select: tx.select.bind(tx),
-          }),
+            transaction: tx.transaction.bind(tx),
+          },
           dueAt: DueSlot.of({ nextRunAt: now, lockedAt: now }),
           job,
           payload: job?.payload,
