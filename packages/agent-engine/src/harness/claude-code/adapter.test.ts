@@ -129,6 +129,8 @@ const LogEntrySchema = v.looseObject({
   ),
 });
 
+const REQUEST_TIMEOUT_MS = 10_000;
+
 const harnessFor = (
   scenario: FakeScenarioName,
   {
@@ -158,7 +160,7 @@ const harnessFor = (
       PATH: process.env["PATH"] ?? "",
     },
     gracePeriodMs: 1000,
-    requestTimeoutMs: 10_000,
+    requestTimeoutMs: REQUEST_TIMEOUT_MS,
     scheduleRequestTimeout: deadlines.schedule,
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
@@ -185,10 +187,12 @@ const harnessFor = (
     );
   /** See `createHeldDeadlines`. */
   const missDeadline = async (subtype: string, launch: number) =>
-    await deadlines.miss(
-      subtype,
-      launch,
-      () => controlRequests(subtype).length,
+    await deadlines.miss(subtype, launch, () =>
+      received().flatMap(({ type, request }) =>
+        type === "control_request" && request !== undefined
+          ? [request.subtype]
+          : [],
+      ),
     );
   /** The client's answers to the fake CLI's control requests. */
   const answers = () =>
@@ -1776,9 +1780,11 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(events.map(({ type }) => type)).not.toContain("notice");
   });
 
+  // timeout: six launches of the fake, each a real process.
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
     for (const { scenario, unanswered } of [
       { scenario: "slow_first_start", unanswered: "initialize" },
+      { scenario: "slow_first_settings", unanswered: "get_settings" },
       { scenario: "slow_first_mcp", unanswered: "mcp_set_servers" },
     ] as const) {
       const harness = harnessFor(scenario);
@@ -1800,7 +1806,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
       // Only the second launch was given the prompt.
       expect(memberMessages(harness.received())).toHaveLength(1);
     }
-  });
+  }, 30_000);
 
   test("a start that misses its deadline twice fails the turn", async () => {
     const harness = harnessFor("unresponsive");
@@ -2027,7 +2033,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
   test("a CLI that never answers initialize is ended by the request deadline", async () => {
     const harness = harnessFor("unresponsive");
     const probing = harness.adapter.probe();
-    await harness.missDeadline("initialize", 1);
+    expect(await harness.missDeadline("initialize", 1)).toBe(
+      REQUEST_TIMEOUT_MS,
+    );
     const probed = await probing;
     expect(Result.isError(probed) && probed.error).toMatchObject({
       reason: "harness_unavailable",

@@ -139,6 +139,8 @@ const capacityRetryRecording = () => {
 
 const FAST_CAPACITY_RETRY = capacityRetryRecording().capacityRetry;
 
+const REQUEST_TIMEOUT_MS = 10_000;
+
 const harnessFor = (
   scenario: FakeScenario,
   capacityRetry = FAST_CAPACITY_RETRY,
@@ -164,7 +166,7 @@ const harnessFor = (
     },
     clientVersion: "0.0.1",
     gracePeriodMs: 1000,
-    requestTimeoutMs: 10_000,
+    requestTimeoutMs: REQUEST_TIMEOUT_MS,
     scheduleRequestTimeout: deadlines.schedule,
     capacityRetry,
     onBackgroundError: (error) => {
@@ -186,10 +188,10 @@ const harnessFor = (
     });
   /** See `createHeldDeadlines`. */
   const missDeadline = async (request: string, launch: number) =>
-    await deadlines.miss(
-      request,
-      launch,
-      () => received().filter(({ method }) => method === request).length,
+    await deadlines.miss(request, launch, () =>
+      received().flatMap(({ id, method }) =>
+        id === undefined || method === undefined ? [] : [method],
+      ),
     );
   const startup = () => {
     const first: {
@@ -359,6 +361,7 @@ describe("Codex adapter over a stdio app-server", () => {
     },
   );
 
+  // timeout: four launches of the fake, each a real process.
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
     for (const { scenario, unanswered } of [
       { scenario: "slow_first_start", unanswered: "initialize" },
@@ -368,7 +371,9 @@ describe("Codex adapter over a stdio app-server", () => {
       const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
-      await harness.missDeadline(unanswered, 1);
+      expect(await harness.missDeadline(unanswered, 1)).toBe(
+        REQUEST_TIMEOUT_MS,
+      );
       const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
@@ -382,7 +387,7 @@ describe("Codex adapter over a stdio app-server", () => {
         harness.received().filter(({ method }) => method === "turn/start"),
       ).toHaveLength(1);
     }
-  });
+  }, 30_000);
 
   test("runs with the stella-owned CODEX_HOME in the workspace and sends the MCP bearer only over stdio", async () => {
     const { events, received, startup, codexHome, workspaceDir } =

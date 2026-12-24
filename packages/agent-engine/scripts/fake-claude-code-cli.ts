@@ -1927,6 +1927,11 @@ export const FAKE_SCENARIOS = {
     firstLaunch: [{ sleep: 60_000 }],
     laterLaunch: [...freshTurn(), result()],
   },
+  /** A first launch that never says which settings are in effect. */
+  slow_first_settings: {
+    firstLaunch: [initialize(), { sleep: 60_000 }],
+    laterLaunch: [...freshTurn(), result()],
+  },
   /** A first launch that never finishes connecting stella's MCP server. */
   slow_first_mcp: {
     firstLaunch: [
