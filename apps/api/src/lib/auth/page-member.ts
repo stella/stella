@@ -30,6 +30,10 @@ export const PAGE_MEMBER_REJECTION_BODY = {
     "Another organization or account is now open in this browser. Open this page's organization again, or reload the page.",
 } as const;
 
+/** Whether the request names the member its page shows. */
+const namesPageMember = (headers: Headers): boolean =>
+  headers.has(PAGE_USER_HEADER) || headers.has(PAGE_ORGANIZATION_HEADER);
+
 /** Whether the page shows another account than the session's. */
 export const pageShowsAnotherUser = (
   headers: Headers,
@@ -74,7 +78,11 @@ export const refusePageMember = ({
 export const requirePageMember = async (
   ctx: Parameters<typeof getSessionFromCtx>[0],
 ): Promise<Result<void, APIError>> => {
-  if (ctx.headers === undefined || !actsOnOrganization(ctx.path)) {
+  if (
+    ctx.headers === undefined ||
+    !namesPageMember(ctx.headers) ||
+    !actsOnOrganization(ctx.path)
+  ) {
     return Result.ok();
   }
   const current = await getSessionFromCtx(ctx);
