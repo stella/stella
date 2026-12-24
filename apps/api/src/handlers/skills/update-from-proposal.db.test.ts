@@ -10,6 +10,7 @@ import type { roles } from "@stll/permissions";
 
 import {
   agentSkillDrafts,
+  agentSkillGrants,
   agentSkillProposals,
   agentSkills,
 } from "@/api/db/schema";
@@ -300,6 +301,45 @@ test("a member who may not edit the skill can neither take over nor learn of the
   expect(
     handlerFailure(await takeOver(ref, { actor: member() })),
   ).toMatchObject({ code: 403 });
+  expect(await readState(ref)).toEqual(before);
+});
+
+test("a member granted editing sees whether the draft takes the text and takes it over", async () => {
+  const ref = await seedProposal();
+  expect(await shownTakeOver(ref, member())).toBeNull();
+  await testDb.insert(agentSkillGrants).values({
+    organizationId: ids.orgA,
+    skillId: ref.skillId,
+    tier: "edit",
+    granteeType: "user",
+    granteeUserId: member().userId,
+  });
+  const before = await readState(ref);
+
+  expect(await shownTakeOver(ref, member())).toBe("available");
+  expect(handlerFailure(await takeOver(ref, { actor: member() }))).toBeNull();
+  expect(await readState(ref)).toEqual({ ...before, draft: PROPOSED });
+});
+
+test("an author who lost access to the skill reaches their proposal no more", async () => {
+  const ref = await seedProposal({ authorId: member().userId });
+  await testDb
+    .delete(agentSkillGrants)
+    .where(eq(agentSkillGrants.skillId, ref.skillId));
+  const before = await readState(ref);
+
+  const read = await getSkillProposal.handler(
+    skillHandlerContext<GetContext>({
+      testDb,
+      organizationId: ids.orgA,
+      ...member(),
+      params: ref,
+    }),
+  );
+  expect(handlerFailure(read)).toMatchObject({ code: 404 });
+  expect(
+    handlerFailure(await takeOver(ref, { actor: member() })),
+  ).toMatchObject({ code: 404 });
   expect(await readState(ref)).toEqual(before);
 });
 
