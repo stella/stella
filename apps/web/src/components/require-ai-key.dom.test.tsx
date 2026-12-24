@@ -36,6 +36,8 @@ let providerConfiguration: OrganizationAIAvailability["providerConfiguration"] =
   "allowed";
 let aiConfigRequests = 0;
 let availabilityRequests = 0;
+/** How many of the next availability reads fail, whatever the status after. */
+let availabilityFailures = 0;
 const model = { provider: "google", modelId: "gemini-3.8-flash" } as const;
 const defaultModels = {
   chat: model,
@@ -82,6 +84,10 @@ globalThis.fetch = Object.assign(
       availabilityRequests += 1;
       if (availabilityHold !== null) {
         await availabilityHold;
+      }
+      if (availabilityFailures > 0) {
+        availabilityFailures -= 1;
+        return Response.json({ error: "Unavailable" }, { status: 500 });
       }
       if (availabilityStatus !== 200) {
         return Response.json(
@@ -207,6 +213,7 @@ afterEach(() => {
   answersAsBeforeComputers = false;
   aiConfigRequests = 0;
   availabilityRequests = 0;
+  availabilityFailures = 0;
   orgConfigured = false;
   submissions.length = 0;
   saveFailure = null;
@@ -483,11 +490,9 @@ test("a provider under another provider reuses the outer gate", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  // The gate's value changes as the availability read resolves, so only the
-  // latest value each surface saw is compared.
-  const dialogOpeners = new Map<"inner" | "outer", () => void>();
+  const gates = new Map<"inner" | "outer", ReturnType<typeof useAIKeyGate>>();
   const CaptureGate = ({ at }: { at: "inner" | "outer" }) => {
-    dialogOpeners.set(at, useAIKeyGate("chat.send").openAIKeyDialog);
+    gates.set(at, useAIKeyGate("chat.send"));
     return null;
   };
   render(
@@ -520,8 +525,15 @@ test("a provider under another provider reuses the outer gate", async () => {
   await settle();
   // A second provider would hand the inner surface its own gate, and with it
   // a second dialog the outer surfaces cannot see or close.
-  expect(dialogOpeners.get("outer")).toBeDefined();
-  expect(dialogOpeners.get("inner")).toBe(dialogOpeners.get("outer"));
+  await waitFor(() =>
+    expect(gates.get("outer")?.availability).toBe("unavailable"),
+  );
+  act(() => {
+    gates.get("outer")?.openAIKeyDialog();
+    gates.get("inner")?.openAIKeyDialog();
+  });
+  await screen.findByRole("dialog");
+  expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
   queryClient.clear();
 });
 
@@ -861,44 +873,63 @@ test("a chat asks for a provider once when it opens, and again only after it cou
   queryClient.clear();
 });
 
-const knownRefusals = [
+/** The app's own client, whose reads are repeated, with an answer it has. */
+const clientWithAnswer = () => {
+  const queryClient = createAppQueryClient();
+  queryClient.setQueryData(
+    aiAvailabilityOptions({ organizationId: "org-1", userId: "user-1" })
+      .queryKey,
+    availabilityAnswer(),
+  );
+  return queryClient;
+};
+
+/** Presses on a fake clock that stops where the press must be decided. */
+const pressForThreeSeconds = async (
+  press: () => Promise<boolean | undefined>,
+) => {
+  let proceeded: boolean | undefined;
+  jest.useFakeTimers();
+  const pressed = act(async () => {
+    proceeded = await press();
+  });
+  // The request itself may take ten times as long.
+  restoreRealTimers({ advanceMs: 3000 });
+  await pressed;
+  return proceeded;
+};
+
+test.each([
   { capability: "allowed", says: "dialog" },
   { capability: "permission_required", says: "toast" },
-] as const;
-
-test.each(knownRefusals)(
-  "a press whose new read fails refuses with the known answer at once ($capability)",
+] as const)(
+  "a press whose new read fails is decided by the known answer ($capability)",
   async ({ capability, says }) => {
     providerConfiguration = capability;
     const toast = spyOn(stellaToast, "add").mockReturnValue("toast-1");
-    // The app's own client: its reads are repeated with pauses in between.
-    const { queryClient, gates } = renderSurface(
+    const queryClient = clientWithAnswer();
+    const { gates } = renderSurface(
       surfaceBoundaries.chat,
       undefined,
-      createAppQueryClient(),
+      queryClient,
     );
     try {
-      await screen.findByRole("status");
+      await settle();
       availabilityStatus = 500;
-      const before = availabilityRequests;
-      let proceeded = true;
-      await act(async () => {
-        proceeded = (await gates.get("gate")?.ensureAIAvailable()) ?? true;
-      });
-      expect(proceeded).toBe(false);
-      expect(availabilityRequests).toBe(before + 1);
+      expect(
+        await pressForThreeSeconds(
+          async () => await gates.get("gate")?.ensureAIAvailable(),
+        ),
+      ).toBe(false);
+      expect(availabilityRequests).toBeGreaterThan(0);
       if (says === "dialog") {
-        expect(await screen.findByRole("dialog")).toBeDefined();
+        expect(screen.getByRole("dialog")).toBeDefined();
       } else {
         expect(toast).toHaveBeenCalledWith({
           title: messages.ai.keyRequired.permissionRequired,
           type: "info",
         });
       }
-      // The page keeps the reason it had as well.
-      expect(
-        screen.queryByText(messages.chat.sendErrorProviderUnavailable),
-      ).toBeNull();
     } finally {
       toast.mockRestore();
       queryClient.clear();
@@ -906,33 +937,92 @@ test.each(knownRefusals)(
   },
 );
 
-test("a press does not wait for a read that never ends", async () => {
-  const queryClient = createAppQueryClient();
-  queryClient.setQueryData(
-    aiAvailabilityOptions({ organizationId: "org-1", userId: "user-1" })
-      .queryKey,
-    availabilityAnswer(),
-  );
-  const { gates } = renderSurface(
-    surfaceBoundaries.chat,
-    undefined,
-    queryClient,
-  );
+test("an answer that comes after the press was decided closes the dialog of an action it lets run", async () => {
+  computer = { status: "needs_login" };
+  const queryClient = clientWithAnswer();
+  const rewrites = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
+  const Rewrite = () => {
+    rewrites.set("gate", useAIKeyGate("skills.rewrite-resource"));
+    return null;
+  };
+  renderSurface(surfaceBoundaries.chat, <Rewrite />, queryClient);
   await settle();
   const read = Promise.withResolvers<undefined>();
   availabilityHold = read.promise;
+  expect(
+    await pressForThreeSeconds(
+      async () => await rewrites.get("gate")?.ensureAIAvailable(),
+    ),
+  ).toBe(false);
+  expect(screen.getByRole("dialog")).toBeDefined();
+
+  computer = { status: "ready" };
+  read.resolve(undefined);
+  await waitFor(() =>
+    expect(rewrites.get("gate")?.availability).toBe("available"),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  queryClient.clear();
+});
+
+test("one failed read behind a press closes nothing a ready computer runs", async () => {
+  computer = { status: "ready" };
+  const queryClient = clientWithAnswer();
+  const seen = new Set<string>();
+  const Summarize = () => {
+    seen.add(useAIKeyGate("versions.summarize").availability);
+    return null;
+  };
+  const { gates } = renderSurface(
+    surfaceBoundaries.chat,
+    <Summarize />,
+    queryClient,
+  );
+  await settle();
+  availabilityFailures = 1;
   let proceeded = true;
-  jest.useFakeTimers();
-  const pressed = act(async () => {
+  await act(async () => {
     proceeded = (await gates.get("gate")?.ensureAIAvailable()) ?? true;
   });
-  // The request itself may take ten times as long.
-  restoreRealTimers({ advanceMs: 3000 });
-  await pressed;
-  expect(availabilityRequests).toBe(1);
   expect(proceeded).toBe(false);
-  expect(screen.getByRole("dialog")).toBeDefined();
+  // The failed read and the one that made up for it.
+  expect(availabilityRequests).toBe(2);
+  expect([...seen]).toEqual(["available"]);
+  queryClient.clear();
+});
+
+test("a failed read does not take back what is known to be missing", async () => {
+  const { queryClient } = renderSurface(surfaceBoundaries.chat);
+  await screen.findByText(messages.ai.keyRequired.description);
+  availabilityStatus = 500;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  expect(screen.getByText(messages.ai.keyRequired.description)).toBeDefined();
+  expect(
+    screen.queryByText(messages.chat.sendErrorProviderUnavailable),
+  ).toBeNull();
+  queryClient.clear();
+});
+
+test("Retry after a failed first read stays in place while it reads", async () => {
+  availabilityStatus = 500;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat);
+  await screen.findByText(messages.chat.sendErrorProviderUnavailable);
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  const retry = screen.getByRole("button", { name: messages.common.retry });
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry.getAttribute("aria-busy")).toBe("true"));
+  expect(retry.isConnected).toBe(true);
+  expect(
+    screen.getByText(messages.chat.sendErrorProviderUnavailable),
+  ).toBeDefined();
+
+  availabilityStatus = 200;
+  instanceProvisioned = true;
   read.resolve(undefined);
+  await waitFor(() => expect(retry.isConnected).toBe(false));
   queryClient.clear();
 });
 

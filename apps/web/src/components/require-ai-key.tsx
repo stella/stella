@@ -78,7 +78,7 @@ type AIAvailabilityContextValue = {
   /** The member may start no AI work anywhere, their own computer included. */
   memberBarred: boolean;
   ensureAvailable: (actionKind: AIActionKind) => Promise<boolean>;
-  openAIKeyDialog: () => void;
+  openAIKeyDialog: (actionKind: AIActionKind) => void;
   /** Whether it opened: not while the answer is read, nor for a member who cannot connect. */
   openDialogUnlessAvailable: (actionKind: AIActionKind) => boolean;
 };
@@ -118,7 +118,8 @@ export const AIAvailabilityProvider = ({
 };
 
 const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
-  const [open, setOpen] = useState(false);
+  // The action the dialog was opened for, while it is open.
+  const [openFor, setOpenFor] = useState<AIActionKind | null>(null);
   const t = useTranslations();
   const queryClient = useQueryClient();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
@@ -141,14 +142,18 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     answer?.providerConfiguration === "allowed" &&
     answer.unavailableReason !== "unreadable";
 
-  const openAIKeyDialog = () => {
+  // A first read made again after a failure is no longer "not known yet": the
+  // page keeps saying that the read failed until it ends.
+  const isFirstRead = dataQuery.status === "pending" && !dataQuery.isFetched;
+
+  const openAIKeyDialog = (actionKind: AIActionKind) => {
     if (mayConnectProvider) {
-      setOpen(true);
+      setOpenFor(actionKind);
     }
   };
 
   const availabilityOf = (actionKind: AIActionKind): AIAvailabilityStatus => {
-    if (dataQuery.status === "pending") {
+    if (isFirstRead) {
       return "pending";
     }
     return dataQuery.status === "success" &&
@@ -172,7 +177,7 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     const late = Promise.withResolvers<OrganizationAIAvailability>();
     const limit = setTimeout(() => late.resolve(known), ASK_AGAIN_LIMIT_MS);
     const newer = queryClient
-      .query({ ...availabilityOptions, retry: false, staleTime: 0 })
+      .query({ ...availabilityOptions, staleTime: 0 })
       .catch((error: unknown) => {
         reportFailedRead(error);
         return known;
@@ -231,7 +236,7 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     }
 
     if (availability.providerConfiguration === "allowed") {
-      setOpen(true);
+      setOpenFor(actionKind);
       return false;
     }
     // This member cannot connect a provider, so the action they triggered
@@ -251,13 +256,13 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     ) {
       return false;
     }
-    setOpen(true);
+    setOpenFor(actionKind);
     return true;
   };
   let aiUnavailable: AIUnavailableState | null = null;
   if (
     answer === undefined
-      ? dataQuery.status === "error"
+      ? !isFirstRead
       : answer.unavailableReason === "unreadable"
   ) {
     aiUnavailable = {
@@ -274,16 +279,17 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     };
   }
 
-  // Force-close the dialog whenever the availability query flips to available
-  // (e.g. keys configured elsewhere and refetched). Adjust-state-during-render on
-  // the availability transition rather than in an effect; `open` stays
-  // independent user-controlled state the rest of the time.
-  const isAvailable = data?.available;
-  const [prevAvailable, setPrevAvailable] = useState(isAvailable);
-  if (isAvailable !== prevAvailable) {
-    setPrevAvailable(isAvailable);
-    if (isAvailable) {
-      setOpen(false);
+  // Close the dialog once its action can run: a key was saved elsewhere, or the
+  // member's computer took over, perhaps in an answer that came after the press
+  // was decided. Adjusted during render on that change, not in an effect, and
+  // not derived: a later "no" must not bring the dialog back.
+  const isSolved =
+    openFor !== null && data !== undefined && canRunAIAction(data, openFor);
+  const [wasSolved, setWasSolved] = useState(isSolved);
+  if (isSolved !== wasSolved) {
+    setWasSolved(isSolved);
+    if (isSolved) {
+      setOpenFor(null);
     }
   }
 
@@ -300,8 +306,12 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
       <AIUnavailableContext value={aiUnavailable}>
         {children}
         <AIKeyRequiredDialog
-          onOpenChange={setOpen}
-          open={open && aiUnavailable?.type !== "unavailable"}
+          onOpenChange={(next) => {
+            if (!next) {
+              setOpenFor(null);
+            }
+          }}
+          open={openFor !== null && aiUnavailable?.type !== "unavailable"}
         />
       </AIUnavailableContext>
     </AIAvailabilityContext>
@@ -322,7 +332,7 @@ export const useAIKeyGate = (actionKind: AIActionKind) => {
     availability: gate.availabilityOf(actionKind),
     memberBarred: gate.memberBarred,
     ensureAIAvailable: async () => await gate.ensureAvailable(actionKind),
-    openAIKeyDialog: gate.openAIKeyDialog,
+    openAIKeyDialog: () => gate.openAIKeyDialog(actionKind),
     openIfAIUnavailable: () => gate.openDialogUnlessAvailable(actionKind),
   };
 };

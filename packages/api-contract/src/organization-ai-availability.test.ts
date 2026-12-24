@@ -4,36 +4,38 @@ import { canRunAIAction } from "./organization-ai-availability";
 import type { ComputerAIAvailability } from "./organization-ai-availability";
 import { OWNED_COMPLETION_KINDS } from "./owned-completion-kinds";
 
-const COMPUTER_STATES = {
-  ready: { status: "ready" },
-  needs_login: { status: "needs_login" },
-  limited: { status: "limited", resetsAt: null },
-  harness_unavailable: { status: "harness_unavailable" },
-  offline: { status: "offline" },
-  none: { status: "none" },
-  organization_off: { status: "organization_off" },
-  feature_off: { status: "feature_off" },
-  not_permitted: { status: "not_permitted" },
-  unreadable: { status: "unreadable" },
+/** What the member's computer says, and whether it takes the kinds it runs. */
+const COMPUTER_ANSWERS = {
+  ready: { computer: { status: "ready" }, runs: true },
+  needs_login: { computer: { status: "needs_login" }, runs: false },
+  limited: { computer: { status: "limited", resetsAt: null }, runs: false },
+  harness_unavailable: {
+    computer: { status: "harness_unavailable" },
+    runs: false,
+  },
+  offline: { computer: { status: "offline" }, runs: false },
+  none: { computer: { status: "none" }, runs: false },
+  organization_off: { computer: { status: "organization_off" }, runs: false },
+  feature_off: { computer: { status: "feature_off" }, runs: false },
+  not_permitted: { computer: { status: "not_permitted" }, runs: false },
+  unreadable: { computer: { status: "unreadable" }, runs: false },
 } as const satisfies {
-  [TStatus in ComputerAIAvailability["status"]]: Extract<
-    ComputerAIAvailability,
-    { status: TStatus }
-  >;
+  [TStatus in ComputerAIAvailability["status"]]: {
+    computer: Extract<ComputerAIAvailability, { status: TStatus }>;
+    runs: boolean;
+  };
 };
 
 describe("an AI action", () => {
-  for (const computer of Object.values(COMPUTER_STATES)) {
-    test(`without a cloud model, by a computer that is ${computer.status}`, () => {
+  for (const { computer, runs } of Object.values(COMPUTER_ANSWERS)) {
+    test(`without a cloud model, by a computer that is ${computer.status}: ${runs ? "runs" : "waits"}`, () => {
       const availability = {
         available: false,
         computer,
         computerActionKinds: OWNED_COMPLETION_KINDS,
       };
       for (const kind of OWNED_COMPLETION_KINDS) {
-        expect(canRunAIAction(availability, kind)).toBe(
-          computer.status === "ready",
-        );
+        expect(canRunAIAction(availability, kind)).toBe(runs);
       }
       expect(canRunAIAction(availability, "workflow.start")).toBe(false);
       // The server names the kinds a computer runs; the client does not guess.
@@ -42,7 +44,7 @@ describe("an AI action", () => {
           { ...availability, computerActionKinds: ["workflow.start"] },
           "workflow.start",
         ),
-      ).toBe(computer.status === "ready");
+      ).toBe(runs);
     });
 
     test(`a cloud model runs it whatever the computer: ${computer.status}`, () => {

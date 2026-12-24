@@ -9,7 +9,9 @@ export default {
     "An AI action does not read the query either: see `web-ai-availability`.",
   enforcement: {
     kind: "literal-pattern",
-    pattern: "^ai-availability$",
+    // The client's route key, the query's own key, and the path.
+    pattern:
+      "^(?:organization-)?ai-availability$|/organization-settings/ai-availability(?:\\?|$)",
     within: ["apps/web/src/"],
     rollout: "web-ai-availability",
     allowed: [

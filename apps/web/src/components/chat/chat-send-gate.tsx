@@ -87,10 +87,10 @@ export const useChatSendGate = ({
 };
 
 /**
- * Asks for a provider when a chat opens that cannot send without one, and
- * again only if it could send in between. The answer is read again while the
- * chat stays open; the same "no" does not bring back a dialog the member
- * closed.
+ * Asks for a provider when a page opens whose chat cannot send without one,
+ * and again only if it could send in between: once per opened page, so another
+ * chat started in it does not ask. The answer is read again while the page
+ * stays open; the same "no" does not bring back a dialog the member closed.
  */
 export const useChatKeyPrompt = ({
   availability,
@@ -132,10 +132,10 @@ type ChatSendGateNoticeProps = { sendGate: ChatSendGate };
 
 /**
  * Why a chat cannot send, and what to do about it; nothing while it can. Nor
- * while availability is read: the composer's Send waits for that, so the page
- * does not move when the read ends. Each composer that takes a send gate shows
- * it above its box, so no page turns Send off without a way to go on. The
- * surface is opaque: a docked composer floats over a document.
+ * during the first read: the composer's Send waits for that, so the page does
+ * not move when it ends. A later read leaves what is shown. Each composer that
+ * takes a send gate shows it above its box, so no page turns Send off without a
+ * way to go on. The surface is opaque: a docked composer floats over a document.
  */
 export const ChatSendGateNotice = ({ sendGate }: ChatSendGateNoticeProps) => {
   const state = useAIUnavailableState();

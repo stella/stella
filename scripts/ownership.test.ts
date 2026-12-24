@@ -493,6 +493,14 @@ describe("web AI availability ownership", () => {
       "the endpoint",
       'api["organization-settings"]["ai-availability"].get({ fetch: { signal } });',
     ],
+    [
+      "the query's key",
+      'queryClient.getQueryData(["organization-ai-availability", organizationId, userId]);',
+    ],
+    [
+      "the path",
+      'fetch(apiUrl + "/v1/organization-settings/ai-availability");',
+    ],
   ])("rejects a control that reads %s itself", async (_way, source) => {
     expect(
       await lint(source, "apps/web/src/components/search-dialog.tsx"),
