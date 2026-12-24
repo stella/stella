@@ -33,6 +33,7 @@ const tags = {
   playbookReview: "@core-playbook-review",
   tableReview: "@core-table-review",
   workflowRun: "@core-workflow-run",
+  chatHistory: "@core-chat-history",
 } as const;
 
 /**
@@ -88,6 +89,7 @@ export const chatArea = {
       screens: ["/workspaces/$workspaceId/workflows"],
       queues: ["flow-run"],
     },
+    [tags.chatHistory]: { screens: ["/chat/history"] },
   },
   required: {
     [tags.chatShare]: [
@@ -231,6 +233,16 @@ export const chatArea = {
       "navigation",
       "flow-run",
     ],
+    [tags.chatHistory]: [
+      "send",
+      "send",
+      "export-chat",
+      "fork-chat",
+      "pin-chat",
+      "mark-chat-unread",
+      "navigation",
+      "chats",
+    ],
   },
   writes: {
     "update-skill": {
@@ -358,6 +370,22 @@ export const chatArea = {
         /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs\/(?<runId>[^/]+)\/review$/u,
       domain: "flows",
     },
+    "export-chat": {
+      pattern: /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/export$/u,
+      domain: "chat",
+    },
+    "fork-chat": {
+      pattern: /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/fork$/u,
+      domain: "chat",
+    },
+    "pin-chat": {
+      pattern: /^PATCH \/v1\/chat\/threads\/(?<threadId>[^/]+)\/pin-state$/u,
+      domain: "chat",
+    },
+    "mark-chat-unread": {
+      pattern: /^PATCH \/v1\/chat\/threads\/[^/]+\/read-state$/u,
+      domain: "chat",
+    },
   },
   asks: {},
   reads: {
@@ -407,5 +435,6 @@ export const chatArea = {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs\/(?<runId>[^/]+)$/u,
     },
+    chats: { pattern: /^GET \/v1\/chat\/threads$/u },
   },
 } as const satisfies WorkflowArea<typeof tags>;
