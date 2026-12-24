@@ -13,42 +13,78 @@ import { testNetworkPolicy } from "./test-network-policy";
 // `node:https`, `node:tls` and `node:http2` all connect through
 // `Socket.prototype.connect`. A name lookup leaves the machine as well, and
 // one that failed there would hide the connection behind it.
+//
+// Not covered: Bun's own SQL, Redis and S3 clients, which connect natively,
+// and what API code does not use (`Bun.fetch`, `Bun.dns`, UDP sockets) or
+// starts as a process of its own.
+
+const ADVICE = [
+  "API tests connect to this machine and to the services of the test run.",
+  "Answer the request with a stand-in, such as installTestFetch or a server on 127.0.0.1.",
+  "If the run starts this service, name its variable in TEST_SERVICE_VARIABLES (apps/api/src/tests/test-network-policy.ts).",
+].join("\n");
 
 class TestConnectionRefusedError extends TaggedError(
   "TestConnectionRefusedError",
-)<{ host: string; message: string; testFile: string }> {}
+)<{ message: string }> {}
 
 const policy = testNetworkPolicy(process.env);
-const refused: TestConnectionRefusedError[] = [];
+const refusedReports = new Set<string>();
+
+/** Where a connection was opened; the engine writes `stack` when it is read. */
+type CallSite = { stack?: string };
+
+const callSite = (): CallSite => {
+  const site: CallSite = {};
+  Error.captureStackTrace(site);
+  return site;
+};
+
+/** The frames of the code that connects, without the guard's own. */
+const callerFrames = ({ stack = "" }: CallSite): string =>
+  stack
+    .split("\n")
+    .filter(
+      (line) =>
+        line.trimStart().startsWith("at ") && !line.includes(import.meta.path),
+    )
+    .join("\n");
 
 /** The refusal of a connection to `host`, or `null` when tests may open it. */
-const refusalOf = (host: string): TestConnectionRefusedError | null => {
+const refusalOf = (
+  host: string,
+  openedAt?: CallSite,
+): TestConnectionRefusedError | null => {
   if (policy.allows(host)) {
     return null;
   }
-  // In a multi-file run `Bun.main` is the file whose tests are running.
-  const testFile = Bun.main;
-  const error = new TestConnectionRefusedError({
-    host,
-    message: `API test ${testFile} connects to ${host}. Tests reach this machine and the services the test environment names; answer the request with a stand-in, such as installTestFetch or a server on 127.0.0.1.`,
-    testFile,
-  });
-  refused.push(error);
-  return error;
+  // In a multi-file run `Bun.main` is the file that is running. The code that
+  // connects may be another's, such as a timer an earlier file left: only the
+  // frames tell.
+  const refused = `Connection to ${host} refused while ${Bun.main} was running`;
+  refusedReports.add(`${refused}\n${callerFrames(openedAt ?? callSite())}`);
+  return new TestConnectionRefusedError({ message: `${refused}.\n${ADVICE}` });
 };
 
-// Code under test may handle a failed request, so the refusal also fails the
-// test that caused it.
-const failOnRefusedConnections = () => {
-  const messages = refused.splice(0).map(({ message }) => message);
-  if (messages.length > 0) {
-    panic([...new Set(messages)].join("\n"));
+// Code under test may handle a failed request, so the refusal also fails a
+// test: the one it happened in, or else the next one to start.
+const failOnRefusedConnections = (when: string) => {
+  const reports = [...refusedReports];
+  refusedReports.clear();
+  if (reports.length > 0) {
+    panic([`${when}:`, ...reports, ADVICE].join("\n"));
   }
 };
 beforeEach(() => {
-  onTestFinished(failOnRefusedConnections);
+  onTestFinished(() => {
+    failOnRefusedConnections("During this test");
+  });
+  // Import time and file hooks, those of the file before included.
+  failOnRefusedConnections("Before this test started");
 });
-afterAll(failOnRefusedConnections);
+afterAll(() => {
+  failOnRefusedConnections("After the last test");
+});
 
 const processFetch = globalThis.fetch;
 type FetchInput = Parameters<typeof fetch>[0];
@@ -72,7 +108,17 @@ const guarded = {
     if (refusal !== null) {
       throw refusal;
     }
-    return await processFetch(input, init);
+    const openedAt = callSite();
+    const response = await processFetch(input, init);
+    // Bun follows redirects itself, and only the answer tells where they led:
+    // that request has gone out, and one nobody answers stays unseen.
+    const answeredBy = response.redirected ? requestHost(response.url) : null;
+    const redirectRefusal =
+      answeredBy === null ? null : refusalOf(answeredBy, openedAt);
+    if (redirectRefusal !== null) {
+      throw redirectRefusal;
+    }
+    return response;
   },
   preconnect: (...args: Parameters<typeof fetch.preconnect>): void => {
     const host = requestHost(args[0]);
@@ -84,6 +130,18 @@ const guarded = {
 globalThis.fetch = Object.assign(guarded.fetch, {
   preconnect: guarded.preconnect,
 });
+
+class GuardedWebSocket extends globalThis.WebSocket {
+  constructor(...args: ConstructorParameters<typeof WebSocket>) {
+    const host = requestHost(args[0]);
+    const refusal = host === null ? null : refusalOf(host);
+    if (refusal !== null) {
+      throw refusal;
+    }
+    super(...args);
+  }
+}
+Reflect.set(globalThis, "WebSocket", GuardedWebSocket);
 
 type ConnectOptions = Readonly<Record<string, unknown>>;
 
@@ -135,7 +193,7 @@ const resolvedAddresses = (answer: unknown): string[] =>
 
 /** The caller's lookup, answering with a refusal for an address outside. */
 const checkedLookup =
-  (lookup: (...args: unknown[]) => unknown) =>
+  (lookup: (...args: unknown[]) => unknown, openedAt: CallSite) =>
   (host: unknown, options: unknown, callback: unknown): unknown =>
     lookup(
       host,
@@ -147,7 +205,7 @@ const checkedLookup =
         const refusal =
           error === null || error === undefined
             ? resolvedAddresses(answer)
-                .map(refusalOf)
+                .map((address) => refusalOf(address, openedAt))
                 .find((candidate) => candidate !== null)
             : undefined;
         callback(refusal ?? error, answer, family);
@@ -174,7 +232,10 @@ Reflect.set(
       }
       case "resolved":
         return Reflect.apply(processConnect, this, [
-          { ...target.options, lookup: checkedLookup(target.lookup) },
+          {
+            ...target.options,
+            lookup: checkedLookup(target.lookup, callSite()),
+          },
           target.listener,
         ]);
       default:
@@ -183,6 +244,19 @@ Reflect.set(
     }
   },
 );
+
+const bunConnect: unknown = Reflect.get(Bun, "connect");
+const processBunConnect = isFunction(bunConnect)
+  ? bunConnect
+  : panic("Bun has no connect");
+Reflect.set(Bun, "connect", (options: unknown): unknown => {
+  // Without a host name the options name a socket file.
+  const host = isRecord(options) ? options["hostname"] : undefined;
+  const refusal = typeof host === "string" ? refusalOf(host) : null;
+  return refusal === null
+    ? processBunConnect(options)
+    : Promise.reject(refusal);
+});
 
 const NAME_QUERY = /^(?:lookup|resolve|reverse)/u;
 

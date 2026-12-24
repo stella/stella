@@ -3,11 +3,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { escapeRegExp } from "@stll/text-normalize";
+
 const OUTSIDE = "outside.example.test";
+const API_ROOT = path.join(import.meta.dirname, "..");
 const IMPORTS = `
-  import { expect, test } from "bun:test";
+  import { afterAll, expect, test } from "bun:test";
   import dns, { lookup, Resolver } from "node:dns/promises";
   import http, { request } from "node:http";
+  import http2 from "node:http2";
   import https from "node:https";
   import net from "node:net";
   import { tmpdir } from "node:os";
@@ -15,29 +19,77 @@ const IMPORTS = `
   import tls from "node:tls";
   const failed = (connection) =>
     new Promise((resolve) => connection.once("error", resolve));
+  // A proxy on this machine that answers for the host outside, so no request
+  // of a fixture leaves the machine, and redirects there from everywhere else.
+  const proxied = async (use) => {
+    using server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (incoming) =>
+        incoming.headers.get("host") === "${OUTSIDE}"
+          ? new Response("stand-in")
+          : Response.redirect("http://${OUTSIDE}/after", 302),
+    });
+    await use("http://127.0.0.1:" + server.port);
+  };
 `;
 
-const runFixture = (body: string) => {
+/** Test files by name, written to a directory of their own for one run. */
+type FixtureFiles = Readonly<Record<string, string>>;
+
+const FIXTURE = "network-guard-fixture.test.ts";
+
+const withFixtureFiles = async <T>(
+  files: FixtureFiles,
+  run: (paths: readonly string[]) => Promise<T>,
+): Promise<T> => {
   const directory = mkdtempSync(path.join(tmpdir(), "api-network-guard-"));
-  const fixture = path.join(directory, "network-guard-fixture.test.ts");
-  writeFileSync(fixture, `${IMPORTS}${body}`);
-  const result = Bun.spawnSync({
-    // The package's bunfig.toml loads the guard into every run.
-    cmd: [process.execPath, "test", fixture],
-    cwd: path.join(import.meta.dirname, ".."),
-    env: process.env,
-    stderr: "pipe",
-    stdout: "pipe",
-  });
-  rmSync(directory, { recursive: true, force: true });
-  return {
-    exitCode: result.exitCode,
-    output: `${result.stdout.toString()}${result.stderr.toString()}`,
-  };
+  try {
+    return await run(
+      Object.entries(files).map(([name, body]) => {
+        const fixture = path.join(directory, name);
+        writeFileSync(fixture, `${IMPORTS}${body}`);
+        return fixture;
+      }),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 };
 
-const REFUSAL =
-  /API test \S*network-guard-fixture\.test\.ts connects to outside\.example\.test\./u;
+const finished = async (child: Bun.Subprocess<"ignore", "pipe", "pipe">) => {
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { exitCode, output: `${stdout}${stderr}` };
+};
+
+const runFixtures = async (files: FixtureFiles) =>
+  await withFixtureFiles(files, async (paths) =>
+    finished(
+      Bun.spawn({
+        // The package's bunfig.toml loads the guard into every run.
+        cmd: [process.execPath, "test", ...paths],
+        cwd: API_ROOT,
+        env: process.env,
+        stdin: "ignore",
+        stderr: "pipe",
+        stdout: "pipe",
+      }),
+    ),
+  );
+
+const runFixture = async (body: string) =>
+  await runFixtures({ [FIXTURE]: body });
+
+const refusalWhile = (file: string, host = OUTSIDE) =>
+  new RegExp(
+    `Connection to ${escapeRegExp(host)} refused while \\S*${escapeRegExp(file)} was running`,
+    "u",
+  );
+const REFUSAL = refusalWhile(FIXTURE);
 
 describe("a connection outside this machine fails its test", () => {
   // The code under test handles each failure, as a caller with a fallback
@@ -48,10 +100,27 @@ describe("a connection outside this machine fails its test", () => {
       "fetch with a Request",
       `await fetch(new Request("https://${OUTSIDE}/v1")).catch(() => null);`,
     ],
+    [
+      "fetch that a server on this machine redirects",
+      `await proxied(async (proxy) => {
+        await fetch(proxy, { proxy }).catch(() => null);
+      });`,
+    ],
     ["fetch.preconnect", `fetch.preconnect("https://${OUTSIDE}");`],
+    [
+      "WebSocket",
+      `try { new WebSocket("wss://${OUTSIDE}/live"); } catch { /* handled */ }`,
+    ],
+    [
+      "Bun.connect",
+      `await Bun.connect({
+        hostname: "${OUTSIDE}", port: 443, socket: { data() {} },
+      }).catch(() => null);`,
+    ],
     ["http.request", `await failed(request("http://${OUTSIDE}/"));`],
     ["http.get", `await failed(http.get({ host: "${OUTSIDE}" }));`],
     ["https.request", `await failed(https.request("https://${OUTSIDE}/"));`],
+    ["http2.connect", `await failed(http2.connect("https://${OUTSIDE}"));`],
     ["net.connect", `await failed(net.connect(443, "${OUTSIDE}"));`],
     ["tls.connect", `await failed(tls.connect(443, "${OUTSIDE}"));`],
     ["dns lookup", `await lookup("${OUTSIDE}").catch(() => null);`],
@@ -59,8 +128,8 @@ describe("a connection outside this machine fails its test", () => {
       "dns resolver",
       `await new Resolver().resolveMx("${OUTSIDE}").catch(() => null);`,
     ],
-  ])("%s", (_name, body) => {
-    const fixture = runFixture(
+  ])("%s", async (_name, body) => {
+    const fixture = await runFixture(
       `test("handles the failure", async () => { ${body} });`,
     );
 
@@ -68,8 +137,8 @@ describe("a connection outside this machine fails its test", () => {
     expect(fixture.exitCode).not.toBe(0);
   });
 
-  test("a pinned address outside this machine", () => {
-    const fixture = runFixture(`
+  test("a pinned address outside this machine", async () => {
+    const fixture = await runFixture(`
       test("handles the failure", async () => {
         const pinned = (host, options, callback) =>
           options.all
@@ -79,12 +148,12 @@ describe("a connection outside this machine fails its test", () => {
       });
     `);
 
-    expect(fixture.output).toContain("connects to 192.0.2.7.");
+    expect(fixture.output).toMatch(refusalWhile(FIXTURE, "192.0.2.7"));
     expect(fixture.exitCode).not.toBe(0);
   });
 
-  test("a connection opened outside any test", () => {
-    const fixture = runFixture(`
+  test("a connection opened outside any test", async () => {
+    const fixture = await runFixture(`
       await fetch("https://${OUTSIDE}/v1").catch(() => null);
       test("connects nowhere", () => { expect(1).toBe(1); });
     `);
@@ -92,13 +161,95 @@ describe("a connection outside this machine fails its test", () => {
     expect(fixture.output).toMatch(REFUSAL);
     expect(fixture.exitCode).not.toBe(0);
   });
+
+  test("a service the run starts and the policy does not list", async () => {
+    const fixture = await runFixture(
+      `test("asks", async () => { await fetch("http://${OUTSIDE}/"); });`,
+    );
+
+    expect(fixture.output).toContain(
+      "TEST_SERVICE_VARIABLES (apps/api/src/tests/test-network-policy.ts)",
+    );
+  });
 });
 
-test("reaches servers on this machine", () => {
-  const fixture = runFixture(`
+describe("files of one process", () => {
+  const INNOCENT = `test("connects nowhere", () => { expect(1).toBe(1); });`;
+
+  test("a connection from the hooks after a file names that file", async () => {
+    const run = await runFixtures({
+      "first.test.ts": `
+        ${INNOCENT}
+        afterAll(async () => {
+          await fetch("https://${OUTSIDE}/v1").catch(() => null);
+        });
+      `,
+      "second.test.ts": INNOCENT,
+      "third.test.ts": INNOCENT,
+    });
+
+    expect(run.output).toMatch(refusalWhile("first.test.ts"));
+    expect(run.output).not.toMatch(refusalWhile("second.test.ts"));
+    expect(run.output).not.toMatch(refusalWhile("third.test.ts"));
+    // Reported once, at the change of file.
+    expect(run.output).toContain("1 fail");
+    expect(run.exitCode).not.toBe(0);
+  });
+
+  test("the hooks after the last file are reported as well", async () => {
+    const run = await runFixtures({
+      "last.test.ts": `
+        ${INNOCENT}
+        afterAll(async () => {
+          await fetch("https://${OUTSIDE}/v1").catch(() => null);
+        });
+      `,
+    });
+
+    expect(run.output).toMatch(refusalWhile("last.test.ts"));
+    expect(run.exitCode).not.toBe(0);
+  });
+
+  test("work of an earlier file shows its code", async () => {
+    const run = await runFixtures({
+      "first.test.ts": `
+        const askOutside = async () => {
+          await fetch("https://${OUTSIDE}/v1").catch(() => null);
+        };
+        test("leaves work behind", () => { globalThis.leftWork = askOutside; });
+      `,
+      "second.test.ts": `
+        test("runs meanwhile", async () => { await globalThis.leftWork(); });
+      `,
+    });
+
+    expect(run.output).toMatch(refusalWhile("second.test.ts"));
+    // The first frame printed is the caller's, not the guard's own.
+    expect(run.output).toMatch(
+      /second\.test\.ts was running\n\s+at .*\(\S*first\.test\.ts/u,
+    );
+    expect(run.exitCode).not.toBe(0);
+  });
+});
+
+test("reaches servers on this machine", async () => {
+  const fixture = await runFixture(`
     test("connects", async () => {
-      using server = Bun.serve({ port: 0, fetch: () => new Response("here") });
+      using server = Bun.serve({
+        port: 0,
+        fetch: (incoming, server) =>
+          server.upgrade(incoming)
+            ? undefined
+            : new URL(incoming.url).pathname === "/moved"
+              ? Response.redirect("/", 302)
+              : new Response("here"),
+        websocket: {
+          message: () => undefined,
+          open: (socket) => { socket.send("live"); },
+        },
+      });
       expect(await (await fetch(server.url)).text()).toBe("here");
+      expect(await (await fetch(new URL("/moved", server.url))).text()).toBe("here");
       const read = (options) =>
         new Promise((resolve, reject) => {
           request(options, async (response) => {
@@ -113,6 +264,18 @@ test("reaches servers on this machine", () => {
       expect(
         await read({ host: "${OUTSIDE}", lookup: pinned, port: server.port }),
       ).toBe("here");
+      const socket = new WebSocket("ws://127.0.0.1:" + server.port);
+      expect(socket).toBeInstanceOf(WebSocket);
+      expect(
+        await new Promise((resolve) => {
+          socket.onmessage = ({ data }) => resolve(data);
+        }),
+      ).toBe("live");
+      socket.close();
+      const connection = await Bun.connect({
+        hostname: "127.0.0.1", port: server.port, socket: { data() {} },
+      });
+      connection.end();
       const unix = path.join(tmpdir(), \`guard-\${process.pid}.sock\`);
       using socketFile = Bun.serve({ unix, fetch: () => new Response("file") });
       expect(
