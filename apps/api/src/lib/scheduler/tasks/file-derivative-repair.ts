@@ -4,7 +4,6 @@ import * as v from "valibot";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Temporal } from "@stll/time";
-import { isUuid } from "@stll/uuid-codec";
 
 import {
   entities,
@@ -34,6 +33,10 @@ import {
   brandPersistedFieldId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import {
+  readStoredCursor,
+  rowIdCursor,
+} from "@/api/lib/scheduler/due-row-walk";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
 
@@ -202,19 +205,6 @@ const triageFileDerivatives = (
   return triage;
 };
 
-const repairCursor = (
-  payload: Record<string, unknown> | null,
-): SafeId<"field"> | null => {
-  const cursor = payload?.["cursor"];
-  if (cursor === undefined || cursor === null) {
-    return null;
-  }
-  if (typeof cursor !== "string" || !isUuid(cursor)) {
-    return panic("File-derivative repair cursor must be a UUID");
-  }
-  return brandPersistedFieldId(cursor);
-};
-
 /**
  * A derivative that reached `ready` or `not-required` is done; everything
  * else is a candidate the JS predicate then judges. Written as an exclusion
@@ -379,11 +369,18 @@ export const createRepairFileDerivativesTask =
     const leaseToken =
       job.lockedBy ??
       panic("File-derivative repair requires a scheduler lease");
-    const cursor = repairCursor(job.payload);
+    const cursor = readStoredCursor(
+      { job, logger },
+      {
+        stored: job.payload?.["cursor"],
+        decode: rowIdCursor(brandPersistedFieldId),
+      },
+    );
     const page = await selectRepairPage(cursor, db);
 
     if (page.length === 0) {
-      if (cursor !== null) {
+      // stored-cursor: asks only whether one is stored, readable or not
+      if ((job.payload?.["cursor"] ?? null) !== null) {
         await persistCursor({
           db,
           jobId: job.id,
