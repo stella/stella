@@ -494,13 +494,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     ],
   },
   {
-    path: "apps/api/src/lib/mcp-upstream/connector-client.ts",
-    class: "third-party",
-    reason:
-      "Ends the session of a configured MCP server through that connector's own checked fetch.",
-    transports: ["module:@stll/fetch"],
-  },
-  {
     path: "apps/api/src/lib/mcp-upstream/connections.ts",
     class: "third-party",
     reason: "Connects to configured MCP servers for discovery and tool calls.",

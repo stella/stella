@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { Result } from "better-result";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -10,6 +11,7 @@ import {
   createMcpClientForConnection,
 } from "@/api/lib/mcp-upstream/connections";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
+import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import {
   connectorAnswer,
   createConnectorServer,
@@ -238,27 +240,17 @@ test.each([
   },
 );
 
-test("ending a session stops at its own time limit", async () => {
-  jest.useFakeTimers();
-  try {
-    const server = await connectAndClose({
-      endSession: async ({ signal }) =>
-        await new Promise((_resolve, reject) => {
-          signal?.addEventListener("abort", () => {
-            reject(new TypeError("The request was aborted"));
-          });
-        }),
-    });
-    expect(server.sessionEnds).toHaveLength(1);
+test("closing does not wait for the end of the session, which has its own time limit", async () => {
+  const { promise, resolve } = Promise.withResolvers<SafeFetchAnswer>();
+  const server = await connectAndClose({
+    endSession: async () => await promise,
+  });
+  expect(server.sessionEnds).toMatchObject([{ timeoutMs: 3000 }]);
+  expect(failedEnds()).toEqual([]);
 
-    jest.advanceTimersByTime(2999);
-    await settle();
-    expect(failedEnds()).toEqual([]);
-
-    jest.advanceTimersByTime(1);
-    await settle();
-    expect(failedEnds()).toHaveLength(1);
-  } finally {
-    jest.useRealTimers();
-  }
+  resolve(
+    Result.err(new SafeOutboundFetchError({ message: "Request timed out" })),
+  );
+  await settle();
+  expect(failedEnds()).toHaveLength(1);
 });

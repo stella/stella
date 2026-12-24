@@ -82,6 +82,8 @@ import {
 import { normalizeDiscoveredMcpTools } from "./cached-tools";
 
 const MCP_DISCOVERY_REQUEST_TIMEOUT_MS = 10_000;
+/** Nobody waits for the end of a session, so a slow server is left alone. */
+const MCP_SESSION_END_TIMEOUT_MS = 3000;
 export const MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS = 5 * 60_000;
 const MCP_HTTP_RESPONSE_MAX_BYTES = 10_000_000;
 const MCP_CALL_TOOL_METHOD = "tools/call";
@@ -1046,16 +1048,17 @@ const createSafeMcpFetch = (
 
       const url = mcpFetchUrl(input);
       const body = await mcpFetchBody(input, init);
+      const method =
+        init?.method ?? (input instanceof Request ? input.method : "GET");
       const response = await safeOutboundFetchStreamImpl({
         body,
         headers: mcpFetchHeaders(input, init),
         maxBytes: MCP_HTTP_RESPONSE_MAX_BYTES,
-        method:
-          init?.method ?? (input instanceof Request ? input.method : "GET"),
+        method,
         permit,
         signal:
           init?.signal ?? (input instanceof Request ? input.signal : undefined),
-        timeoutMs: mcpRequestTimeoutMs(body),
+        timeoutMs: mcpRequestTimeoutMs(method, body),
         url,
       });
       if (Result.isError(response)) {
@@ -1097,8 +1100,13 @@ export const createBearerMcpClient = async ({
   });
 
 const mcpRequestTimeoutMs = (
+  method: string,
   body: SafeOutboundFetchBody | undefined,
 ): number => {
+  // The one request a client deletes with is the end of its session.
+  if (method === "DELETE") {
+    return MCP_SESSION_END_TIMEOUT_MS;
+  }
   const text = mcpFetchBodyText(body);
   if (text === null) {
     return MCP_DISCOVERY_REQUEST_TIMEOUT_MS;

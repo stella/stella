@@ -6,17 +6,12 @@
 import type { createMCPClient, MCPClient } from "@tanstack/ai-mcp";
 import { Result, TaggedError } from "better-result";
 
-import { createFetchWithTimeout } from "@stll/fetch";
-
 import { detached } from "@/api/lib/analytics/capture";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 const SESSION_ID_HEADER = "mcp-session-id";
 const PROTOCOL_VERSION_HEADER = "mcp-protocol-version";
-
-/** Nobody waits for the end of a session, so a slow server is left alone. */
-const SESSION_END_TIMEOUT_MS = 3000;
 
 /** The server lets no client end a session, or has already dropped this one. */
 const NOTHING_TO_END_STATUSES: ReadonlySet<number> = new Set([404, 405]);
@@ -33,6 +28,7 @@ class McpSessionEndError extends TaggedError("McpSessionEndError")<{
 
 export type ConnectorEndpoint = {
   url: string;
+  /** Gives each request its time limit. */
   fetch: typeof fetch;
   headers?: Record<string, string>;
 };
@@ -49,8 +45,7 @@ const endSession = async (
 ): Promise<void> => {
   const answer = await Result.tryPromise({
     try: async () => {
-      const request = createFetchWithTimeout(endpoint.fetch);
-      const response = await request(endpoint.url, {
+      const response = await endpoint.fetch(endpoint.url, {
         headers: {
           ...endpoint.headers,
           [SESSION_ID_HEADER]: id,
@@ -59,7 +54,6 @@ const endSession = async (
             : { [PROTOCOL_VERSION_HEADER]: protocolVersion }),
         },
         method: "DELETE",
-        timeout: { type: "headers", ms: SESSION_END_TIMEOUT_MS },
       });
       // Only the status matters; an unread body would keep the connection.
       await response.body?.cancel();
