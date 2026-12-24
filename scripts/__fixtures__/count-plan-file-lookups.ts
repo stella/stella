@@ -1,12 +1,10 @@
-import type nodeFs from "node:fs";
-import { createRequire } from "node:module";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 
-// Not imported: an import would bind the planner to the original functions.
-const fs: typeof nodeFs = createRequire(import.meta.url)("node:fs");
+import { computeChangedFileScope, DEFAULT_DETECTORS } from "../ci-plan-scope";
 
 /** Lookups per function and path during one full plan of this checkout. */
 const lookups = new Map<string, number>();
-// Installed before the planner loads: it binds these functions on import.
 for (const name of ["existsSync", "statSync"] as const) {
   const original = fs[name];
   Object.defineProperty(fs, name, {
@@ -18,12 +16,13 @@ for (const name of ["existsSync", "statSync"] as const) {
     },
   });
 }
+// Named imports are bound once, by the first module that loads `node:fs`: the
+// planner above or a preload. This points them at the counting functions.
+syncBuiltinESMExports();
 
-const { computeChangedFileScope, DEFAULT_DETECTORS } =
-  await import("../ci-plan-scope");
 computeChangedFileScope(
   {
-    changedFiles: ["VERSION"],
+    changedFiles: ["LICENSE"],
     comparisonBase: "",
     scopeUnknown: false,
     eventName: "merge_group",
