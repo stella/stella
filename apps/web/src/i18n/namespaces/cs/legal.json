@@ -907,7 +907,6 @@
       "accessEdit": "Úpravy",
       "accessHelp": "Platí nejvyšší úroveň, kterou člověk má. Čtení dovoluje dovednost používat a navrhovat změny, Úpravy dovolují ji měnit a zveřejňovat, Admin spravuje přístupy. Vlastníci a administrátoři organizace mají vždy úroveň Admin.",
       "accessInherited": "Zděděno ze všech dovedností",
-      "accessTitle": "Kdo má přístup",
       "accessView": "Čtení",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostupná jen ve spisech jednoho klienta.",
@@ -1819,7 +1818,7 @@
       "form": {
         "scope": "Viditelnost",
         "scopePrivate": "Pouze já",
-        "scopeTeam": "Všichni v organizaci"
+        "scopeTeam": "Všichni v týmu"
       }
     }
   },

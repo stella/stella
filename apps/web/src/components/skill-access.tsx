@@ -61,7 +61,7 @@ export const SkillAccess = ({ skillId }: { skillId: string }) => {
   return (
     <>
       <span className="text-muted-foreground pt-0.5 text-xs">
-        {t("knowledge.agentSkills.accessTitle")}
+        {t("common.whoHasAccess")}
       </span>
       <div className="flex min-w-0 flex-col gap-2">
         <SettledQueryViewFeedback view={view} />

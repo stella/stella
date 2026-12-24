@@ -384,7 +384,7 @@ const ChatThreadShareDialogBody = ({
         ) : null}
         <section className="flex flex-col">
           <Heading level={3} tone="muted" variant="label">
-            {t("chat.share.whoHasAccess")}
+            {t("common.whoHasAccess")}
           </Heading>
           <ShareAccessList
             organizationMembers={organizationMembers}
