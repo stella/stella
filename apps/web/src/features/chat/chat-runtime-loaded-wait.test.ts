@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { CHAT_CONTINUATION_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
@@ -24,7 +25,9 @@ import {
 import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
 import {
   buildWireSnapshot,
+  commandRefusal,
   UNREAD_APPROVAL_CEILING,
+  UNREADABLE_REFUSALS,
 } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -279,7 +282,7 @@ type Targets = {
 /** A page on a turn that waits on both cards, and what it posts. */
 const openTwoCards = async (
   restored: boolean,
-  respond: () => Response,
+  respond: (init: RequestInit | undefined) => Response,
   {
     earlier = [],
     targets = {},
@@ -289,6 +292,7 @@ const openTwoCards = async (
   } = {},
 ) => {
   const posted: string[] = [];
+  const commandIds: (string | null)[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       await Promise.resolve();
@@ -301,7 +305,8 @@ const openTwoCards = async (
         });
       }
       posted.push(typeof init?.body === "string" ? init.body : "");
-      return respond();
+      commandIds.push(new Headers(init?.headers).get(CHAT_COMMAND_ID_HEADER));
+      return respond(init);
     },
     { preconnect: previousFetch.preconnect },
   );
@@ -355,7 +360,7 @@ const openTwoCards = async (
       ?.parts.flatMap((part) =>
         part.type === "tool-call" ? [part.state] : [],
       );
-  return { answer, cardStates, posted, runtime, unsubscribe };
+  return { answer, cardStates, commandIds, posted, runtime, unsubscribe };
 };
 
 const finishedRun = () =>
@@ -449,19 +454,76 @@ test.each(TWO_CARDS_PAGES)(
   },
 );
 
+const refuseAnswers = (init: RequestInit | undefined) =>
+  commandRefusal(
+    init,
+    {
+      code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+      message: "Chat continuation does not match its awaited interaction",
+    },
+    400,
+  );
+
+test.each(TWO_CARDS_PAGES)(
+  "a refused message ends the first card's answer as unsent (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, posted, runtime, unsubscribe } = await openTwoCards(
+      restored,
+      refuseAnswers,
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      await settle();
+      expect(first.heard).toEqual([]);
+
+      const sent = sendThreadChatMessage(runtime, {
+        content: "Something else",
+        id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2"),
+      });
+      await Promise.allSettled([sent]);
+      await settle();
+      // Restored questions close as the message goes out.
+      expect(first.heard).toEqual([restored ? "closed" : "not_sent"]);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).not.toContain("Buyer words");
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
 test.each(TWO_CARDS_PAGES)(
   "a refused request gives both cards their answers back (restored: $restored)",
   async ({ restored }) => {
     const { answer, cardStates, unsubscribe } = await openTwoCards(
       restored,
-      () =>
-        Response.json(
-          {
-            code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-            message: "Chat continuation does not match its awaited interaction",
-          },
-          { status: 400 },
-        ),
+      refuseAnswers,
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([first.delivery, second.delivery])).toEqual([
+        "not_sent",
+        "not_sent",
+      ]);
+      await settle();
+      expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(
+  TWO_CARDS_PAGES.flatMap(({ restored }) =>
+    UNREADABLE_REFUSALS.map(({ body, name }) => ({ body, name, restored })),
+  ),
+)(
+  "a request refused for $name the page cannot read gives both cards their answers back (restored: $restored)",
+  async ({ body, restored }) => {
+    const { answer, cardStates, unsubscribe } = await openTwoCards(
+      restored,
+      () => Response.json(body, { status: 422 }),
     );
     try {
       const first = answer(FIRST_CALL_ID, "Buyer words");
@@ -496,6 +558,51 @@ test.each(TWO_CARDS_PAGES)(
       ]);
       await settle();
       expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(
+  TWO_CARDS_PAGES.flatMap(({ restored }) =>
+    [401, 429, 503].map((status) => ({ restored, status })),
+  ),
+)(
+  "answers whose repeat is refused with $status before the server looked may have arrived, and the same again are the same command (restored: $restored)",
+  async ({ restored, status }) => {
+    const { answer, cardStates, commandIds, unsubscribe } = await openTwoCards(
+      restored,
+      () => {
+        switch (commandIds.length) {
+          case 1:
+            throw new TypeError("Failed to fetch");
+          case 2:
+          case 3:
+            return Response.json({ message: "Refused" }, { status });
+          default:
+            return finishedRun();
+        }
+      },
+    );
+    const answerBoth = async (words: string) => {
+      const told = await Promise.all([
+        answer(FIRST_CALL_ID, words).delivery,
+        answer(NEXT_CALL_ID, "Seller words").delivery,
+      ]);
+      await settle();
+      return told;
+    };
+    try {
+      expect(await answerBoth("Buyer words")).toEqual(["unknown", "unknown"]);
+      expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+      // Other words are another command.
+      expect(await answerBoth("Tenant words")).toEqual(["unknown", "unknown"]);
+      expect(await answerBoth("Buyer words")).toEqual(["sent", "sent"]);
+      const [first, repeat, other, again] = commandIds;
+      expect(new Set([first, repeat, again]).size).toBe(1);
+      expect(other).not.toBe(first);
+      expect(commandIds).not.toContain(null);
     } finally {
       unsubscribe();
     }
@@ -813,15 +920,16 @@ test.each(TWO_CARDS_PAGES)(
     };
     const { answer, cardStates, posted, unsubscribe } = await openTwoCards(
       restored,
-      () =>
+      (init) =>
         posted.length > 1
           ? finishedRun()
-          : Response.json(
+          : commandRefusal(
+              init,
               {
                 code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
                 message: "Above the organization's limit",
               },
-              { status: 403 },
+              403,
             ),
       { targets },
     );

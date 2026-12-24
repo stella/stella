@@ -65,6 +65,7 @@ import {
 } from "@/lib/knowledge/skill-blind-test-queries";
 import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
+import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import {
@@ -320,6 +321,15 @@ const PER_USER_READS: Record<string, PerUserRead> = {
         organizationId: null,
         userId: USER,
       }).queryKey,
+    ],
+  },
+  // Says what the member's own computers can run now.
+  "organization-settings/ai-availability/get.ts": {
+    kind: "keyed",
+    calls: ['api["organization-settings"]["ai-availability"].get'],
+    files: ["lib/organization/ai-config-queries.ts"],
+    keys: () => [
+      aiAvailabilityOptions({ organizationId: ORG, userId: USER }).queryKey,
     ],
   },
   "organization-settings/feature-enrolments/get.ts": {

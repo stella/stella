@@ -101,6 +101,7 @@ export const createWorkAdmission = ({
     "heavy-sidecar": createPoolState("heavy-sidecar"),
     "file-scan": createPoolState("file-scan"),
     "pdf-render": createPoolState("pdf-render"),
+    "document-mask": createPoolState("document-mask"),
   } as const satisfies Record<WorkPool, PoolState>;
 
   type AcquireOptions = {
@@ -220,6 +221,7 @@ export const createWorkAdmission = ({
         "heavy-sidecar": poolMetrics("heavy-sidecar"),
         "file-scan": poolMetrics("file-scan"),
         "pdf-render": poolMetrics("pdf-render"),
+        "document-mask": poolMetrics("document-mask"),
       }) as const satisfies Record<WorkPool, ReturnType<typeof poolMetrics>>,
   };
 };

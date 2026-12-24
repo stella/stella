@@ -114,6 +114,7 @@ const mcpContext = (grantedScopes: readonly string[]) =>
         orgAIConfig: null,
         orgAIConfigStatus: "ok",
         managedAIResidency: "eu",
+        desktopAIActions: "preferred",
         promptCachingEnabled: false,
       }),
     },

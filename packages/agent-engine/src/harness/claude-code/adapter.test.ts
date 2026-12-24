@@ -54,6 +54,7 @@ import {
   FAKE_STELLA_ANSWER,
   FAKE_STELLA_SERVER,
 } from "../../../scripts/fake-stella-turn";
+import { createHeldDeadlines } from "../../../scripts/held-deadlines";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import { createCodexHarnessAdapter } from "../codex/adapter";
@@ -128,15 +129,16 @@ const LogEntrySchema = v.looseObject({
   ),
 });
 
+const REQUEST_TIMEOUT_MS = 10_000;
+const STARTUP_REQUEST_TIMEOUT_MS = 20_000;
+
 const harnessFor = (
   scenario: FakeScenarioName,
   {
     platform = "darwin",
-    requestTimeoutMs = 10_000,
     environment = {},
   }: {
     platform?: NodeJS.Platform;
-    requestTimeoutMs?: number;
     environment?: Readonly<Record<string, string>>;
   } = {},
 ) => {
@@ -147,6 +149,7 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(claudeConfigDir);
   mkdirSync(workspaceDir);
+  const deadlines = createHeldDeadlines();
   const adapter = createClaudeCodeHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_CLI, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
@@ -158,7 +161,9 @@ const harnessFor = (
       PATH: process.env["PATH"] ?? "",
     },
     gracePeriodMs: 1000,
-    requestTimeoutMs,
+    requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    startupRequestTimeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+    scheduleRequestTimeout: deadlines.schedule,
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
     },
@@ -182,6 +187,15 @@ const harnessFor = (
         message.type === "control_request" &&
         message.request?.subtype === subtype,
     );
+  /** See `createHeldDeadlines`. */
+  const missDeadline = async (subtype: string, timesRead: number) =>
+    await deadlines.miss(subtype, timesRead, () =>
+      received().flatMap(({ type, request }) =>
+        type === "control_request" && request !== undefined
+          ? [request.subtype]
+          : [],
+      ),
+    );
   /** The client's answers to the fake CLI's control requests. */
   const answers = () =>
     received().flatMap((message) =>
@@ -195,6 +209,7 @@ const harnessFor = (
     received,
     startups,
     controlRequests,
+    missDeadline,
     answers,
   };
 };
@@ -499,11 +514,12 @@ describe("Claude Code adapter over stream-json stdio", () => {
           localOutput: { type: "command", output: "notes.md\n" },
         },
       },
-      { type: "text.delta", messageId: "msg-3:0", delta: "Found" },
-      { type: "text.delta", messageId: "msg-3:0", delta: " two" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: "Found" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: " two" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: " leases." },
       {
         type: "text.completed",
-        messageId: "msg-3:0",
+        messageId: "msg-3:text-1",
         text: "Found two leases.",
       },
     ]);
@@ -824,6 +840,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
           : [],
       ),
     ).toMatchObject([
+      { type: "text.delta", delta: "The lease caps arrears." },
       { type: "text.completed", text: "The lease caps arrears." },
     ]);
     expect(terminal(events)).toMatchObject({
@@ -1170,35 +1187,58 @@ describe("Claude Code adapter over stream-json stdio", () => {
     ).toEqual([
       {
         type: "text.delta",
-        messageId: "msg-1:0",
+        messageId: "msg-1:text-1",
         delta: "Reading every lea",
       },
       {
         type: "text.completed",
-        messageId: "msg-1:0",
+        messageId: "msg-1:text-1",
         text: "Reading every lea",
       },
-      { type: "text.delta", messageId: "msg-2:0", delta: "Only the" },
+      { type: "text.delta", messageId: "msg-2:text-2", delta: "Only the" },
+      { type: "text.delta", messageId: "msg-2:text-2", delta: " garage." },
       {
         type: "text.completed",
-        messageId: "msg-2:0",
+        messageId: "msg-2:text-2",
         text: "Only the garage.",
       },
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
-  test("each text block of one response ends once, with its own words", async () => {
-    const { events } = await run("two_text_blocks");
-    expect(
-      events.flatMap((event) =>
-        event.type === "text.completed" ? [[event.messageId, event.text]] : [],
-      ),
-    ).toEqual([
-      ["msg-1:0", "The first lease ends."],
-      ["msg-1:1", "The second goes on."],
-    ]);
-  });
+  test.each(["text_in_blocks", "text_in_blocks_unstreamed"])(
+    "text blocks right after one another are one message, and what stands between ends it: %s",
+    async (scenario) => {
+      const { events } = await run(scenario);
+      const texts = events.filter(
+        (event) =>
+          event.type === "text.delta" || event.type === "text.completed",
+      );
+      const messages = [...new Set(texts.map(({ messageId }) => messageId))];
+      expect(
+        messages.map((id) => ({
+          streamed: texts
+            .flatMap((event) =>
+              event.type === "text.delta" && event.messageId === id
+                ? [event.delta]
+                : [],
+            )
+            .join(""),
+          ended: texts.flatMap((event) =>
+            event.type === "text.completed" && event.messageId === id
+              ? [event.text]
+              : [],
+          ),
+        })),
+      ).toEqual([
+        {
+          streamed: "According to the lease, the term ends in 2027.",
+          ended: ["According to the lease, the term ends in 2027."],
+        },
+        { streamed: "The annex is silent.", ended: ["The annex is silent."] },
+      ]);
+    },
+  );
 
   test("an empty text block neither opens a message nor ends the one after it", async () => {
     const { events } = await run("empty_text_block");
@@ -1207,10 +1247,11 @@ describe("Claude Code adapter over stream-json stdio", () => {
         ({ type }) => type === "text.delta" || type === "text.completed",
       ),
     ).toEqual([
-      { type: "text.delta", messageId: "msg-1:1", delta: "The second" },
+      { type: "text.delta", messageId: "msg-1:text-1", delta: "The second" },
+      { type: "text.delta", messageId: "msg-1:text-1", delta: " goes on." },
       {
         type: "text.completed",
-        messageId: "msg-1:1",
+        messageId: "msg-1:text-1",
         text: "The second goes on.",
       },
     ]);
@@ -1767,12 +1808,21 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(events.map(({ type }) => type)).not.toContain("notice");
   });
 
+  // timeout: six launches of the fake, each a real process.
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
-    for (const scenario of ["slow_first_start", "slow_first_mcp"] as const) {
-      const harness = harnessFor(scenario, { requestTimeoutMs: 2000 });
-      const started = await harness.adapter.startTurn(
+    for (const { scenario, unanswered } of [
+      { scenario: "slow_first_start", unanswered: "initialize" },
+      { scenario: "slow_first_settings", unanswered: "get_settings" },
+      { scenario: "slow_first_mcp", unanswered: "mcp_set_servers" },
+    ] as const) {
+      const harness = harnessFor(scenario);
+      const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
+      expect(await harness.missDeadline(unanswered, 1)).toBe(
+        STARTUP_REQUEST_TIMEOUT_MS,
+      );
+      const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
       }
@@ -1786,19 +1836,24 @@ describe("Claude Code adapter over stream-json stdio", () => {
       // Only the second launch was given the prompt.
       expect(memberMessages(harness.received())).toHaveLength(1);
     }
-  });
+  }, 30_000);
 
+  // timeout: two launches of the fake, each a real process.
   test("a start that misses its deadline twice fails the turn", async () => {
-    const harness = harnessFor("unresponsive", { requestTimeoutMs: 300 });
-    const started = await harness.adapter.startTurn(
-      turnInput(harness.workspaceDir),
-    );
+    const harness = harnessFor("unresponsive");
+    const starting = harness.adapter.startTurn(turnInput(harness.workspaceDir));
+    for (const timesRead of [1, 2]) {
+      expect(await harness.missDeadline("initialize", timesRead)).toBe(
+        STARTUP_REQUEST_TIMEOUT_MS,
+      );
+    }
+    const started = await starting;
     expect(Result.isError(started) && started.error).toMatchObject({
       reason: "harness_unavailable",
       message: "The harness did not answer initialize in time.",
     });
     expect(harness.startups()).toHaveLength(2);
-  });
+  }, 30_000);
 
   test("auth and usage-limit failures map to their typed states", async () => {
     const auth = await run("auth_expired");
@@ -2010,11 +2065,26 @@ describe("Claude Code adapter over stream-json stdio", () => {
   });
 
   test("a CLI that never answers initialize is ended by the request deadline", async () => {
-    const harness = harnessFor("unresponsive", { requestTimeoutMs: 300 });
-    const probed = await harness.adapter.probe();
+    const harness = harnessFor("unresponsive");
+    const probing = harness.adapter.probe();
+    expect(await harness.missDeadline("initialize", 1)).toBe(
+      STARTUP_REQUEST_TIMEOUT_MS,
+    );
+    const probed = await probing;
     expect(Result.isError(probed) && probed.error).toMatchObject({
       reason: "harness_unavailable",
       message: "The harness did not answer initialize in time.",
+    });
+  });
+
+  test("a probe whose usage goes unanswered reports the sign-in and no limit", async () => {
+    const harness = harnessFor("slow_first_settings");
+    const probing = harness.adapter.probe();
+    expect(await harness.missDeadline("get_usage", 1)).toBe(REQUEST_TIMEOUT_MS);
+    const probed = await probing;
+    expect(Result.isOk(probed) && probed.value).toMatchObject({
+      auth: { type: "signed_in" },
+      usageLimit: null,
     });
   });
 

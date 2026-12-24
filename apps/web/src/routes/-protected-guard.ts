@@ -255,7 +255,7 @@ export const startSignedInShellRequests = ({
   detached(
     prefetchRouteQuery(
       queryClient,
-      aiAvailabilityOptions({ organizationId }),
+      aiAvailabilityOptions({ organizationId, userId }),
       onPrefetchError,
     ),
     "protected-layout.prefetch",

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import * as browser from "./browser.ts";
 import * as bun from "./bun.ts";
@@ -98,6 +98,43 @@ test("incremental hashing preserves large chunked byte streams and update order"
     }
   }
   expect(await browser.sha256Hex(bytes)).toBe(hex);
+});
+
+describe("a page without WebCrypto", () => {
+  const { subtle } = crypto;
+  const setSubtle = (value: SubtleCrypto | undefined) =>
+    Object.defineProperty(crypto, "subtle", { configurable: true, value });
+  afterEach(() => {
+    setSubtle(subtle);
+    mock.restore();
+  });
+
+  const text = "Příliš žluťoučký kůň 🧑‍⚖️ 中文\u0000\ud800";
+  const long = text.repeat(8192);
+  const bytes = Uint8Array.from({ length: 300_007 }, (_, index) => index % 251);
+  test.each([
+    { name: "empty text", input: "" },
+    { name: "text beyond ASCII", input: text },
+    { name: "long text", input: long },
+    { name: "bytes", input: bytes },
+    { name: "a view of some bytes", input: bytes.subarray(5, 77_777) },
+    { name: "a buffer", input: bytes.buffer },
+  ])("hashes $name to the same digest", async ({ input }) => {
+    const digest = spyOn(subtle, "digest");
+    const hex = await browser.sha256Hex(input);
+    const digested = await browser.sha256Bytes(input);
+    expect(digest).toHaveBeenCalledTimes(2);
+
+    setSubtle(undefined);
+    expect(await browser.sha256Hex(input)).toBe(hex);
+    expect(await browser.sha256Bytes(input)).toEqual(digested);
+    expect(digest).toHaveBeenCalledTimes(2);
+    expect(hex).toBe(
+      node.sha256Hex(
+        input instanceof ArrayBuffer ? new Uint8Array(input) : input,
+      ),
+    );
+  });
 });
 
 type BlobReadLedger = {

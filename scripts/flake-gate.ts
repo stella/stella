@@ -384,6 +384,12 @@ export type Report = {
   /** The budget this run had; absent means the default cap. */
   budgetMs?: number;
 };
+const NEVER_REPEATED_IN_PROCESS = "never run twice in one process";
+/** A changed Bun file the gate did not run missed the in-process check too. */
+const skippedCoverage = ({ file, reason }: Skipped) =>
+  reason.startsWith("not gated") && !file.endsWith(".rs")
+    ? `${reason}; ${NEVER_REPEATED_IN_PROCESS}`
+    : reason;
 const markdown = (value: string) =>
   value
     .replaceAll("|", "\\|")
@@ -408,6 +414,9 @@ const coverage = (measurement: Measurement) => {
   if (planned < REPEATS) {
     notes.push("reduced repeats (cost cap)");
   }
+  if (isDomTestFile(file)) {
+    notes.push(`${NEVER_REPEATED_IN_PROCESS} (DOM file)`);
+  }
   if (runs < 2 && !file.endsWith(".rs")) {
     notes.push("time limits not checked (one run)");
   }
@@ -431,7 +440,7 @@ export const renderReport = (report: Report) =>
   [
     "## Changed-test flake gate (report only by default)",
     "",
-    `Target: ${REPEATS} runs (Bun: seeded shuffle, seed ${REPEATED_IN_PROCESS_SEED} twice in one process except DOM files; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
+    `Target: ${REPEATS} runs (Bun: seeded shuffle, the first run twice in one process except DOM files; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
     "Failures include persistent failures and runner errors; they require investigation before being called flakes.",
     `A repeat the budget ends fails as a hang from ${HANG_FACTOR} times its file's first run; ended sooner it is inconclusive.`,
     report.cleanup.note,
@@ -443,8 +452,8 @@ export const renderReport = (report: Report) =>
         `| ${markdown(result.file)} | ${result.planned} | ${result.runs} | ${result.failures} | ${coverage(result)} |`,
     ),
     ...report.skipped.map(
-      ({ file, reason }) =>
-        `| ${markdown(file)} | 0 | 0 | 0 | ${markdown(reason)} |`,
+      (skipped) =>
+        `| ${markdown(skipped.file)} | 0 | 0 | 0 | ${markdown(skippedCoverage(skipped))} |`,
     ),
     ...report.results.flatMap(
       ({ file, failures, failureDetails = {}, unnamedFailureStatus }) => {
@@ -519,15 +528,17 @@ type BunTarget = Extract<Target, { runner: "bun" | "api" | "web" }>;
 
 /**
  * This trial runs the file twice in one process. A test that leaves shared
- * state behind passes alone and fails the second time. DOM files take no part:
- * they set up their document once per process and remove it at the end.
+ * state behind passes alone and fails the second time. It is every file's
+ * first trial, so a tight budget drops shuffles and never this check; its
+ * second half needs no further setup. DOM files take no part: they set up
+ * their document once per process and remove it at the end.
  */
-export const REPEATED_IN_PROCESS_SEED = 2;
+export const REPEATED_IN_PROCESS_SEED = 1;
+
+const isDomTestFile = (file: string) => /\.dom\.test\.tsx?$/u.test(file);
 
 const runsPerProcess = ({ file }: BunTarget, seed: number) =>
-  seed === REPEATED_IN_PROCESS_SEED && !/\.dom\.test\.tsx?$/u.test(file)
-    ? 2
-    : 1;
+  seed === REPEATED_IN_PROCESS_SEED && !isDomTestFile(file) ? 2 : 1;
 
 export const trialCommand = (target: BunTarget, seed: number) => [
   ...target.command,
@@ -794,6 +805,50 @@ export type ReadTestSource = (
   file: string,
 ) => Promise<{ source: string; base: string | undefined }>;
 
+type CheckTimeLimitsOptions = {
+  report: Report;
+  targets: readonly Target[];
+  /** The test times each passing run of a file reported. */
+  times: ReadonlyMap<string, readonly (readonly TestTime[] | undefined)[]>;
+  readSource: ReadTestSource;
+};
+
+/** Holds each repeated file's changed tests to their limits. */
+const checkTimeLimits = async ({
+  report,
+  targets,
+  times,
+  readSource,
+}: CheckTimeLimitsOptions) => {
+  for (const result of report.results) {
+    const target = targets.find(({ file }) => file === result.file);
+    const passed = times.get(result.file) ?? [];
+    if (!target || target.runner === "rust" || passed.length < 2) {
+      continue;
+    }
+    const runs = passed.filter((tests) => tests !== undefined);
+    if (runs.length < passed.length) {
+      report.errors.push(
+        `${result.file}: a passing run left no test times in its JUnit report`,
+      );
+      continue;
+    }
+    const sources = await Result.tryPromise(async () =>
+      readSource(result.file),
+    );
+    if (sources.isErr()) {
+      report.errors.push(`${result.file}: ${sources.error.message}`);
+      continue;
+    }
+    result.slowTests = slowChangedTests({
+      file: result.file,
+      ...sources.value,
+      runnerMs: runnerLimitMs(target),
+      runs,
+    });
+  }
+};
+
 type ExecuteOptions = {
   targets: readonly Target[];
   skipped: Skipped[];
@@ -882,12 +937,24 @@ export const executeGate = async ({
       continue;
     }
     const before = now();
+    const ended = { atDeadline: false };
     const { outcome, printFailure } = await attempt({
       target,
       seed: 1,
       timeoutMs: remaining(),
+      onDeadline: () => {
+        ended.atDeadline = true;
+      },
     });
     const durationMs = Math.max(1, now() - before);
+    // Only a file that had the whole budget is judged by not ending in it.
+    if (ended.atDeadline && measured.length > 0) {
+      report.skipped.push({
+        file: target.file,
+        reason: `not gated (first run cut by the cost cap after ${(durationMs / 1000).toFixed(0)} s)`,
+      });
+      continue;
+    }
     printFailure();
     if (outcome.type === "no-tests") {
       report.skipped.push({
@@ -964,33 +1031,7 @@ export const executeGate = async ({
     }
   }
   if (readSource !== undefined) {
-    for (const result of report.results) {
-      const target = targets.find(({ file }) => file === result.file);
-      const passed = times.get(result.file) ?? [];
-      if (!target || target.runner === "rust" || passed.length < 2) {
-        continue;
-      }
-      const runs = passed.filter((tests) => tests !== undefined);
-      if (runs.length < passed.length) {
-        report.errors.push(
-          `${result.file}: a passing run left no test times in its JUnit report`,
-        );
-        continue;
-      }
-      const sources = await Result.tryPromise(async () =>
-        readSource(result.file),
-      );
-      if (sources.isErr()) {
-        report.errors.push(`${result.file}: ${sources.error.message}`);
-        continue;
-      }
-      result.slowTests = slowChangedTests({
-        file: result.file,
-        ...sources.value,
-        runnerMs: runnerLimitMs(target),
-        runs,
-      });
-    }
+    await checkTimeLimits({ report, targets, times, readSource });
   }
   report.elapsedMs = now() - start;
   return report;
@@ -1077,10 +1118,13 @@ if (import.meta.main) {
       return {
         cleanup: cleanupCapability(),
         results: [],
-        skipped: selection.targets.map(({ file }) => ({
-          file,
-          reason: `not gated (more than ${MAX_CHANGED_TEST_FILES} changed test files)`,
-        })),
+        skipped: [
+          ...selection.targets.map(({ file }) => ({
+            file,
+            reason: `not gated (more than ${MAX_CHANGED_TEST_FILES} changed test files)`,
+          })),
+          ...selection.skipped,
+        ],
         errors: [],
         elapsedMs: 0,
       } satisfies Report;

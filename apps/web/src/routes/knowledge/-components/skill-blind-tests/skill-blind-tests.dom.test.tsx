@@ -131,7 +131,7 @@ const renderWithFiles = (
   }
   if (availability !== null) {
     queryClient.setQueryData(
-      aiAvailabilityOptions({ organizationId: "org" }).queryKey,
+      aiAvailabilityOptions({ organizationId: "org", userId: "user" }).queryKey,
       availability,
     );
   }

@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
@@ -81,7 +82,7 @@ describe("table chart planning", () => {
     const calls: Parameters<TableChartDecisionCaller>[0][] = [];
     const result = await runTableChart(async (options) => {
       calls.push(options);
-      return await Promise.resolve({ decisions: {}, model: null });
+      return await Promise.resolve(Result.ok({ decisions: {}, model: null }));
     });
 
     expect(result).toEqual({ status: "unavailable" });

@@ -416,6 +416,44 @@ describe("validateOwnership", () => {
   });
 });
 
+describe("cloud model availability ownership", () => {
+  const boundary = OWNERSHIP.find(
+    ({ id }) => id === "cloud-model-availability",
+  );
+  if (boundary?.enforcement.kind !== "import") {
+    throw new TypeError("The cloud model check must be import-confined");
+  }
+  // Every line, as once the dated rollout ends.
+  const { rollout: _rollout, ...enforcement } = boundary.enforcement;
+  const ruleOptions = { entries: [{ ...boundary, enforcement }] };
+  const source =
+    'import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";';
+
+  test("rejects a handler that refuses on the cloud alone", async () => {
+    expect(
+      await lintSingleRule("confine-owner", source, {
+        ruleOptions,
+        sourcePath: "apps/api/src/handlers/time-entries/polish-narrative.ts",
+      }),
+    ).toEqual([1]);
+  });
+
+  test("admits the place decision and the listed cloud-only callers", async () => {
+    for (const sourcePath of [
+      ...boundary.owner,
+      ...enforcement.allowed.map((allowed) => allowed.path),
+    ]) {
+      expect({
+        sourcePath,
+        lines: await lintSingleRule("confine-owner", source, {
+          ruleOptions,
+          sourcePath,
+        }),
+      }).toEqual({ sourcePath, lines: [] });
+    }
+  });
+});
+
 describe("AI config decrypt ownership", () => {
   const boundary = OWNERSHIP.find(({ id }) => id === "ai-config-decrypt");
   const ruleOptions = { entries: [boundary] };

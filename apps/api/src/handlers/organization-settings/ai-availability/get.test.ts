@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -13,11 +14,15 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 
-import readAIAvailability from "./get";
+import { createReadAIAvailability } from "./get";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-type ReadContext = Parameters<typeof readAIAvailability.handler>[0];
+type ReadContext = Parameters<
+  ReturnType<typeof createReadAIAvailability>["handler"]
+>[0];
+
+const COMPUTER_READY = { status: "ready" } as const;
 
 type InstanceProvider = "provisioned" | "absent";
 
@@ -46,7 +51,9 @@ const readAvailability = async (
     OPENROUTER_API_KEY: "test-openrouter-instance-key",
     REQUIRE_PERSONAL_AI_KEY: instanceProvider === "absent",
   });
-  const result = await readAIAvailability.handler(
+  const result = await createReadAIAvailability(
+    async () => await Promise.resolve(COMPUTER_READY),
+  ).handler(
     createTestHandlerContext<ReadContext>({
       audit: NO_AUDIT,
       safeDb: NO_DB,
@@ -132,6 +139,20 @@ describe("AI availability on an instance without a provider", () => {
     );
 
     expect(availability.providerConfiguration).toBe("account_restricted");
+  });
+});
+
+describe("the member's computer beside the cloud", () => {
+  test("a ready computer never makes a missing cloud model read as available", async () => {
+    const availability = await readAvailability(
+      ORG_AI_CONFIG_STATUS.ok,
+      "absent",
+    );
+
+    expect(availability.available).toBe(false);
+    expect(availability.unavailableReason).toBe("provider_not_configured");
+    expect(availability.computer).toEqual(COMPUTER_READY);
+    expect(availability.computerActionKinds).toEqual(OWNED_COMPLETION_KINDS);
   });
 });
 

@@ -7,6 +7,7 @@ import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -236,6 +237,7 @@ type GenerateEmailTextOptions = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user"> | null;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   caching: CachingDecision;
   analytics: TanStackAIAnalyticsCallbacks;
@@ -264,6 +266,7 @@ export const generateEmailText = async ({
   organizationId,
   userId,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   caching,
   analytics,
@@ -293,6 +296,7 @@ export const generateEmailText = async ({
               dataClass: "customer",
               managedAIResidency,
               orgAIConfig,
+              orgAIConfigStatus,
               task: EMAIL_GENERATION_TASK,
               serviceTier: "standard",
               caching,

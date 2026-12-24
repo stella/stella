@@ -6,7 +6,10 @@ import { and, asc, eq, sql } from "drizzle-orm";
 
 import { harnessSessionId } from "@stll/agent-engine";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
-import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_FEATURE_ID,
+  type DesktopRunnerHarnessReport,
+} from "@stll/api-contract/desktop-runner";
 import { createTestClock, settledWithin, waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -72,6 +75,11 @@ import {
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+} from "@/api/lib/ai-execution/customer-completion";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { recordAccountProfessionalUse } from "@/api/lib/auth/professional-use";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -94,7 +102,10 @@ import {
   harnessChunks,
 } from "@/api/tests/helpers/fake-local-computer";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { spendManagedBudget } from "@/api/tests/helpers/organization-usage-limits";
+import {
+  requireAssignedSeats,
+  spendManagedBudget,
+} from "@/api/tests/helpers/organization-usage-limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { installWatchedCloudModels } from "@/api/tests/helpers/watched-cloud-models";
 
@@ -501,6 +512,119 @@ const uninterrupted = async (chunks: readonly StreamChunk[]) => {
   };
 };
 
+const READY_FOR_COMPLETIONS: DesktopRunnerHarnessReport = {
+  id: "claude-code",
+  state: "ready",
+  version: "1.0.0",
+  capabilities: ["completion"],
+  approvalModes: ["ask"],
+  models: [
+    { id: "sonnet", label: "Sonnet", isDefault: true, reasoningEfforts: [] },
+  ],
+};
+
+/**
+ * A member's connected computer that turns away every run it is asked for,
+ * and counts them.
+ */
+const titleComputer = () => {
+  let asked = 0;
+  const completionDeps = (safeDb: SafeDb): CustomerCompletionDeps => {
+    const deps = customerCompletionDeps(safeDb);
+    return {
+      ...deps,
+      control: {
+        ...deps.control,
+        readMemberRunners: async () =>
+          await Promise.resolve(
+            Result.ok([
+              {
+                desktopId: Bun.randomUUIDv7(),
+                appVersion: "1.0.0",
+                connected: true,
+                lastSeenAt: new Date(clock.now()),
+                harnesses: [READY_FOR_COMPLETIONS],
+                linkedFolders: [],
+                approvedFolderIds: [],
+              },
+            ]),
+          ),
+        countOpenCompletionRuns: async () =>
+          await Promise.resolve(Result.ok(0)),
+        startCompletionRun: async () => {
+          asked += 1;
+          return await Promise.resolve(Result.ok({ type: "no_computer" }));
+        },
+      },
+    };
+  };
+  return { asked: () => asked, completionDeps };
+};
+
+/**
+ * A turn of the staying member's that its computer finishes for another task,
+ * with the service's own follow-ups; the test only hears when each is over.
+ */
+const adoptWithServiceFollowUps = async ({
+  asked,
+  completionDeps,
+}: {
+  asked: string;
+  completionDeps?: ReturnType<typeof titleComputer>["completionDeps"];
+}): Promise<SeededTurn> => {
+  const { before, after } = await turnHalves();
+  const marked = Promise.withResolvers<undefined>();
+  const titled = Promise.withResolvers<undefined>();
+  const stopping = new AbortController();
+  try {
+    const seeded = await seedClaimedTurn(staying, asked);
+    const computer = createComputer();
+    computer.events(before);
+    const owner = await startOwner({ computer, seeded });
+    expect(
+      await owner.ownership.relinquish(chatTurnRelinquishmentOf(true)),
+    ).toBe("stored");
+    computer.events(after);
+    computer.finish();
+    const adopter = createChatTurnAdopter({
+      signal: stopping.signal,
+      indexThread: async () => {},
+      ownership: new ChatTurnOwnership(),
+      runtime: {
+        control: asTestRaw<DesktopRunnerControl>(computer.context.control),
+        runBell: computer.context.runBell,
+      },
+      answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
+      followUps: {
+        markCompactionDue: async (options) => {
+          await markChatCompactionDue(options);
+          marked.resolve(undefined);
+        },
+        generateTitle: async (options) => {
+          await generateThreadTitle({
+            ...options,
+            ...(completionDeps === undefined ? {} : { completionDeps }),
+          });
+          titled.resolve(undefined);
+        },
+      },
+    });
+    await adopter.adopt({
+      organizationId,
+      threadId: seeded.threadId,
+      turnId: seeded.execution.id,
+      userId: staying.userId,
+    });
+    await settledWithin(Promise.all([marked.promise, titled.promise]), {
+      description: "the adopted turn's follow-ups to end",
+      timeoutMs: STEP_TIMEOUT_MS,
+    });
+    return seeded;
+  } finally {
+    stopping.abort();
+  }
+};
+
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
@@ -715,7 +839,6 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     test("leaves an organization that spent its budget the answer, without the work stella's models do beside it", async () => {
-      const { before, after } = await turnHalves();
       testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
       const cloud = installWatchedCloudModels(testState);
       const removeBudget = await spendManagedBudget({
@@ -723,50 +846,10 @@ if (!databaseUrl || !runPostgresTests) {
         userId: staying.userId,
       });
       const info = spyOn(logger, "info");
-      const marked = Promise.withResolvers<undefined>();
-      const titled = Promise.withResolvers<undefined>();
-      const stopping = new AbortController();
       try {
         // Long enough that its thread would be summarized for the next turn.
-        const seeded = await seedClaimedTurn(staying, LONG_QUESTION);
-        const computer = createComputer();
-        computer.events(before);
-        const owner = await startOwner({ computer, seeded });
-        expect(
-          await owner.ownership.relinquish(chatTurnRelinquishmentOf(true)),
-        ).toBe("stored");
-        computer.events(after);
-        computer.finish();
-        const adopter = createChatTurnAdopter({
-          signal: stopping.signal,
-          indexThread: async () => {},
-          ownership: new ChatTurnOwnership(),
-          runtime: {
-            control: asTestRaw<DesktopRunnerControl>(computer.context.control),
-            runBell: computer.context.runBell,
-          },
-          answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
-          // The service's own steps; the test only hears when each is over.
-          followUps: {
-            markCompactionDue: async (options) => {
-              await markChatCompactionDue(options);
-              marked.resolve(undefined);
-            },
-            generateTitle: async (options) => {
-              await generateThreadTitle(options);
-              titled.resolve(undefined);
-            },
-          },
-        });
-        await adopter.adopt({
-          organizationId,
-          threadId: seeded.threadId,
-          turnId: seeded.execution.id,
-          userId: staying.userId,
-        });
-        await settledWithin(Promise.all([marked.promise, titled.promise]), {
-          description: "the adopted turn's follow-ups to end",
-          timeoutMs: STEP_TIMEOUT_MS,
+        const seeded = await adoptWithServiceFollowUps({
+          asked: LONG_QUESTION,
         });
 
         const ended = await readTurn(seeded.execution.id);
@@ -799,10 +882,65 @@ if (!databaseUrl || !runPostgresTests) {
           });
         }
       } finally {
-        stopping.abort();
         info.mockRestore();
         cloud.restore();
         await removeBudget();
+      }
+    });
+
+    test("asks the member's computer for a title when only the budget is spent, and nothing once their seat is taken away", async () => {
+      const lost = {
+        budget: {
+          code: "usage_limit_exceeded",
+          asked: 1,
+          take: async () => {
+            testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+            return await spendManagedBudget({
+              organizationId,
+              userId: staying.userId,
+            });
+          },
+        },
+        seat: {
+          code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
+          asked: 0,
+          take: async () => {
+            testState.setConfig("FEATURE_ORG_ACCESS_STATE", true);
+            return await requireAssignedSeats(organizationId);
+          },
+        },
+      };
+      const cloud = installWatchedCloudModels(testState);
+      const info = spyOn(logger, "info");
+      try {
+        for (const { asked, code, take } of Object.values(lost)) {
+          const computer = titleComputer();
+          const adoptWithoutIt = async () => {
+            const giveBack = await take();
+            try {
+              return await adoptWithServiceFollowUps({
+                asked: QUESTION,
+                completionDeps: computer.completionDeps,
+              });
+            } finally {
+              await giveBack();
+            }
+          };
+          const seeded = await adoptWithoutIt();
+          expect((await readTurn(seeded.execution.id)).status).toBe(
+            "completed",
+          );
+          expect({ code, asked: computer.asked() }).toEqual({ code, asked });
+          expect(info).toHaveBeenCalledWith("chat.side_work.skipped", {
+            "chat.side_work": "thread-title",
+            "error.code": code,
+            threadId: seeded.threadId,
+          });
+        }
+        expect(cloud.called).toEqual([]);
+      } finally {
+        info.mockRestore();
+        cloud.restore();
       }
     });
 

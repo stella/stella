@@ -224,8 +224,13 @@ type WorkerTermination = {
   callerAbort: boolean;
   dispose: () => void;
   memoryAbort: boolean;
+  /** Asks the worker to exit, and kills it when it has not in time. */
+  stop: () => void;
   timeoutAbort: boolean;
 };
+
+/** Time a worker has to exit once asked, before it is killed. */
+const WORKER_STOP_GRACE_MS = 1000;
 
 /**
  * How often a parent reads the resident memory of a worker that has a
@@ -376,13 +381,21 @@ const watchWorkerTermination = ({
   let callerAbort = false;
   let memoryAbort = false;
   let timeoutAbort = false;
+  let force: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    // Set first, so a request to stop that fails is still followed by the kill.
+    force ??= setTimeout(() => {
+      subprocess.kill("SIGKILL");
+    }, WORKER_STOP_GRACE_MS);
+    subprocess.kill();
+  };
   const killForCallerAbort = () => {
     callerAbort = true;
-    subprocess.kill();
+    stop();
   };
   const killForTimeout = () => {
     timeoutAbort = true;
-    subprocess.kill();
+    stop();
   };
   signal?.addEventListener("abort", killForCallerAbort, { once: true });
   timeoutSignal.addEventListener("abort", killForTimeout, { once: true });
@@ -403,11 +416,44 @@ const watchWorkerTermination = ({
     callerAbort,
     memoryAbort,
     timeoutAbort,
+    stop,
     dispose: () => {
       stopMemoryWatch();
+      clearTimeout(force);
       signal?.removeEventListener("abort", killForCallerAbort);
       timeoutSignal.removeEventListener("abort", killForTimeout);
     },
+  });
+};
+
+type FailureAfterStopOptions = {
+  error: unknown;
+  stop: () => void;
+  subprocess: SpawnedWorker;
+};
+
+/**
+ * Stops the worker and resolves once it is gone: the caller may give its
+ * place away right after. The first error is the answer, also when the
+ * request to stop fails; that failure goes along in the cause.
+ */
+const failureAfterStop = async ({
+  error,
+  stop,
+  subprocess,
+}: FailureAfterStopOptions): Promise<SubprocessError> => {
+  const stopped = Result.try(stop);
+  await subprocess.exited;
+  return new SubprocessError({
+    message: error instanceof Error ? error.message : String(error),
+    exitCode: null,
+    termination: null,
+    cause: Result.isError(stopped)
+      ? new AggregateError(
+          [error, stopped.error],
+          "The worker failed, and so did the request to stop it",
+        )
+      : error,
   });
 };
 
@@ -501,13 +547,11 @@ export const spawnWorker = async ({
     }
     return Result.ok(stdout);
   } catch (error) {
-    subprocess.kill();
     return Result.err(
-      new SubprocessError({
-        message: error instanceof Error ? error.message : String(error),
-        exitCode: null,
-        termination: null,
-        cause: error,
+      await failureAfterStop({
+        error,
+        stop: getTermination().stop,
+        subprocess,
       }),
     );
   } finally {
@@ -560,13 +604,11 @@ export const spawnBinaryWorker = async ({
     }
     return Result.ok(stdout);
   } catch (error) {
-    subprocess.kill();
     return Result.err(
-      new SubprocessError({
-        message: error instanceof Error ? error.message : String(error),
-        exitCode: null,
-        termination: null,
-        cause: error,
+      await failureAfterStop({
+        error,
+        stop: getTermination().stop,
+        subprocess,
       }),
     );
   } finally {

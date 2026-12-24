@@ -10,7 +10,7 @@ import {
 } from "./composer-drafts";
 import type { DraftContent } from "./draft-content";
 
-type Owner = Pick<StoredSession, "serverUrl" | "userId" | "signInId">;
+export type Owner = Pick<StoredSession, "serverUrl" | "userId" | "signInId">;
 type Destination = {
   owner: string;
   slot: string;
@@ -26,7 +26,7 @@ export type DraftStorage = {
 
 // Each OAuth grant belongs to one organization. Rotation retains signInId,
 // while even signing back into the same server and account replaces it.
-const ownerOf = ({ serverUrl, userId, signInId }: Owner) =>
+export const ownerOf = ({ serverUrl, userId, signInId }: Owner) =>
   JSON.stringify([serverUrl, userId, signInId]);
 
 export type DraftSnapshot = {

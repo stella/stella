@@ -10,6 +10,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { createTestState } from "@stll/test-state";
 
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { env } from "@/api/env";
 import {
   CHAT_RUN_MODE,
@@ -32,6 +33,7 @@ import {
   ownAIKeyRequiredError,
 } from "@/api/lib/ai-config-response";
 import { createSafeId } from "@/api/lib/branded-types";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
@@ -172,6 +174,29 @@ describe("where a turn is answered without a model of stella's", () => {
     }
   });
 
+  test("a seat that cannot be read admits nobody", async () => {
+    const safeDb: SafeDb = async <T>() =>
+      await Promise.resolve(
+        Result.err<T, SafeDbError>(new DatabaseError({ message: "Down" })),
+      );
+    const decided = await decideChatTurnPlace({
+      consult: undefined,
+      devModelId: undefined,
+      getOrgAISettings: createTestOrgAISettingsGetter({
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+      }),
+      organizationId,
+      runMode: undefined,
+      runTarget: ON_COMPUTER,
+      safeDb,
+      thread: { chatModel: null, chatReasoningEffort: null },
+      userId,
+    });
+    expect(Result.isError(decided) ? decided.error : null).toMatchObject(
+      UNREADABLE_REFUSAL,
+    );
+  });
+
   test("an agent turn is stella's, whoever its consult names", async () => {
     expect(
       await decide({
@@ -228,6 +253,7 @@ describe("the work beside a turn no model may do", () => {
   const sideModels: ChatSideModels = {
     type: "unavailable",
     reason: ownAIKeyRequiredError(),
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ownKeyRequired,
   };
   const message = (index: number): ChatMessage => ({
     id: createSafeId<"chatMessage">(),

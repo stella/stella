@@ -18,11 +18,13 @@ import listPlaybookVersions from "@/api/handlers/playbooks/versions/list";
 import restorePlaybookVersion from "@/api/handlers/playbooks/versions/restore";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
+import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { changeBeforeAuditedWrite } from "@/api/tests/helpers/change-before-audited-write";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -422,6 +424,32 @@ describe("POST /playbooks/:playbookId/versions/:version/restore", () => {
     const result = await runHandler(restorePlaybookVersion, context, {
       params: { playbookId, version: 1 },
     });
+    expect(getStatusCode(result)).toBe(404);
+  });
+
+  test("a playbook deleted while its version was read 404s and records no restore", async () => {
+    const context = createOrgContext(ids.orgA, ids.userA1);
+    const playbookId = await createPlaybook(context, "Deleted meanwhile");
+    await approvePlaybook(context, playbookId);
+    const { recordAuditEvent, recorded, reached, safeDb } =
+      changeBeforeAuditedWrite({
+        base: context.safeDb,
+        change: async () =>
+          await testDb
+            .delete(playbookDefinitions)
+            .where(eq(playbookDefinitions.id, playbookId)),
+        isAudited: ({ action, resourceId }) =>
+          action === AUDIT_ACTION.UPDATE && resourceId === playbookId,
+      });
+
+    const result = await runHandler(
+      restorePlaybookVersion,
+      { ...context, recordAuditEvent, safeDb },
+      { params: { playbookId, version: 1 } },
+    );
+
+    expect(reached()).toBe(true);
+    expect(recorded()).toEqual([]);
     expect(getStatusCode(result)).toBe(404);
   });
 });

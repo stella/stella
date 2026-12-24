@@ -84,6 +84,34 @@ testWriteWorkflow(
   async (verify) => await verify(successful.input),
 );
 
+test("the way out runs after the refusal and cannot make the change itself", async () => {
+  const exercise = async (recoverySaves: boolean) => {
+    const { subject, input } = scenario("persist");
+    const steps: string[] = [];
+    await verifyWrite(
+      {
+        handler: (request: string) => {
+          steps.push(request);
+          return subject.handler(request);
+        },
+      },
+      async (verify) =>
+        await verify({
+          ...input,
+          recover: async () => {
+            steps.push("recover");
+            if (recoverySaves) {
+              subject.handler("after");
+            }
+          },
+        }),
+    );
+    return steps;
+  };
+  deepStrictEqual(await exercise(false), ["refuse", "recover", "after"]);
+  await rejects(exercise(true), /recovery changed/u);
+});
+
 test("the workflow verifier rejects partial, misplaced or missing writes and wrong responses", async () => {
   const exercise = async (behavior: Parameters<typeof scenario>[0]) => {
     const { subject, input } = scenario(behavior);
@@ -569,6 +597,46 @@ test("a document creation receipt must name its persisted file field", async () 
   };
   await exercise(fieldId);
   await rejects(exercise(Bun.randomUUIDv7()), /unexpected creation response/u);
+});
+
+test("an answer naming several created records must match each persisted ID", async () => {
+  const listId = Bun.randomUUIDv7();
+  const documentId = Bun.randomUUIDv7();
+  const exercise = async (returned: string, stored: string) => {
+    const saved = new Map<string, string>();
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          saved.set(listId, stored);
+          return { listId, documentId: returned };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => saved,
+          before: new Map(),
+          seededIds: [],
+          created: (id) => new Map([[id, stored]]),
+          createdResponse: {
+            idKey: "listId",
+            expected: (id) => ({ listId: id }),
+            readStoredIds: async (id) => ({ documentId: saved.get(id) ?? "" }),
+          },
+        }),
+    );
+  };
+  await exercise(documentId, documentId);
+  await rejects(
+    exercise(Bun.randomUUIDv7(), documentId),
+    /unexpected creation response/u,
+  );
+  await rejects(exercise(listId, listId), /expected distinct persisted IDs/u);
 });
 
 test("a finalization receipt must name the stored file and contain only the declared result", async () => {

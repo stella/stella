@@ -14,6 +14,11 @@ type OrganizationAIConfigKey = {
   organizationId: string;
 };
 
+/** The answer covers the member's own computers, so it is theirs alone. */
+type AIAvailabilityKey = OrganizationAIConfigKey & {
+  userId: string;
+};
+
 export const aiConfigKeys = {
   all: ["organization-ai-config"] as const,
   defaultsPreview: ({
@@ -23,19 +28,21 @@ export const aiConfigKeys = {
     providers: readonly OrganizationAIProvider[];
   }) =>
     ["organization-ai-defaults-preview", organizationId, providers] as const,
-  availabilityRoot: ["organization-ai-availability"] as const,
   byOrganization: ({ organizationId }: OrganizationAIConfigKey) => [
     ...aiConfigKeys.all,
     organizationId,
   ],
-  availability: ({ organizationId }: OrganizationAIConfigKey) => [
-    ...aiConfigKeys.availabilityRoot,
-    organizationId,
-  ],
+  availabilityByOrganization: ({ organizationId }: OrganizationAIConfigKey) =>
+    ["organization-ai-availability", organizationId] as const,
+  availability: ({ organizationId, userId }: AIAvailabilityKey) =>
+    [
+      ...aiConfigKeys.availabilityByOrganization({ organizationId }),
+      userId,
+    ] as const,
 };
 
 type AIConfigOptionsInput = QueryOptionsInput<OrganizationAIConfigKey>;
-type AIAvailabilityOptionsInput = QueryOptionsInput<OrganizationAIConfigKey>;
+type AIAvailabilityOptionsInput = QueryOptionsInput<AIAvailabilityKey>;
 type GetAIConfig = (typeof api)["organization-settings"]["ai-config"]["get"];
 
 export type OrganizationAIConfig = NonNullable<
@@ -95,10 +102,11 @@ export const aiDefaultsPreviewOptions = ({
  */
 export const aiAvailabilityOptions = ({
   organizationId,
+  userId,
 }: AIAvailabilityOptionsInput) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: aiConfigKeys.availability({ organizationId }),
+      queryKey: aiConfigKeys.availability({ organizationId, userId }),
       queryFn: async ({ signal }) => {
         const response = await api["organization-settings"][
           "ai-availability"
@@ -112,7 +120,7 @@ export const aiAvailabilityOptions = ({
     }),
     {
       resources: [RESOURCE_TYPE.ORGANIZATION],
-      scope: { type: "organization", organizationId },
+      scope: { type: "organization", organizationId, userId },
     },
   );
 

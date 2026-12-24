@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Ši byla nepasiekiama",
       "older": "Senesni",
-      "previous7Days": "Ankstesnės 7 dienos"
+      "previous7Days": "Ankstesnės 7 dienos",
+      "search": "Ieškoti pokalbių"
     },
     "historyContext": {
       "overflow": "+{count, number}",

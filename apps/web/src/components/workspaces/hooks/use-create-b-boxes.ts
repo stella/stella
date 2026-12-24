@@ -28,9 +28,9 @@ export const useCreateBBoxes = ({
 }: UseCreateBBoxesProps) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const aiAvailabilityQuery = useQuery(
-    aiAvailabilityOptions({ organizationId: activeOrganizationId }),
+    aiAvailabilityOptions({ organizationId: activeOrganizationId, userId }),
   );
   const aiAvailabilityView = queryView(aiAvailabilityQuery);
   useQueryViewError(aiAvailabilityView, "useCreateBBoxes:query");

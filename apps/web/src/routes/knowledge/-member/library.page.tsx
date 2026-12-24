@@ -668,14 +668,15 @@ const LibraryWorkRow = ({
     work.editions.find((e) => e.activeRevisionId !== null) ??
     work.editions.at(0) ??
     null;
-  const status = primaryEdition?.latestRevision
-    ? presentLibraryEditionStatus({
-        activeRevisionId: primaryEdition.activeRevisionId,
-        latestRevision: readingEditionIds.has(primaryEdition.id)
-          ? { ...primaryEdition.latestRevision, parseStatus: "processing" }
-          : primaryEdition.latestRevision,
-      })
-    : null;
+  const status =
+    primaryEdition === null
+      ? null
+      : presentLibraryEditionStatus({
+          activeRevisionId: primaryEdition.activeRevisionId,
+          reading: readingEditionIds.has(primaryEdition.id)
+            ? { status: "processing" }
+            : primaryEdition.reading,
+        });
   const statuteChip = formatStatuteEliChip(work.primaryActEli);
   const canOpenReader =
     primaryEdition !== null && primaryEdition.activeRevisionId !== null;

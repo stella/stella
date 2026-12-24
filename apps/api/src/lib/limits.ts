@@ -719,6 +719,13 @@ export const LIMITS = {
   ocrPdfGenerationTimeoutMs: 2 * 60_000,
   /** Hard timeout (ms) for the sandboxed extraction subprocess. */
   extractionTimeoutMs: 30_000,
+  /** Searching one document's text for the organization's listed terms. With
+   *  `extractionTimeoutMs` for reading the text and
+   *  `workPoolDocumentMaskMaxWaitMs` for a slot, it ends within the 60 s a
+   *  proxy waits for an answer. */
+  documentMaskSearchTimeoutMs: 20_000,
+  /** Resident memory of one such search. */
+  documentMaskWorkerRssMaxBytes: 384 * 1024 * 1024,
   /** Hard timeout for durable background document extraction. */
   documentProcessingExtractionTimeoutMs: 2 * 60_000,
   /**
@@ -1189,6 +1196,15 @@ export const LIMITS = {
   /** How long a render waits for the slot before it fails as retryable:
    *  one render's timeout, so the head of the queue always gets its turn. */
   workPoolPdfRenderMaxWaitMs: 60_000,
+  /** Searches for listed terms one process runs at once, apart from the
+   *  short file readings of the sidecar pool, which a long list would
+   *  otherwise keep from starting. */
+  workPoolDocumentMaskSlots: 1,
+  /** Searches that may wait for the slot, each holding its text (at most
+   *  `extractedContentMaxChars`), and how long, before the request fails as
+   *  retryable. */
+  workPoolDocumentMaskMaxWaiters: 8,
+  workPoolDocumentMaskMaxWaitMs: 10_000,
   /** Max distinct footer parts one DOCX stamp operation may update. */
   docxStampFooterPartsMax: 64,
   /** Max org-wide custom blacklist terms for anonymization. */

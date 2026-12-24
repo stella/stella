@@ -367,6 +367,15 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       --target bun \
       --outdir /app/bundles/runtime/workers \
       --public-path /app/runtime/workers/ \
+      --entry-naming document-mask-worker.js \
+      apps/api/src/lib/files/document-mask-worker.ts && \
+    bun build \
+      --define __STELLA_RELEASE__=true \
+      --minify \
+      --keep-names \
+      --target bun \
+      --outdir /app/bundles/runtime/workers \
+      --public-path /app/runtime/workers/ \
       --entry-naming extraction-worker.js \
       --external @firecrawl/anydoc-linux-arm64-musl \
       --external @firecrawl/anydoc-linux-x64-musl \

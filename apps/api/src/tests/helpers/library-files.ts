@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -20,8 +20,10 @@ import markSection from "@/api/handlers/library/editions/annotations/create";
 import listSectionMarks from "@/api/handlers/library/editions/annotations/list";
 import createEdition from "@/api/handlers/library/editions/create";
 import readAgain from "@/api/handlers/library/editions/readings/create";
+import searchEdition from "@/api/handlers/library/editions/search";
 import importFiles from "@/api/handlers/library/imports/create";
 import commitUploads from "@/api/handlers/library/imports/uploads/commits/create";
+import listWorks from "@/api/handlers/library/list";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { libraryImportUploadKey } from "@/api/lib/library/source-upload";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -84,17 +86,23 @@ const openLibrary = async (
     organizationId,
     actorUserId: userId,
   });
-  const partsOf = (file: File) => [
-    // What the import dialog proposes for the first file of every import.
-    { fileIndex: 0, logicalPartId: "part-001", partLabel: file.name },
-  ];
-  const direct = async (manifest: object, file: File) =>
+  // What the import dialog proposes: the first file of every import is part 1.
+  const partsOf = (...files: File[]) =>
+    files.map(({ name }, fileIndex) => ({
+      fileIndex,
+      logicalPartId: `part-00${fileIndex + 1}`,
+      partLabel: name,
+    }));
+  const direct = async (manifest: object, ...files: File[]) =>
     await importFiles.handler(
       createTestHandlerContext<Parameters<typeof importFiles.handler>[0]>({
         ...owner("/v1/library/imports/commit"),
         body: v.parse(importFiles.config.body, {
-          files: file,
-          manifestJson: JSON.stringify({ ...manifest, parts: partsOf(file) }),
+          files,
+          manifestJson: JSON.stringify({
+            ...manifest,
+            parts: partsOf(...files),
+          }),
         }),
       }),
     );
@@ -331,6 +339,82 @@ const openLibrary = async (
         { mode: "append_parts", editionId },
         file,
       ),
+    /** Reads a new book of several files. */
+    importBook: async (...files: File[]) =>
+      await direct({ mode: "new_edition", workId }, ...files),
+    /**
+     * What the list, the search and a second reading answer about the book
+     * whose reading is recorded as running.
+     */
+    askWhileRead: async () => {
+      const [running] = await testDb
+        .select({ editionId: libraryRevisions.editionId })
+        .from(libraryRevisions)
+        .innerJoin(
+          libraryEditions,
+          eq(libraryEditions.id, libraryRevisions.editionId),
+        )
+        .where(
+          and(
+            eq(libraryEditions.workId, workId),
+            eq(libraryRevisions.parseStatus, "processing"),
+          ),
+        );
+      const { editionId } = running ?? panic("No reading is recorded");
+      const asked = context({
+        role: "owner",
+        method: "GET",
+        route: "/v1/library/works",
+      });
+      const { items } = v.parse(
+        v.object({
+          items: v.array(
+            v.object({
+              editions: v.array(
+                v.object({
+                  id: v.string(),
+                  reading: v.object({ status: v.string() }),
+                }),
+              ),
+            }),
+          ),
+        }),
+        await listWorks.handler(
+          createTestHandlerContext<Parameters<typeof listWorks.handler>[0]>({
+            ...asked,
+            query: {},
+          }),
+        ),
+      );
+      return {
+        listed: items
+          .flatMap(({ editions }) => editions)
+          .find(({ id }) => id === editionId)?.reading.status,
+        searched: await searchEdition.handler(
+          createTestHandlerContext<Parameters<typeof searchEdition.handler>[0]>(
+            { ...asked, params: { editionId }, query: { query: "Text" } },
+          ),
+        ),
+        readAgain: await readAgain.handler(readAgainInput(editionId)),
+      };
+    },
+    /** Lets this much time pass for every reading of the work's books. */
+    letHoursPass: async (hours: number) => {
+      await testDb
+        .update(libraryRevisions)
+        .set({
+          updatedAt: sql`${libraryRevisions.updatedAt} - make_interval(hours => ${hours})`,
+        })
+        .where(
+          inArray(
+            libraryRevisions.editionId,
+            testDb
+              .select({ id: libraryEditions.id })
+              .from(libraryEditions)
+              .where(eq(libraryEditions.workId, workId)),
+          ),
+        );
+    },
     eventsOf,
     /** The store the files of the books lie in. */
     store,

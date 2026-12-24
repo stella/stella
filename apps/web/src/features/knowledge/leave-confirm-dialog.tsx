@@ -1,3 +1,6 @@
+import { useState } from "react";
+
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -11,66 +14,126 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { useLatestCallback } from "@stll/ui/effects";
 import { ArrowLeftIcon } from "@stll/ui/icons";
 
-/** Confirmation shown when leaving a detail view with unsaved/un-versioned
- *  changes. The "keep editing" action cancels; the secondary and primary
- *  actions are caller-defined so templates (destructive "Discard changes" /
- *  "Save and leave") and clauses (neutral "Leave without a version" / "Save
- *  version & leave") can share the same shell with their own semantics. */
+import type { UnsavedWorkBlocker } from "@/hooks/use-unsaved-work";
+import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
+
+type LeaveConfirmDialogProps = {
+  /** The navigation the editor's unsaved work holds back. */
+  blocker: UnsavedWorkBlocker;
+  discardLabel: string;
+  /** Resolves true once nothing is left unsaved; it says itself why not. */
+  save: () => Promise<boolean>;
+  /** Says what could not be saved when `save` throws instead. */
+  saveFailedTitle: string;
+};
+
+type AskedNavigation = Extract<UnsavedWorkBlocker, { status: "blocked" }>;
+
+/** Asks what becomes of an editor's unsaved work before a navigation leaves
+ *  it: save and go, drop it and go, or stay. While the save runs, no other
+ *  choice is taken. */
 export const LeaveConfirmDialog = ({
-  open,
-  onOpenChange,
-  description,
-  cancelLabel,
-  secondary,
-  primary,
+  blocker,
+  discardLabel,
+  save,
+  saveFailedTitle,
 }: LeaveConfirmDialogProps) => {
   const t = useTranslations();
+  const [saving, setSaving] = useState(false);
+
+  // Another navigation can take the place of the one asked about while the
+  // save runs. It has a question of its own.
+  const isStillAsked = useLatestCallback(
+    ({ proceed }: AskedNavigation) =>
+      blocker.status === "blocked" && blocker.proceed === proceed,
+  );
+
+  const saveAndLeave = async (asked: AskedNavigation) => {
+    setSaving(true);
+    const saved = await Result.tryPromise({
+      try: async () => await save(),
+      catch: (error) => error,
+    });
+    setSaving(false);
+    if (saved.isErr()) {
+      notifyUserError(saved.error, saveFailedTitle);
+    }
+    if (!isStillAsked(asked)) {
+      return;
+    }
+    if (saved.unwrapOr(false)) {
+      asked.proceed();
+    } else {
+      asked.reset();
+    }
+  };
+
+  const chooseFor = (choice: (asked: AskedNavigation) => void) => {
+    if (blocker.status === "blocked" && !saving) {
+      choice(blocker);
+    }
+  };
 
   return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
+    <AlertDialog
+      onOpenChange={(open) => {
+        if (!open) {
+          chooseFor(({ reset }) => reset());
+        }
+      }}
+      open={blocker.status === "blocked"}
+    >
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("common.confirmAction")}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {t("common.unsavedLeaveConfirm")}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="justify-between sm:justify-between">
-          <AlertDialogClose render={<Button variant="ghost" />}>
+          <AlertDialogClose
+            render={
+              <Button
+                disabled={saving}
+                disabledReason={t("common.saving")}
+                variant="ghost"
+              />
+            }
+          >
             <DirectionalIcon icon={ArrowLeftIcon} />
-            {cancelLabel}
+            {t("common.goBackToEditing")}
           </AlertDialogClose>
           <div className="flex items-center gap-2">
-            <AlertDialogClose
-              onClick={secondary.onClick}
-              render={<Button variant={secondary.variant} />}
+            <Button
+              disabled={saving}
+              disabledReason={t("common.saving")}
+              onClick={() => {
+                chooseFor(({ proceed }) => proceed());
+              }}
+              variant="destructive"
             >
-              {secondary.label}
-            </AlertDialogClose>
-            <AlertDialogClose onClick={primary.onClick} render={<Button />}>
-              {primary.label}
-            </AlertDialogClose>
+              {discardLabel}
+            </Button>
+            <Button
+              loading={saving}
+              onClick={() => {
+                chooseFor((asked) => {
+                  detached(
+                    saveAndLeave(asked),
+                    "leave-confirm-dialog.save-and-leave",
+                  );
+                });
+              }}
+            >
+              {t("common.saveAndLeave")}
+            </Button>
           </div>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
   );
-};
-
-type ButtonVariant = NonNullable<
-  React.ComponentProps<typeof Button>["variant"]
->;
-
-type LeaveConfirmAction = {
-  label: string;
-  onClick: () => void;
-};
-
-type LeaveConfirmDialogProps = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  description: string;
-  cancelLabel: string;
-  secondary: LeaveConfirmAction & { variant: ButtonVariant };
-  primary: LeaveConfirmAction;
 };

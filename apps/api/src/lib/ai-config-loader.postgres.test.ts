@@ -182,6 +182,7 @@ describe.skipIf(!enabled)("provider settings read recovery (postgres)", () => {
                 orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
                 promptCachingEnabled: null,
                 managedAIResidency: null,
+                desktopAIActions: null,
               });
               // A failed preferences read cannot choose cache or residency
               // defaults, but its savepoint leaves authorization reads usable.

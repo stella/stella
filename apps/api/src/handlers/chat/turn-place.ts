@@ -23,33 +23,24 @@ import {
   resolveCloudTurnModel,
 } from "@/api/handlers/chat/cloud-turn-model";
 import { CONSULT_LOCAL_TARGET_CONFLICT } from "@/api/handlers/chat/multi-model-consult";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
+import { readCloudSide } from "@/api/lib/ai-execution/action-place";
 import {
-  memberAIAccessError,
-  memberAssignmentRequiredError,
-  storedAIConfigUnreadableError,
-} from "@/api/lib/ai-config-response";
+  type AIWorkSettings,
+  aiWorkSettings,
+  requireMemberAIAccess,
+} from "@/api/lib/ai-execution/member-ai-access";
 import { authorizeHandlerUsageLane } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selection";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
-import {
-  requireTanStackAIAvailableForTask,
-  validateTanStackDevModelOverride,
-} from "@/api/lib/tanstack-ai-models";
+import { validateTanStackDevModelOverride } from "@/api/lib/tanstack-ai-models";
 import type { UsageLaneDecision } from "@/api/lib/usage/lane-routing";
-import { memberMayUseAI } from "@/api/lib/usage/member-capacity";
 
 /** stella's own models, as the organization's settings allow them. */
-export type ChatCloudModels = {
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
-  promptCachingEnabled: boolean;
-};
+export type ChatCloudModels = AIWorkSettings;
 
 const BUDGETED = Symbol("chat-side-models");
 
@@ -69,7 +60,12 @@ export type ChatSideModels =
       modelId: string | undefined;
       readonly [BUDGETED]: true;
     }
-  | { type: "unavailable"; reason: HandlerError };
+  | {
+      type: "unavailable";
+      reason: HandlerError;
+      /** Beside the reason: whether the member may start AI work at all. */
+      orgAIConfigStatus: OrgAIConfigStatus;
+    };
 
 /** A turn a harness on the member's computer answers. */
 type ComputerTurn = { type: "computer" };
@@ -107,21 +103,16 @@ export type ChatTurnPlace = {
 const admitChatCloudModels = (
   settings: Readonly<OrgSettingsForAuth>,
 ): Result<ChatCloudModels, HandlerError> => {
-  if (settings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-    return Result.err(storedAIConfigUnreadableError());
-  }
-  const {
-    managedAIResidency,
-    orgAIConfig,
-    orgAIConfigStatus,
-    promptCachingEnabled,
-  } = settings;
-  return requireTanStackAIAvailableForTask({
+  const models = aiWorkSettings(settings);
+  const cloud = readCloudSide({
     dataClass: "customer",
-    configStatus: orgAIConfigStatus,
-    orgConfig: orgAIConfig,
+    orgAIConfig: models.orgAIConfig,
+    orgAIConfigStatus: models.orgAIConfigStatus,
     task: "chat",
-  }).map(() => ({ managedAIResidency, orgAIConfig, promptCachingEnabled }));
+  });
+  return cloud.type === "usable"
+    ? Result.ok(models)
+    : Result.err(cloud.refusal);
 };
 
 /** The work beside a turn that stella's models do. */
@@ -199,14 +190,15 @@ export const admitChatSideModels = async ({
   thread,
   ...member
 }: AdmitChatSideModelsOptions): Promise<ChatSideModels> => {
+  const { orgAIConfigStatus } = settings;
   const admitted = admitChatCloudModels(settings);
   if (Result.isError(admitted)) {
-    return { type: "unavailable", reason: admitted.error };
+    return { type: "unavailable", reason: admitted.error, orgAIConfigStatus };
   }
   const models = admitted.value;
   const lane = await admitChatBudget({ models, routesLane: false, ...member });
   if (Result.isError(lane)) {
-    return { type: "unavailable", reason: lane.error };
+    return { type: "unavailable", reason: lane.error, orgAIConfigStatus };
   }
   return {
     type: "available",
@@ -308,7 +300,10 @@ export const decideChatTurnPlace = async ({
     return Result.err(place.error);
   }
   // Before the places part, so a new one is held to the seat as well.
-  const seat = await requireMemberAIAccess({ settings, ...member });
+  const seat = await requireMemberAIAccess({
+    orgAIConfigStatus: settings.orgAIConfigStatus,
+    ...member,
+  });
   if (Result.isError(seat)) {
     return Result.err(seat.error);
   }
@@ -385,42 +380,4 @@ const decideCloudTurnPlace = async ({
       [BUDGETED]: true,
     },
   }));
-};
-
-/**
- * A member the organization does not admit to AI work runs none anywhere, on
- * their own computer either. Settings that could not be read say nothing about
- * the member, so the seat is then read by itself.
- */
-const requireMemberAIAccess = async ({
-  organizationId,
-  safeDb,
-  settings,
-  userId,
-}: ChatMember & {
-  settings: Readonly<OrgSettingsForAuth>;
-}): Promise<Result<void, HandlerError | SafeDbError>> => {
-  const { orgAIConfigStatus } = settings;
-  switch (orgAIConfigStatus) {
-    case ORG_AI_CONFIG_STATUS.ok:
-    case ORG_AI_CONFIG_STATUS.ownKeyRequired:
-    case ORG_AI_CONFIG_STATUS.memberAssignmentRequired: {
-      const refused = memberAIAccessError(orgAIConfigStatus);
-      return refused === null ? Result.ok(undefined) : Result.err(refused);
-    }
-    case ORG_AI_CONFIG_STATUS.unreadable: {
-      const admitted = await safeDb(
-        async (tx) => await memberMayUseAI(tx, organizationId, userId),
-      );
-      if (Result.isError(admitted)) {
-        return Result.err(admitted.error);
-      }
-      return admitted.value
-        ? Result.ok(undefined)
-        : Result.err(memberAssignmentRequiredError());
-    }
-    default:
-      orgAIConfigStatus satisfies never;
-      return panic("Unhandled organization AI settings status");
-  }
 };
