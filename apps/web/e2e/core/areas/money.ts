@@ -15,6 +15,7 @@ const tags = {
   ratesAndCodes: "@core-rates-and-codes",
   billingSettings: "@core-billing-settings",
   invoiceClientLink: "@core-invoice-client-link",
+  draftInvoiceEdit: "@core-draft-invoice-edit",
 } as const;
 
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
@@ -34,6 +35,9 @@ export const moneyArea = {
       screens: ["/admin/number-series", "/settings/organization/number-series"],
     },
     [tags.invoiceClientLink]: { screens: ["/invoice-link"] },
+    [tags.draftInvoiceEdit]: {
+      screens: ["/workspaces/$workspaceId/invoices"],
+    },
   },
   required: {
     [tags.timeApproval]: [
@@ -146,6 +150,16 @@ export const moneyArea = {
       "navigation",
       "invoice-sends",
     ],
+    // The reply to the first correction is lost on purpose; the later ones count.
+    [tags.draftInvoiceEdit]: [
+      "edit-invoice-line",
+      "remove-invoice-line",
+      "invoice",
+      "navigation",
+      "time-entry",
+      "navigation",
+      "invoice",
+    ],
   },
   writes: {
     "log-time": {
@@ -234,6 +248,16 @@ export const moneyArea = {
     "revoke-invoice-link": {
       pattern:
         /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/sends\/[^/]+\/revoke$/u,
+      domain: "invoices",
+    },
+    "edit-invoice-line": {
+      pattern:
+        /^PATCH \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/lines\/[^/]+$/u,
+      domain: "invoices",
+    },
+    "remove-invoice-line": {
+      pattern:
+        /^DELETE \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/lines\/[^/]+$/u,
       domain: "invoices",
     },
     "add-rate": {
