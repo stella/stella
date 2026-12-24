@@ -23,6 +23,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import type { SendMessageDependencies } from "@/api/handlers/chat/send-message";
@@ -322,9 +323,24 @@ const settledChat = async () => {
 /** A chat whose stored question waits for a request to take its turn. */
 const untakenChat = async (matters: SafeId<"workspace">[]) => {
   const threadId = newThreadId();
-  const question = userMessage("Shrň nájemní smlouvu");
-  await send({ matters, message: question, threadId });
-  await testDb.delete(chatTurns).where(eq(chatTurns.threadId, threadId));
+  const text = "Shrň nájemní smlouvu";
+  const question = userMessage(text);
+  await testDb.insert(chatThreads).values({
+    contextMatterIds: matters,
+    id: threadId,
+    organizationId: ids.orgA,
+    title: text,
+    userId: ids.userA1,
+  });
+  await testDb.insert(chatMessages).values({
+    content: toPersistedChatMessageContentV3({
+      data: [{ content: text, type: "text" }],
+    }),
+    id: toSafeId<"chatMessage">(question.id),
+    role: "user",
+    threadId,
+    userId: ids.userA1,
+  });
   await testDb.insert(chatTurns).values({
     leaseExpiresAt: sql`now() + interval '1 minute'`,
     organizationId: ids.orgA,
@@ -513,6 +529,27 @@ describe("a refused message leaves its chat's settings as they were", () => {
     expect(audited).toEqual([]);
   });
 
+  test("a stored message sent again to a chat deleted meanwhile", async () => {
+    const { question, threadId } = await untakenChat([ids.wsA1]);
+    const { audited, result } = await send({
+      dependencies: {
+        startAdmission: async (options) => {
+          await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+          return await startExecutionAdmission(options);
+        },
+      },
+      matters: [ids.wsA2],
+      message: question,
+      threadId,
+    });
+
+    expect(result).toMatchObject({
+      code: 404,
+      response: { message: "Chat thread not found" },
+    });
+    expect(audited).toEqual([]);
+  });
+
   test("a new message with a matter someone the chat is shared with cannot open", async () => {
     const threadId = newThreadId();
     await send({
@@ -629,6 +666,25 @@ describe("an accepted message stores its settings with it", () => {
     expect(result).toBeInstanceOf(Response);
     expect(await settingsOf(threadId)).toEqual(storedSettings([ids.wsA1]));
     expect(audited).toEqual([]);
+  });
+
+  test("a matter named twice as one, in place of the two stored", async () => {
+    const { threadId } = await settledChat();
+    await testDb
+      .update(chatThreads)
+      .set({ contextMatterIds: [ids.wsA1, ids.wsA2] })
+      .where(eq(chatThreads.id, threadId));
+    const { audited, result } = await send({
+      matters: [ids.wsA1, ids.wsA1],
+      message: userMessage("A co výpověď?"),
+      threadId,
+    });
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await settingsOf(threadId)).toEqual(storedSettings([ids.wsA1]));
+    expect(audited).toEqual([
+      { contextMatterIds: { new: [ids.wsA1], old: [ids.wsA1, ids.wsA2] } },
+    ]);
   });
 
   test("over the values stored when it is accepted", async () => {
@@ -764,6 +820,26 @@ describe("an answer to the assistant's question", () => {
 
       expect(exchanges.map(({ response }) => response.status)).toEqual([409]);
       expect(await settingsOf(threadId)).toEqual(storedSettings([]));
+      expect(audited).toEqual([]);
+      client.takeErrors();
+      client.dispose();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("is told when the chat was deleted meanwhile", async () => {
+    const { audited, harness, page } = ownersHarness();
+    try {
+      const { client, threadId } = await waitingChat(harness);
+      const exchanges = harness.recordThread(threadId);
+      page.contextMatterIds = [ids.wsA2];
+      harness.raceNextAcceptance(async () => {
+        await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+      });
+      await client.answer(SIDE.callId, answerTo(SIDE, "Kupující"));
+
+      expect(exchanges.map(({ response }) => response.status)).toEqual([404]);
       expect(audited).toEqual([]);
       client.takeErrors();
       client.dispose();
