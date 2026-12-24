@@ -204,8 +204,10 @@ const numberField = (node: PlanNode, field: string): number => {
 const GAP_ALIASES: readonly string[] = ["work", "gap_later"];
 
 /** A scan's name in the query: Postgres numbers a repeated one, `work_1`. */
-const aliasOf = (node: PlanNode): string =>
-  String(node["Alias"] ?? "").replace(/_\d+$/u, "");
+const aliasOf = (node: PlanNode): string => {
+  const alias = node["Alias"];
+  return typeof alias === "string" ? alias.replace(/_\d+$/u, "") : "";
+};
 
 /** Scans of a Work's versions, those that ran at least once. */
 type Cost = {

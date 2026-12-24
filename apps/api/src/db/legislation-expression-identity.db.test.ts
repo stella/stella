@@ -1,6 +1,13 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, sql, TransactionRollbackError } from "drizzle-orm";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
@@ -109,6 +116,18 @@ const baseRow = {
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
+});
+
+// An id and a namespace are set once, so a test that sets one cannot put the
+// row back: each test starts from rows of its own, in any order.
+beforeEach(async () => {
+  const sourceIds = [SOURCE_ID, BARE_SOURCE_ID];
+  await db
+    .delete(legislationDocuments)
+    .where(inArray(legislationDocuments.sourceId, sourceIds));
+  await db
+    .delete(legislationSources)
+    .where(inArray(legislationSources.id, sourceIds));
   await db.insert(legislationSources).values([
     {
       id: SOURCE_ID,
@@ -551,18 +570,27 @@ describe("legislation publisher expression id", () => {
   });
 
   test("other columns of a row with an id stay writable", async () => {
+    await setId(`esel:${IRI}`);
+    const changed = {
+      title: "Občanský zákoník (opraveno)",
+      windowDisposition: "withdrawn",
+      windowDispositionBasis: "publisher-unlisted",
+    } as const;
     await db
       .update(legislationDocuments)
-      .set({
-        title: "Občanský zákoník (opraveno)",
-        windowDisposition: "withdrawn",
-        windowDispositionBasis: "publisher-unlisted",
+      .set(changed)
+      .where(eq(legislationDocuments.id, DOCUMENT_ID));
+
+    const [row] = await db
+      .select({
+        id: legislationDocuments.publisherExpressionId,
+        title: legislationDocuments.title,
+        windowDisposition: legislationDocuments.windowDisposition,
+        windowDispositionBasis: legislationDocuments.windowDispositionBasis,
       })
+      .from(legislationDocuments)
       .where(eq(legislationDocuments.id, DOCUMENT_ID));
-    await db
-      .update(legislationDocuments)
-      .set({ windowDisposition: "effective", windowDispositionBasis: null })
-      .where(eq(legislationDocuments.id, DOCUMENT_ID));
+    expect(row).toEqual({ id: `esel:${IRI}`, ...changed });
   });
 });
 
