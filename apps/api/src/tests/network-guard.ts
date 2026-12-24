@@ -12,12 +12,17 @@ import { apiTestNetwork, testNetworkPolicy } from "./test-network-policy";
 // the services the test environment names, and to nothing else. `node:http`,
 // `node:https`, `node:tls` and `node:http2` all connect through
 // `Socket.prototype.connect`. A name lookup leaves the machine as well, and
-// one that failed there would hide the connection behind it. Only for a name
-// that never exists is the answer known here: it is not found.
+// one that failed there would hide the connection behind it. Only names under a
+// reserved ending are known here not to be found, and answered so. What looks a
+// name up itself before it connects then reports a missing stand-in for such a
+// host as a name not found, and the guard does not fail the test:
+// `safeOutboundFetch`, and `fetchClientMetadataResource` of `@better-auth/cimd`.
 //
 // Not covered: Bun's own SQL, Redis and S3 clients, which connect natively, a
-// proxy the environment names, and what API code does not use (`Bun.fetch`,
-// `Bun.dns`, UDP sockets) or starts as a process of its own.
+// proxy the environment names, a redirect over a host outside that ends on this
+// machine, worker threads, where Bun runs no preload, and what API code does
+// not use (`Bun.fetch`, `Bun.dns`, UDP sockets) or starts as a process of its
+// own.
 
 /** Set by `buildApiTestCommand` from the runner's `ciGateTestRunners` entry. */
 declare const API_TEST_NETWORK: string | undefined;
@@ -40,6 +45,13 @@ const policy = testNetworkPolicy(
     : "test-services",
 );
 const refusedReports = new Set<string>();
+
+/** Replaces a way to connect, which has to be the one everybody finds. */
+const replace = (owner: object, name: string, replacement: unknown): void => {
+  if (!Reflect.set(owner, name, replacement)) {
+    panic(`The network guard could not replace ${name}`);
+  }
+};
 
 /** Where a connection was opened; the engine writes `stack` when it is read. */
 type CallSite = { stack?: string };
@@ -111,9 +123,12 @@ const requestUrl = (input: FetchInput): URL | null => {
   return url === null || url.hostname === "" ? null : url;
 };
 
-/** Bun sends a request with `unix` through that socket file. */
+/** Bun sends a request with `unix` through that socket file, unless empty. */
 const usesSocketFile = (init: FetchInit): boolean =>
-  init !== undefined && "unix" in init && init.unix !== undefined;
+  init !== undefined &&
+  "unix" in init &&
+  typeof init.unix === "string" &&
+  init.unix !== "";
 
 /** The `proxy` of a request or WebSocket, which it connects to instead. */
 const proxyUrl = (options: unknown): URL | null => {
@@ -182,7 +197,7 @@ class GuardedWebSocket extends globalThis.WebSocket {
     super(...args);
   }
 }
-Reflect.set(globalThis, "WebSocket", GuardedWebSocket);
+replace(globalThis, "WebSocket", GuardedWebSocket);
 
 type ConnectTarget =
   /** A socket file, or this machine by default. */
@@ -230,13 +245,14 @@ const resolvedAddresses = (answer: unknown): string[] =>
 /** The names answered as not found, by the error that says so. */
 const notFoundNames = new WeakMap<object, string>();
 
-/** The runtime's error for a name that does not exist. */
-const nameNotFound = (hostname: string, syscall: string): Error => {
-  const error = Object.assign(new Error(`${syscall} ENOTFOUND ${hostname}`), {
-    code: "ENOTFOUND",
-    hostname,
-    syscall,
-  });
+type NameQueryFailure = { errno?: number; syscall: string };
+
+/** The runtime's error for a name that is not found. */
+const nameNotFound = (hostname: string, failure: NameQueryFailure): Error => {
+  const error = Object.assign(
+    new Error(`${failure.syscall} ENOTFOUND ${hostname}`),
+    { ...failure, code: "ENOTFOUND", hostname },
+  );
   notFoundNames.set(error, hostname);
   return error;
 };
@@ -246,9 +262,17 @@ const lookupTargets = (error: unknown, answer: unknown): string[] => {
   if (error === null || error === undefined) {
     return resolvedAddresses(answer);
   }
-  // The name was only looked up to connect to it, which needs a stand-in.
-  const name = isRecord(error) ? notFoundNames.get(error) : undefined;
-  return name === undefined ? [] : [name];
+  // The name was only looked up to connect to it, which needs a stand-in. The
+  // lookup may pass the answer on as the cause of an error of its own.
+  const causes = new Set<object>();
+  let cause: unknown = error;
+  while (isRecord(cause) && !causes.has(cause)) {
+    causes.add(cause);
+    cause = cause["cause"];
+  }
+  return Array.from(causes).flatMap(
+    (failure) => notFoundNames.get(failure) ?? [],
+  );
 };
 
 /** The caller's lookup, answering with a refusal for an address outside. */
@@ -273,7 +297,7 @@ const nodeConnect: unknown = Reflect.get(Socket.prototype, "connect");
 const processConnect = isFunction(nodeConnect)
   ? nodeConnect
   : panic("node:net sockets have no connect");
-Reflect.set(
+replace(
   Socket.prototype,
   "connect",
   function connect(this: Socket, ...args: unknown[]): unknown {
@@ -306,7 +330,7 @@ const bunConnect: unknown = Reflect.get(Bun, "connect");
 const processBunConnect = isFunction(bunConnect)
   ? bunConnect
   : panic("Bun has no connect");
-Reflect.set(Bun, "connect", (options: unknown): unknown => {
+replace(Bun, "connect", (options: unknown): unknown => {
   // Without a host name the options name a socket file.
   const host = isRecord(options) ? options["hostname"] : undefined;
   const refusal = typeof host === "string" ? refusalOf(host) : null;
@@ -317,7 +341,7 @@ Reflect.set(Bun, "connect", (options: unknown): unknown => {
 
 const NAME_QUERY = /^(?:lookup|resolve|reverse)/u;
 
-/** The queries that ask about an address instead of a name. */
+/** The queries about an address; Bun itself turns down a name there. */
 const ADDRESS_QUERIES: ReadonlySet<string> = new Set([
   "lookupService",
   "reverse",
@@ -337,13 +361,16 @@ const recordTypeOf = (query: string, argument: unknown): string => {
   }
 };
 
-/** The `syscall` of a failed `query`, such as `queryMx` for `resolveMx`. */
-const failedSystemCall = (query: string, argument: unknown): string => {
+/** libuv's number for a name `getaddrinfo` does not find, on every system. */
+const EAI_NONAME = -3008;
+
+/** What Bun names as failed, such as `queryMx` for `resolveMx`. */
+const failureOf = (query: string, argument: unknown): NameQueryFailure => {
   if (query === "lookup") {
-    return "getaddrinfo";
+    return { errno: EAI_NONAME, syscall: "getaddrinfo" };
   }
   const type = recordTypeOf(query, argument);
-  return `query${type.slice(0, 1)}${type.slice(1).toLowerCase()}`;
+  return { syscall: `query${type.slice(0, 1)}${type.slice(1).toLowerCase()}` };
 };
 
 /** The answer to a name query that may not leave this machine. */
@@ -354,8 +381,11 @@ const nameQueryError = (
   if (typeof host !== "string") {
     return null;
   }
-  return policy.neverExists(host) && !ADDRESS_QUERIES.has(query)
-    ? nameNotFound(host, failedSystemCall(query, argument))
+  if (ADDRESS_QUERIES.has(query)) {
+    return isIP(host) === 0 ? null : refusalOf(host);
+  }
+  return policy.isNotFound(host)
+    ? nameNotFound(host, failureOf(query, argument))
     : refusalOf(host);
 };
 
@@ -385,7 +415,7 @@ const guardNameQueries = (owner: object): void => {
       guardedQuery,
       Object.getOwnPropertyDescriptors(query),
     );
-    Reflect.set(owner, name, guardedQuery);
+    replace(owner, name, guardedQuery);
   }
 };
 for (const owner of [

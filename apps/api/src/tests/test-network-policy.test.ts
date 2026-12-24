@@ -8,9 +8,10 @@ import {
 import packageJson from "../../package.json" with { type: "json" };
 
 const environment = {
-  DATABASE_URL: "postgres://stella:stella@database.test:5432/stella",
+  DATABASE_URL: "postgres://stella:stella@database.test.:5432/stella",
   GOTENBERG_URL: "",
   HUGGINGFACE_BASE_URL: "https://models.test",
+  REDIS_URL: "valkey:6379",
   S3_ENDPOINT: "http://[fd00::9]:9000",
   SMTP_HOST: "Mail.test",
 };
@@ -20,6 +21,7 @@ describe("hosts an API test may connect to", () => {
   test.each([
     "localhost",
     "LOCALHOST",
+    "localhost.",
     "api.localhost",
     "127.0.0.1",
     "127.8.8.8",
@@ -32,12 +34,37 @@ describe("hosts an API test may connect to", () => {
     expect(policy.allows(host)).toBe(true);
   });
 
-  test.each(["database.test", "mail.test", "fd00::9", "[fd00::9]"])(
-    "allows the test service %s",
-    (host) => {
-      expect(policy.allows(host)).toBe(true);
-    },
-  );
+  test.each([
+    "database.test",
+    "database.test.",
+    "mail.test",
+    "valkey",
+    "fd00::9",
+    "[fd00::9]",
+  ])("allows the test service %s", (host) => {
+    expect(policy.allows(host)).toBe(true);
+    expect(policy.isNotFound(host)).toBe(false);
+  });
+
+  test.each([
+    ["mail:1025", "mail"],
+    ["mail", "mail"],
+    ["10.0.0.8:1025", "10.0.0.8"],
+    ["[fd00::9]:1025", "fd00::9"],
+    ["fd00::9", "fd00::9"],
+    ["postgres://user:secret@db.test/stella", "db.test"],
+  ])("reads the host of a service written as %s", (value, host) => {
+    const named = testNetworkPolicy({ SMTP_HOST: value }, "test-services");
+    expect(named.allows(host)).toBe(true);
+  });
+
+  test("a service that names no host allows none", () => {
+    const local = testNetworkPolicy(
+      { DATABASE_URL: "postgres:///stella" },
+      "test-services",
+    );
+    expect(local.allows("")).toBe(false);
+  });
 
   test.each([
     "models.test",
@@ -53,9 +80,9 @@ describe("hosts an API test may connect to", () => {
   });
 
   test.each(["idp.test", "a.b.invalid", "IDP.Test", "idp.test.", "x.invalid."])(
-    "knows that %s never exists",
+    "knows that %s is not found",
     (host) => {
-      expect(policy.neverExists(host)).toBe(true);
+      expect(policy.isNotFound(host)).toBe(true);
     },
   );
 
@@ -65,12 +92,9 @@ describe("hosts an API test may connect to", () => {
     "test.example.com",
     "example.com",
     "localhost",
-    // The run starts a service under this name.
-    "database.test",
-    "database.test.",
     "",
-  ])("leaves open whether %p exists", (host) => {
-    expect(policy.neverExists(host)).toBe(false);
+  ])("leaves open whether %p is found", (host) => {
+    expect(policy.isNotFound(host)).toBe(false);
   });
 
   test("allows every host in a run that reads live sources", () => {

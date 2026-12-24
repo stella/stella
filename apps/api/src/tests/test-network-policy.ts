@@ -42,9 +42,21 @@ thisMachine.addAddress("0.0.0.0", "ipv4");
 thisMachine.addAddress("::1", "ipv6");
 thisMachine.addAddress("::", "ipv6");
 
-/** A URL writes an IPv6 address in brackets, a socket without them. */
-const bareHost = (host: string): string =>
-  host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+/**
+ * One spelling per host: a URL writes an IPv6 address in brackets, a socket
+ * without them, and a name may end in the dot of the root.
+ */
+const plainHost = (host: string): string =>
+  (host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host)
+    .toLowerCase()
+    .replace(/\.$/u, "");
+
+/** The host of a service, named by a URL, as `host:port` or alone. */
+const serviceHost = (value: string): string => {
+  const url = URL.parse(value.includes("://") ? value : `tcp://${value}`);
+  // An IPv6 address without brackets parses as neither.
+  return plainHost(url === null ? value : url.hostname);
+};
 
 const isThisMachine = (host: string): boolean => {
   const family = isIP(host);
@@ -54,7 +66,10 @@ const isThisMachine = (host: string): boolean => {
     : thisMachine.check(host, family === 6 ? "ipv6" : "ipv4");
 };
 
-/** Endings no existing name has, reserved for uses like tests (RFC 6761). */
+/**
+ * Endings of names that are not found (RFC 6761): `.invalid` anywhere, `.test`
+ * unless a network defines some. A test run defines none but its services.
+ */
 const RESERVED_ENDINGS = [".test", ".invalid"] as const;
 
 /** Which hosts an API test may connect to in a run with this `network`. */
@@ -63,25 +78,22 @@ export const testNetworkPolicy = (
   network: ApiTestNetwork,
 ) => {
   const services = new Set(
-    TEST_SERVICE_VARIABLES.flatMap((name) => {
-      const value = environment[name];
-      if (value === undefined || value === "") {
-        return [];
-      }
-      const host = URL.canParse(value) ? new URL(value).hostname : value;
-      return [bareHost(host).toLowerCase()];
-    }),
+    TEST_SERVICE_VARIABLES.map((name) =>
+      serviceHost(environment[name] ?? ""),
+    ).filter((host) => host !== ""),
   );
   return {
     allows: (host: string): boolean => {
-      const bare = bareHost(host).toLowerCase();
+      const plain = plainHost(host);
       return (
-        network === "live-sources" || isThisMachine(bare) || services.has(bare)
+        network === "live-sources" ||
+        isThisMachine(plain) ||
+        services.has(plain)
       );
     },
-    /** Whether DNS answers every query for `host` with "not found". */
-    neverExists: (host: string): boolean => {
-      const name = host.toLowerCase().replace(/\.$/u, "");
+    /** Whether a name query for `host` can only be answered "not found". */
+    isNotFound: (host: string): boolean => {
+      const name = plainHost(host);
       return (
         RESERVED_ENDINGS.some((ending) => name.endsWith(ending)) &&
         !services.has(name)

@@ -112,6 +112,10 @@ describe("a connection outside this machine fails its test", () => {
       "fetch with a Request",
       `await fetch(new Request("https://${OUTSIDE}/v1")).catch(() => null);`,
     ],
+    ...['""', "null", "false"].map((unix) => [
+      `fetch with ${unix} for a socket file`,
+      `await fetch("http://${OUTSIDE}/", { unix: ${unix} }).catch(() => null);`,
+    ]),
     [
       "fetch that a server on this machine redirects",
       `await proxied(async (proxy) => {
@@ -155,6 +159,17 @@ describe("a connection outside this machine fails its test", () => {
         request({ host: "${OUTSIDE}", lookup: dnsCallbacks.lookup }),
       );`,
     ],
+    [
+      "http.request whose own lookup wraps the answer",
+      `await failed(
+        request({
+          host: "${OUTSIDE}",
+          lookup: (host, options, callback) =>
+            dnsCallbacks.lookup(host, options, (cause) =>
+              callback(new Error("No address", { cause }))),
+        }),
+      );`,
+    ],
   ])("%s", async (_name, body) => {
     const fixture = await runFixture(
       `test("handles the failure", async () => { ${body} });`,
@@ -165,20 +180,24 @@ describe("a connection outside this machine fails its test", () => {
   });
 
   test.each([
-    ["dns lookup", `lookup("${OUTSIDE_NAME}")`],
+    ["dns lookup", OUTSIDE_NAME, "lookup(host)"],
     [
       "promisified dns lookup",
-      `promisify(dnsCallbacks.lookup)("${OUTSIDE_NAME}")`,
+      OUTSIDE_NAME,
+      "promisify(dnsCallbacks.lookup)(host)",
     ],
-    ["dns resolver", `new Resolver().resolveMx("${OUTSIDE_NAME}")`],
-  ])("%s", async (_name, query) => {
+    ["dns resolver", OUTSIDE_NAME, "new Resolver().resolveMx(host)"],
+    ["reverse lookup", "192.0.2.7", "dns.reverse(host)"],
+    ["service lookup", "192.0.2.7", "dns.lookupService(host, 80)"],
+  ])("%s", async (_name, host, query) => {
     const fixture = await runFixture(
       `test("handles the failure", async () => {
+        const host = "${host}";
         await ${query}.catch(() => null);
       });`,
     );
 
-    expect(fixture.output).toMatch(refusalWhile(FIXTURE, OUTSIDE_NAME));
+    expect(fixture.output).toMatch(refusalWhile(FIXTURE, host));
     expect(fixture.exitCode).not.toBe(0);
   });
 
@@ -307,7 +326,7 @@ describe("files of one process", () => {
   });
 });
 
-test("a name that never exists is not found, without asking DNS", async () => {
+test("a name under a reserved ending is not found, without asking DNS", async () => {
   const fixture = await runFixture(`
     const byCallback = (query) => (...args) =>
       new Promise((resolve) => query(...args, resolve));
@@ -320,6 +339,7 @@ test("a name that never exists is not found, without asking DNS", async () => {
       ["queryA", dns.resolve],
       ["queryMx", (name) => dns.resolve(name, "MX")],
       ["queryAaaa", dns.resolve6],
+      ["queryAny", dns.resolveAny],
       ["queryTxt", (name) => new Resolver().resolveTxt(name)],
       ["queryA", byCallback(dnsCallbacks.resolve)],
       ["queryA", byCallback(dnsCallbacks.resolve4)],
@@ -338,11 +358,17 @@ test("a name that never exists is not found, without asking DNS", async () => {
           message: syscall + " ENOTFOUND " + hostname,
           syscall,
         });
+        expect(answer.errno).toBe(syscall === "getaddrinfo" ? -3008 : undefined);
       }
+    });
+    test("asks about an address", async () => {
+      expect(await dns.reverse("idp.test").catch(({ code }) => code))
+        .toBe("EINVAL");
+      expect(() => dns.lookupService("idp.test", 80)).toThrow("'address'");
     });
   `);
 
-  expect(fixture.output).toContain("11 pass");
+  expect(fixture.output).toContain("13 pass");
   expect(fixture.exitCode).toBe(0);
 });
 
@@ -362,7 +388,11 @@ test("reaches servers on this machine", async () => {
           open: (socket) => { socket.send("live"); },
         },
       });
-      expect(await (await fetch(server.url)).text()).toBe("here");
+      // Bun takes none of the last three for a socket file.
+      for (const unix of [undefined, "", null, false]) {
+        const answer = await fetch(server.url, { unix });
+        expect(await answer.text()).toBe("here");
+      }
       expect(await (await fetch(new URL("/moved", server.url))).text()).toBe("here");
       const read = (options) =>
         new Promise((resolve, reject) => {
