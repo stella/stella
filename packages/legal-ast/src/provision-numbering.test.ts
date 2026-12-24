@@ -2,9 +2,23 @@ import { describe, expect, test } from "bun:test";
 
 import {
   normalizeKeepingRaised,
+  plainDigits,
   provisionNumberText,
+  raisedDigits,
   withoutFootnoteCalls,
 } from "./provision-numbering";
+
+test("the digits of a raised index read back", () => {
+  for (const [digits, raised] of [
+    ["1", "¹"],
+    ["23", "²³"],
+    ["100", "¹⁰⁰"],
+    ["4567890", "⁴⁵⁶⁷⁸⁹⁰"],
+  ] as const) {
+    expect(raisedDigits(digits)).toBe(raised);
+    expect(plainDigits(raised)).toBe(digits);
+  }
+});
 
 describe("a footnote call beside a provision's number", () => {
   test.each([

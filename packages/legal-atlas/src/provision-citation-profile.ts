@@ -9,6 +9,7 @@ import type { AppliedProvisionVersion } from "@stll/api-contract/provision-appli
 import { pushEach } from "@stll/collections";
 import {
   type ListedAnchorScheme,
+  provisionNumberingOf,
   type StatuteAnchorLevel,
   statuteSectionDesignatorOf,
 } from "@stll/legal-ast/statute-anchor-scheme";
@@ -253,7 +254,8 @@ export type SubdivisionTermSpec = {
  *
  * - `digits`: `2`.
  * - `digits-suffix`: `2`, or an inserted unit `2a`.
- * - `digits-letter-run`: `2`, `2a`, or a unit inserted among those, `2aa`.
+ * - `digits-raised-letter-run`: `2`, or a unit inserted by letters or by a
+ *   raised index: `2a`, `2aa`, `2¹`, `2¹a`. `2¹` is neither `2` nor `21`.
  * - `letters`: `a`, Czech `ch`.
  * - `letters-or-digits`: a lettered or a numbered item (`a`, `26`).
  * - `digits-or-words`: digits or a word (`2`, `první`), the sentence form.
@@ -261,7 +263,7 @@ export type SubdivisionTermSpec = {
 export type LevelValueShape =
   | "digits"
   | "digits-suffix"
-  | "digits-letter-run"
+  | "digits-raised-letter-run"
   | "letters"
   | "letters-or-digits"
   | "digits-or-words";
@@ -521,6 +523,21 @@ export type CitationTerms = {
 export type AmendingClauseSpec = {
   /** The words that open the clause. */
   openers: readonly string[];
+  /**
+   * The nouns an amending act is itself called by (`nowela`): every act named
+   * after one is an act it amends, and a citation that names no other is
+   * refused.
+   */
+  amendingActNouns?: readonly string[];
+  /**
+   * How such a noun tells a time instead: one of `prepositions` right before
+   * it, and before the act at most one of `actLinks`. `art. 98 po noweli do
+   * k.p.c.` is the code's article after the amendment.
+   */
+  amendmentTime?: {
+    prepositions: readonly string[];
+    actLinks: readonly string[];
+  };
   /** How a word naming an act begins: what makes it an amendment of one. */
   amendedActStems: readonly string[];
   /**
@@ -661,6 +678,10 @@ export const spellingLists = (
     ({ prefix }) => prefix,
   ),
   amendingClauseOpeners: profile.amendingClause.openers,
+  amendingActNouns: profile.amendingClause.amendingActNouns ?? [],
+  amendmentTimePrepositions:
+    profile.amendingClause.amendmentTime?.prepositions ?? [],
+  amendmentTimeActLinks: profile.amendingClause.amendmentTime?.actLinks ?? [],
   amendedActStems: profile.amendingClause.amendedActStems,
   monthNames: Object.keys(profile.versionGrammar.monthNames),
   ordinalWords: Object.keys(profile.ordinalWords),
@@ -729,6 +750,15 @@ const designatorProblems = (profile: JurisdictionProfile): string[] => {
   if (new Set(used.map(([, separator]) => separator)).size !== used.length) {
     problems.push("anchor: two designator separators are the same");
   }
+  if (
+    provisionNumberingOf(scheme) !== "raised" &&
+    SUBDIVISION_LEVELS.some(
+      (level) =>
+        levelValueOf(profile, level).shape === "digits-raised-letter-run",
+    )
+  ) {
+    problems.push("levelValues: a raised index the anchor scheme cannot spell");
+  }
   return problems;
 };
 
@@ -756,7 +786,7 @@ const closesInside = (stem: string, mark: string): boolean => {
 const LETTER_VALUE_SHAPES = {
   digits: false,
   "digits-suffix": false,
-  "digits-letter-run": false,
+  "digits-raised-letter-run": false,
   letters: true,
   "letters-or-digits": true,
   "digits-or-words": true,

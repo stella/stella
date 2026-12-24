@@ -1,5 +1,6 @@
 // parser-output-unchanged: Raised provision numbers serve statute reads and search only; decision parsers call none of this module.
 // parser-output-unchanged: Dropping raised footnote calls serves the same statute reads; decision parsers call none of this module.
+// parser-output-unchanged: The digits of a raised index, for subdivision values, serve provision citations and statute reads only; decision parsers call none of this module.
 import { normalizeUnicode } from "@stll/text-normalize";
 
 /**
@@ -16,11 +17,33 @@ import { normalizeUnicode } from "@stll/text-normalize";
  */
 export type ProvisionNumbering = "plain" | "raised";
 
-const RAISED_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const PLAIN_DIGITS = "0123456789";
+export const RAISED_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const RAISED_DIGIT_RE = new RegExp(`[${RAISED_DIGITS}]`, "gu");
 const UNRAISED_RUN_RE = new RegExp(`[^${RAISED_DIGITS}]+`, "gu");
 
-// An index has up to three digits (`479¹⁰⁰`).
-const TYPED_RAISED_INDEX_RE = /(?<=\d)(?:\^\d{1,3}(?!\d)|\[\d{1,3}\])/gu;
+/** A raised index as an act prints it: up to three digits (`479¹⁰⁰`). */
+export const RAISED_INDEX_SOURCE = String.raw`[${RAISED_DIGITS.slice(1)}][${RAISED_DIGITS}]{0,2}`;
+
+/** Digits as a raised index prints them: `12` is `¹²`. */
+export const raisedDigits = (digits: string): string =>
+  digits.replace(/\d/gu, (digit) =>
+    RAISED_DIGITS.charAt(PLAIN_DIGITS.indexOf(digit)),
+  );
+
+/** A raised index in plain digits, without the number before it: `¹²` is `12`. */
+export const plainDigits = (index: string): string =>
+  index.replace(RAISED_DIGIT_RE, (digit) =>
+    PLAIN_DIGITS.charAt(RAISED_DIGITS.indexOf(digit)),
+  );
+
+// An index has up to three digits (`479¹⁰⁰`). One index behind another
+// (`1^1^2`, `1^1²`) numbers nothing an act prints, so neither is written
+// raised.
+const TYPED_RAISED_INDEX_RE = new RegExp(
+  String.raw`(?<=(?<![\d^])\d+)(?:\^\d{1,3}(?![\d^[${RAISED_DIGITS}])|\[\d{1,3}\](?![\^[${RAISED_DIGITS}]))`,
+  "gu",
+);
 
 /**
  * Text with every typed raised index as an act prints it: `385^1` and
@@ -29,11 +52,7 @@ const TYPED_RAISED_INDEX_RE = /(?<=\d)(?:\^\d{1,3}(?!\d)|\[\d{1,3}\])/gu;
  */
 const printRaisedIndices = (text: string): string =>
   text.replace(TYPED_RAISED_INDEX_RE, (typed) =>
-    typed
-      .replace(/\D/gu, "")
-      .replace(/\d/gu, (digit) =>
-        RAISED_DIGITS.charAt("0123456789".indexOf(digit)),
-      ),
+    raisedDigits(typed.replace(/\D/gu, "")),
   );
 
 // A call is a number or stars closed by a raised bracket. After a raised index

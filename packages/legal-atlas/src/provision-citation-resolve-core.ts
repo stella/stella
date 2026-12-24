@@ -6,14 +6,23 @@ import {
   statuteGazetteAbbreviation,
   statuteGazetteEliCollection,
 } from "@stll/api-contract/statute-gazette";
-import { withoutFootnoteCalls } from "@stll/legal-ast/provision-numbering";
+import {
+  plainDigits,
+  provisionNumberText,
+  RAISED_DIGITS,
+  RAISED_INDEX_SOURCE,
+  raisedDigits,
+  withoutFootnoteCalls,
+} from "@stll/legal-ast/provision-numbering";
 import {
   optionalStatuteAnchorKindPrefix,
   readStatuteSectionDesignator,
+  readStatuteSubdivisionDesignator,
   statuteAnchorKindPrefix,
   statuteSectionDesignator,
   statuteSectionDesignatorOf,
   type StatuteSectionDesignatorParts,
+  statuteSubdivisionDesignator,
 } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   foldToAscii,
@@ -118,8 +127,8 @@ type ResolveWithProfileOptions = {
    */
   citedOn: string;
   /**
-   * Where the text comes from. A bracketed or caret superscript (`385[1]`,
-   * `385^1`) is read only in a citation a person typed as one: in prose the
+   * Where the text comes from. A bracketed or caret raised index (`385[1]`,
+   * `§ 1^1`) is read only in a citation a person typed as one: in prose the
    * same marks are as often a footnote, so there it is not read. Prose
    * unless stated.
    */
@@ -129,8 +138,6 @@ type ResolveWithProfileOptions = {
 const SPACES = /[\s   ]+/gu;
 /** A lettered item's letter: Czech orders `ch` after `h` as one letter. */
 const LETTER = String.raw`(?:ch|[a-z])`;
-
-const SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 
 /**
  * A section designator in the shapes the profile reads. A suffix is written
@@ -150,7 +157,7 @@ const sectionValueSource = (profile: JurisdictionProfile): string => {
     ? String.raw`(?:\s?\/\s?(?<capital>[a-z]))?`
     : `(?<suffix>${shapes.has("letter-run") ? letterRunSource(profile) : "[a-z]"})?`;
   const superscript = shapes.has("superscript")
-    ? String.raw`(?:(?<superscript>[${SUPERSCRIPT_DIGITS}]{1,3})|\[(?<bracketed>\d{1,3})\]|\^(?<caret>\d{1,3}))?`
+    ? String.raw`(?:(?<superscript>[${RAISED_DIGITS}]{1,3})|(?<typed>\[\d{1,3}\]|\^\d{1,3}))?`
     : "";
   const inserted = inDesignatorOrder(profile, { suffix, superscript });
   return String.raw`${book}(?<number>\d{1,${String(SECTION_DIGITS)}})${inserted}(?![\p{L}\p{N}])`;
@@ -194,8 +201,8 @@ const SHAPE_VALUES: Record<
 > = {
   digits: () => String.raw`\d{1,4}`,
   "digits-suffix": () => String.raw`\d{1,4}[a-z]?`,
-  "digits-letter-run": (profile) =>
-    String.raw`\d{1,4}(?:${letterRunSource(profile)})?`,
+  "digits-raised-letter-run": (profile) =>
+    String.raw`\d{1,4}(?:${RAISED_INDEX_SOURCE})?(?:${letterRunSource(profile)})?`,
   letters: () => LETTER,
   "letters-or-digits": () => String.raw`${LETTER}|\d{1,3}`,
   "digits-or-words": () => String.raw`\d{1,2}|\p{L}+`,
@@ -204,8 +211,8 @@ const SHAPE_VALUES: Record<
 const SHAPE_VALUE_EXACT_RES = {
   digits: /^\d{1,4}$/iu,
   "digits-suffix": /^\d{1,4}[a-z]?$/iu,
-  "digits-letter-run": new RegExp(
-    String.raw`^\d{1,4}(?:${LETTER_RUN})?$`,
+  "digits-raised-letter-run": new RegExp(
+    String.raw`^\d{1,4}(?:${RAISED_INDEX_SOURCE})?(?:${LETTER_RUN})?$`,
     "iu",
   ),
   letters: new RegExp(String.raw`^(?:${LETTER})$`, "iu"),
@@ -286,29 +293,32 @@ const levelValueSource = (
 
 /**
  * A printed value as the reader stores it: lower case, no leading zeros
- * (`01` is `1`, `A` is `a`). A stored path holds only this form, so one
- * provision has one spelling.
+ * (`01` is `1`, `A` is `a`), a raised index as printed (`1¹`). A stored path
+ * holds only this form, so one provision has one spelling.
  */
 const plainValue = (value: string): string =>
   value.toLowerCase().replace(/^0+(?=\d)/u, "");
 
 /**
  * The text every reader matches against. A raised index numbers a provision
- * only where the profile reads one, and only there is a raised footnote call
- * (`art. 54²⁾`) dropped before it could be read as that index.
+ * only where the profile reads one. Only there is a raised footnote call
+ * (`art. 54²⁾`) dropped before it could be read as that index, and a typed
+ * index (`385[1]`) written as printed.
  */
 const normalize = (
   text: string,
   { sectionNumberShapes = [] }: JurisdictionProfile,
-) =>
-  normalizeUnicode(
-    sectionNumberShapes.includes("superscript")
-      ? withoutFootnoteCalls(text)
-      : text,
-    "NFC",
-  )
-    .replace(SPACES, " ")
-    .trim();
+  context: ResolveWithProfileOptions["context"] = "prose",
+) => {
+  let read = text;
+  if (sectionNumberShapes.includes("superscript")) {
+    read =
+      context === "typed-citation"
+        ? provisionNumberText(text, "raised")
+        : withoutFootnoteCalls(text);
+  }
+  return normalizeUnicode(read, "NFC").replace(SPACES, " ").trim();
+};
 
 const foldKey = (text: string) => foldToAscii(text).toLowerCase();
 
@@ -424,6 +434,8 @@ type CompiledResolver = {
   sentenceDesignator: RegExp;
   /** A year the profile's version wording introduces, global. */
   versionYear: RegExp;
+  /** A version stated by its year, from the first word of its wording. */
+  versionYearWording: RegExp;
   sectionUnits: ReadonlyMap<string, SectionUnit>;
   subdivisions: readonly {
     pattern: RegExp;
@@ -441,6 +453,13 @@ type CompiledResolver = {
    * profile does not refuse the act amended.
    */
   amendingOpener: RegExp;
+  /** The nouns an amending act is itself called by, on folded text. */
+  amendingActNoun: RegExp;
+  /**
+   * All that stands between a provision and its act where such a noun tells a
+   * time, on folded text (`po noweli do`).
+   */
+  amendmentTime: RegExp;
   /** The beginning of a word naming an act, on folded text. */
   amendedAct: RegExp;
   /**
@@ -582,6 +601,27 @@ export const sectionOffsetsWithProfile = (
 /** A few words with a number in them and no pause: ` z dnia 5 maja 2015 r.` */
 const SHORT_DATE = String.raw`[^,;\d]{0,8}\d[^,;]{0,30}`;
 
+/** The date of an amendment and no other word: ` z dnia 5.05.2015 r.` */
+const AMENDMENT_DATE = String.raw`\s[^,;\d]{0,8}\d[\d.\s]{0,12}(?:(?:roku|r\.?)(?![\p{L}\p{N}]))?`;
+
+/**
+ * Words that only tell a time by an amendment: a preposition, the noun and
+ * its date, the word that links it to the act, and the head of the act's
+ * title. Any other word there may name another act (`art. 5 ustawy o kosztach
+ * po nowelizacji k.p.c.`).
+ */
+const amendmentTimeSource = ({
+  amendingClause: { amendingActNouns = [], amendmentTime },
+  titleHeads,
+}: JurisdictionProfile): string => {
+  const words = (texts: readonly string[]) =>
+    `(?:${alternation(texts.map(foldKey))})(?![\\p{L}\\p{N}])`;
+  const noun = `${words(amendmentTime?.prepositions ?? [])}\\s+${words(amendingActNouns)}`;
+  const link = `(?:\\s+${words(amendmentTime?.actLinks ?? [])})?`;
+  const head = `(?:\\s+${words(titleHeads.flatMap(({ forms }) => forms))}(?:${AMENDMENT_DATE})?)?`;
+  return `^[^\\p{L}\\p{N}]*${noun}(?:${AMENDMENT_DATE})?${link}${head}[^\\p{L}\\p{N}]*$`;
+};
+
 /** What may stand between a clause's opener and the act it amends. */
 const NO_WORDS_BUT_A_DATE = new RegExp(
   String.raw`^(?:[^\p{L}\p{N}]*|${SHORT_DATE})$`,
@@ -593,7 +633,8 @@ const NAME_MASK = "·";
 
 /**
  * A single letter right after the path is `letterContinuation`'s; past the
- * act a letter is one only at the end, where no `z późn. zm.` follows it.
+ * act a letter is one only at the end of the text or before the wording of a
+ * version (`z późn. zm.`).
  */
 const unreadLetterContinuationSource = (
   profile: JurisdictionProfile,
@@ -601,7 +642,7 @@ const unreadLetterContinuationSource = (
   const joined = String.raw`(?:[,;]|[-–—]|(?<![\p{L}\p{N}])(?:${connectorSource(profile)})(?=\s))\s*(?!(?:${alternation(profile.sentenceAbbreviations)})\.)`;
   return anyOf([
     String.raw`^\s*${joined}(?:ł|[a-zł]{2,4})(?![\p{L}\p{N}])`,
-    String.raw`${joined}${LETTER_RUN}\)?[\s.]*$`,
+    String.raw`${joined}${LETTER_RUN}\)?[\s.,;(–—-]*$`,
   ]);
 };
 
@@ -658,6 +699,12 @@ const compile = (profile: ReadableProfile): CompiledResolver => ({
     String.raw`(?<![\p{L}\p{N}])(?:${alternation(profile.andFollowingMarkers)})`,
     "iu",
   ),
+  // One letter before further such words is a letter (`lit. a o.p. i z w
+  // brzmieniu z 2020 r.`), unless they only say "year" (`z roku 2020`).
+  versionYearWording: new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?!\p{L}\.?\s+(?!(?:roku|r\.)\s)(?:${alternation(profile.versionYearLeadIns)})\s)(?:(?:${alternation(profile.versionYearLeadIns)})\s+){1,4}(?:(?:roku|r\.)\s+)?(?:1[89]|20)\d{2}(?!\d)`,
+    "iu",
+  ),
   versionYear: new RegExp(
     String.raw`(?<![\p{L}\p{N}])(?:${alternation(profile.versionYearLeadIns)})\s+(?:(?:roku|r\.)\s+)?(?:1[89]|20)\d{2}(?!\d)`,
     "giu",
@@ -702,6 +749,11 @@ const compile = (profile: ReadableProfile): CompiledResolver => ({
     String.raw`(?<![\p{L}\p{N}])(?:${alternation(profile.amendingClause.refusesAmendedAct === true ? profile.amendingClause.openers.map(foldKey) : [])})(?![\p{L}\p{N}])`,
     "u",
   ),
+  amendingActNoun: new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:${alternation((profile.amendingClause.amendingActNouns ?? []).map(foldKey))})(?![\p{L}\p{N}])`,
+    "u",
+  ),
+  amendmentTime: new RegExp(amendmentTimeSource(profile), "u"),
   amendedAct: new RegExp(
     String.raw`(?<![\p{L}\p{N}])(?:${alternation(profile.amendingClause.amendedActStems.map(foldKey))})`,
     "u",
@@ -892,19 +944,33 @@ const restOf = ({ before, after }: AroundProvision): string =>
  * Whether an act is named as the one amended: `ustawy o zmianie ustawy -
  * Kodeks karny` is an act of its own, never the code. In an act's title the
  * clause takes in every act after it (`ustawy o zmianie niektórych przepisów
- * k.p.c.`); elsewhere it must name one next. It does not reach across the
- * provision: `o zmianie wyroku na podstawie art. 386 k.p.c.` names the code.
+ * k.p.c.`), and so does a noun for such an act (`noweli do k.p.c.`), unless
+ * it only tells a time (`po noweli do k.p.c.`); elsewhere it must name one
+ * next. It does not reach across the provision: `o zmianie wyroku na podstawie
+ * art. 386 k.p.c.` names the code.
  */
 const namedAsAmended = (
   { start }: NamedActMatch,
   { before, after }: AroundProvision,
-  { amendingOpener, amendedAct, headAndDateLast }: CompiledResolver,
+  {
+    amendedAct,
+    amendingActNoun,
+    amendingOpener,
+    amendmentTime,
+    headAndDateLast,
+  }: CompiledResolver,
 ): boolean => {
   const lead = foldKey(
     start < before.length
       ? before.slice(0, start)
       : after.slice(0, start - before.length - 1),
   );
+  if (amendmentTime.test(lead)) {
+    return false;
+  }
+  if (amendingActNoun.test(lead)) {
+    return true;
+  }
   const opener = amendingOpener.exec(lead);
   if (opener === null) {
     return false;
@@ -1115,10 +1181,7 @@ const printedSection = (
         provision.sectionSuffix === null
           ? ""
           : `${capital ? "/" : ""}${provision.sectionSuffix}`,
-      superscript: (provision.sectionSuperscript ?? "")
-        .split("")
-        .map((digit) => SUPERSCRIPT_DIGITS.charAt("0123456789".indexOf(digit)))
-        .join(""),
+      superscript: raisedDigits(provision.sectionSuperscript ?? ""),
     }),
   ].join("");
 };
@@ -1184,7 +1247,7 @@ const anchorOf = (
       const prefix =
         optionalStatuteAnchorKindPrefix(scheme, level) ??
         panic(`The anchor scheme has no ${level} kind`);
-      segments.push(`${prefix}${value}`);
+      segments.push(`${prefix}${statuteSubdivisionDesignator(scheme, value)}`);
     }
   }
   return segments.join(scheme.segmentSeparator);
@@ -1487,7 +1550,7 @@ const parseAnchor = (
         : rest.find((part) => part.startsWith(prefix));
     return prefix === null || segment === undefined
       ? null
-      : segment.slice(prefix.length);
+      : readStatuteSubdivisionDesignator(scheme, segment.slice(prefix.length));
   };
   const paragraph = valueOf("paragraph");
   const path: ProvisionPath = {
@@ -1542,6 +1605,19 @@ export const readAnchorCitation = (
 const DATE_PATTERN = /\d{1,2}\.\s*\d{1,2}\.\s*\d{4}/gu;
 
 /**
+ * The text up to the first words that state a version of the act, out of the
+ * profile's own lists: `z późn. zm.`, `w brzmieniu z 2020 r.`
+ */
+const beforeVersionWording = (
+  text: string,
+  { profile, versionYearWording }: CompiledResolver,
+): string => {
+  const statement = text.slice(0, versionStatementStart(text, profile));
+  const year = versionYearWording.exec(statement);
+  return year === null ? statement : statement.slice(0, year.index);
+};
+
+/**
  * Whether the text after the first provision still names another one once
  * everything a single citation may carry there is set aside: act names,
  * gazette numbers, and the dates and years of a version. Any number, lettered
@@ -1569,9 +1645,17 @@ const namesFurtherProvision = (
   };
   if (
     path.letter !== null &&
-    resolver.unreadLetterContinuation.test(withNamesAs(NAME_MASK))
+    levelValueOf(resolver.profile, "letter").refusesUnread === true
   ) {
-    return true;
+    const masked = withNamesAs(NAME_MASK);
+    if (
+      resolver.unreadLetterContinuation.test(masked) ||
+      resolver.unreadLetterContinuation.test(
+        beforeVersionWording(masked, resolver),
+      )
+    ) {
+      return true;
+    }
   }
   const residual = withNamesAs(" ")
     .replace(resolver.sentenceDesignator, (match) => " ".repeat(match.length))
@@ -1736,26 +1820,18 @@ const superscriptOf = (
   groups: Readonly<Record<string, string | undefined>>,
 ): string | undefined => {
   const raised = groups["superscript"];
-  if (raised !== undefined) {
-    return raised
-      .split("")
-      .map((digit) => String(SUPERSCRIPT_DIGITS.indexOf(digit)))
-      .join("");
-  }
-  return groups["bracketed"] ?? groups["caret"];
+  return raised === undefined ? undefined : plainDigits(raised);
 };
 
 /**
  * Whether a section designator carries a bracket or a caret after its
- * number outside a typed citation: in prose that is a footnote as often as
- * a superscript, so the reading abstains rather than pick one.
+ * number: in prose that is a footnote as often as a superscript, so the
+ * reading abstains rather than pick one. In a typed citation `normalize` has
+ * written it as printed.
  */
 const footnoteLike = (
   groups: Readonly<Record<string, string | undefined>>,
-  context: ResolveWithProfileOptions["context"],
-): boolean =>
-  context !== "typed-citation" &&
-  (groups["bracketed"] !== undefined || groups["caret"] !== undefined);
+): boolean => groups["typed"] !== undefined;
 
 /**
  * A section designator's parts beyond its number: a suffix (a capital in
@@ -1928,10 +2004,10 @@ export const resolveProvisionCitationWithProfile = ({
   text,
   profile,
   citedOn,
-  context = "prose",
+  context,
 }: ResolveWithProfileOptions): ProvisionCitationResolution => {
   const resolver = compiledFor(profile);
-  const normalized = normalize(text, profile);
+  const normalized = normalize(text, profile, context);
   const found = findSection(resolver, normalized);
   const section = found?.match ?? null;
   const term = section?.groups?.["term"];
@@ -1939,7 +2015,7 @@ export const resolveProvisionCitationWithProfile = ({
   if (section === null || term === undefined || number === undefined) {
     return { status: "no_provision" };
   }
-  if (footnoteLike(section.groups ?? {}, context)) {
+  if (footnoteLike(section.groups ?? {})) {
     return { status: "no_provision" };
   }
   const unit = unitOfTerm(resolver, term);

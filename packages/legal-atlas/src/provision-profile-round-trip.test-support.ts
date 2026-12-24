@@ -56,7 +56,7 @@ const SECTION_NUMBERS = [1, 9, 10, 316, 9999, 99_999];
 const VALUES = {
   digits: ["1", "12", "1234"],
   "digits-suffix": ["2", "2a", "123"],
-  "digits-letter-run": ["2", "1hba", "5ł"],
+  "digits-raised-letter-run": ["2", "1hba", "5ł", "2¹"],
   letters: ["a", "z", "ch"],
   "letters-or-digits": ["a", "ch", "26"],
   "digits-or-words": ["2"],

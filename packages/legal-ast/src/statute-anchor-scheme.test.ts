@@ -16,10 +16,12 @@ import {
   PL_SEJM_ANCHORS,
   provisionNumberingOf,
   readStatuteSectionDesignator,
+  readStatuteSubdivisionDesignator,
   requestedAnnexDesignator,
   requestedAnnexDesignatorIn,
   SLOV_LEX_ANCHORS,
   statuteSectionDesignator,
+  statuteSubdivisionDesignator,
   US_CODE_ANCHORS,
   wholeStatuteAnchors,
   wordingOwnerAnchor,
@@ -310,6 +312,12 @@ describe("Sejm ELI anchors", () => {
       { ancestor: "arti_10-pass_1", anchor: "arti_10-pass_1a", within: false },
       { ancestor: "arti_1", anchor: "arti_10-pass_1", within: false },
       { ancestor: "para_14", anchor: "para_14-pass_3-pint_2", within: true },
+      // A raised number is a unit of its own, not a part of the number.
+      {
+        ancestor: "arti_98-para_1",
+        anchor: "arti_98-para_1_1",
+        within: false,
+      },
       { ancestor: "arti_5", anchor: "arti_5-table_1", within: true },
       { ancestor: "arti_385", anchor: "arti_385-para_1", within: true },
       { ancestor: "arti_385", anchor: "arti_385_1-para_1", within: false },
@@ -382,6 +390,42 @@ describe("section designators", () => {
     expect(readStatuteSectionDesignator(E_SBIRKA_ANCHORS, "72/a")).toBe(null);
     expect(readStatuteSectionDesignator(PL_SEJM_ANCHORS, "385_")).toBe(null);
     expect(readStatuteSectionDesignator(PL_SEJM_ANCHORS, "18ca_3")).toBe(null);
+  });
+
+  test.each([
+    ["1", "1"],
+    ["11", "11"],
+    ["1¹", "1_1"],
+    ["1¹²", "1_12"],
+    ["2¹a", "2_1a"],
+    ["1hba", "1hba"],
+    ["a", "a"],
+  ])("a subdivision %s is spelled %s and read back", (value, spelled) => {
+    expect(statuteSubdivisionDesignator(PL_SEJM_ANCHORS, value)).toBe(spelled);
+    expect(readStatuteSubdivisionDesignator(PL_SEJM_ANCHORS, spelled)).toBe(
+      value,
+    );
+  });
+
+  test("a scheme without raised numbers spells a subdivision as it is", () => {
+    for (const scheme of [
+      E_SBIRKA_ANCHORS,
+      SLOV_LEX_ANCHORS,
+      MAGYAR_KOZLONY_ANCHORS,
+    ]) {
+      for (const value of ["1¹", "1_1", "1a"]) {
+        expect(statuteSubdivisionDesignator(scheme, value)).toBe(value);
+        expect(readStatuteSubdivisionDesignator(scheme, value)).toBe(value);
+      }
+    }
+  });
+
+  test("a list item with a raised number has it as printed", () => {
+    expect(
+      ["pint_2", "pint_2_1", "pint_21", "pint_2_1~2"].map((item) =>
+        anchorListDesignator(PL_SEJM_ANCHORS, `arti_328_8-para_1-${item}`),
+      ),
+    ).toEqual(["2", "2¹", "21", "2¹"]);
   });
 
   test("a paragraph has a kind where the publisher has one", () => {

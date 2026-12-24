@@ -254,9 +254,13 @@ const printedValue = (
     "digits-suffix": fc
       .tuple(printedNumber, fc.constantFrom("", "", "a", "B"))
       .map(([number, suffix]) => `${number}${suffix}`),
-    "digits-letter-run": fc
-      .tuple(printedNumber, fc.constantFrom("", "", "a", "BA", "zfma"))
-      .map(([number, suffix]) => `${number}${suffix}`),
+    "digits-raised-letter-run": fc
+      .tuple(
+        printedNumber,
+        fc.constantFrom("", "", "¹", "¹²"),
+        fc.constantFrom("", "", "a", "BA", "zfma"),
+      )
+      .map(([number, index, suffix]) => `${number}${index}${suffix}`),
     letters,
     "letters-or-digits": fc.oneof(letters, printedNumber),
     "digits-or-words": printedNumber,

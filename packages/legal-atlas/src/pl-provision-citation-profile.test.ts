@@ -1,12 +1,24 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { raisedDigits } from "@stll/legal-ast/provision-numbering";
+import { assertProperty } from "@stll/property-testing";
+
+import { CZ_PROFILE } from "./cz-provision-citation-profile";
+import { provisionProfileProblems } from "./provision-citation-profile";
 import { PROFILED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
   decodeProvisionSelectionWithProfile,
   encodeProvisionSelectionWithProfile,
+  readAnchorCitation,
   resolveActCitation,
   resolveProvisionCitationWithProfile,
 } from "./provision-citation-resolve-tools";
+import {
+  decodeProvisionSelectionWire,
+  encodeProvisionSelectionWire,
+} from "./provision-path-schema";
 
 const { CZE, POL, SVK } = PROFILED_PROVISION_PROFILES;
 const TODAY = "2026-12-24";
@@ -100,6 +112,194 @@ describe("units inserted among inserted ones", () => {
   });
 });
 
+/** What each step makes of one value, given to every numbered level at once. */
+const stepsOf = (value: string) => {
+  const text = `art. 98 § ${value} ust. ${value} pkt ${value} k.p.c.`;
+  const resolved = resolveProvisionCitationWithProfile({
+    text,
+    profile: POL,
+    citedOn: TODAY,
+  });
+  if (resolved.status !== "resolved") {
+    return panic(`${text} is ${resolved.status}`);
+  }
+  const { paragraph, subsection, letter, point, anchor } = resolved;
+  const selection = {
+    unit: resolved.unit,
+    section: resolved.section,
+    sectionSuffix: resolved.sectionSuffix,
+    paragraph,
+    subsection,
+    letter,
+    point,
+    sentence: null,
+    openEnded: false,
+  };
+  const stored = encodeProvisionSelectionWithProfile(POL, selection).unwrap(
+    "the Polish profile spells this path",
+  );
+  const wire = encodeProvisionSelectionWire(selection).unwrap(
+    "the path is in a stored form",
+  );
+  return {
+    read: [paragraph, subsection, point].join(" "),
+    stored,
+    wire,
+    restored: JSON.stringify(
+      decodeProvisionSelectionWithProfile(POL, stored).unwrap(
+        "the Polish profile reads what it stored",
+      ).value,
+    ),
+    restoredFromWire: JSON.stringify(
+      decodeProvisionSelectionWire(wire).unwrap("the stored form reads back"),
+    ),
+    anchor,
+    printed: resolved.citation,
+    printedFromAnchor: readAnchorCitation(POL, {
+      anchor,
+      workIdentifier: resolved.workIdentifier,
+    }),
+  };
+};
+
+/** The steps in which two of the readings hold the same value. */
+const stepsThatFold = (readings: readonly ReturnType<typeof stepsOf>[]) => {
+  const values = new Map<string, Set<unknown>>();
+  for (const [step, value] of readings.flatMap((reading) =>
+    Object.entries(reading),
+  )) {
+    values.set(step, (values.get(step) ?? new Set<unknown>()).add(value));
+  }
+  return [...values]
+    .filter(([, { size }]) => size !== readings.length)
+    .map(([step]) => step);
+};
+
+describe("a raised index below an article's number", () => {
+  test.each([
+    ["art. 98 § 1¹ k.p.c.", "arti_98-para_1_1 of 296/1964 Dz. U."],
+    ["art. 477⁹ § 2¹ k.p.c.", "arti_477_9-para_2_1 of 296/1964 Dz. U."],
+    ["art. 328⁸ § 1 pkt 2¹ k.s.h.", "arti_328_8-para_1-pint_2_1"],
+    ["art. 98 § 2¹a k.p.c.", "arti_98-para_2_1a of 296/1964 Dz. U."],
+    ["art. 98 § 1¹² k.p.c.", "arti_98-para_1_12 of 296/1964 Dz. U."],
+    ["art. 98 § 1¹ ²⁾ k.p.c.", "arti_98-para_1_1 of 296/1964 Dz. U."],
+    ["art. 98 § 1²⁾ k.p.c.", "arti_98-para_1 of 296/1964 Dz. U."],
+    ["art. 5 ust. 3¹ lit. a o.p.", "arti_5-pass_3_1-lett_a"],
+  ])("%s is %s", (text, expected) => {
+    expect(read(text)).toStartWith(expected);
+  });
+
+  test("1¹, 11 and 1 stay three provisions through every step", () => {
+    const raised = stepsOf("1¹");
+    const level = stepsOf("11");
+    const first = stepsOf("1");
+    expect(raised).toMatchObject({
+      read: "1¹ 1¹ 1¹",
+      anchor: "arti_98-para_1_1-pass_1_1-pint_1_1",
+      printed: "art. 98 § 1¹ ust. 1¹ pkt 1¹ 296/1964 Dz. U.",
+      printedFromAnchor: "art. 98 § 1¹ ust. 1¹ pkt 1¹ 296/1964 Dz. U.",
+    });
+    expect(raised.stored).toContain('"paragraph":"1¹","subsection":"1¹"');
+    expect(stepsThatFold([raised, level, first])).toEqual([]);
+  });
+
+  test("a raised index is never read as the number's own digits", () => {
+    assertProperty(
+      "a raised index is never read as the number's own digits",
+      fc.property(
+        fc.integer({ min: 1, max: 99 }),
+        fc.integer({ min: 1, max: 99 }),
+        (number, index) => {
+          const raised = stepsOf(
+            `${String(number)}${raisedDigits(String(index))}`,
+          );
+          const level = stepsOf(`${String(number)}${String(index)}`);
+          const alone = stepsOf(String(number));
+          expect(stepsThatFold([raised, level, alone])).toEqual([]);
+        },
+      ),
+    );
+  });
+
+  test.each(["1^1", "1[1]"])(
+    "typed as %s it is 1¹; in prose it is refused, never § 1 or § 11",
+    (typed) => {
+      const text = `art. 98 § ${typed} k.p.c.`;
+      expect(
+        resolveProvisionCitationWithProfile({
+          text,
+          profile: POL,
+          citedOn: TODAY,
+          context: "typed-citation",
+        }),
+      ).toMatchObject({
+        status: "resolved",
+        citation: "art. 98 § 1¹ 296/1964 Dz. U.",
+      });
+      expect(read(text)).toBe("multiple_provisions");
+    },
+  );
+
+  test.each(["1^1^2", "1^1[2]", "1[1][2]", "1[1]^2", "1¹^2", "1^1²", "1[1]²"])(
+    "typed as %s it is two indices, and refused",
+    (typed) => {
+      for (const text of [
+        `art. 98 § ${typed} k.p.c.`,
+        `art. 38${typed} k.c.`,
+      ]) {
+        expect(
+          resolveProvisionCitationWithProfile({
+            text,
+            profile: POL,
+            citedOn: TODAY,
+            context: "typed-citation",
+          }).status,
+        ).not.toBe("resolved");
+      }
+    },
+  );
+
+  test("only the anchor holds the anchor's spelling", () => {
+    for (const paragraph of ["1_1", "1^1", "1[1]", "1⁰¹"]) {
+      expect(
+        encodeProvisionSelectionWithProfile(POL, {
+          unit: "article",
+          section: 98,
+          sectionSuffix: null,
+          paragraph,
+          subsection: null,
+          letter: null,
+          point: null,
+          sentence: null,
+          openEnded: false,
+        }).isErr(),
+      ).toBe(true);
+    }
+  });
+
+  test("a list or a range of them is refused", () => {
+    for (const text of [
+      "art. 98 § 1¹ i 1² k.p.c.",
+      "art. 98 § 1¹–1³ k.p.c.",
+      "art. 98 § 1 i § 1¹ k.p.c.",
+    ]) {
+      expect(read(text)).toBe("multiple_provisions");
+    }
+  });
+
+  test("a level reads one only where the anchor scheme spells it", () => {
+    expect(
+      provisionProfileProblems({
+        ...CZ_PROFILE,
+        levelValues: { subsection: { shape: "digits-raised-letter-run" } },
+      }),
+    ).toContain("levelValues: a raised index the anchor scheme cannot spell");
+    expect(read("§ 5 odst. 2¹ o. s. ř.", TODAY, CZE)).toBe(
+      "multiple_provisions",
+    );
+  });
+});
+
 describe("the path below an article", () => {
   test.each([
     [
@@ -143,6 +343,18 @@ describe("a citation whose nearest reading is another provision", () => {
     "o.p. art. 5 lit. a i aa.",
     "art. 5 lit. a o.p. i aa.",
     "art. 5 lit. a o.p. i b",
+    "art. 5 lit. a o.p. i aa, z późn. zm.",
+    "art. 5 lit. a o.p. i b, ze zm.",
+    "art. 5 lit. a o.p. oraz aa (ze zmianami)",
+    "art. 5 lit. a o.p. i z, z późn. zm.",
+    "art. 5 lit. a o.p. i ze, ze zm.",
+    "art. 5 lit. a o.p., ze zm., i aa",
+    "art. 5 lit. a o.p. i aa w brzmieniu obowiązującym od 1.01.2020",
+    "art. 5 lit. a o.p. i aa - w brzmieniu z 2020 r.",
+    "art. 5 lit. a o.p. i z w brzmieniu z 2020 r.",
+    "art. 5 lit. a o.p. i r w brzmieniu z 2020 r.",
+    "art. 5 lit. a o.p. i z z 2020 r.",
+    "art. 5 lit. a o.p. i b w roku 2020",
     "art. 5 ust. 1 pkt 2 lit. ś o.p.",
     "art. 5 ust. 1 pkt 2 lit. zaaaa o.p.",
   ])("%s is refused, never read without its letters", (text) => {
@@ -158,9 +370,16 @@ describe("a citation whose nearest reading is another provision", () => {
   test.each([
     "art. 5 ust. 1 pkt 2 lit. a o.p., z późn. zm.",
     "art. 5 ust. 1 pkt 2 lit. a o.p., ze zm.",
+    "art. 5 ust. 1 pkt 2 lit. a o.p. (ze zm.)",
+    "art. 5 ust. 1 pkt 2 lit. a o.p. z późn. zm.",
     "art. 5 ust. 1 pkt 2 lit. a) o.p., w brzmieniu obowiązującym od 1.01.2020",
     "art. 5 ust. 1 pkt 2 lit. a Ordynacji podatkowej - w brzmieniu z 2020 r.",
     "art. 5 ust. 1 pkt 2 lit. a, zd. 2 o.p.",
+    "art. 5 ust. 1 pkt 2 lit. a o.p., w roku 2020",
+    "art. 5 ust. 1 pkt 2 lit. a o.p., od roku 2020",
+    "art. 5 ust. 1 pkt 2 lit. a o.p. - do roku 2020",
+    "art. 5 ust. 1 pkt 2 lit. a o.p., w r. 2020",
+    "art. 5 ust. 1 pkt 2 lit. a o.p., z roku 2020",
   ])("%s names one letter: the words after it are none", (text) => {
     expect(read(text)).toBe("arti_5-pass_1-pint_2-lett_a of 926/1997 Dz. U.");
   });
@@ -185,7 +404,50 @@ describe("a citation whose nearest reading is another provision", () => {
     "art. 1 ustawy z 20.02.2015 r. zmieniającej niektóre przepisy k.k.",
     "art. 1 nowelizacji z 20.02.2015 r. Kodeksu karnego",
     "art. 3 noweli k.p.c.",
+    "art. 3 noweli do k.p.c.",
+    "art. 3 noweli z 2019 r. do k.p.c.",
+    "art. 2 nowelizacji niektórych przepisów Kodeksu karnego",
+    "art. 2 nowelizacji przepisów k.p.k. i k.k.",
+    "art. 2 ustawy nowelizacyjnej do k.k.",
   ])("%s is refused, never the act amended", (text) => {
+    expect(read(text)).toBe("no_act");
+  });
+
+  test.each([
+    ["art. 98 § 1²⁾ po noweli do k.p.c.", "arti_98-para_1 of 296/1964"],
+    ["art. 5 § 1 po noweli do o.p. i b ze zm.", "arti_5-para_1 of 926/1997"],
+    ["art. 5 ust. 2 po noweli do Kodeksu karnego", "arti_5-pass_2 of 553"],
+    ["art. 98 po noweli do o.p. i aa ze zm.", "arti_98 of 926/1997"],
+    ["art. 98 po nowelizacji k.p.c.", "arti_98 of 296/1964"],
+    ["po nowelizacji k.p.c. art. 98", "arti_98 of 296/1964"],
+    ["art. 98 przed nowelizacją k.p.c.", "arti_98 of 296/1964"],
+    ["przed nowelą do k.p.c. art. 98", "arti_98 of 296/1964"],
+    ["art. 98 sprzed nowelizacji k.p.c.", "arti_98 of 296/1964"],
+    ["sprzed noweli do k.p.c., art. 98", "arti_98 of 296/1964"],
+    ["art. 98 (przed nowelami) k.p.c.", "arti_98 of 296/1964"],
+    ["art. 98 po nowelizacji z 2019 r. k.p.c.", "arti_98 of 296/1964"],
+    ["art. 98 po noweli z dnia 4.07.2019 r. do k.p.c.", "arti_98 of 296"],
+    ["art. 148 po nowelizacji ustawy - Kodeks karny", "arti_148 of 553"],
+  ])("%s tells a time: the act is the one amended", (text, expected) => {
+    expect(read(text)).toStartWith(expected);
+  });
+
+  test.each([
+    "art. 5 noweli do k.p.c.",
+    "art. 5 na podstawie noweli do k.p.c.",
+    "na podstawie nowelizacji k.p.c. art. 5",
+    "art. 5 noweli po nowelizacji k.p.c.",
+    "art. 5 w wyniku nowelizacji k.p.c.",
+    "art. 5 w związku z nowelizacją k.p.c.",
+    "art. 5 od nowelizacji k.p.c.",
+    "art. 5 po ostatniej nowelizacji k.p.c.",
+    "art. 5 po nowelizacji ustawą o zmianie k.p.c.",
+    // Another act may stand between, which no name here identifies.
+    "art. 5 ustawy po nowelizacji k.p.c.",
+    "art. 5 ustawy o kosztach sądowych po nowelizacji k.p.c.",
+    "art. 5 po nowelizacji ustawy o kosztach w zw. z k.p.c.",
+    "art. 5 po nowelizacji z 2019 r. ustawy o kosztach k.p.c.",
+  ])("%s tells no time of the act amended, and is refused", (text) => {
     expect(read(text)).toBe("no_act");
   });
 
@@ -209,6 +471,12 @@ describe("a citation whose nearest reading is another provision", () => {
   });
 
   test("an act cited beside its amendment is still the act", () => {
+    expect(read("art. 148 k.k. po nowelizacji")).toBe(
+      "arti_148 of 553/1997 Dz. U.",
+    );
+    expect(read("w wyniku noweli stosuje się art. 5 k.c.")).toBe(
+      "arti_5 of 93/1964 Dz. U.",
+    );
     expect(
       read("art. 148 k.k. zmieniony ustawą o zmianie ustawy - Kodeks karny"),
     ).toBe("arti_148 of 553/1997 Dz. U.");
