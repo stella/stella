@@ -56,6 +56,7 @@ import {
 } from "@stll/ui/icons";
 import { IdentityText } from "@stll/ui/identity-text";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
+import { Kbd } from "@stll/ui/kbd";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -774,9 +775,9 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                       if (item.kind === "action") {
                         return (
                           <SidebarMenuBadge>
-                            <kbd className="text-muted-foreground text-3xs">
+                            <Kbd variant="plain">
                               {formatHotkey(searchHotkey)}
-                            </kbd>
+                            </Kbd>
                           </SidebarMenuBadge>
                         );
                       }
@@ -1067,6 +1068,12 @@ type MatterItemProps = {
 };
 
 const MATTER_DRAG_TYPE = "stella/pinned-matter-id";
+/**
+ * What stands at a row's end starts out over the row's icon while the sidebar
+ * is still narrow, so it waits as long as the names do.
+ */
+const ROW_END_ARRIVAL_CLASS =
+  "animate-in fade-in-0 fill-mode-backwards animation-delay-75 animation-duration-150 motion-reduce:animate-none";
 
 // The entity drag payload shape produced by row-cells.tsx `getInitialData`.
 // Matched structurally off the untrusted drop data before mapping into the
@@ -1448,7 +1455,10 @@ export const MatterItem = ({
                 aria-label={
                   isExpanded ? t("common.showLess") : t("common.showMore")
                 }
-                className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute end-1 top-1 z-10 border-0 group-data-[collapsible=icon]:hidden before:hidden focus-visible:ring-1 focus-visible:ring-offset-0"
+                className={cn(
+                  "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute end-1 top-1 z-10 border-0 group-data-[collapsible=icon]:hidden before:hidden focus-visible:ring-1 focus-visible:ring-offset-0",
+                  ROW_END_ARRIVAL_CLASS,
+                )}
                 onClick={onExpandedChange}
                 size="icon-xs"
                 type="button"
@@ -1557,6 +1567,7 @@ export const MatterItem = ({
             className={cn(
               "absolute top-1.5 flex items-center gap-0.5 opacity-0 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 group-data-[collapsible=icon]:hidden data-[pinned]:opacity-100 pointer-coarse:opacity-100",
               hasExpandableContent ? "end-7" : "end-1",
+              ROW_END_ARRIVAL_CLASS,
             )}
             data-pinned={isPinned || undefined}
           >

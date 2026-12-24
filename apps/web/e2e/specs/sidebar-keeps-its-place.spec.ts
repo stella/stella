@@ -10,6 +10,8 @@ import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 
 /** Sub-pixel layout, never a visible step. */
 const STILL_PX = 1;
+/** A mark this faint cannot be made out. */
+const VISIBLE_OPACITY = 0.05;
 /** The open sidebar is 208px wider than the rail. */
 const OPENING_PX = 200;
 /** Search, a new chat, matters, the library and contacts are always there. */
@@ -24,10 +26,10 @@ const matters = (page: Page) =>
  * Reads, on every frame until it is told to stop, how wide the sidebar is and
  * how far each row's icon stands from the sidebar's start and top edge, and
  * the toggle from its far edge, which the toggle rides. An icon is the row's
- * mark nearest the start edge.
+ * visible mark nearest the start edge; nothing else may be drawn over it.
  */
 const watchIcons = async (page: Page) =>
-  await page.evaluateHandle(() => {
+  await page.evaluateHandle((visibleOpacity) => {
     const sidebar = document.querySelector<HTMLElement>(
       '[data-slot="sidebar-inner"]',
     );
@@ -38,6 +40,17 @@ const watchIcons = async (page: Page) =>
       throw new TypeError("The sidebar or its toggle is missing");
     }
     const rtl = document.documentElement.dir === "rtl";
+    const isVisible = (mark: Element) => {
+      let opacity = 1;
+      for (
+        let element: Element | null = mark;
+        element && element !== sidebar;
+        element = element.parentElement
+      ) {
+        opacity *= Number(getComputedStyle(element).opacity);
+      }
+      return opacity > visibleOpacity;
+    };
     const read = () => {
       const frame = sidebar.getBoundingClientRect();
       const button = toggle.getBoundingClientRect();
@@ -45,23 +58,41 @@ const watchIcons = async (page: Page) =>
       const rows = [
         ...sidebar.querySelectorAll('[data-sidebar="menu-item"]'),
       ].map((row) => {
-        const centres = [...row.querySelectorAll("svg, [data-slot=avatar]")]
+        const [icon, ...others] = [
+          ...row.querySelectorAll("svg:not(svg svg), [data-slot=avatar], kbd"),
+        ]
+          .filter(isVisible)
           .map((mark) => mark.getBoundingClientRect())
           .filter((box) => box.width > 0)
           .map((box) => {
             const x = box.left + box.width / 2;
             return {
+              box,
               start: rtl ? frame.right - x : x - frame.left,
               top: box.top + box.height / 2 - frame.top,
             };
           })
           .toSorted((left, right) => left.start - right.start);
-        return centres.at(0) ?? null;
+        if (!icon) {
+          return null;
+        }
+        return {
+          covered: others.some(
+            ({ box }) =>
+              box.left < icon.box.right &&
+              box.right > icon.box.left &&
+              box.top < icon.box.bottom &&
+              box.bottom > icon.box.top,
+          ),
+          start: icon.start,
+          top: icon.top,
+        };
       });
       return {
         icons: [
           ...rows,
           {
+            covered: false,
             start: rtl ? toggleX - frame.left : frame.right - toggleX,
             top: button.top + button.height / 2 - frame.top,
           },
@@ -84,7 +115,7 @@ const watchIcons = async (page: Page) =>
         return [...frames, read()];
       },
     };
-  });
+  }, VISIBLE_OPACITY);
 
 for (const direction of ["ltr", "rtl"] as const) {
   test(`opening and closing the sidebar moves no icon (${direction})`, async ({
@@ -141,6 +172,10 @@ for (const direction of ["ltr", "rtl"] as const) {
               moved,
               `${state}, frame ${index}: row ${row}`,
             ).toBeLessThanOrEqual(STILL_PX);
+            expect(
+              icon?.covered,
+              `${state}, frame ${index}: something lies over the icon of row ${row}`,
+            ).toBe(false);
           }
         }
       }

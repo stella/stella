@@ -806,7 +806,8 @@ const SidebarMenuBadge = ({
       "peer-data-[size=sm]/menu-button:top-1",
       "peer-data-[size=default]/menu-button:top-1.5",
       "peer-data-[size=lg]/menu-button:top-2.5",
-      "transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0",
+      // Like the names: it arrives once the opening sidebar has room for it.
+      "transition-opacity delay-75 duration-150 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:delay-0 group-data-[collapsible=icon]:duration-100",
       className,
     )}
     data-sidebar="menu-badge"
