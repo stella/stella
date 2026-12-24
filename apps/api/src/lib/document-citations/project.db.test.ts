@@ -283,8 +283,8 @@ test("failed corpus lookup marks citations not_checked, short-circuits further l
 test("a failed lookup is repeated from the repair queue until it is stored", async () => {
   await replaceText("ECLI:EU:C:2022:97", "2026-03-01T10:00:00.000005Z");
   const lookup = { isAvailable: false };
+  const database = projectionDatabase();
   const dependencies = {
-    database: projectionDatabase(),
     syncActivity: async () => undefined,
     notifyEntityIndexed: () => undefined,
     prepareCitations: async (
@@ -310,7 +310,7 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
     db,
     repair: {
       entity: async (claim: SearchProjectionRepairFence<"entity">) =>
-        await repairEntityProjection(claim, dependencies),
+        await repairEntityProjection(claim, { ...dependencies, database }),
     },
   });
   const flush = async () =>
@@ -328,7 +328,7 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
       .from(searchProjectionRepairQueue)
       .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
 
-  await indexEntityProjection(ids.entityA1, dependencies);
+  await indexEntityProjection(database, ids.entityA1, dependencies);
   // The text is found meanwhile, and the document still waits for its lookup.
   expect(await readText()).toContain("ECLI:EU:C:2022:97");
   expect(await readCitationsStatus()).toBe("failed");

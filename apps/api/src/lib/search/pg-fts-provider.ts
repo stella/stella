@@ -133,7 +133,7 @@ const searchContent = async (
 };
 
 const indexEntity = async (entityId: SafeId<"entity">): Promise<void> => {
-  await indexEntityProjection(entityId, { database: rootDb });
+  await indexEntityProjection(rootDb, entityId);
 };
 
 const removeEntity = async ({

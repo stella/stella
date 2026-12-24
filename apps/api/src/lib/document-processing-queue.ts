@@ -1355,7 +1355,7 @@ const runNativeExtractionAttempt = async ({
   }
   await indexDocumentProjectionAtJobBoundary({
     indexEntity: async () =>
-      await indexEntityProjection(run.entityId, { database }),
+      await indexEntityProjection(database, run.entityId),
   });
   attemptSignal.throwIfAborted();
   await completeDocumentProcessingRun({ claimToken, database, run });
@@ -1794,7 +1794,7 @@ export const processDocumentProcessingRun = async (
 
       await indexDocumentProjectionAtJobBoundary({
         indexEntity: async () =>
-          await indexEntityProjection(run.entityId, { database }),
+          await indexEntityProjection(database, run.entityId),
       });
       attemptSignal.throwIfAborted();
 

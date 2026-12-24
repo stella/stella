@@ -319,15 +319,17 @@ export const enqueueEntitySearchRepairs = async (
  * published, and the lookup is repeated from the queue.
  */
 export const indexEntityProjection = async (
+  database: NonNullable<IndexEntityDependencies["database"]>,
   entityId: SafeId<"entity">,
-  dependencies: IndexEntityDependencies & {
-    database: NonNullable<IndexEntityDependencies["database"]>;
-  },
+  dependencies: Omit<IndexEntityDependencies, "database"> = {},
 ): Promise<void> => {
-  const citations = await upsertSearchDocument(entityId, dependencies);
+  const citations = await upsertSearchDocument(entityId, {
+    ...dependencies,
+    database,
+  });
   if (citations === "failed") {
     await withAggregateTransaction(
-      dependencies.database,
+      database,
       async (tx) => await enqueueEntitySearchRepairs(tx, [entityId]),
     );
   }
