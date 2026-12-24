@@ -22,8 +22,10 @@ export const readChatHistory = async (
   request: APIRequestContext,
   path: string,
 ) => {
-  const { threadId, workspaceId } =
-    CHAT_PATH.exec(path)?.groups ?? panic(`Not the page of a chat: ${path}`);
+  const page = CHAT_PATH.exec(path)?.groups;
+  const threadId =
+    page?.["threadId"] ?? panic(`Not the page of a chat: ${path}`);
+  const workspaceId = page?.["workspaceId"];
   const scope = workspaceId === undefined ? "" : `?workspaceId=${workspaceId}`;
   return await apiGet<ChatHistory>(
     request,
