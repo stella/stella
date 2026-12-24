@@ -10,10 +10,11 @@ import {
 import type { PageMember } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 
-import type { ResponseHeaders } from "@/api/http/context";
+import type { RequestContext } from "@/api/http/context";
 import { status } from "@/api/http/status";
 import { actsOnOrganization } from "@/api/lib/auth/sso-organization-guard";
 
@@ -50,9 +51,18 @@ export const pageShowsAnotherMember = (
   );
 };
 
-/** The answer to a page that shows another member, before anything ran. */
-export const refusePageMember = (headers: ResponseHeaders) => {
-  headers[SESSION_REFUSED_HEADER] = SESSION_REFUSED_FOR_PAGE;
+/**
+ * The answer to a page that shows another member, before anything ran. It says
+ * whether the route only reads, which its method does not: a search is a POST.
+ */
+export const refusePageMember = ({
+  routeEntry,
+  set,
+}: Pick<RequestContext, "routeEntry" | "set">) => {
+  set.headers[SESSION_REFUSED_HEADER] =
+    routeEntry?.definition.config.effect === "read"
+      ? SESSION_REFUSED_FOR_PAGE_READ
+      : SESSION_REFUSED_FOR_PAGE;
   return status(412, PAGE_MEMBER_REJECTION_BODY);
 };
 

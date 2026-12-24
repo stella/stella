@@ -10,6 +10,7 @@ import {
 } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 import { assertProperty } from "@stll/property-testing";
@@ -38,6 +39,8 @@ const FIRST: PageMember = { userId: "ada", organizationId: "first" };
 const SECOND: PageMember = { userId: "ada", organizationId: "second" };
 const OTHER_PERSON: PageMember = { userId: "bob", organizationId: "first" };
 const REFUSED = 412;
+/** A route that only reads and takes its question as a body. */
+const SEARCH = "/search";
 
 const originalFetch = globalThis.fetch;
 const cleanups: (() => void)[] = [];
@@ -133,7 +136,12 @@ const openPage = ({
             { code: PAGE_MEMBER_CHANGED_CODE },
             {
               status: REFUSED,
-              headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE },
+              headers: {
+                [SESSION_REFUSED_HEADER]:
+                  pathname === SEARCH
+                    ? SESSION_REFUSED_FOR_PAGE_READ
+                    : SESSION_REFUSED_FOR_PAGE,
+              },
             },
           );
     },
@@ -258,14 +266,20 @@ test("a page without a refused request follows the browser", async () => {
   expect(page.changes).toEqual([]);
 });
 
-test("a page whose read was refused follows the browser", async () => {
-  const page = openPage();
-  page.browser.member = SECOND;
-  expect((await load()).status).toBe(REFUSED);
-  expect(page.shownMember()).toEqual(SECOND);
-  expect((await load()).status).toBe(200);
-  expect(page.changes).toEqual([]);
-});
+test.each([
+  { how: "without a body", read: load },
+  { how: "that sends its question", read: async () => await save(SEARCH) },
+])(
+  "a page whose read $how was refused follows the browser",
+  async ({ read }) => {
+    const page = openPage();
+    page.browser.member = SECOND;
+    expect((await read()).status).toBe(REFUSED);
+    expect(page.shownMember()).toEqual(SECOND);
+    expect((await read()).status).toBe(200);
+    expect(page.changes).toEqual([]);
+  },
+);
 
 test("a read refused on a held page leaves it as it is", async () => {
   const page = openPage();

@@ -11,3 +11,5 @@ export const SESSION_REFUSED = "1";
  * the request belongs to a page the session has left, so it is not sent again.
  */
 export const SESSION_REFUSED_FOR_PAGE = "page-member";
+/** The same on a route that only reads, whatever its method: nothing was to be saved. */
+export const SESSION_REFUSED_FOR_PAGE_READ = "page-member-read";

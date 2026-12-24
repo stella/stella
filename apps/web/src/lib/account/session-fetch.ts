@@ -8,7 +8,9 @@ import {
 } from "@stll/api-contract/page-member";
 import type { PageMember } from "@stll/api-contract/page-member";
 import {
+  SESSION_REFUSED,
   SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 import { withTimeout } from "@stll/concurrency/with-timeout";
@@ -216,6 +218,24 @@ const isWrite = ({ input, request }: Outgoing): boolean => {
   return !SAFE_METHODS.has(method.toUpperCase());
 };
 
+/**
+ * What a refused request was for its page, or null when the page was not the
+ * reason. The server knows its routes: a search is a POST that only reads.
+ */
+const pageRefusalOf = (
+  { headers }: Response,
+  sentAs: "read" | "write",
+): "read" | "write" | null => {
+  switch (headers.get(SESSION_REFUSED_HEADER)) {
+    case SESSION_REFUSED_FOR_PAGE:
+      return sentAs;
+    case SESSION_REFUSED_FOR_PAGE_READ:
+      return "read";
+    default:
+      return null;
+  }
+};
+
 /** The server's own refusal, for a write a held page does not send. */
 const heldPageAnswer = () =>
   Response.json(
@@ -258,18 +278,18 @@ const sendAsMember = async ({
       ],
       timeoutMs: timeLeft(),
     });
-  const refusal = {
-    member: sender,
-    request: answered === undefined ? "read" : "write",
-  } as const;
   /** One send. The page hears of a refusal for it before the caller does. */
   const sendOnce: SendRequest = async (target, options) => {
     const response = await send(target, options);
-    if (
-      response.headers.get(SESSION_REFUSED_HEADER) ===
-        SESSION_REFUSED_FOR_PAGE &&
-      takePageRefusal(refusal)
-    ) {
+    const refusedAs = pageRefusalOf(
+      response,
+      answered === undefined ? "read" : "write",
+    );
+    if (refusedAs === null) {
+      return response;
+    }
+    const refusal = { member: sender, request: refusedAs };
+    if (takePageRefusal(refusal)) {
       answered?.();
       await Promise.allSettled([waitForMember(settlePageRefusal(refusal))]);
     }
@@ -283,8 +303,7 @@ const sendAsMember = async ({
   const again =
     input instanceof Request && input.body !== null ? input.clone() : input;
   const response = await sendOnce(input, request);
-  const refused = response.headers.get(SESSION_REFUSED_HEADER);
-  if (refused === null || refused === SESSION_REFUSED_FOR_PAGE) {
+  if (response.headers.get(SESSION_REFUSED_HEADER) !== SESSION_REFUSED) {
     return response;
   }
   const read = waitForMember(readMemberAfterChanges());

@@ -4168,9 +4168,10 @@ export const readLiveSession = async ({
 };
 
 export const authenticateSession = async (
-  { request, set }: Pick<RequestContext, "request" | "set">,
+  ctx: Pick<RequestContext, "request" | "routeEntry" | "set">,
   access: HandoffAccessMetadata,
 ): Promise<CallerOutcome<SessionCaller>> => {
+  const { request, set } = ctx;
   const sessionResult = await Result.tryPromise(
     async () => await readLiveSession({ request, set }),
   );
@@ -4183,7 +4184,7 @@ export const authenticateSession = async (
   const { session, user } = sessionResult.value;
   const userId = toSafeId<"user">(user.id);
   if (pageShowsAnotherUser(request.headers, { userId })) {
-    return { ok: false, answer: refusePageMember(set.headers) };
+    return { ok: false, answer: refusePageMember(ctx) };
   }
 
   const stepUp = handoffStepUpRefusal({
@@ -5543,7 +5544,7 @@ export const createMemberAuthenticator = ({
   return async (
     ctx: Pick<
       RequestContext,
-      "request" | "route" | "server" | "set" | "params" | "query"
+      "request" | "route" | "routeEntry" | "server" | "set" | "params" | "query"
     >,
     access: HandoffAccessMetadata,
   ): Promise<CallerOutcome<ValidateAuthValue>> => {
@@ -5552,7 +5553,7 @@ export const createMemberAuthenticator = ({
       return { ok: false, answer: refuseSession(ctx.set.headers) };
     }
     if (!result.ok && result.statusCode === 412) {
-      return { ok: false, answer: refusePageMember(ctx.set.headers) };
+      return { ok: false, answer: refusePageMember(ctx) };
     }
     if (!result.ok) {
       return {

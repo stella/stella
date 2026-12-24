@@ -48,10 +48,10 @@ export const featureAccessGate = (
       }
       // A browser whose session ended hears so and signs in again, or sends
       // the request again if the session was replaced meanwhile. A page that
-      // shows another member hears that. An access
-      // token the resolver challenged (expired, or without this route's
-      // scope) hears the challenge, so its client can refresh or ask for the
-      // scope again. All of them proved they are clients of this server.
+      // shows another member hears that. An access token the resolver
+      // challenged (expired, or without this route's scope) hears the
+      // challenge, so its client can refresh or ask for the scope again. All
+      // of them proved they are clients of this server.
       // Every other refusal still answers like an absent route.
       if (
         authorization.statusCode === 401 &&
@@ -60,7 +60,7 @@ export const featureAccessGate = (
         return toResponse(refuseSession(ctx.set.headers), ctx.set);
       }
       if (authorization.statusCode === 412) {
-        return toResponse(refusePageMember(ctx.set.headers), ctx.set);
+        return toResponse(refusePageMember(ctx), ctx.set);
       }
       if (bearerChallenge(ctx.set.headers)) {
         return toResponse(

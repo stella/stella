@@ -9,6 +9,11 @@ import {
   PAGE_USER_HEADER,
 } from "@stll/api-contract/page-member";
 import type { PageMember } from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { apiRoutes } from "@/api/api-routes";
@@ -17,6 +22,7 @@ import { workspaceMembers, workspaces } from "@/api/db/schema";
 import linkConflictCheckMatter from "@/api/handlers/conflict-checks/link";
 import createDesktopTimeEntry from "@/api/handlers/desktop-time-entries/create";
 import { createResponseSet } from "@/api/http/context";
+import type { ResponseSet } from "@/api/http/context";
 import type { RouteEntry } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import { AUTH_REJECTION_BODY, getAuth } from "@/api/lib/auth";
@@ -98,6 +104,8 @@ type Caller = {
   workspaceId?: SafeId<"workspace">;
   /** The member the calling page shows; none for a caller that names none. */
   page?: PageMember;
+  /** Takes the answer's headers. */
+  set?: ResponseSet;
 };
 
 const pageHeaders = ({ userId, organizationId }: PageMember) => ({
@@ -115,7 +123,7 @@ const stopBeforeInput = async () => await Promise.reject(bodyBoundary);
 
 const invoke = async (
   entry: RouteEntry,
-  { cookie, workspaceId, page }: Caller,
+  { cookie, workspaceId, page, set = createResponseSet() }: Caller,
   readBody: () => Promise<unknown> = stopBeforeInput,
 ) => {
   const path =
@@ -134,7 +142,7 @@ const invoke = async (
       path,
       params: workspaceId === undefined ? {} : { workspaceId },
       query: {},
-      set: createResponseSet(),
+      set,
     },
     route: entry.path,
     readBody,
@@ -278,8 +286,14 @@ test("every mounted route refuses a page that shows another member than the sess
     caller: Caller,
   ) => {
     for (const entry of entries) {
-      expect(await invoke(entry, caller), routeName(entry)).toEqual(
+      const set = createResponseSet();
+      expect(await invoke(entry, { ...caller, set }), routeName(entry)).toEqual(
         status(412, PAGE_MEMBER_REJECTION_BODY),
+      );
+      expect(set.headers[SESSION_REFUSED_HEADER], routeName(entry)).toBe(
+        entry.definition.config.effect === "read"
+          ? SESSION_REFUSED_FOR_PAGE_READ
+          : SESSION_REFUSED_FOR_PAGE,
       );
     }
   };
