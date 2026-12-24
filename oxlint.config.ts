@@ -5430,6 +5430,7 @@ const config = {
       files: [
         "apps/api/src/handlers/**/*.ts",
         "apps/api/src/lib/file-derivative-queue.ts",
+        "apps/api/src/lib/search/index-chat.ts",
         "apps/api/src/lib/search/projection-repair-flush.ts",
       ],
       excludeFiles: ["**/*.test.ts"],

@@ -4,23 +4,25 @@
 // result.
 
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  chatThreadSearchDocuments,
   entities,
   entityVersions,
   fields,
   searchProjectionRepairQueue,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { createEntitiesHandler } from "@/api/handlers/entities/create";
 import { createDuplicateEntity } from "@/api/handlers/entities/duplicate";
 import type { DuplicateEntityDependencies } from "@/api/handlers/entities/duplicate";
+import { createSearchSummaryChatThread } from "@/api/handlers/search/ai";
 import { createWorkspaceContactHandler } from "@/api/handlers/workspaces/contacts/create";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -42,6 +44,10 @@ import {
   REPAIR_FILE_DERIVATIVES_TASK,
 } from "@/api/lib/scheduler/tasks/file-derivative-repair";
 import {
+  REPAIR_CHAT_SEARCH_INDEX_TASK,
+  repairChatSearchIndex,
+} from "@/api/lib/scheduler/tasks/search-chat-index";
+import {
   REPAIR_SEARCH_PROJECTIONS_TASK,
   repairSearchProjections,
 } from "@/api/lib/scheduler/tasks/search-projection-repair";
@@ -52,7 +58,10 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
-import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  executeRowsDatabase,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { matterActor } from "@/api/tests/helpers/rls-matter-actor";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -68,13 +77,14 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let db: typeof rootDb;
 
-// timeout: the first suite initializes the shared PGlite schema
-beforeAll(async () => {
+// A database per test: a task reads every owed row, also another test's.
+// timeout: the first test initializes the PGlite schema
+beforeEach(async () => {
   ({ testDb, ids } = await getRlsFixture());
   db = executeRowsDatabase(testDb);
 }, 120_000);
 
-afterAll(releaseRlsFixture);
+afterEach(releaseRlsFixture);
 
 const recordAuditEvent: AuditRecorder = async () => undefined;
 
@@ -106,7 +116,7 @@ const runTask = async (name: string, task: SchedulerTask): Promise<void> => {
   }
 };
 
-test("search finds a new document, contact and party after their flush was lost", async () => {
+test("the projection repair indexes a new document, contact and party", async () => {
   const documentName = "Kupní smlouva Lipová";
   const contactName = "Ludmila Hrubešová";
   const { entityId, contactId } = await withLostCommitEffects(async () => {
@@ -174,7 +184,69 @@ test("search finds a new document, contact and party after their flush was lost"
   expect(await owed()).toEqual([]);
 });
 
-/** Stores a document, duplicates it and loses all work the copy starts. */
+test("the chat index repair indexes a new chat and its messages", async () => {
+  const title = "Výpověď nájmu";
+  const summary = "Tříměsíční výpovědní doba";
+  const created = await withLostCommitEffects(
+    async () =>
+      await createSearchSummaryChatThread({
+        accessibleWorkspaceIds: [ids.wsA1],
+        grantedScopes: undefined,
+        organizationId: ids.orgA,
+        safeDb: memberDb(),
+        scopedDb: executeRowsScopedDb(
+          createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+        ),
+        userId: ids.userA1,
+        recordAuditEvent,
+        search: async () =>
+          Result.ok({
+            chatCoverage: "complete",
+            facets: { editor: [], mimeType: [], type: [], workspace: [] },
+            hits: [],
+            nextCursor: null,
+            totalCount: 0,
+          }),
+        body: {
+          citations: [],
+          editedByUserIds: [],
+          limit: 5,
+          mimeTypes: [],
+          query: "nájem",
+          summary,
+          title,
+          types: [],
+          workspaceIds: [ids.wsA1],
+        },
+      }),
+  );
+  if (!("threadId" in created)) {
+    return panic("The chat was not created", created);
+  }
+  const { threadId } = created;
+  const threadDocuments = async () =>
+    await testDb
+      .select({ title: chatThreadSearchDocuments.title })
+      .from(chatThreadSearchDocuments)
+      .where(eq(chatThreadSearchDocuments.threadId, threadId));
+  const messagesFound = async (words: string) => {
+    const { rows } = await testDb.execute<{ role: string }>(sql`
+      SELECT role FROM chat_message_search_documents
+      WHERE thread_id = ${threadId} AND strpos(searchable_text, ${words}) > 0
+    `);
+    return rows.map(({ role }) => role);
+  };
+  expect(await threadDocuments()).toEqual([]);
+  expect(await messagesFound(summary)).toEqual([]);
+
+  await runTask(REPAIR_CHAT_SEARCH_INDEX_TASK, repairChatSearchIndex);
+
+  expect(await threadDocuments()).toEqual([{ title }]);
+  expect(await messagesFound("nájem")).toEqual(["user"]);
+  expect(await messagesFound(summary)).toEqual(["assistant"]);
+});
+
+/** Stores a document and duplicates it; no work the copy requests starts. */
 const duplicateDocument = async (mimeType: string) => {
   const fake = startFakeS3();
   try {
@@ -257,7 +329,7 @@ const duplicateDocument = async (mimeType: string) => {
   }
 };
 
-test("a copied image gets its PDF and thumbnail queued after both requests were lost", async () => {
+test("the derivative repair queues a copied image's PDF and thumbnail", async () => {
   const { entityId, fieldId } = await duplicateDocument("image/png");
   const requeued: Parameters<typeof requeueFileDerivative>[0][] = [];
   const repair = createRepairFileDerivativesTask({
