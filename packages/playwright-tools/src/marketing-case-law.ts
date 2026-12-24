@@ -6,8 +6,10 @@ import type { MarketingLocale } from "./marketing-locales";
 /**
  * One filmed case-law reader: a published decision, two marked paragraphs
  * (by anchor and published number), the AI margin note and the reader's
- * comment on them, and a two-turn chat about the decision. Everything here
- * is written by hand; the seed stores it, nothing generates it.
+ * comment on them, a two-turn chat about the decision, and the next steps
+ * suggested under it. Everything here is written by hand from the decision's
+ * text: the seed stores it, and the capture answers the suggestions request
+ * with `nextSteps`, which the app never stores.
  */
 export type MarketingCaseLawScenario = {
   country: string;
@@ -21,6 +23,7 @@ export type MarketingCaseLawScenario = {
   answer: string;
   followUp: string;
   followUpAnswer: string;
+  nextSteps: string[];
   highlightNumber: number;
   underlineNumber: number;
 };
@@ -31,7 +34,11 @@ export type MarketingCaseLawScenario = {
 export const MARKETING_CASE_LAW: Record<
   MarketingLocale,
   readonly MarketingCaseLawScenario[]
-> = { en, cs, sk };
+> = {
+  en,
+  cs,
+  sk,
+};
 
 // The seeded analysis text is in the firm's language
 // (MARKETING_LOCALE_ACCOUNTS[locale].language).
