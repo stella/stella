@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { panic } from "better-result";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -62,9 +62,9 @@ const pathsOf = ({ items }: Tree) => {
 };
 
 /** Drags one row of the Files view onto a folder's row with the mouse. */
-const dragRow = async (page: Page, name: string, folder: string) => {
-  const centre = async (title: string) => {
-    const box = await page.getByTitle(title, { exact: true }).boundingBox();
+const dragRow = async (page: Page, name: Locator, folder: Locator) => {
+  const centre = async (row: Locator) => {
+    const box = await row.boundingBox();
     if (box === null) {
       panic("The Files view does not draw the row");
     }
@@ -154,13 +154,16 @@ test(
       };
 
       const shell = page.locator('[data-slot="workspace-shell-content"]');
-      const row = (name: string) => shell.getByTitle(name, { exact: true });
+      const fileRow = (name: string) => shell.getByTitle(name, { exact: true });
+      // A folder's name is plain text; only a file's name carries a title.
+      const folderRow = (name: string) =>
+        shell.getByText(name, { exact: true });
       const openFiles = async () => {
         await openSavedView(page, "Files", ready);
-        await expect(row(NEIGHBOUR)).toBeVisible(ready);
+        await expect(fileRow(NEIGHBOUR)).toBeVisible(ready);
       };
-      const chooseAction = async (name: string, action: string) => {
-        await row(name).click({ ...ready, button: "right" });
+      const chooseAction = async (row: Locator, action: string) => {
+        await row.click({ ...ready, button: "right" });
         await page
           .getByRole("menuitem", { exact: true, name: action })
           .click(ready);
@@ -200,16 +203,17 @@ test(
         `${FOLDER}/${SUBFOLDER}`,
         ...contents.keys(),
       ]);
-      await expect(row(FOLDER)).toBeVisible(ready);
+      await expect(folderRow(FOLDER)).toBeVisible(ready);
       // A freshly opened Files view shows every folder open.
       await page.reload({ waitUntil: "domcontentloaded" });
       await openFiles();
-      for (const name of [SUBFOLDER, AGREEMENT, MINUTES, PLAN, TRANSFER]) {
-        await expect(row(name)).toBeVisible(ready);
+      await expect(folderRow(SUBFOLDER)).toBeVisible(ready);
+      for (const name of [AGREEMENT, MINUTES, PLAN, TRANSFER]) {
+        await expect(fileRow(name)).toBeVisible(ready);
       }
 
       for (const name of [AGREEMENT, PLAN]) {
-        await dragRow(page, name, SUBFOLDER);
+        await dragRow(page, fileRow(name), folderRow(SUBFOLDER));
         await expect
           .poll(async () => {
             const tree = await read(matter.id);
@@ -219,11 +223,11 @@ test(
         // On the screen it stands as deep as the file already in that folder.
         await expect
           .poll(async () => {
-            const [file, inside] = await Promise.all([
-              row(name).boundingBox(),
-              row(TRANSFER).boundingBox(),
+            const [moving, inside] = await Promise.all([
+              fileRow(name).boundingBox(),
+              fileRow(TRANSFER).boundingBox(),
             ]);
-            return file !== null && file.x === inside?.x;
+            return moving !== null && moving.x === inside?.x;
           }, ready)
           .toBe(true);
       }
@@ -250,7 +254,7 @@ test(
           await route.abort("connectionreset");
         },
       );
-      await chooseAction(AGREEMENT, "Copy/Move to Matter");
+      await chooseAction(fileRow(AGREEMENT), "Copy/Move to Matter");
       const dialog = page.getByRole("dialog", { name: "Copy to Matter" });
       await dialog.getByRole("searchbox").fill(archive.name, ready);
       await dialog
@@ -276,7 +280,7 @@ test(
         store.origin,
       );
       expect(await storedObjectStatus(request, object)).toBe(200);
-      await chooseAction(AGREEMENT, "Delete");
+      await chooseAction(fileRow(AGREEMENT), "Delete");
       await page
         .getByRole("alertdialog", { name: "Delete item" })
         .getByRole("button", { exact: true, name: "Delete" })
@@ -285,7 +289,7 @@ test(
       await expect(
         page.getByText(`Deleted: ${AGREEMENT}`, { exact: true }),
       ).toBeVisible(ready);
-      await expect(row(AGREEMENT)).toHaveCount(0, ready);
+      await expect(fileRow(AGREEMENT)).toHaveCount(0, ready);
       const kept = [
         `${FOLDER}/${MINUTES}`,
         `${FOLDER}/${SUBFOLDER}/${PLAN}`,
@@ -314,7 +318,7 @@ test(
       );
 
       const downloading = page.waitForEvent("download", ready);
-      await chooseAction(FOLDER, "Download as ZIP");
+      await chooseAction(folderRow(FOLDER), "Download as ZIP");
       const download = await downloading;
       expect(download.suggestedFilename()).toBe(`${FOLDER}.zip`);
       const zip = await ZipArchive.read(await readFile(await download.path()));
@@ -332,9 +336,9 @@ test(
       }
 
       // Two files of one folder go together into a new folder inside it.
-      await row(PLAN).click(ready);
-      await row(TRANSFER).click({ ...ready, modifiers: ["ControlOrMeta"] });
-      await chooseAction(TRANSFER, "New folder");
+      await fileRow(PLAN).click(ready);
+      await fileRow(TRANSFER).click({ ...ready, modifiers: ["ControlOrMeta"] });
+      await chooseAction(fileRow(TRANSFER), "New folder");
       const folderName = shell.getByRole("textbox", {
         exact: true,
         name: "Name",
@@ -342,7 +346,7 @@ test(
       await expect(folderName).toHaveValue("New folder", ready);
       await folderName.fill(GROUP);
       await folderName.press("Enter");
-      await expect(row(GROUP)).toBeVisible(ready);
+      await expect(folderRow(GROUP)).toBeVisible(ready);
       const grouped = [
         NEIGHBOUR,
         FOLDER,
@@ -360,10 +364,13 @@ test(
 
       await page.reload({ waitUntil: "domcontentloaded" });
       await openFiles();
-      for (const name of [FOLDER, SUBFOLDER, GROUP, MINUTES, PLAN, TRANSFER]) {
-        await expect(row(name)).toBeVisible(ready);
+      for (const name of [FOLDER, SUBFOLDER, GROUP]) {
+        await expect(folderRow(name)).toBeVisible(ready);
       }
-      await expect(row(AGREEMENT)).toHaveCount(0);
+      for (const name of [MINUTES, PLAN, TRANSFER]) {
+        await expect(fileRow(name)).toBeVisible(ready);
+      }
+      await expect(fileRow(AGREEMENT)).toHaveCount(0);
       await expectPaths(matter.id, grouped);
       const untouched = (await read(matter.id)).get(NEIGHBOUR);
       expect(untouched).toEqual({
