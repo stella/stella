@@ -242,7 +242,8 @@
     "scripts/core-journeys-playwright.test.ts": ["**"],
     "scripts/core-journeys.test.ts": [
       ".github/workflows/core-journeys.yml",
-      "docs/capability-coverage.md"
+      "docs/capability-coverage.md",
+      "scripts/guard-rollouts/**"
     ],
     "scripts/create-release-manifest.test.sh": ["**"],
     "scripts/crypto-inventory.test.ts": [
