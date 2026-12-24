@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { afterAll, describe, expect } from "bun:test";
+import { afterAll, afterEach, describe, expect } from "bun:test";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import {
@@ -7,6 +7,7 @@ import {
   PROFESSIONAL_USE_TERMS_VERSION,
 } from "@stll/api-contract/professional-use";
 import { requestTest as test } from "@stll/start-runtime/test-request";
+import { waitFor } from "@stll/test-kit";
 
 import {
   SESSION_CHANGE,
@@ -17,6 +18,8 @@ import type { HeardSessionChange } from "@/lib/account/session-signal";
 // The session the server reports; changed by "another tab".
 let signedIn: string | null = "user-a";
 let sessionReads = 0;
+/** How the session read fails, when it does. */
+let sessionFailure: (() => Response) | null = null;
 let professionalUseAccepted = false;
 
 const originalFetch = globalThis.fetch;
@@ -26,6 +29,9 @@ globalThis.fetch = Object.assign(
     await Promise.resolve();
     if (url.pathname.endsWith("/api/auth/get-session")) {
       sessionReads += 1;
+      if (sessionFailure !== null) {
+        return sessionFailure();
+      }
       const member = signedIn;
       return Response.json(
         member === null
@@ -66,6 +72,9 @@ const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
 const { installUserScopedStorage } =
   await import("@/lib/account/install-user-scoped-storage");
 
+afterEach(() => {
+  sessionFailure = null;
+});
 afterAll(() => {
   globalThis.fetch = originalFetch;
 });
@@ -326,6 +335,86 @@ describe("a tab told that the session changed elsewhere", () => {
     expect([...local.keys()]).toEqual(["law_search_history:u:user-a"]);
     expect(tab.reloads).toEqual([]);
   });
+
+  const FAILURES: [failure: string, fail: () => Response][] = [
+    ["a server error", () => Response.json(null, { status: 500 })],
+    [
+      "no connection",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+    [
+      "no answer in time",
+      () => {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      },
+    ],
+  ];
+  type Tab = Awaited<ReturnType<typeof createTab>>;
+  const REASONS_TO_READ: [reason: string, give: (tab: Tab) => void][] = [
+    [
+      "a note it cannot read",
+      (tab) => {
+        tab.receive(UNKNOWN_SESSION_CHANGE);
+      },
+    ],
+    [
+      "a restore",
+      (tab) => {
+        tab.restore();
+      },
+    ],
+  ];
+
+  const keepsMemberAndPage = async (
+    give: (tab: Tab) => void,
+    fail: () => Response,
+  ) => {
+    signedIn = "user-a";
+    const tab = await createTab();
+    installSessionCacheGuard(tab.queryClient, {
+      isAuthFlowPage: () => false,
+      reloadDocument: () => {
+        tab.reloads.push(tab.reloads.length);
+      },
+      reloadDocumentAt: () => {
+        tab.reloads.push(tab.reloads.length);
+      },
+    });
+    const session = tab.queryClient.getQueryData(sessionOptions.queryKey);
+    expect(session?.user.id).toBe("user-a");
+    tab.queryClient.setQueryData(["matters"], ["Matter of user-a"]);
+    const readsBefore = sessionReads;
+
+    sessionFailure = fail;
+    give(tab);
+    await waitFor(
+      () => {
+        const read = tab.queryClient.getQueryState(sessionOptions.queryKey);
+        return read?.status === "error" && read.fetchStatus === "idle";
+      },
+      { description: "the session read to fail" },
+    );
+    await settle();
+
+    expect(sessionReads).toBeGreaterThan(readsBefore);
+    expect(tab.reloads).toEqual([]);
+    expect(tab.queryClient.getQueryData(sessionOptions.queryKey)).toEqual(
+      session,
+    );
+    expect(tab.queryClient.getQueryData<unknown>(["matters"])).toEqual([
+      "Matter of user-a",
+    ]);
+  };
+
+  for (const [reason, give] of REASONS_TO_READ) {
+    for (const [failure, fail] of FAILURES) {
+      test(`keeps its member and its page when the read after ${reason} meets ${failure}`, async () => {
+        await keepsMemberAndPage(give, fail);
+      });
+    }
+  }
 
   test("a page restored from the back/forward cache reads its session again", async () => {
     signedIn = "user-a";
