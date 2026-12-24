@@ -1134,6 +1134,8 @@ export const FAKE_SCENARIOS = {
    * same log runs `text` (`LATER_LAUNCH`).
    */
   slow_first_start: [{ sleep: 60_000 }],
+  /** A first launch that never says who is signed in; later ones run `text`. */
+  slow_first_account: handshake().slice(0, 1),
   /** A first launch that never opens the thread; later ones run `text`. */
   slow_first_thread: handshake(),
   /** Never answers and outlives SIGTERM; says when it is ready to. */
@@ -1842,6 +1844,7 @@ export const isScenario = (name: string): name is FakeScenario =>
 /** What a scenario runs once the log already holds a launch. */
 const LATER_LAUNCH: Partial<Record<FakeScenario, readonly FakeStep[]>> = {
   slow_first_start: FAKE_SCENARIOS.text,
+  slow_first_account: FAKE_SCENARIOS.text,
   slow_first_thread: FAKE_SCENARIOS.text,
 };
 

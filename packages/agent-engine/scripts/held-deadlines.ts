@@ -24,21 +24,22 @@ export const createHeldDeadlines = () => {
   return {
     schedule,
     /**
-     * Lets the deadline of `request` pass once the fake's launch number
-     * `launch` has read it; how long the adapter gave it, in milliseconds.
-     * `requestsRead` names the requests the launches so far have read.
+     * Lets the deadline of `request` pass once the fake's launches have read
+     * it `timesRead` times in all; how long the adapter gave it, in
+     * milliseconds. `requestsRead` names every request they have read.
      */
     miss: async (
       request: string,
-      launch: number,
+      timesRead: number,
       requestsRead: () => readonly string[],
     ) => {
       const read = await waitForExternalState({
-        description: `launch ${String(launch)} reads ${request}`,
+        description: `the fake reads ${request} (${String(timesRead)} in all)`,
         read: () => {
           const names = requestsRead();
           return (
-            names.filter((name) => name === request).length === launch && names
+            names.filter((name) => name === request).length === timesRead &&
+            names
           );
         },
         timeoutMs: READ_TIMEOUT_MS,

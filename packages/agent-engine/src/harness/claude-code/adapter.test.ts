@@ -130,6 +130,7 @@ const LogEntrySchema = v.looseObject({
 });
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const STARTUP_REQUEST_TIMEOUT_MS = 20_000;
 
 const harnessFor = (
   scenario: FakeScenarioName,
@@ -161,6 +162,7 @@ const harnessFor = (
     },
     gracePeriodMs: 1000,
     requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    startupRequestTimeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
     scheduleRequestTimeout: deadlines.schedule,
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
@@ -186,8 +188,8 @@ const harnessFor = (
         message.request?.subtype === subtype,
     );
   /** See `createHeldDeadlines`. */
-  const missDeadline = async (subtype: string, launch: number) =>
-    await deadlines.miss(subtype, launch, () =>
+  const missDeadline = async (subtype: string, timesRead: number) =>
+    await deadlines.miss(subtype, timesRead, () =>
       received().flatMap(({ type, request }) =>
         type === "control_request" && request !== undefined
           ? [request.subtype]
@@ -1791,7 +1793,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
       const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
-      await harness.missDeadline(unanswered, 1);
+      expect(await harness.missDeadline(unanswered, 1)).toBe(
+        STARTUP_REQUEST_TIMEOUT_MS,
+      );
       const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
@@ -1808,18 +1812,22 @@ describe("Claude Code adapter over stream-json stdio", () => {
     }
   }, 30_000);
 
+  // timeout: two launches of the fake, each a real process.
   test("a start that misses its deadline twice fails the turn", async () => {
     const harness = harnessFor("unresponsive");
     const starting = harness.adapter.startTurn(turnInput(harness.workspaceDir));
-    await harness.missDeadline("initialize", 1);
-    await harness.missDeadline("initialize", 2);
+    for (const timesRead of [1, 2]) {
+      expect(await harness.missDeadline("initialize", timesRead)).toBe(
+        STARTUP_REQUEST_TIMEOUT_MS,
+      );
+    }
     const started = await starting;
     expect(Result.isError(started) && started.error).toMatchObject({
       reason: "harness_unavailable",
       message: "The harness did not answer initialize in time.",
     });
     expect(harness.startups()).toHaveLength(2);
-  });
+  }, 30_000);
 
   test("auth and usage-limit failures map to their typed states", async () => {
     const auth = await run("auth_expired");
@@ -2034,12 +2042,23 @@ describe("Claude Code adapter over stream-json stdio", () => {
     const harness = harnessFor("unresponsive");
     const probing = harness.adapter.probe();
     expect(await harness.missDeadline("initialize", 1)).toBe(
-      REQUEST_TIMEOUT_MS,
+      STARTUP_REQUEST_TIMEOUT_MS,
     );
     const probed = await probing;
     expect(Result.isError(probed) && probed.error).toMatchObject({
       reason: "harness_unavailable",
       message: "The harness did not answer initialize in time.",
+    });
+  });
+
+  test("a probe whose usage goes unanswered reports the sign-in and no limit", async () => {
+    const harness = harnessFor("slow_first_settings");
+    const probing = harness.adapter.probe();
+    expect(await harness.missDeadline("get_usage", 1)).toBe(REQUEST_TIMEOUT_MS);
+    const probed = await probing;
+    expect(Result.isOk(probed) && probed.value).toMatchObject({
+      auth: { type: "signed_in" },
+      usageLimit: null,
     });
   });
 

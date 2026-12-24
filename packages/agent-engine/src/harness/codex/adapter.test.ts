@@ -140,6 +140,7 @@ const capacityRetryRecording = () => {
 const FAST_CAPACITY_RETRY = capacityRetryRecording().capacityRetry;
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const STARTUP_REQUEST_TIMEOUT_MS = 20_000;
 
 const harnessFor = (
   scenario: FakeScenario,
@@ -167,6 +168,7 @@ const harnessFor = (
     clientVersion: "0.0.1",
     gracePeriodMs: 1000,
     requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    startupRequestTimeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
     scheduleRequestTimeout: deadlines.schedule,
     capacityRetry,
     onBackgroundError: (error) => {
@@ -187,8 +189,8 @@ const harnessFor = (
       return entry.received === undefined ? [] : [entry.received];
     });
   /** See `createHeldDeadlines`. */
-  const missDeadline = async (request: string, launch: number) =>
-    await deadlines.miss(request, launch, () =>
+  const missDeadline = async (request: string, timesRead: number) =>
+    await deadlines.miss(request, timesRead, () =>
       received().flatMap(({ id, method }) =>
         id === undefined || method === undefined ? [] : [method],
       ),
@@ -361,19 +363,30 @@ describe("Codex adapter over a stdio app-server", () => {
     },
   );
 
-  // timeout: four launches of the fake, each a real process.
+  // timeout: six launches of the fake, each a real process.
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
-    for (const { scenario, unanswered } of [
-      { scenario: "slow_first_start", unanswered: "initialize" },
-      { scenario: "slow_first_thread", unanswered: "thread/start" },
+    for (const { scenario, unanswered, timeoutMs } of [
+      {
+        scenario: "slow_first_start",
+        unanswered: "initialize",
+        timeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+      },
+      {
+        scenario: "slow_first_account",
+        unanswered: "account/read",
+        timeoutMs: REQUEST_TIMEOUT_MS,
+      },
+      {
+        scenario: "slow_first_thread",
+        unanswered: "thread/start",
+        timeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+      },
     ] as const) {
       const harness = harnessFor(scenario);
       const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
-      expect(await harness.missDeadline(unanswered, 1)).toBe(
-        REQUEST_TIMEOUT_MS,
-      );
+      expect(await harness.missDeadline(unanswered, 1)).toBe(timeoutMs);
       const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
