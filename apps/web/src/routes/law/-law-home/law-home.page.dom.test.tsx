@@ -1,0 +1,204 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import messages from "@/i18n/langs/en.json";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { toSafeId } from "@/lib/safe-id";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/law?country=cze" });
+const { act, cleanup, render, screen, waitFor, within } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} = await import("@tanstack/react-router");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { latestDecisionsOptions } =
+  await import("@/features/case-law/queries/decisions");
+const { lawHistoryKeys } =
+  await import("@/features/law-search-history/law-search-history-query");
+const { legislationShelfOptions } =
+  await import("@/features/statutes/queries/statutes");
+const { LawHomePage } = await import("./law-home.page");
+
+const COUNTRY = "CZE";
+const ACT_TITLE = "Example Act";
+const RECENT_QUERY = "contract penalty";
+const HISTORY_SCOPE = {
+  userId: MEMBER_SESSION.user.id,
+  organizationId: "law-home-org",
+};
+
+const EMPTY_SHELF = {
+  country: COUNTRY,
+  recentlyInForce: [],
+  enteringIntoForce: [],
+};
+const SHELF = {
+  ...EMPTY_SHELF,
+  recentlyInForce: [
+    {
+      id: toSafeId<"legislationDocument">("law-home-act"),
+      eli: "/eli/cz/sb/2026/1",
+      slug: "1-2026-sb",
+      title: ACT_TITLE,
+      country: COUNTRY,
+      language: "cs",
+      documentType: null,
+      status: "current" as const,
+      versionValidFrom: "2026-01-01",
+    },
+  ],
+};
+
+// Whatever the test does not seed stays unanswered.
+beforeEach(() => {
+  const unanswered = Promise.withResolvers<Response>().promise;
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => unanswered, { preconnect: () => undefined }),
+  );
+});
+afterEach(async () => {
+  await act(async () => cleanup());
+  mock.restore();
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+type LawHomeState = {
+  history: "none" | "one-search";
+  shelf: "acts" | "empty" | "failed";
+};
+
+const mount = async ({ history, shelf }: LawHomeState) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, retryOnMount: false } },
+  });
+  client.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    session: {
+      ...MEMBER_SESSION.session,
+      activeOrganizationId: HISTORY_SCOPE.organizationId,
+    },
+  });
+  client.setQueryData(lawHistoryKeys.import(HISTORY_SCOPE), null);
+  client.setQueryData(
+    lawHistoryKeys.list({
+      scope: HISTORY_SCOPE,
+      filter: "all",
+      country: COUNTRY,
+    }),
+    history === "none"
+      ? []
+      : [
+          {
+            country: COUNTRY,
+            firstUsedAt: "2026-01-01T12:00:00Z",
+            lastUsedAt: "2026-01-02T12:00:00Z",
+            useCount: 1,
+            kind: "search",
+            id: toSafeId<"searchHistoryEntry">("law-home-search"),
+            query: RECENT_QUERY,
+          },
+        ],
+  );
+  client.setQueryData(latestDecisionsOptions(COUNTRY).queryKey, {
+    country: COUNTRY,
+    courts: [],
+  });
+  const { queryKey } = legislationShelfOptions(COUNTRY);
+  if (shelf === "failed") {
+    const failed = client.query({
+      queryKey,
+      queryFn: async () => {
+        throw new TypeError("offline");
+      },
+    });
+    expect(await rejectionOf(failed)).toBeInstanceOf(TypeError);
+  } else {
+    client.setQueryData(queryKey, shelf === "acts" ? SHELF : EMPTY_SHELF);
+  }
+
+  const root = createRootRoute();
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/law/?country=cze"] }),
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/law/",
+        component: () => (
+          <QueryClientProvider client={client}>
+            <IntlProvider locale="en" messages={messages} timeZone="UTC">
+              <FormattingProvider locale="en" timeZone="UTC">
+                <PendingTextIntlScope formattingLocale="en">
+                  <LawHomePage />
+                </PendingTextIntlScope>
+              </FormattingProvider>
+            </IntlProvider>
+          </QueryClientProvider>
+        ),
+      }),
+    ]),
+  });
+  let container: HTMLElement | undefined;
+  await act(async () => {
+    await router.load();
+    ({ container } = render(<RouterProvider router={router} />));
+  });
+  await waitFor(() =>
+    expect(screen.getByText(messages.lawHome.topCourts)).toBeTruthy(),
+  );
+  return {
+    columns: container?.querySelectorAll(
+      "[data-slot=landing-columns] > section",
+    ).length,
+  };
+};
+
+test("shows what moved in the law and what the reader searched for", async () => {
+  const { columns } = await mount({ history: "one-search", shelf: "acts" });
+  expect(columns).toBe(3);
+  expect(screen.getByText(ACT_TITLE)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: new RegExp(RECENT_QUERY, "u") }),
+  ).toBeTruthy();
+  expect(
+    within(
+      screen.getByRole("group", { name: messages.common.filter }),
+    ).getAllByRole("button"),
+  ).toHaveLength(4);
+});
+
+test("leaves out the columns that have nothing to say", async () => {
+  const { columns } = await mount({ history: "none", shelf: "empty" });
+  expect(columns).toBe(1);
+  expect(screen.queryByText(messages.lawHome.signals)).toBeNull();
+  expect(screen.queryByText(messages.lawHome.recent)).toBeNull();
+});
+
+test("a failed read of the law's changes says so instead of disappearing", async () => {
+  const { columns } = await mount({ history: "none", shelf: "failed" });
+  expect(columns).toBe(2);
+  expect(screen.getByText(messages.lawHome.signals)).toBeTruthy();
+  expect(screen.getByText(messages.common.loadFailed)).toBeTruthy();
+});

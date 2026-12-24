@@ -1680,7 +1680,6 @@
     "importFailed": "L’historique local n’a pas pu être importé. Il est toujours enregistré sur cet appareil.",
     "inForceFrom": "En vigueur à partir du {date}",
     "noRecent": "Aucune activité récente",
-    "noSignals": "Aucun signal pour l'instant",
     "prompt": "Que cherchez-vous ?",
     "recent": "Récents",
     "recentCasesFilter": "Décisions",
@@ -1969,6 +1968,7 @@
     "diffRemoved": "Supprimé :",
     "emptyDocument": "Aucun texte disponible pour cette version.",
     "emptyState": "Aucun texte trouvé.",
+    "endNotStated": "date de fin non indiquée",
     "expression": {
       "invalidWindow": "Dates de l'éditeur incohérentes",
       "promulgated": "Texte tel que promulgué",
@@ -1981,7 +1981,6 @@
     "leadingDecision": "Décision de principe",
     "leadingDecisionsExplanation": "La première mention dans chaque décision, classée selon l’autorité de la citation : citations entrantes pondérées, ajustées selon le rang de la juridiction, la polarité de la citation et son ancienneté.",
     "noVersionInForce": "Aucune version de ce texte n'était en vigueur à la date choisie.",
-    "endNotStated": "date de fin non indiquée",
     "openEnded": "aujourd’hui",
     "outline": "Sommaire",
     "outlineJumpLabel": "Aller à une disposition",

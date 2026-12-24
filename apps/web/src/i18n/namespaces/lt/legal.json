@@ -1680,7 +1680,6 @@
     "importFailed": "Vietinės istorijos nepavyko importuoti. Ji vis dar išsaugota šiame įrenginyje.",
     "inForceFrom": "Įsigalioja {date}",
     "noRecent": "Naujausios veiklos dar nėra",
-    "noSignals": "Signalų dar nėra",
     "prompt": "Ko ieškote?",
     "recent": "Naujausi",
     "recentCasesFilter": "Sprendimai",
@@ -1969,6 +1968,7 @@
     "diffRemoved": "Išbraukta:",
     "emptyDocument": "Ši redakcija neturi teksto.",
     "emptyState": "Teisės aktų nerasta.",
+    "endNotStated": "pabaigos data nenurodyta",
     "expression": {
       "invalidWindow": "Prieštaringos leidėjo datos",
       "promulgated": "Paskelbtas tekstas",
@@ -1981,7 +1981,6 @@
     "leadingDecision": "Pagrindinis sprendimas",
     "leadingDecisionsExplanation": "Pirmasis paminėjimas kiekviename sprendime, surikiuotas pagal citavimo autoritetą: įvertintos gaunamos citatos, atsižvelgiant į teismo rangą, citatos pobūdį ir senumą.",
     "noVersionInForce": "Pasirinktą dieną negaliojo nė viena šio akto redakcija.",
-    "endNotStated": "pabaigos data nenurodyta",
     "openEnded": "dabar",
     "outline": "Turinys",
     "outlineJumpLabel": "Pereiti prie nuostatos",

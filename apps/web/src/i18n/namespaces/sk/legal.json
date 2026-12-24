@@ -1680,7 +1680,6 @@
     "importFailed": "Miestnu históriu sa nepodarilo importovať. Stále je uložená v tomto zariadení.",
     "inForceFrom": "Účinné od {date}",
     "noRecent": "Zatiaľ žiadna nedávna aktivita",
-    "noSignals": "Zatiaľ žiadne signály",
     "prompt": "Čo hľadáte?",
     "recent": "Nedávne",
     "recentCasesFilter": "Rozhodnutia",
@@ -1969,6 +1968,7 @@
     "diffRemoved": "Vypustené:",
     "emptyDocument": "Toto znenie nemá dostupný text.",
     "emptyState": "Nenašli sa žiadne predpisy.",
+    "endNotStated": "dátum konca neuvedený",
     "expression": {
       "invalidWindow": "Vydavateľ uvádza rozporné dátumy",
       "promulgated": "Vyhlásené znenie",
@@ -1981,7 +1981,6 @@
     "leadingDecision": "Kľúčové rozhodnutie",
     "leadingDecisionsExplanation": "Prvá zmienka v každom rozhodnutí, zoradená podľa citačnej autority: vážené prichádzajúce citácie so zohľadnením úrovne súdu, polarity citácie a jej veku.",
     "noVersionInForce": "K vybranému dňu nebolo účinné žiadne znenie tohto predpisu.",
-    "endNotStated": "dátum konca neuvedený",
     "openEnded": "súčasnosť",
     "outline": "Obsah",
     "outlineJumpLabel": "Prejsť na ustanovenie",

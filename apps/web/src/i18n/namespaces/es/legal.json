@@ -1680,7 +1680,6 @@
     "importFailed": "No se ha podido importar el historial local. Sigue guardado en este dispositivo.",
     "inForceFrom": "En vigor desde el {date}",
     "noRecent": "No hay actividad reciente",
-    "noSignals": "Aún no hay señales",
     "prompt": "¿Qué busca?",
     "recent": "Recientes",
     "recentCasesFilter": "Resoluciones",
@@ -1969,6 +1968,7 @@
     "diffRemoved": "Suprimido:",
     "emptyDocument": "Esta versión no tiene texto disponible.",
     "emptyState": "No se han encontrado normas.",
+    "endNotStated": "fecha de fin no indicada",
     "expression": {
       "invalidWindow": "Fechas del editor incoherentes",
       "promulgated": "Texto promulgado",
@@ -1981,7 +1981,6 @@
     "leadingDecision": "Sentencia de referencia",
     "leadingDecisionsExplanation": "La primera mención en cada resolución, ordenada por autoridad de cita: citas recibidas ponderadas y ajustadas según la jerarquía del tribunal, el sentido de la cita y su antigüedad.",
     "noVersionInForce": "Ninguna versión de esta norma estaba vigente en la fecha elegida.",
-    "endNotStated": "fecha de fin no indicada",
     "openEnded": "actualidad",
     "outline": "Índice",
     "outlineJumpLabel": "Ir a una disposición",

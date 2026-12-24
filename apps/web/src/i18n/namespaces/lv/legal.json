@@ -1680,7 +1680,6 @@
     "importFailed": "Neizdevās importēt vietējo vēsturi. Tā joprojām ir saglabāta šajā ierīcē.",
     "inForceFrom": "Stājas spēkā {date}",
     "noRecent": "Vēl nav nesenu darbību",
-    "noSignals": "Signālu vēl nav",
     "prompt": "Ko jūs meklējat?",
     "recent": "Nesenie",
     "recentCasesFilter": "Nolēmumi",
@@ -1969,6 +1968,7 @@
     "diffRemoved": "Svītrots:",
     "emptyDocument": "Šai redakcijai nav pieejams teksts.",
     "emptyState": "Tiesību akti nav atrasti.",
+    "endNotStated": "beigu datums nav norādīts",
     "expression": {
       "invalidWindow": "Izdevēja datumi ir pretrunīgi",
       "promulgated": "Izsludinātais teksts",
@@ -1981,7 +1981,6 @@
     "leadingDecision": "Vadošais nolēmums",
     "leadingDecisionsExplanation": "Pirmā pieminēšana katrā nolēmumā, sarindota pēc citēšanas autoritātes: svērti ienākošie citējumi, ņemot vērā tiesas līmeni, citējuma polaritāti un vecumu.",
     "noVersionInForce": "Izvēlētajā dienā neviena šā akta redakcija nebija spēkā.",
-    "endNotStated": "beigu datums nav norādīts",
     "openEnded": "šobrīd",
     "outline": "Saturs",
     "outlineJumpLabel": "Pāriet uz normu",
