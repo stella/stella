@@ -8288,7 +8288,6 @@
   "workspaces.duplicatingRow": "Duplicating the row…",
   "workspaces.duplicatingWorkspace": "Duplicating matter",
   "workspaces.duplicatingWorkspaceDescription": "This can take several minutes for a matter with many files. You can keep working.",
-  "workspaces.emptyAgenda.allMattersDescription": "See the tasks and deadlines from all your matters in one place, so that nothing is missed.",
   "workspaces.emptyAgenda.description": "Keep this matter's tasks and deadlines together, so that nothing is missed.",
   "workspaces.emptyArchivedMatters": "No archived matters",
   "workspaces.emptyDocuments.description": "Put this matter's documents here to search, compare and review them together.",

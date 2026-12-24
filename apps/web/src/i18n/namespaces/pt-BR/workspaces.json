@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Duplicando caso",
     "duplicatingWorkspaceDescription": "Isso pode levar vários minutos em um caso com muitos arquivos. Você pode continuar trabalhando.",
     "emptyAgenda": {
-      "allMattersDescription": "As tarefas e os prazos de todos os seus casos em um só lugar, para que nada passe despercebido.",
       "description": "Mantenha juntos as tarefas e os prazos deste caso, para que nada passe despercebido."
     },
     "emptyArchivedMatters": "Nenhum caso arquivado",

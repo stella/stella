@@ -577,7 +577,7 @@ const WORKFLOW_STEPS = [{ id: "read" }, { id: "compare" }] as const;
 const StepMark = ({ done }: { done: boolean }) => (
   <span
     className={cn(
-      "bg-background relative grid size-8 shrink-0 place-items-center rounded-full border shadow-xs transition-colors duration-300 motion-reduce:transition-none",
+      "bg-background relative grid size-8 shrink-0 place-items-center rounded-full border shadow-xs",
       done && "border-success/40",
     )}
   >
@@ -802,7 +802,7 @@ export const ContactsPreview = () => {
           >
             <UserIdentityAvatar
               className={cn(
-                "size-16 text-lg shadow-lg ring-3 transition-[scale,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+                "size-16 text-lg shadow-lg ring-3 transition-[scale] duration-300 ease-out motion-reduce:transition-none",
                 id === chosen
                   ? "scale-110 ring-(--option-blue)"
                   : "scale-90 ring-transparent",

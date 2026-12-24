@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Byla dubliuojama",
     "duplicatingWorkspaceDescription": "Jei byloje daug failų, tai gali užtrukti kelias minutes. Galite dirbti toliau.",
     "emptyAgenda": {
-      "allMattersDescription": "Visų jūsų bylų užduotys ir terminai vienoje vietoje, kad nieko nepraleistumėte.",
       "description": "Laikykite šios bylos užduotis ir terminus kartu, kad nieko nepraleistumėte."
     },
     "emptyArchivedMatters": "Archyvuotų bylų nėra",

@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Duplicando asunto",
     "duplicatingWorkspaceDescription": "Puede tardar varios minutos si el asunto tiene muchos archivos. Puedes seguir trabajando.",
     "emptyAgenda": {
-      "allMattersDescription": "Las tareas y los plazos de todos tus asuntos en un solo lugar, para que no se escape nada.",
       "description": "Las tareas y los plazos de este asunto, juntos para que no se escape nada."
     },
     "emptyArchivedMatters": "No hay asuntos archivados",

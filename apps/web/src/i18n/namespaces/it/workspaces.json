@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Duplicazione della pratica in corso",
     "duplicatingWorkspaceDescription": "Per una pratica con molti file possono volerci alcuni minuti. Puoi continuare a lavorare.",
     "emptyAgenda": {
-      "allMattersDescription": "Le attività e le scadenze di tutte le tue pratiche in un unico posto, così non sfugge nulla.",
       "description": "Tieni insieme le attività e le scadenze di questa pratica, così non sfugge nulla."
     },
     "emptyArchivedMatters": "Nessuna pratica archiviata",

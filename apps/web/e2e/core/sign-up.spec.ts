@@ -75,7 +75,7 @@ test(
     await page.goto("/workspaces", { waitUntil: "commit" });
     await page
       .getByRole("main")
-      .getByRole("button", { name: "New matter", exact: true })
+      .getByRole("button", { name: "Create your first matter", exact: true })
       .click(ready);
     const dialog = page.getByRole("dialog", {
       name: "New matter",

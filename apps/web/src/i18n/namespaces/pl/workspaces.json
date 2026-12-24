@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Duplikowanie sprawy",
     "duplicatingWorkspaceDescription": "W przypadku sprawy z wieloma plikami może to potrwać kilka minut. Możesz pracować dalej.",
     "emptyAgenda": {
-      "allMattersDescription": "Zadania i terminy ze wszystkich Twoich spraw w jednym miejscu, aby nic nie umknęło.",
       "description": "Trzymaj zadania i terminy tej sprawy razem, aby nic nie umknęło."
     },
     "emptyArchivedMatters": "Brak zarchiwizowanych spraw",

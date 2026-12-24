@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost, apiStatus } from "../helpers/api";
 import { createBilledClient } from "../helpers/billing";
+import { NEW_MATTER_BUTTON_NAME } from "../helpers/new-matter-button";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -35,7 +36,7 @@ test(
 
     await page.goto("/workspaces", { waitUntil: "commit" });
     await page
-      .getByRole("button", { name: "New matter", exact: true })
+      .getByRole("button", { name: NEW_MATTER_BUTTON_NAME })
       .click(ready);
 
     const createDialog = page.getByRole("dialog", { name: "New matter" });
@@ -223,7 +224,7 @@ test(
     await page.waitForURL(/\/workspaces\/?$/u, ready);
     await page.reload({ waitUntil: "commit" });
     await expect(
-      page.getByRole("button", { name: "New matter", exact: true }),
+      page.getByRole("button", { name: NEW_MATTER_BUTTON_NAME }),
     ).toBeVisible(ready);
     await expect(
       page.getByRole("main").getByRole("link", { name: EDITED_NAME }),

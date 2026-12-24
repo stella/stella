@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Duplikovanie spisu",
     "duplicatingWorkspaceDescription": "Pri spise s mnohými súbormi to môže trvať niekoľko minút. Medzitým môžete ďalej pracovať.",
     "emptyAgenda": {
-      "allMattersDescription": "Úlohy a lehoty zo všetkých vašich spisov na jednom mieste, aby sa na nič nezabudlo.",
       "description": "Majte úlohy a lehoty tohto spisu pohromade, aby sa na nič nezabudlo."
     },
     "emptyArchivedMatters": "Žiadne archivované spisy",

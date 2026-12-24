@@ -45,7 +45,7 @@ const SCREENS = [
     scene: <WorkflowsPreview />,
   },
   {
-    description: "workspaces.emptyAgenda.allMattersDescription",
+    description: "workspaces.emptyAgenda.description",
     label: "tasks.newTask",
     scene: <AgendaPreview />,
   },

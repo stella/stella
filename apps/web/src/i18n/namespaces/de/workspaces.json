@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Akte wird dupliziert",
     "duplicatingWorkspaceDescription": "Bei einer Akte mit vielen Dateien kann das einige Minuten dauern. Sie können weiterarbeiten.",
     "emptyAgenda": {
-      "allMattersDescription": "Aufgaben und Fristen aus allen Ihren Akten an einem Ort, damit nichts untergeht.",
       "description": "Behalten Sie Aufgaben und Fristen dieser Akte zusammen, damit nichts untergeht."
     },
     "emptyArchivedMatters": "Keine archivierten Akten",

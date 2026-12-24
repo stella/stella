@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Duplicating matter",
     "duplicatingWorkspaceDescription": "This can take several minutes for a matter with many files. You can keep working.",
     "emptyAgenda": {
-      "allMattersDescription": "See the tasks and deadlines from all your matters in one place, so that nothing is missed.",
       "description": "Keep this matter's tasks and deadlines together, so that nothing is missed."
     },
     "emptyArchivedMatters": "No archived matters",

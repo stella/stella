@@ -19,6 +19,7 @@ import {
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { e2eEnv } from "../helpers/env";
 import { readOrganizationSession } from "../helpers/member-test";
+import { NEW_MATTER_BUTTON_NAME } from "../helpers/new-matter-button";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
@@ -241,7 +242,7 @@ test(
       expect(await apiStatus(request, `/workspaces/${matter.id}`)).toBe(404);
       await page.reload({ waitUntil: "commit" });
       await expect(
-        page.getByRole("button", { name: "New matter" }).first(),
+        page.getByRole("button", { name: NEW_MATTER_BUTTON_NAME }).first(),
       ).toBeVisible(ready);
       await expect(page.getByText(matter.name)).toHaveCount(0);
     } finally {

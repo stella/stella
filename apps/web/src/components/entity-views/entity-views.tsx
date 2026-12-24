@@ -695,7 +695,9 @@ const EntityViewContent = ({
   const filtersActive = view.layout.filters.some(
     (filter) => !isDefaultEntityViewFilter(filter),
   );
+  // The inbox keeps its board: only a matter's own agenda has a first use.
   if (
+    scope.type === "matter" &&
     records.isSuccess &&
     rows.length === 0 &&
     !hasNextPage &&
@@ -718,11 +720,7 @@ const EntityViewContent = ({
         layout="page"
         noRecords={
           <EmptyScreenShell
-            description={
-              scope.type === "matter"
-                ? t("workspaces.emptyAgenda.description")
-                : t("workspaces.emptyAgenda.allMattersDescription")
-            }
+            description={t("workspaces.emptyAgenda.description")}
             preview={<AgendaPreview />}
           >
             <NewEntityViewTask
@@ -730,7 +728,7 @@ const EntityViewContent = ({
               organizationId={organizationId}
               placement="page"
               status={TASK_STATUS.OPEN}
-              workspaceId={scope.type === "matter" ? scope.matterId : null}
+              workspaceId={scope.matterId}
             />
           </EmptyScreenShell>
         }

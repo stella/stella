@@ -34,7 +34,8 @@ type NewEntityViewTaskProps = {
   agendaKind?: "task" | "deadline";
   assigneeUserId?: string | null | undefined;
   onChanged: () => Promise<void>;
-  /** `row` ends a column or a table; `page` is a page's one action. */
+  /** `row` ends a column or a table; `page` is the one action of a matter's
+   *  empty agenda. */
   placement?: "row" | "page";
 };
 
@@ -155,9 +156,7 @@ export const NewEntityViewTask = ({
   }
   return (
     <Menu>
-      <MenuTrigger
-        render={<NewTaskTrigger disabled={pending} placement={placement} />}
-      >
+      <MenuTrigger render={<KanbanCellAction disabled={pending} />}>
         {label}
       </MenuTrigger>
       <MenuPopup>

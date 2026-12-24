@@ -729,7 +729,6 @@
     "duplicatingWorkspace": "Toimiku dubleerimine",
     "duplicatingWorkspaceDescription": "Paljude failidega toimiku puhul võib see võtta mitu minutit. Võid samal ajal edasi töötada.",
     "emptyAgenda": {
-      "allMattersDescription": "Kõigi teie toimikute ülesanded ja tähtajad ühes kohas, et midagi ei ununeks.",
       "description": "Hoidke selle toimiku ülesanded ja tähtajad koos, et midagi ei ununeks."
     },
     "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
