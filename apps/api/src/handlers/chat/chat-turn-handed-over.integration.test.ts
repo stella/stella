@@ -359,7 +359,11 @@ describe("a handed-over chat turn", () => {
       }),
     );
 
-    expect(outcome !== undefined && Result.isError(outcome)).toBe(true);
+    // The failed page keeps the continuation of its lap.
+    expect(outcome).toMatchObject({
+      status: "error",
+      error: { nextRun: "continuation" },
+    });
     expect((await readTurn(stuck.turnId)).status).toBe("handed-over");
     expect((await readTurn(lapsed.turnId)).status).toBe("interrupted");
     await runReaper();

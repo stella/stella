@@ -59,9 +59,9 @@ const STUCK_EXPORT_ERROR =
   "Report export did not complete in time and was marked failed. Please try again.";
 
 /**
- * Rows the janitor inspects per tick. A `running` export past its cutoff is an
+ * Rows the janitor inspects per run. A `running` export past its cutoff is an
  * exceptional population, and each one costs a queue lookup, so the sweep
- * takes a bounded batch and starts the next tick behind it: a live fill stays
+ * takes a bounded batch and starts the next run behind it: a live fill stays
  * a candidate and must not keep the rows behind it waiting.
  */
 const STUCK_RUNNING_SCAN_MAX = 25;

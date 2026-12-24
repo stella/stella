@@ -351,36 +351,25 @@ describe("comparison sweep replay and runner capture", () => {
     expect(await remainingIds()).toEqual([]);
   });
 
-  test("a run drains every page and records it once", async () => {
-    const { audited, continuations } = await runOnce({ pageSize: 1 });
+  test("each run sweeps one page, records it and asks for the next", async () => {
+    const claimedAt = DueSlot.of(await sweepJob()).claimedAtDate();
+    const onePage = [{ counts: { sweptUploads: 1 } }];
 
-    expect(await remainingIds()).toEqual([]);
-    expect(audited).toEqual([{ counts: { sweptUploads: 3 } }]);
-    expect(continuations).toEqual([]);
-  });
-
-  test("a run stops at its page cap or its time and asks to go on", async () => {
-    const capped = await runOnce({ maxBatches: 2, pageSize: 1 });
-    expect(await remainingIds()).toHaveLength(1);
-    expect(capped.continuations).toHaveLength(1);
-
-    await runOnce({ pageSize: 1 });
-    expect(await remainingIds()).toEqual([]);
-  });
-
-  test("a run out of time stops after its page", async () => {
-    let tick = 0;
-    const { continuations } = await runOnce({
-      maxDurationMs: 1,
-      now: () => {
-        tick += 1;
-        return tick;
-      },
-      pageSize: 1,
-    });
-
+    const first = await runOnce({ pageSize: 1 });
     expect(await remainingIds()).toHaveLength(2);
-    expect(continuations).toHaveLength(1);
+    expect(first.audited).toEqual(onePage);
+    // Due at once, so the runner goes on in the same sweep.
+    expect(first.continuations).toEqual([claimedAt]);
+
+    const second = await runOnce({ pageSize: 1 });
+    expect(await remainingIds()).toHaveLength(1);
+    expect(second.audited).toEqual(onePage);
+    expect(second.continuations).toEqual([claimedAt]);
+
+    const last = await runOnce({ pageSize: 1 });
+    expect(await remainingIds()).toEqual([]);
+    expect(last.audited).toEqual(onePage);
+    expect(last.continuations).toEqual([]);
   });
 
   test("an upload that cannot be deleted keeps no other waiting", async () => {
@@ -394,16 +383,28 @@ describe("comparison sweep replay and runner capture", () => {
       }
       return await Promise.resolve(Result.ok(undefined));
     };
-    const oneRow = { deleteObject: refuseFirst, maxBatches: 1, pageSize: 1 };
+    const oneRow = { deleteObject: refuseFirst, pageSize: 1 };
 
     const first = await runOnce(oneRow);
-    expect(first.outcome !== undefined && Result.isError(first.outcome)).toBe(
-      true,
-    );
+    // The failed page keeps the continuation of its lap.
+    expect(first.outcome).toMatchObject({
+      status: "error",
+      error: { nextRun: "continuation" },
+    });
+    expect(first.continuations).toHaveLength(1);
     expect(await remainingIds()).toHaveLength(3);
-    await runOnce(oneRow);
-    await runOnce(oneRow);
-    expect(await remainingIds()).toHaveLength(1);
+
+    expect((await runOnce(oneRow)).outcome).toEqual(Result.ok(undefined));
+    expect((await runOnce(oneRow)).continuations).toEqual([]);
+    const [refusedId, ...others] = await remainingIds();
+    expect(others).toEqual([]);
+    expect(refusedKeys.at(0)?.endsWith(refusedId ?? "none")).toBe(true);
+
+    // The lap is complete, so the next run meets the refused upload again.
+    expect((await runOnce({ pageSize: 1 })).audited).toEqual([
+      { counts: { sweptUploads: 1 } },
+    ]);
+    expect(await remainingIds()).toEqual([]);
   });
 
   test.each(["healthy", "partial"] as const)(

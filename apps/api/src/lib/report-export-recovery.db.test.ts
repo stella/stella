@@ -136,7 +136,6 @@ describe("stuck report export recovery", () => {
     const now = clock.now();
     const live: SafeId<"reportExport">[] = [];
     for (let index = 0; index < 25; index += 1) {
-      // db-await-in-loop: a bounded fixture, one row at a time.
       live.push(
         await seedRunningExport(new Date(now - 2 * HOUR_IN_MS + index)),
       );
@@ -153,6 +152,7 @@ describe("stuck report export recovery", () => {
         nextRunAt,
       }),
     );
+    const continuations: Date[] = [];
     const run = async () => {
       const [job] = await testDb
         .select()
@@ -168,7 +168,9 @@ describe("stuck report export recovery", () => {
           job,
           payload: job.payload,
           runId: createSafeId<"schedulerJobRun">(),
-          scheduleContinuation: () => undefined,
+          scheduleContinuation: (at: Date) => {
+            continuations.push(at);
+          },
           signal: new AbortController().signal,
         }),
         queue,
@@ -177,7 +179,9 @@ describe("stuck report export recovery", () => {
 
     try {
       expect(await run()).toEqual(Result.ok({ failed: 0, recovered: 0 }));
+      expect(continuations).toEqual([nextRunAt]);
       expect(await run()).toEqual(Result.ok({ failed: 0, recovered: 1 }));
+      expect(continuations).toHaveLength(1);
       expect((await statusOf(abandoned))?.status).toBe("failed");
     } finally {
       await testDb.delete(schedulerJobs).where(eq(schedulerJobs.id, JOB_ID));

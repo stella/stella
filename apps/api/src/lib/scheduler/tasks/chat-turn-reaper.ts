@@ -149,6 +149,7 @@ export const createReapOwnerlessChatTurnsTask =
           new SchedulerTaskFailure({
             cause: firstFailure,
             message: "Chat turns without an owner could not be ended",
+            nextRun: "continuation",
           }),
         );
   };
