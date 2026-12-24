@@ -57,7 +57,7 @@ import {
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
-import { openOrganization } from "@/lib/account/session-change";
+import { MEMBER_HOME, openOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
@@ -359,7 +359,7 @@ const OrganizationMenuSection = ({
             await openOrganization({
               left,
               organizationId,
-              href: () => "/",
+              href: () => MEMBER_HOME,
             }),
           ),
         ),

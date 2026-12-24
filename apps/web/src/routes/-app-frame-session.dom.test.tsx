@@ -9,6 +9,7 @@ import {
   SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -274,7 +275,7 @@ const mount = async () => {
   });
   const homeRoute = router.createRoute({
     getParentRoute: () => rootRoute,
-    path: "/",
+    path: WEB_ROOT_SIGNED_IN_PATH,
     staticData: { appFrame: APP_FRAME_SCOPE.none },
     component: () => <router.Navigate to="/auth/organization" replace />,
   });
@@ -330,7 +331,7 @@ test("deleting the organization asks nothing more on its behalf", async () => {
     }),
   );
 
-  await waitFor(() => expect(opened).toEqual(["/"]));
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(requests).toEqual(["/api/auth/organization/delete"]);
   // The document it opened confirms it, once.
   showNoticeOfPreviousDocument();

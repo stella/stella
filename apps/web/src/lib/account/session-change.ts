@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
+
 import {
   leaveOpenWork,
   settleBeforeSessionChange,
@@ -22,6 +24,10 @@ import type { OrganizationDeparture } from "@/lib/next-document-notice";
 
 // The requests that take the page away from the person who works on it. Each
 // one needs the answer `settleBeforeSessionChange` gives for the open work.
+
+/** Named itself, not the root that sends on to it: the document then starts
+ *  the session read and its modules from its head. */
+export const MEMBER_HOME = WEB_ROOT_SIGNED_IN_PATH;
 
 const loadAuthClient = async () =>
   (await import("@/lib/auth-client")).authClient;
@@ -81,7 +87,7 @@ export const reopenPageOrganization = async (organizationId: string) => {
 export const continueInOpenOrganization = async () =>
   await settleBeforeSessionChange(async (left) => {
     left.endPage();
-    await openNextDocument("/");
+    await openNextDocument(MEMBER_HOME);
   });
 
 /** Leaves the page of an organization the person has just left or deleted.
@@ -93,7 +99,7 @@ export const leaveOrganizationPage = async (
     signalSessionChange(SESSION_CHANGE.updated);
     confirmInNextDocument(departure);
     left.endPage();
-    await openNextDocument("/");
+    await openNextDocument(MEMBER_HOME);
   });
 };
 

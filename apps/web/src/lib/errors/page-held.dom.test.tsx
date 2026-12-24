@@ -13,6 +13,7 @@ import {
   SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -381,7 +382,7 @@ test("continuing in the other organization opens a new document", async () => {
 
   fireEvent.click(screen.getByText(CONTINUE));
 
-  await waitFor(() => expect(opened).toEqual(["/"]));
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
 });
 
