@@ -998,7 +998,7 @@ describe("run messages", () => {
     await again.close();
   });
 
-  test("computer-ready announcements fire after hello with a ready harness, on harness/folder status becoming ready, and never on close", async () => {
+  test("computer-ready announcements fire after hello with harnesses, on any harness status, and never on empty hello, linked folders, or close", async () => {
     const backgroundAnnounced: string[] = [];
     const readyAnnounced: string[] = [];
     const readyWaiters: (() => void)[] = [];
@@ -1029,19 +1029,32 @@ describe("run messages", () => {
     });
     const desktopId = Bun.randomUUIDv7();
 
-    // Unready harness on hello: no computer-ready announcement, no background announcement.
+    // Hello with no harness reports yet: no computer-ready or background announcement.
     const desktop = await openDesktop(instance, desktopId);
     desktop.send({
       ...helloFrame(),
-      harnesses: [
-        { id: "codex", state: "needs_login", version: HARNESS_VERSION },
-      ],
+      harnesses: [],
     });
     await desktop.receive("welcome");
     expect(readyAnnounced).toEqual([]);
     expect(backgroundAnnounced).toEqual([]);
 
-    // Harness becomes ready: computer-ready fires, background tasks do not.
+    // Any harness status (including needs_login) fires computer-ready so a
+    // waiting message gets its definite answer; background tasks do not.
+    const onNeedsLogin = nextReady();
+    desktop.send({
+      type: "harness.status",
+      harness: {
+        id: "codex",
+        state: "needs_login",
+        version: HARNESS_VERSION,
+      },
+    });
+    await onNeedsLogin;
+    expect(readyAnnounced).toEqual([desktopId]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Harness becomes ready: computer-ready fires again.
     const onHarnessReady = nextReady();
     desktop.send({
       type: "harness.status",
@@ -1055,11 +1068,11 @@ describe("run messages", () => {
       },
     });
     await onHarnessReady;
-    expect(readyAnnounced).toEqual([desktopId]);
+    expect(readyAnnounced).toEqual([desktopId, desktopId]);
     expect(backgroundAnnounced).toEqual([]);
 
-    // Linked folder becomes available: computer-ready fires again.
-    const onFolderReady = nextReady();
+    // Linked folder status does not fire computer-ready; close announces
+    // background tasks only, never computer-ready.
     desktop.send({
       type: "linked_folders.status",
       folders: [
@@ -1070,17 +1083,13 @@ describe("run messages", () => {
         },
       ],
     });
-    await onFolderReady;
-    expect(readyAnnounced).toEqual([desktopId, desktopId]);
-
-    // Closing the socket announces background tasks only, never computer-ready.
     const onClose = nextBackground();
     await desktop.close();
     await onClose;
     expect(backgroundAnnounced).toEqual([desktopId]);
     expect(readyAnnounced).toEqual([desktopId, desktopId]);
 
-    // Normal reconnect with a ready harness and no prior background tasks:
+    // Normal reconnect with harnesses in hello and no prior background tasks:
     // computer-ready fires after welcome; background tasks do not.
     const onReconnectReady = nextReady();
     const reconnected = await openDesktop(instance, desktopId);

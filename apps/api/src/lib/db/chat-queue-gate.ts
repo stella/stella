@@ -20,6 +20,12 @@ import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { hasDefiniteComputerRouteSql } from "@/api/lib/desktop-runner/ready-runner-predicate";
+import {
+  brandPersistedChatThreadId,
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
@@ -219,7 +225,7 @@ export const holdChatQueueOnTx = async ({
   await tx.execute(sql`
     INSERT INTO chat_queue_holds (
       thread_id, organization_id, workspace_id, user_id, reason,
-      turn_id, queued_message_id, refusal_code, created_at
+      turn_id, queued_message_id, refusal_code
     )
     SELECT ct.id, ct.organization_id, ct.workspace_id,
       COALESCE(
@@ -227,7 +233,7 @@ export const holdChatQueueOnTx = async ({
         ct.user_id
       ),
       ${hold.reason}, ${values.turnId}::uuid, ${values.queuedMessageId}::uuid,
-      ${values.refusalCode}::text, clock_timestamp()
+      ${values.refusalCode}::text
     FROM ${chatThreads} ct
     WHERE ct.id = ${threadId}
       AND EXISTS (
@@ -468,30 +474,132 @@ export const takeQueuedChatMessageOnTx = async ({
   return removed.type === "removed" ? "taken" : "not-due";
 };
 
+/** A `computer-away` hold released because routing for its target has a definite answer. */
+export type ReleasedComputerAwayHold = {
+  threadId: SafeId<"chatThread">;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
 /**
- * Release every queue of the member held because their computer was away:
- * one of their computers just reported. Answers the threads released, which
- * the caller rings; a computer still away holds them again on the next try.
+ * The one release rule for `computer-away` holds, shared by both the live
+ * computer-ready event and the 15 s sweep: release a held thread when routing
+ * for its waiting head's effective run target has a definite answer (a fresh
+ * connected runner that can be chosen for it has reported about its harness,
+ * whatever that report says; or the head no longer targets a computer).
+ */
+export const releaseReadyComputerAwayHoldsOnTx = async ({
+  limit,
+  owner,
+  seenSince,
+  tx,
+}: {
+  limit?: number;
+  owner?: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+  };
+  seenSince: Date;
+  tx: Transaction;
+}): Promise<ReleasedComputerAwayHold[]> => {
+  const ownerFilter =
+    owner === undefined
+      ? sql``
+      : sql`AND h.organization_id = ${owner.organizationId} AND h.user_id = ${owner.userId}`;
+  const limitClause = limit === undefined ? sql`` : sql`LIMIT ${limit}`;
+  const activeStatuses = sql.join(
+    ACTIVE_CHAT_TURN_STATUSES.map((value) => sql`${value}`),
+    sql`, `,
+  );
+  // audit: skip — releasing a hold changes no stored content; the queued message it lets go is audited when sent
+  const rows = executedRows(
+    await tx.execute(sql`
+      WITH candidates AS (
+        SELECT
+          h.thread_id,
+          h.organization_id,
+          h.user_id,
+          h.created_at,
+          CASE
+            WHEN head.request ? 'consult' AND head.request->'consult' IS NOT NULL THEN NULL
+            WHEN head.request ? 'runMode' AND head.request->>'runMode' = 'agent' THEN NULL
+            WHEN head.request ? 'runTarget' AND head.request->'runTarget' IS NOT NULL THEN head.request->'runTarget'
+            ELSE ct.chat_local_run_target
+          END AS target
+        FROM ${chatQueueHolds} h
+        JOIN ${chatThreads} ct ON ct.id = h.thread_id
+        LEFT JOIN LATERAL (
+          SELECT q.request
+          FROM ${chatQueuedMessages} q
+          WHERE q.thread_id = h.thread_id
+          ORDER BY q.position ASC
+          LIMIT 1
+        ) head ON true
+        WHERE h.reason = ${CHAT_QUEUE_HOLD_REASON.computerAway}
+          ${ownerFilter}
+          AND NOT EXISTS (
+            SELECT 1 FROM ${chatTurns} t
+            WHERE t.thread_id = h.thread_id
+              AND t.status IN (${activeStatuses})
+          )
+      ), ready AS (
+        SELECT c.thread_id
+        FROM candidates c
+        WHERE
+          c.target IS NULL
+          OR c.target->>'kind' <> 'local'
+          OR ${hasDefiniteComputerRouteSql({
+            userId: sql`c.user_id`,
+            organizationId: sql`c.organization_id`,
+            harness: sql`c.target->>'harness'`,
+            folderDesktopId: sql`c.target->'folder'->>'desktopId'`,
+            seenSince,
+          })}
+        ORDER BY c.created_at ASC, c.thread_id ASC
+        ${limitClause}
+      )
+      DELETE FROM ${chatQueueHolds}
+      WHERE reason = ${CHAT_QUEUE_HOLD_REASON.computerAway}
+        AND thread_id IN (SELECT thread_id FROM ready)
+      RETURNING thread_id, organization_id, user_id
+    `),
+  );
+  return rows.map((row) => {
+    if (
+      !isRecord(row) ||
+      typeof row["thread_id"] !== "string" ||
+      typeof row["organization_id"] !== "string" ||
+      typeof row["user_id"] !== "string"
+    ) {
+      return panic("Released computer-away hold row is malformed");
+    }
+    return {
+      threadId: brandPersistedChatThreadId(row["thread_id"]),
+      organizationId: brandPersistedOrganizationId(row["organization_id"]),
+      userId: brandPersistedUserId(row["user_id"]),
+    };
+  });
+};
+
+/**
+ * Release every `computer-away` queue of the member whose target now has a
+ * definite answer from a freshly connected computer.
  */
 export const releaseComputerAwayHoldsOnTx = async ({
   organizationId,
+  seenSince,
   tx,
   userId,
 }: {
   organizationId: SafeId<"organization">;
+  seenSince: Date;
   tx: Transaction;
   userId: SafeId<"user">;
-}): Promise<SafeId<"chatThread">[]> => {
-  // audit: skip — releasing a hold changes no stored content; the queued message it lets go is audited when sent
-  const released = await tx
-    .delete(chatQueueHolds)
-    .where(
-      and(
-        eq(chatQueueHolds.organizationId, organizationId),
-        eq(chatQueueHolds.userId, userId),
-        eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
-      ),
-    )
-    .returning({ threadId: chatQueueHolds.threadId });
-  return released.map(({ threadId }) => threadId);
-};
+}): Promise<SafeId<"chatThread">[]> =>
+  (
+    await releaseReadyComputerAwayHoldsOnTx({
+      owner: { organizationId, userId },
+      seenSince,
+      tx,
+    })
+  ).map(({ threadId }) => threadId);

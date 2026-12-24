@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 
 import { chatBackgroundTasksChangedRealtimeEvent } from "@stll/api-contract";
+import { DESKTOP_RUNNER_TIMING } from "@stll/api-contract/desktop-runner";
+import { Temporal } from "@stll/time";
 
 import { rootDb } from "@/api/db/root";
 import { envBase } from "@/api/env-base";
@@ -115,6 +117,10 @@ export const startDesktopRunnerGateway = async () => {
               async (tx) =>
                 await releaseComputerAwayHoldsOnTx({
                   organizationId: owner.organizationId,
+                  seenSince: new Date(
+                    Temporal.Now.instant().epochMilliseconds -
+                      DESKTOP_RUNNER_TIMING.leaseMs,
+                  ),
                   tx,
                   userId: owner.userId,
                 }),

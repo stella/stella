@@ -17,9 +17,10 @@ import {
   sweepThreadsWithDueChatQueue,
 } from "@/api/db/root";
 import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
-import type {
-  LocalRunRoute,
-  LocalRunTarget,
+import {
+  type LocalRunRoute,
+  type LocalRunTarget,
+  routeWaitsForComputer,
 } from "@/api/handlers/chat/local-run-route";
 import { parseQueuedChatSend } from "@/api/handlers/chat/queue/chat-queue-store";
 import type sendMessage from "@/api/handlers/chat/send-message";
@@ -69,8 +70,8 @@ export type ChatQueueDrainDependencies = {
   }) => Promise<Result<LocalRunRoute, unknown>>;
   /** Ends sends this process starts when it stops. */
   signal: AbortSignal;
-  /** The clock the sweep checks runner freshness with; system clock by default. */
-  now?: () => Date;
+  /** The clock the sweep checks runner freshness with. */
+  now: () => Date;
 };
 
 /** What one attempt to send a thread's next queued message did. */
@@ -79,12 +80,6 @@ export type ChatQueueSendOutcome =
   | { type: "not-due" }
   | { type: "held"; reason: string }
   | { type: "retry-later" };
-
-/** Whether a local-run route refusal means no usable computer is ready now. */
-const isComputerAwayRoute = (route: LocalRunRoute): boolean =>
-  route.type === "no_computer" ||
-  route.type === "harness_unavailable" ||
-  route.type === "folder_unavailable";
 
 /** What a refused send means for the queue, from its status and code. */
 export const queueDispositionOfRefusal = (
@@ -266,7 +261,7 @@ const sendNextQueuedChatMessage = async ({
     if (Result.isError(route)) {
       return { type: "retry-later" };
     }
-    if (isComputerAwayRoute(route.value)) {
+    if (routeWaitsForComputer(route.value)) {
       return await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
     }
   }
@@ -402,7 +397,7 @@ export const createChatQueueDrainer = (
     if (dependencies.signal.aborted) {
       return;
     }
-    const now = dependencies.now?.() ?? new Date();
+    const now = dependencies.now();
     const seenSince = new Date(now.getTime() - DESKTOP_RUNNER_TIMING.leaseMs);
     const released = await releaseSweptComputerAwayHolds({
       limit: SWEEP_BATCH_SIZE,
