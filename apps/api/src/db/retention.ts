@@ -10,6 +10,10 @@ export const TABLE_RETENTION = {
     ttlColumn: "claimed_at",
     sweeper: "requests.sweepReceipts",
   },
+  contact_extraction_uploads: {
+    ttlColumn: "expires_at",
+    sweeper: "contacts.sweepExtractionUploads",
+  },
   desktop_time_entry_batches: {
     boundedBy:
       "One receipt per authenticated account, organization and idempotency key; cascade-deleted with its account or organization.",
@@ -68,6 +72,10 @@ export const TABLE_RETENTION = {
   desktop_runner_app_calls: {
     boundedBy:
       "MAX_APP_CALLS_PER_RUN rows per run, a few more only when calls were answered at the same moment, each within the chat app part limit, cascade-deleted when pruneEndedRuns deletes the ended run.",
+  },
+  desktop_runner_tool_grants: {
+    boundedBy:
+      "One row per approval request of a run, whose stored messages DESKTOP_RUNNER_LIMITS bounds, cascade-deleted when pruneEndedRuns deletes the ended run.",
   },
   desktop_runner_folder_restores: {
     boundedBy:
@@ -298,6 +306,10 @@ export const TABLE_RETENTION = {
   },
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
+  },
+  citation_style_user_choices: {
+    boundedBy:
+      "Authenticated account-owned formatting preferences and deletion.",
   },
   template_lookup_format_user_defaults: {
     boundedBy:

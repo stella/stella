@@ -109,6 +109,7 @@ import {
   selectDueAbsorptionHolds,
   withdrawalHoldCensusQuery,
 } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
   createReconcileAbsorptionHoldsTask,
@@ -325,6 +326,14 @@ const newSource = async (adapterKey?: string): Promise<Fixture> => {
       return await Promise.resolve(order);
     },
   };
+};
+
+/** An adapter has one source: the one an earlier test registered gives way. */
+const freePlCourtsAdapter = async () => {
+  await db
+    .update(caseLawSources)
+    .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
+    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
 };
 
 const ingestDecision = async (
@@ -1258,6 +1267,7 @@ test("reasons parked while their ruling is being written are composed by that wr
 
 test("the crawl places a page's reasons after its decisions, from the payload it just stored", async () => {
   const sourceId = createSafeId<"caseLawSource">();
+  await freePlCourtsAdapter();
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: ADAPTER_KEYS.PL_COURTS,
@@ -1818,7 +1828,7 @@ describe("the reasons' stored payload", () => {
       perKindLimit: 10,
     };
     const staleItem =
-      (await selectDueRemovalRetries(retryOptions)).at(0) ??
+      (await selectDueRemovalRetries(retryOptions)).items.at(0) ??
       panic("Missing prior retry");
     const interruption = await rejectionOf(
       redactCaseLawDecisionWithSupplementHolders({
@@ -1862,7 +1872,7 @@ describe("the reasons' stored payload", () => {
       ),
     ).toBe(false);
     const item =
-      (await selectDueRemovalRetries(retryOptions)).at(0) ??
+      (await selectDueRemovalRetries(retryOptions)).items.at(0) ??
       panic("Missing durable erasure retry");
     expect(item.id).toBe(priorRetryId);
     expect(item.attempts).toBe(priorAttempts + 1);
@@ -1907,7 +1917,10 @@ describe("the reasons' stored payload", () => {
     const count = withdrawals;
     expect((await resume()).unwrap().holders).toEqual([]);
     expect(withdrawals).toBe(count);
-    expect(await selectDueRemovalRetries(retryOptions)).toEqual([]);
+    expect(await selectDueRemovalRetries(retryOptions)).toEqual({
+      items: [],
+      invalid: [],
+    });
   });
 
   test("erased while their ruling composes them leave the ruling written in between", async () => {
@@ -2005,10 +2018,7 @@ describe("the reasons' stored payload", () => {
 
   test("supplement erasure persists the registered judgment URL spelling through the pipeline entry", async () => {
     const fixture = await newSource();
-    await db
-      .update(caseLawSources)
-      .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
-      .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
+    await freePlCourtsAdapter();
     await db
       .update(caseLawSources)
       .set({ adapterKey: ADAPTER_KEYS.PL_COURTS })
@@ -2338,7 +2348,7 @@ describe("the reasons' stored payload", () => {
           now: new Date("2099-01-01T00:00:00.000Z"),
           perKindLimit: 10,
         })
-      ).at(0) ?? panic("Missing durable erasure retry");
+      ).items.at(0) ?? panic("Missing durable erasure retry");
     if (item.payload.type !== "pending" || item.payload.operation !== "erase") {
       return panic("The accepted erasure must retain its evidence");
     }
@@ -2562,7 +2572,7 @@ const erasureRetryOf = async (
       now: new Date("2099-01-01T00:00:00.000Z"),
       perKindLimit: 10,
     })
-  ).find((item) => item.decisionId === decisionId);
+  ).items.find((item) => item.decisionId === decisionId);
 
 /** Resume an erasure from its durable retry item. */
 const resumeErasure = async (
@@ -2989,7 +2999,7 @@ describe("an absorption stopped part way", () => {
     await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
   });
 
-  test("the scheduled absorption hold task completes a due hold and records its cursor", async () => {
+  test("the scheduled absorption hold task completes the one due hold and asks for no further run", async () => {
     const { fixture, ruling, standalone, absorb } = await standing();
     await absorb({
       eraseRaw: async () => {
@@ -2998,10 +3008,6 @@ describe("an absorption stopped part way", () => {
       },
     });
     await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
-    const [hold] = await db
-      .select({ id: caseLawWithdrawalHolds.id })
-      .from(caseLawWithdrawalHolds)
-      .where(eq(caseLawWithdrawalHolds.decisionId, standalone.id));
     const claimedAt = new Date("2099-01-01T00:00:00.000Z");
     const jobId = `absorption-holds-${fixture.sourceId}`;
     const job =
@@ -3012,7 +3018,6 @@ describe("an absorption stopped part way", () => {
             id: jobId,
             task: RECONCILE_ABSORPTION_HOLDS_TASK,
             schedule: { type: "interval", everyMs: 60_000 },
-            payload: { cursor: null },
             nextRunAt: claimedAt,
             lockedAt: claimedAt,
             lockedBy: "absorption-holds-fixture",
@@ -3046,6 +3051,8 @@ describe("an absorption stopped part way", () => {
           job,
           payload: job.payload,
           dueAt: DueSlot.of(job),
+          logger,
+          runId: createSafeId<"schedulerJobRun">(),
           signal: AbortSignal.timeout(30_000),
           scheduleContinuation: (at: Date) => continuations.push(at),
         }),
@@ -3053,12 +3060,12 @@ describe("an absorption stopped part way", () => {
 
       expect(result?.isOk()).toBe(true);
       await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
-      expect(continuations).toEqual([new Date(claimedAt.getTime() + 1000)]);
+      expect(continuations).toEqual([]);
       const [stored] = await db
         .select({ payload: schedulerJobs.payload })
         .from(schedulerJobs)
         .where(eq(schedulerJobs.id, jobId));
-      expect(stored?.payload).toEqual({ cursor: hold?.id });
+      expect(stored?.payload).toBeNull();
     } finally {
       await db.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
     }

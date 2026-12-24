@@ -6,6 +6,6 @@
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin; only block boundaries in block text change and they have no feature storage of their own."
+    "reason": "A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin. This adapter stores its paragraphs already split, so a replay rebuilds from those paragraphs and does not recompute the boundaries; only a new fetch applies the change. No row is stored yet."
   }
 }

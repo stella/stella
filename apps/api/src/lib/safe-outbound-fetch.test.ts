@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { createServer } from "node:http";
@@ -42,6 +42,84 @@ const fetchMetadataAt = async ({
     signal,
     url: new URL(`http://metadata.example.test:${port}/metadata`),
   });
+
+const REQUESTS = [
+  { answer: "bytes", send: fetchWithResolvedAddress },
+  { answer: "a stream", send: fetchStreamWithResolvedAddress },
+] as const;
+
+/** A second loopback address every machine of its kind has: a Linux container
+ *  may lack IPv6, and macOS answers on 127.0.0.1 alone of the IPv4 ones. */
+const SECOND_LOOPBACK =
+  process.platform === "linux"
+    ? ({ address: "127.0.0.2", family: 4 } as const)
+    : ({ address: "::1", family: 6 } as const);
+
+/** Two servers that differ in their address alone. */
+const NAMESAKES = [
+  { address: "127.0.0.1", family: 4, name: "first" },
+  { ...SECOND_LOOPBACK, name: "second" },
+] as const;
+
+/** A server that answers with its name; null where the port is in use. */
+const startNamesake = async (
+  { address, name }: (typeof NAMESAKES)[number],
+  port: number,
+) => {
+  let connections = 0;
+  const server = createServer((_request, response) => {
+    response.end(name);
+  });
+  server.on("connection", () => {
+    connections += 1;
+  });
+  const listening = Promise.withResolvers<boolean>();
+  server.once("error", () => {
+    listening.resolve(false);
+  });
+  server.listen(port, address, () => {
+    listening.resolve(true);
+  });
+  if (!(await listening.promise)) {
+    return null;
+  }
+  const bound = server.address();
+  if (bound === null || typeof bound === "string") {
+    return panic("Expected a TCP server address");
+  }
+  return {
+    port: bound.port,
+    connections: () => connections,
+    stop: async () => {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+        server.closeAllConnections();
+      });
+    },
+  };
+};
+
+const NAMESAKE_PORT_ATTEMPTS = 5;
+
+type NamesakeServer = NonNullable<Awaited<ReturnType<typeof startNamesake>>>;
+
+/** Starts both servers at one port, looking for one that is free for both. */
+const startNamesakes = async (
+  attemptsLeft = NAMESAKE_PORT_ATTEMPTS,
+): Promise<{ first: NamesakeServer; second: NamesakeServer }> => {
+  const first =
+    (await startNamesake(NAMESAKES[0], 0)) ?? panic("No port is free");
+  const second = await startNamesake(NAMESAKES[1], first.port);
+  if (second === null) {
+    await first.stop();
+    return attemptsLeft === 0
+      ? panic("No port is free at both addresses")
+      : await startNamesakes(attemptsLeft - 1);
+  }
+  return { first, second };
+};
 
 // Runs `scenario` and fails if anything throws into the process meanwhile: a
 // late body event written into a closed stream would surface here. The test
@@ -256,6 +334,41 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
+  test("asks for an uncompressed answer unless the caller names a coding", async () => {
+    await withHttpServer(
+      (request, response) => {
+        response.end(request.headers["accept-encoding"] ?? "(none)");
+      },
+      async (port) => {
+        const options = {
+          permit: grantThirdPartyOutboundPermit(),
+          addresses: [{ address: "127.0.0.1", family: 4 }],
+          maxBytes: 1024,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          url: new URL(`http://example.test:${port}/probe`),
+        } as const;
+        const codings = async (headers?: Record<string, string>) => {
+          const request =
+            headers === undefined ? options : { ...options, headers };
+          const bytes = (await fetchWithResolvedAddress(request)).unwrap();
+          const stream = (
+            await fetchStreamWithResolvedAddress(request)
+          ).unwrap();
+          return [
+            new TextDecoder().decode(bytes.body),
+            await new Response(stream.body).text(),
+          ];
+        };
+
+        expect(await codings()).toEqual(["identity", "identity"]);
+        expect(await codings({ "accept-encoding": "gzip" })).toEqual([
+          "gzip",
+          "gzip",
+        ]);
+      },
+    );
+  });
+
   test("streams name stella as the User-Agent too", async () => {
     await withHttpServer(
       (request, response) => {
@@ -325,25 +438,44 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
-  test("rejects redirects by default", async () => {
-    await withHttpServer(
-      (_request, response) => {
-        response.writeHead(302, { Location: "/target" });
-        response.end();
-      },
-      async (port) => {
-        const result = await fetchWithResolvedAddress({
-          permit: grantThirdPartyOutboundPermit(),
-          addresses: [{ address: "127.0.0.1", family: 4 }],
-          maxBytes: 1024,
-          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-          url: new URL(`http://example.test:${port}/redirect`),
-        });
+  test.each([
+    { body: "bytes", send: fetchWithResolvedAddress },
+    { body: "a stream", send: fetchStreamWithResolvedAddress },
+  ] as const)(
+    "a request for $body refuses a redirect by default and closes its connection",
+    async ({ send }) => {
+      const closed = Promise.withResolvers<boolean>();
+      await withHttpServer(
+        (_request, response) => {
+          response.writeHead(302, { Location: "/target" });
+          // The body stays open, so only the client can end the connection.
+          response.write("redirect body");
+          response.on("close", () => {
+            closed.resolve(true);
+          });
+        },
+        async (port) => {
+          const result = await send({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            maxBytes: 1024,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/redirect`),
+          });
 
-        expect(Result.isError(result)).toBe(true);
-      },
-    );
-  });
+          expect(result.isErr() && result.error.message).toBe(
+            "Redirects are not allowed",
+          );
+          expect(
+            await settledWithin(closed.promise, {
+              description: "the refused redirect's connection to close",
+              timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            }),
+          ).toBe(true);
+        },
+      );
+    },
+  );
 
   test("can return redirects for callers that revalidate each hop", async () => {
     await withHttpServer(
@@ -428,6 +560,62 @@ describe("fetchWithResolvedAddress", () => {
       },
     );
   });
+
+  test.each(REQUESTS)(
+    "a request for $answer goes to the address given for it",
+    async ({ send }) => {
+      const servers = await startNamesakes();
+      try {
+        for (const { address, family, name } of NAMESAKES) {
+          const answer = await send({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address, family }],
+            maxBytes: 1024,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${servers.first.port}/name`),
+          });
+          expect(await new Response(answer.unwrap().body).text()).toBe(name);
+        }
+      } finally {
+        await servers.first.stop();
+        await servers.second.stop();
+      }
+    },
+  );
+
+  test.each(REQUESTS)(
+    "a request for $answer that is aborted beforehand opens no connection",
+    async ({ send }) => {
+      const servers = await startNamesakes();
+      const [first, second] = NAMESAKES;
+      const options = {
+        permit: grantThirdPartyOutboundPermit(),
+        maxBytes: 1024,
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+        url: new URL(`http://example.test:${servers.first.port}/name`),
+      };
+      try {
+        const aborted = await send({
+          ...options,
+          addresses: [first],
+          signal: AbortSignal.abort(new Error("aborted beforehand")),
+        });
+        expect(aborted.isErr()).toBe(true);
+        const answered = await send({ ...options, addresses: [first] });
+        expect(await new Response(answered.unwrap().body).text()).toBe(
+          first.name,
+        );
+        expect(servers.first.connections()).toBe(1);
+
+        await servers.first.stop();
+        const next = await send({ ...options, addresses: [second] });
+        expect(await new Response(next.unwrap().body).text()).toBe(second.name);
+      } finally {
+        await servers.first.stop();
+        await servers.second.stop();
+      }
+    },
+  );
 
   test("rejects pre-aborted byte and stream requests without an unhandled error", async () => {
     await withHttpServer(

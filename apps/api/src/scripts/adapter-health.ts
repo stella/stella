@@ -55,7 +55,9 @@ if (import.meta.main) {
 
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.
-const { rootDb } = await openCaseLawReadOnlySession();
+const { rootDb } = await openCaseLawReadOnlySession({
+  reads: { listedFor: "src/scripts/adapter-health.ts" },
+});
 // ── Types ───────────────────────────────────────────────
 
 type FieldCoverage = {
@@ -110,12 +112,12 @@ type AdapterReport = {
     pct: number;
   };
 
-  /** Search index coverage. */
+  /** Postgres search projection coverage; null where no provider searches it. */
   searchIndex: {
     indexed: number;
     notIndexed: number;
     pct: number;
-  };
+  } | null;
 
   /** Citation stats. */
   citations: {
@@ -246,17 +248,39 @@ const parseFieldCoverage = (
 
 // ── Main ────────────────────────────────────────────────
 
+const searchIndexCoverage = (
+  indexed: number | null,
+  total: number,
+): AdapterReport["searchIndex"] =>
+  indexed === null
+    ? null
+    : {
+        indexed,
+        notIndexed: total - indexed,
+        pct: total > 0 ? Math.round((indexed / total) * 1000) / 10 : 0,
+      };
+
+const searchIndexIssue = (
+  coverage: AdapterReport["searchIndex"],
+  total: number,
+): string | null =>
+  coverage !== null && total > 100 && coverage.pct < 90
+    ? `Search index gap: ${coverage.pct}% indexed`
+    : null;
+
 const buildReport = async (
   windowHours: number,
   scope: ReportScope,
   publisherGate: RegisteredPublisherGate,
 ): Promise<HealthReport> => {
-  const now = new Date();
-  const sinceDate = new Date(now.getTime() - windowHours * 3_600_000);
   const sources =
     scope.type === "all"
       ? await getSources()
       : [await getSource(scope.adapterKey)];
+  // Taken once the database admitted the first read: the wait for that can last
+  // hours, and the report is about the time it was read at.
+  const now = new Date();
+  const sinceDate = new Date(now.getTime() - windowHours * 3_600_000);
 
   const adapters: AdapterReport[] = [];
   const reportUnrecognizedSource = createUnrecognizedSourceReporter(
@@ -282,10 +306,7 @@ const buildReport = async (
       remoteTotalOutcome.status === "ok" ? remoteTotalOutcome.total : null;
     const total = metrics.total;
     const inserted = metrics.inserted;
-    const si = {
-      indexed: metrics.indexed,
-      notIndexed: total - metrics.indexed,
-    };
+    const searchIndex = searchIndexCoverage(metrics.indexed, total);
     const cit = {
       total: metrics.citationTotal,
       resolved: metrics.citationResolved,
@@ -343,11 +364,9 @@ const buildReport = async (
       issues.push(`Low fulltext coverage: ${ftPct}%`);
     }
 
-    const siTotal = si.indexed + si.notIndexed;
-    const siPct =
-      siTotal > 0 ? Math.round((si.indexed / siTotal) * 1000) / 10 : 0;
-    if (total > 100 && siPct < 90) {
-      issues.push(`Search index gap: ${siPct}% indexed`);
+    const searchIndexGap = searchIndexIssue(searchIndex, total);
+    if (searchIndexGap !== null) {
+      issues.push(searchIndexGap);
     }
 
     if (!source.enabled && total > 0) {
@@ -397,11 +416,7 @@ const buildReport = async (
         withoutFulltext,
         pct: ftPct,
       },
-      searchIndex: {
-        indexed: si.indexed,
-        notIndexed: si.notIndexed,
-        pct: siPct,
-      },
+      searchIndex,
       citations: {
         total: cit.total,
         resolved: cit.resolved,
@@ -480,10 +495,10 @@ const formatTable = (report: HealthReport): string => {
     lines.push(
       `  Decisions: ${a.totalDecisions.toLocaleString()}${remoteSuffix} | Growth: +${a.growth.inserted.toLocaleString()} (${a.growth.perHour}/h)`,
     );
+    const searchPart =
+      a.searchIndex === null ? "" : ` | Search: ${a.searchIndex.pct}%`;
     lines.push(
-      `  Fulltext: ${a.fulltext.pct}%` +
-        ` | Search: ${a.searchIndex.pct}%` +
-        ` | Citations: ${a.citations.total.toLocaleString()}` +
+      `  Fulltext: ${a.fulltext.pct}%${searchPart} | Citations: ${a.citations.total.toLocaleString()}` +
         ` (${a.citations.resolutionPct}% resolved)`,
     );
     lines.push(

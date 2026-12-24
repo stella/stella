@@ -1,13 +1,16 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { InvoiceComposer } from "@/components/billing/invoice-composer";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
+import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 import { usePendingApprovalCount } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/new-invoice-loader";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import { NewInvoiceBackIcon, NewInvoiceShell } from "./-new.pending";
 
@@ -16,10 +19,34 @@ const routeApi = getRouteApi(
 );
 
 export function NewInvoicePage() {
-  const t = useTranslations();
   const workspaceId = routeApi.useParams({ select: (p) => p.workspaceId });
+  return (
+    <PermissionGate
+      denied={
+        <Navigate
+          params={{ workspaceId }}
+          replace
+          to="/workspaces/$workspaceId/invoices"
+        />
+      }
+      pending={null}
+      permissions={INVOICE_PREFILL_PERMISSION}
+    >
+      {(grant) => <NewInvoice grant={grant} workspaceId={workspaceId} />}
+    </PermissionGate>
+  );
+}
+
+const NewInvoice = ({
+  grant,
+  workspaceId,
+}: {
+  grant: InvoicePrefillGrant;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
   const { data: prefill } = useSuspenseQuery(
-    invoicePrefillOptions(workspaceId),
+    invoicePrefillOptions(grant, { workspaceId }),
   );
   const pendingApprovalCount = usePendingApprovalCount(workspaceId);
   return (
@@ -43,6 +70,7 @@ export function NewInvoicePage() {
       <ScrollArea className="flex-1">
         {/* Keyed so another matter starts from its own selection. */}
         <InvoiceComposer
+          grant={grant}
           key={workspaceId}
           prefill={prefill}
           pendingApprovalCount={pendingApprovalCount}
@@ -51,4 +79,4 @@ export function NewInvoicePage() {
       </ScrollArea>
     </NewInvoiceShell>
   );
-}
+};

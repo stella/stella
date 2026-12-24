@@ -3,6 +3,10 @@ import { type ReactNode, Suspense, useState } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  BILLING_MATTER_READ_PERMISSION,
+  RATE_CARD_READ_PERMISSION,
+} from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -17,7 +21,7 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: () => undefined,
 });
 
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -32,6 +36,9 @@ const { billingCodesOptions } =
   await import("@/lib/workspaces/queries/billing-codes");
 const { rateTablesOptions, resolvedRateOptions } =
   await import("@/lib/workspaces/queries/rates");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
+const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { BillingCodesDialog } =
   await import("@/components/billing/billing-codes-dialog");
 const { RateManagementDialog } =
@@ -115,7 +122,7 @@ const serve = ({ path, items, outcome }: ServeOptions) => {
   };
 };
 
-const mount = (children: ReactNode) => {
+const mount = (children: ReactNode, role: "owner" | "member" = "owner") => {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Infinity },
@@ -130,6 +137,22 @@ const mount = (children: ReactNode) => {
       ...MEMBER_SESSION.session,
       userId: USER,
       activeOrganizationId: ORGANIZATION,
+    },
+  });
+  client.setQueryData(roleOptions.queryKey, role);
+  // Billing access lets a member read a matter's money, not the rate cards.
+  client.setQueryData(activeMemberOptions.queryKey, {
+    id: "member",
+    userId: USER,
+    organizationId: ORGANIZATION,
+    role,
+    billingAccess: true,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    user: {
+      id: USER,
+      name: "Ada Example",
+      email: "ada@example.test",
+      image: undefined,
     },
   });
   render(
@@ -156,6 +179,22 @@ const mount = (children: ReactNode) => {
   );
   return client;
 };
+
+const openConfirmation = async (trigger: string, itemName: string) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: trigger }));
+  });
+  await screen.findByRole("alertdialog", { name: `Delete "${itemName}"?` });
+};
+
+const answerConfirmation = async (answer: string) =>
+  await act(async () => {
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: answer,
+      }),
+    );
+  });
 
 const settled = async (client: InstanceType<typeof QueryClient>) =>
   await waitFor(() => {
@@ -188,17 +227,18 @@ test.each([
       <BillingCodesDialog onOpenChange={() => undefined} open owner={OWNER} />,
     );
     const otherCodes = billingCodesOptions(OTHER_OWNER, "task").queryKey;
-    const rates = rateTablesOptions(OWNER).queryKey;
+    const rates = rateTablesOptions(ownerGrant(RATE_CARD_READ_PERMISSION), {
+      owner: OWNER,
+    }).queryKey;
     client.setQueryData(otherCodes, []);
     client.setQueryData(rates, []);
     await screen.findByText("Analysis");
     expect(server.reads()).toBe(1);
 
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: messages.common.delete }),
-      );
-    });
+    const deleteCode = messages.billing.codes.deleteCode;
+    await openConfirmation(deleteCode, "L120 Analysis");
+    expect(server.writes()).toHaveLength(0);
+    await answerConfirmation(deleteCode);
     await waitFor(() => expect(server.writes()).toHaveLength(1));
     await settled(client);
 
@@ -241,7 +281,7 @@ test.each(outcomes)(
       />,
     );
     const resolved = (workspaceId: string) =>
-      resolvedRateOptions({
+      resolvedRateOptions(ownerGrant(BILLING_MATTER_READ_PERMISSION), {
         workspaceId,
         userId: USER,
         date: "2026-10-01",
@@ -615,7 +655,9 @@ test("a rate table deleted elsewhere while open returns to the list", async () =
   deleted = true;
   await act(async () => {
     await client.invalidateQueries({
-      queryKey: rateTablesOptions(OWNER).queryKey,
+      queryKey: rateTablesOptions(ownerGrant(RATE_CARD_READ_PERMISSION), {
+        owner: OWNER,
+      }).queryKey,
     });
   });
   await screen.findByText("Partner");
@@ -623,4 +665,134 @@ test("a rate table deleted elsewhere while open returns to the list", async () =
   expect(
     screen.queryByRole("button", { name: messages.billing.rates.addRate }),
   ).toBeNull();
+});
+
+const RATE_TABLE = {
+  id: "00000000-0000-7000-8000-00000000f006",
+  name: "Standard",
+  currency: "EUR",
+  isDefault: true,
+  entryCount: 3,
+};
+const RATE_ENTRY = {
+  id: "00000000-0000-7000-8000-00000000f016",
+  userId: USER,
+  role: null,
+  userImage: null,
+  userName: "Ada Example",
+  hourlyRate: 12_000,
+  activityCode: null,
+  activityLabel: null,
+  effectiveFrom: "2026-01-01",
+  effectiveTo: null,
+};
+
+const confirmedDeletes = [
+  {
+    item: "rate table",
+    trigger: messages.billing.rates.deleteRateTable,
+    itemName: RATE_TABLE.name,
+    openItem: async () => {
+      await screen.findByText(RATE_TABLE.name);
+    },
+    sent: { id: RATE_TABLE.id },
+  },
+  {
+    item: "rate",
+    trigger: messages.billing.rates.deleteRate,
+    itemName: RATE_ENTRY.userName,
+    openItem: async () => {
+      const table = await screen.findByText(RATE_TABLE.name);
+      await act(async () => {
+        fireEvent.click(table);
+      });
+      await screen.findByText(RATE_ENTRY.userName);
+    },
+    sent: { id: RATE_ENTRY.id },
+  },
+];
+
+test.each(confirmedDeletes)(
+  "a $item is deleted once, after its confirmation, and a refusal stays visible",
+  async ({ trigger, itemName, openItem, sent }) => {
+    const deletes: unknown[] = [];
+    let refuse = true;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        if (request.method === "DELETE") {
+          deletes.push(await request.json());
+          return refuse
+            ? Response.json({ message: "Refused" }, { status: 409 })
+            : Response.json({});
+        }
+        if (pathname.endsWith("/get-full-organization")) {
+          return Response.json({ id: ORGANIZATION, name: "Org", members: [] });
+        }
+        if (pathname === `/v1/rates/${WORKSPACE}`) {
+          return Response.json({ items: [RATE_TABLE] });
+        }
+        return Response.json({
+          items: pathname.startsWith("/v1/rates/") ? [RATE_ENTRY] : [],
+          arrangement: null,
+        });
+      },
+      { preconnect: () => undefined },
+    );
+    const client = mount(
+      <RateManagementDialog
+        onOpenChange={() => undefined}
+        open
+        owner={OWNER}
+      />,
+    );
+    await openItem();
+
+    await openConfirmation(trigger, itemName);
+    await answerConfirmation(messages.common.cancel);
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
+    expect(deletes).toEqual([]);
+
+    await openConfirmation(trigger, itemName);
+    await answerConfirmation(trigger);
+    const question = within(await screen.findByRole("alertdialog"));
+    expect((await question.findByRole("alert")).textContent).toBe(
+      messages.common.somethingWentWrong,
+    );
+    expect(deletes).toEqual([expect.objectContaining(sent)]);
+
+    refuse = false;
+    await answerConfirmation(trigger);
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
+    expect(deletes).toHaveLength(2);
+    await settled(client);
+  },
+);
+
+test("a member is asked for no rate card or team code", async () => {
+  const { calls } = serve({
+    path: "/v1/rate-cards",
+    items: { before: [], after: [] },
+    outcome: "saved",
+  });
+  const owner = {
+    scope: "organization",
+    organizationId: ORGANIZATION,
+  } as const;
+  const client = mount(
+    <>
+      <RateManagementDialog onOpenChange={() => undefined} open owner={owner} />
+      <BillingCodesDialog onOpenChange={() => undefined} open owner={owner} />
+    </>,
+    "member",
+  );
+  await settled(client);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(calls).not.toContain("GET /v1/rate-cards");
+  expect(calls).not.toContain("GET /v1/firm-billing-codes");
 });

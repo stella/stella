@@ -1,5 +1,58 @@
 # @stll/ui
 
+## 0.131.0
+
+### Minor Changes
+
+- [#12431](https://github.com/stella/stella/pull/12431) [`71c028c`](https://github.com/stella/stella/commit/71c028cce1e51449b40362455972b3134b5e5d2b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `InputOTP` requires an `aria-label`, so every one-time code input has a name.
+
+### Patch Changes
+
+- [#12424](https://github.com/stella/stella/pull/12424) [`3d920f8`](https://github.com/stella/stella/commit/3d920f84cad3f20db088111deafe0db98f6580e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tooltip stays closed when the menu, popover or dialog its trigger opened hands the focus back, so the next Escape goes to the page. Hovering the trigger or tabbing to it still opens the tooltip.
+
+## 0.130.0
+
+### Minor Changes
+
+- [#12404](https://github.com/stella/stella/pull/12404) [`c332cb9`](https://github.com/stella/stella/commit/c332cb947aa4cf87b115c91d54d1e12d221e4c04) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DialogPopup`, `AlertDialogPopup`, `SheetPopup` and `CommandDialogPopup` report an error when they open without a name: a title component inside, or an `aria-label`. `DialogTitle` takes `size="sm"` for a dialog whose form starts right under its title.
+
+## 0.129.0
+
+### Minor Changes
+
+- [#12362](https://github.com/stella/stella/pull/12362) [`2f85b53`](https://github.com/stella/stella/commit/2f85b5313c86ea7ab9756bc6ce20b3b45e91a2da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `FlutedGlass` draws the brand's glass by itself, without `darkSrc` and `lightSrc`, and `fluted-glass-artwork` exports the same drawing as SVG for pages and images outside React.
+
+- [#12328](https://github.com/stella/stella/pull/12328) [`a89bc45`](https://github.com/stella/stella/commit/a89bc454da9af2a899e5d85a6a89c2f8730cfeb3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `fluted-glass`, `step-progress` and `sidebar-preview-frame`, the parts a setup screen is built from, and a `text` variant of the select trigger: the current value as a row's quiet second line that opens the list.
+
+- [#12385](https://github.com/stella/stella/pull/12385) [`640b441`](https://github.com/stella/stella/commit/640b441f062b46d26ea93c81b82d68047e9a6f3d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `BrandOpening` shows the brand's glass, its logo and one sentence before the first step of an app or an add-in, and leaves by itself.
+
+- [#12339](https://github.com/stella/stella/pull/12339) [`b5f3b0c`](https://github.com/stella/stella/commit/b5f3b0cee24231249ccac67cff93dc62c63c373d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DestructiveConfirm` asks once before one item is deleted. It runs the action
+  once, stays open while it is pending, and shows a failure in the dialog.
+
+### Patch Changes
+
+- [#12380](https://github.com/stella/stella/pull/12380) [`114a08c`](https://github.com/stella/stella/commit/114a08c3f2f11c4bf59ae68da0dcdd8bc0481206) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the ellipsis and the end of a middle-truncated name visible at any width
+
+## 0.128.0
+
+### Minor Changes
+
+- [#12323](https://github.com/stella/stella/pull/12323) [`64dc56b`](https://github.com/stella/stella/commit/64dc56b7b60edffc5f915024190ba3120cdd949e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SplitButton` takes `surface="hosted"` for a menu its caller places and closes, and `primaryTooltip` for an action whose visible text alone would surprise. `variant="ghost"` draws it as one of the ghost buttons of a bar, without an outline of its own.
+
+## 0.127.0
+
+### Minor Changes
+
+- [#12249](https://github.com/stella/stella/pull/12249) [`bd8d142`](https://github.com/stella/stella/commit/bd8d14230014c493bda889e1cc14e64ca302fdb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A closing menu leaves the focus in a field that took it meanwhile, also when its `finalFocus` names another element. Add `isEditableEventTarget` at `@stll/ui/editable-target`.
+
+- [#12248](https://github.com/stella/stella/pull/12248) [`52d036a`](https://github.com/stella/stella/commit/52d036a09d300a1ba37ead58343f24fa71af5a90) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Button` takes `focusRing="container"` for a target whose container shows its focus.
+
+- [#12263](https://github.com/stella/stella/pull/12263) [`1a00bd9`](https://github.com/stella/stella/commit/1a00bd9f963a2ecb489b656e6c3a796d82a14654) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ReviewOutOfDateNotice` takes a `secondaryAction` that stands before its main action.
+
+- [#12263](https://github.com/stella/stella/pull/12263) [`1a00bd9`](https://github.com/stella/stella/commit/1a00bd9f963a2ecb489b656e6c3a796d82a14654) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `EntityActionsButton` takes `size="sm"` to stand as high as the small buttons beside it.
+
+- [#12244](https://github.com/stella/stella/pull/12244) [`0d72184`](https://github.com/stella/stella/commit/0d7218489cd404e6399923203bbecc5bed27071d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark the chosen `choice-card` label with a two-pixel blue border from the new `--choice-border` token, and ring the card while its control has keyboard focus.
+
 ## 0.126.0
 
 ### Minor Changes

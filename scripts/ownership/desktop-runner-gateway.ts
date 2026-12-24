@@ -49,7 +49,7 @@ export default {
       {
         path: "apps/api/src/mcp/context.ts",
         reason:
-          "Reads which chat a run's token belongs to, for a tool that answers from the chat's matters.",
+          "Reads which chat a run's token belongs to, for a tool that answers from the chat's matters, and uses up the member's approval of a call.",
       },
       {
         path: "apps/api/src/lib/ai-execution/customer-completion.ts",

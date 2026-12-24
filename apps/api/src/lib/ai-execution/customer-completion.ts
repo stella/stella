@@ -14,6 +14,10 @@ import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
+import {
+  generateArtefact,
+  readUnsourcedArtefact,
+} from "@/api/lib/ai-generation/provenance";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
@@ -33,7 +37,7 @@ import {
 } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import {
-  type generateTanStackObjectForTask,
+  generateTanStackObjectForTask,
   type generateTanStackTextForTask,
   withGenerationDeadline,
 } from "@/api/lib/tanstack-ai-generate";
@@ -258,6 +262,25 @@ export const customerCompletionDeps = (
     pollMs: COMPLETION_POLL_MS,
   };
 };
+
+/**
+ * The same for a structured answer that cites no decision and is returned,
+ * never stored, with the cloud generation it falls back to.
+ */
+export const customerObjectDeps = (safeDb: SafeDb): CustomerObjectDeps => ({
+  ...customerCompletionDeps(safeDb),
+  generateObject: async (options) => {
+    const generated = await generateArtefact({
+      generator: "apps/api/src/lib/ai-execution/customer-completion.ts",
+      sources: { decisionIds: [], inputs: [] },
+      generate: async () => await generateTanStackObjectForTask(options),
+    });
+    if (Result.isError(generated)) {
+      return panic("An answer that cites no decision has no source limit");
+    }
+    return readUnsourcedArtefact(generated.value);
+  },
+});
 
 type RunAnswerOptions = {
   deps: CustomerCompletionDeps;

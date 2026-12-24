@@ -84,6 +84,7 @@
       "codeLabelField": "Libellé",
       "codePlaceholder": "L110",
       "createCode": "Créer un code",
+      "deleteCode": "Supprimer le code",
       "inactive": "Inactif",
       "labelPlaceholder": "Recherche",
       "manageCodes": "Gérer les codes",
@@ -111,6 +112,8 @@
         "travel": "Déplacement"
       },
       "dateIncurred": "Date de la dépense",
+      "deleteConsequence": "La dépense de {amount} sera supprimée. Cette action est irréversible.",
+      "deleteExpense": "Supprimer la dépense",
       "descriptionPlaceholder": "Décrivez la dépense…",
       "invoiceDescription": "Description sur la facture",
       "markup": "Majoration (%)",
@@ -253,6 +256,7 @@
         "title": "Déduire les acomptes payés",
         "tooMany": "Il existe plus d’acomptes payés que cette fenêtre n’en affiche."
       },
+      "deleteDraftTitle": "Supprimer ce brouillon de facture ?",
       "dueDate": "Date d'échéance",
       "editInvoice": "Modifier la facture",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Paiements",
         "unconfirmed": "Ce paiement a peut-être déjà été enregistré. Vérifiez les paiements de cette facture avant de réessayer.",
         "void": "Annuler le paiement",
+        "voidTitle": "Annuler le paiement de {amount} ?",
         "voided": "Annulé"
       },
       "removal": {
@@ -329,6 +334,10 @@
         "sentAcknowledge": "Je comprends que le client a déjà reçu cette facture"
       },
       "removeEntries": "Retirer les entrées",
+      "removeEntryConsequence": "Le temps ou la dépense enregistrés sont conservés et peuvent être refacturés.",
+      "removeLine": "Retirer la ligne",
+      "removeLineTitle": "Retirer « {description} » de la facture ?",
+      "removeRecordedLineConsequence": "Le temps ou la dépense enregistrés sont conservés et peuvent être refacturés. Les modifications apportées à cette ligne seront perdues.",
       "send": "Envoyer",
       "sendByEmail": "Envoyer par e-mail",
       "sending": {
@@ -379,7 +388,9 @@
       "totalAmount": "Montant total",
       "totalEntries": "{count, plural, one {# entrée} other {# entrées} many {# entrées}}",
       "unsavedLineEdits": "Enregistrez ou réinitialisez les modifications de ligne non enregistrées avant de finaliser.",
-      "void": "Annuler"
+      "void": "Annuler",
+      "voidInvoice": "Annuler la facture",
+      "voidTitle": "Annuler cette facture ?"
     },
     "loading": "Chargement…",
     "markBillableSelected": "Marquer facturable",
@@ -441,10 +452,15 @@
     },
     "rates": {
       "addRate": "Ajouter un tarif",
+      "askForRate": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou enregistrez ce temps comme non facturable.",
       "createRateCard": "Créer une grille tarifaire",
       "createRateTable": "Créer un barème",
       "defaultRate": "Tarif par défaut",
+      "deleteRate": "Supprimer le tarif",
+      "deleteRateCard": "Supprimer la grille tarifaire",
+      "deleteRateConsequence": "Tarif : {rate}, applicable à partir du {date}. Cette action est irréversible.",
       "deleteRateTable": "Supprimer le barème",
+      "deleteRateTableConsequence": "{count, plural, =0 {Aucun tarif n’est inclus.} one {# tarif sera également supprimé.} many {# tarifs seront également supprimés.} other {# tarifs seront également supprimés.}} Cette action est irréversible.",
       "editRateTable": "Modifier le barème",
       "effectiveFrom": "Applicable à partir du",
       "effectiveRateRequired": "Aucun taux applicable n’est défini pour ce dossier, cette personne et cette date. Ajoutez un taux ou enregistrez ce temps comme non facturable.",
@@ -485,7 +501,7 @@
       "tableNamePlaceholder": "p. ex. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Annuler cette écriture de remboursement ? Le montant sera de nouveau dû.",
+      "confirmVoid": "Le montant sera de nouveau dû.",
       "date": "Date du remboursement",
       "empty": "Aucun remboursement enregistré",
       "record": "Enregistrer un remboursement",
@@ -494,7 +510,8 @@
       "unavailable": "Vérifiez que la date du remboursement ne précède pas celle de l’émission de l’avoir et que le montant ne dépasse pas le solde remboursable.",
       "unconfirmed": "Vérifiez l’historique avant de réessayer. Ce remboursement est peut-être déjà enregistré.",
       "void": "Annuler le remboursement",
-      "voidFirst": "Annulez les écritures de remboursement liées avant d’annuler ce paiement."
+      "voidFirst": "Annulez les écritures de remboursement liées avant d’annuler ce paiement.",
+      "voidTitle": "Annuler le remboursement de {amount} ?"
     },
     "revertToDraft": "Repasser en brouillon",
     "savedNarratives": {
@@ -539,6 +556,9 @@
       "logoSet": "Logo défini. Il figure en haut des factures de ce profil.",
       "registerEntry": "Inscription au registre",
       "registrationId": "Numéro d’immatriculation",
+      "removeLogo": "Supprimer le logo",
+      "removeLogoConsequence": "Le fichier sera supprimé. Pour utiliser à nouveau un logo, importez-le de nouveau.",
+      "removeLogoTitle": "Supprimer le logo des factures ?",
       "replaceLogo": "Remplacer le logo",
       "replyEmail": "E-mail pour les réponses",
       "setDefault": "Définir par défaut",

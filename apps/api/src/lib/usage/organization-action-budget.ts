@@ -107,6 +107,7 @@ export const FREE_WITHOUT_OWN_KEY = {
   "flow.background": "counts",
   "editor.autocomplete": "off",
   "contacts.extract-power-of-attorney": "counts",
+  "library.read-title-page": "counts",
   "clauses.rewrite": "counts",
   "templates.prefill": "counts",
   "templates.suggest-fields": "off",

@@ -26,6 +26,7 @@ import {
   resolveActCitation as resolveActCitationWithProfile,
   resolveProvisionCitationWithProfile,
   sectionOffsetsWithProfile,
+  sharedActNameSince as sharedActNameSinceWithProfile,
   type SubdivisionPath,
 } from "./provision-citation-resolve-core";
 
@@ -72,6 +73,13 @@ export const resolveProvisionCitation = (options: ReadOptions) =>
 /** One act citation, read with an admitted profile. */
 export const resolveActCitation = (options: ReadOptions) =>
   resolveActCitationWithProfile({
+    ...options,
+    profile: admitted(options.profile),
+  });
+
+/** When a name acts bore in turn passed to its bearer, null if it never did. */
+export const sharedActNameSince = (options: Omit<ReadOptions, "context">) =>
+  sharedActNameSinceWithProfile({
     ...options,
     profile: admitted(options.profile),
   });

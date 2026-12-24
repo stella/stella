@@ -179,7 +179,7 @@ test("remove completion after its row unmounts still refreshes membership reader
         .getAllByRole("button", { name: englishMessages.common.removeMember })
         .at(0) ?? panic("Missing remove button"),
     );
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(dialog).getByRole("button", {
         name: englishMessages.common.removeMember,

@@ -140,9 +140,11 @@ mod local_window;
 mod logging;
 mod managed_policy;
 mod marker_file;
+mod menu_bar_icons;
 mod onboarding;
 mod outcome_page;
 mod pdf_signing;
+mod permission_icons;
 mod permissions;
 mod pin_transport;
 mod pkcs11_module_setting;
@@ -165,7 +167,9 @@ mod transcribe_recording;
 mod transcribe_save;
 mod transcribe_window;
 mod tray;
+mod tray_menu;
 mod types;
+mod unanswered_upload;
 mod updater;
 mod window_placement;
 
@@ -261,10 +265,8 @@ pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_single_instance::init(
       move |app, args, _cwd| {
-        let reveal_clipboard = app_lifecycle::should_reveal_clipboard_on_launch(
-          args.iter().map(String::as_str),
-          false,
-        );
+        let launch =
+          app_lifecycle::Launch::of(args.iter().map(String::as_str), false);
         #[cfg(target_os = "macos")]
         {
           for arg in &args {
@@ -281,7 +283,10 @@ pub fn run() {
         {
           let _ = (app, args);
         }
-        if reveal_clipboard {
+        // Started again by hand while setup is open: back to setup.
+        if launch == app_lifecycle::Launch::Person
+          && onboarding::raise_if_open(app) == onboarding::Raised::NotOpen
+        {
           clipboard_window::show(app);
         }
       },
@@ -306,6 +311,8 @@ pub fn run() {
     .manage(clipboard_window::ClipboardWindowSession::default())
     .manage(dictation::DictationState::load())
     .manage(app_window::AppWindows::default())
+    .manage(tray::HeldRefresh::default())
+    .manage(tray_menu::TrayMenu::default())
     .manage(transcribe_recording::TranscribeState::default())
     .manage(transcribe_history::TranscribeHistoryState::default())
     .manage(dictation_notice::DictationNotice::default())
@@ -341,13 +348,14 @@ pub fn run() {
         tracing::warn!(error = %error, "clipboard image export cleanup will be retried");
       }
       let initial_deep_links = app.deep_link().get_current()?;
-      let reveal_clipboard_on_launch =
-        app_lifecycle::should_reveal_clipboard_on_launch(
-          launch_args.iter().map(String::as_str),
-          initial_deep_links
-            .as_ref()
-            .is_some_and(|urls| !urls.is_empty()),
-        );
+      let launch = app_lifecycle::Launch::of(
+        launch_args.iter().map(String::as_str),
+        initial_deep_links
+          .as_ref()
+          .is_some_and(|urls| !urls.is_empty()),
+      );
+      let launch_window =
+        app_lifecycle::launch_window(launch, onboarding::first_run(&handle));
       // Clipboard history initializes on a dedicated thread because the OS
       // keychain can block on authorization and the watcher runs continuously.
       // Managed policy can turn it off: then nothing is read or recorded.
@@ -389,7 +397,7 @@ pub fn run() {
         });
       }
 
-      if reveal_clipboard_on_launch {
+      if launch_window == Some(app_lifecycle::LaunchWindow::Clipboard) {
         clipboard_window::show_on_launch(&handle);
       }
       clipboard_window::prepare_after_launch(&handle);
@@ -480,6 +488,9 @@ pub fn run() {
           tray::refresh(&handle, &mgr.get_snapshot());
         });
       }
+
+      #[cfg(target_os = "macos")]
+      tray::name_status_icon(&handle);
 
       // Verify the linked account's picture once per start.
       account_avatar::refresh(&handle);
@@ -648,12 +659,11 @@ pub fn run() {
         }
       }
 
-      onboarding::show_if_pending(
-        &handle,
-        launch_args
-          .iter()
-          .any(|arg| arg == app_lifecycle::BACKGROUND_LAUNCH_ARGUMENT),
-      );
+      if launch_window == Some(app_lifecycle::LaunchWindow::Setup) {
+        onboarding::show(&handle);
+      } else if launch != app_lifecycle::Launch::Background {
+        onboarding::show_if_permission_lost(&handle);
+      }
 
       // Register deep link handler
       {

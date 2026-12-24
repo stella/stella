@@ -145,6 +145,17 @@ no chat, so the handler decides what it gets. `search_memory` answers such a
 client with firm memories and the member's own that no matter's content fed,
 never with a matter's.
 
+## Calls the member approves one by one
+
+A write tool with `memberApproval: "required"` runs only when the member
+approved that call on a card stella showed. A cloud chat's approval policy asks
+before the tool runs. A run on the member's computer reaches the tool over MCP,
+so `admitAgentRunCall` (`agent-run-calls.ts`) uses the approval the server
+recorded for the call, once; at a level that asks for nothing it passes, and
+the handler decides what such a run may do. No surface lists the tool to a
+client connected from outside stella, which has no card to show. `remember` is
+such a tool.
+
 ## Handlers never see the mode; the egress pipeline is central
 
 `McpToolHandler` has no `mode` parameter. A handler returns either a finished

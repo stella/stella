@@ -121,6 +121,7 @@ const seedTimeEntries = async ({
     entryId,
     neighborId,
     userId,
+    memberId,
     draft,
     addApproved,
     addSubmitted,

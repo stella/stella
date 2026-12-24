@@ -1,5 +1,8 @@
 import { rootDb } from "@/api/db/root";
+import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import type { CaptureErrorInput } from "@/api/lib/observability/exception-context";
 import {
   createSearchProjectionRepairDeps,
   flushSearchRepairs,
@@ -44,3 +47,26 @@ export const flushWorkspaceSearchRepairs = async (
     kind: SEARCH_PROJECTION_KIND.workspace,
     sourceIds: workspaceIds,
   });
+
+type FlushSearchRepairsAfterCommitOptions<Id extends string> = {
+  flush: (ids: readonly Id[]) => Promise<SearchProjectionRepairOutcome>;
+  /** The sources whose marks the caller's own transaction wrote. */
+  ids: readonly Id[];
+  context: CaptureErrorInput;
+};
+
+/** Starts one of the flushes above once the caller's marks have committed. */
+export const flushSearchRepairsAfterCommit = <Id extends string>({
+  flush,
+  ids,
+  context,
+}: FlushSearchRepairsAfterCommitOptions<Id>): void => {
+  afterCommit(() => {
+    // recovered-by: search.repairProjections
+    detached(
+      async () => await flush(ids),
+      "search.flush-repairs",
+      createErrorCapture(context),
+    );
+  });
+};

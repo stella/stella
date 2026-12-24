@@ -12,12 +12,14 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/outlook",
     "probe:deployment": "bun scripts/probe-deployment.ts",
     "serve": "bun scripts/serve.ts",
-    "test": "bun test",
+    "test": "bun test --path-ignore-patterns 'e2e/**'",
+    "test:browser": "STELLA_API_ORIGIN=https://api.outlook.invalid STELLA_TASKPANE_ORIGIN=https://pane.outlook.invalid bun scripts/build.ts --env=prod --out-dir=dist/browser && bun --bun playwright test -c playwright.config.ts",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "validate:manifest": "bun scripts/validate-manifest.ts"
   },
   "dependencies": {
     "@stll/api-contract": "workspace:*",
+    "@stll/brand": "workspace:*",
     "@stll/clipboard": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/fetch": "workspace:*",
@@ -33,6 +35,7 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/cli": "4.3.5",
     "@types/office-js": "^1.0.618",

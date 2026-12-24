@@ -338,7 +338,7 @@ describe("createSafeHandler workspace audit binding", () => {
 });
 
 describe("createSafeRootHandler usage preflight", () => {
-  test("loads settings only for admitted usage branches", async () => {
+  test("loads settings only where usage is declared", async () => {
     const unusedSafeDb: SafeDb = async <T>() =>
       Result.err<T, SafeDbError>(
         new DatabaseError({ message: "usage ledger must not be read" }),
@@ -364,30 +364,6 @@ describe("createSafeRootHandler usage preflight", () => {
       ),
     ).toEqual({ ok: true });
     expect(unusedGetter).not.toHaveBeenCalled();
-
-    const skippedGetter = mock(createTestOrgAISettingsGetter());
-    const skipped = createSafeRootHandler(
-      {
-        effect: "read",
-        contract: "patch",
-        permissions: { workspace: ["read"] },
-        accountAccess: ACCOUNT_ACCESS.sandbox,
-        mcp: { type: "internal", reason: "health_infra" },
-        requiresUsage: { actionType: "chat" },
-        skipUsageForBody: () => true,
-      },
-      async function* () {
-        return Result.ok({ ok: true });
-      },
-    );
-    expect(
-      await skipped.handler(
-        createContext(skipped, unusedSafeDb, {
-          getOrgAISettings: skippedGetter,
-        }),
-      ),
-    ).toEqual({ ok: true });
-    expect(skippedGetter).not.toHaveBeenCalled();
   });
 
   test("retains the complete static refusal response for exhausted managed usage", async () => {

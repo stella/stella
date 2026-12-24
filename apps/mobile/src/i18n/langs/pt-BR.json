@@ -127,7 +127,6 @@
     "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize a conversa.",
     "elsewhereSecret": "Esta etapa precisa de uma chave. Por segurança, chaves são adicionadas na stella no seu computador, não no app.",
     "elsewhereUnreadable": "O aplicativo não conseguiu carregar a próxima etapa. Atualize a conversa ou abra-a na web para continuar.",
-    "emptyDescription": "Novas conversas e tópicos recentes aparecerão aqui.",
     "emptyTitle": "Ainda não há conversas",
     "failure": {
       "aiDeadlineExceeded": "A IA não respondeu a tempo. Tente novamente em instantes.",
@@ -837,6 +836,7 @@
     "warmTitle": "Manter o microfone pronto"
   },
   "law": {
+    "courtSentencesReadFailed": "Não foi possível carregar as ementas do tribunal",
     "headnote": "Ementa",
     "loadFailed": "Não foi possível carregar a jurisprudência.",
     "newest": "Decisões mais recentes",
@@ -1196,6 +1196,7 @@
     "dictationEnabled": "Ditado neste dispositivo",
     "dictationEnabledHint": "Mostra o botão de microfone na caixa de mensagem neste dispositivo.",
     "dictationLearnedDelete": "Apagar o que a stella aprendeu",
+    "dictationLearnedDeleteMessage": "Todas as correções aprendidas com suas edições são apagadas, inclusive as que ainda estão sendo aprendidas. Isso não pode ser desfeito.",
     "dictationLearnedEmpty": "Nenhuma correção aprendida ainda.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Quando você corrige do mesmo jeito duas vezes a grafia de uma palavra ou de um nome ditado, a stella passa a escrevê-lo assim nos próximos ditados. É sincronizado com seus outros dispositivos; só você pode ver.",
@@ -1250,24 +1251,31 @@
     "continueWithEmail": "Continuar com e-mail",
     "continueWithGoogle": "Continuar com o Google",
     "continueWithMicrosoft": "Continuar com a Microsoft",
-    "continueWithSso": "Login único (SSO)",
+    "continueWithSso": "Continuar com SSO",
     "done": "Concluído",
+    "email": "E-mail",
     "errors": {
       "address": "Informe um endereço https, como stella.example.com.",
       "denied": "O login não foi aprovado.",
       "failed": "O login não foi concluído. Tente novamente.",
       "unreachable": "Nenhum servidor stella respondeu neste endereço."
     },
-    "headline": "Clareza para cada caso.",
     "options": "Opções de login",
+    "reason": "Leia e digitalize documentos e pergunte à stella sobre qualquer um deles.",
+    "scene": {
+      "matter": "Renovação do contrato de locação Riverside",
+      "saved": "Salvo no caso",
+      "scan": "Contrato assinado",
+      "scanDetail": "Digitalização, 4 páginas"
+    },
     "serverDescription": "O app entra no stella. Informe outro servidor apenas se sua organização mantiver um próprio.",
     "serverLabel": "Endereço do servidor",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Servidor",
     "sessionEnded": "Sua sessão terminou. Entre novamente.",
     "submit": "Faça login",
-    "subtitle": "Documentos, jurisprudência e revisão sob controle. Com tecnologia de IA.",
     "terms": "Ao continuar, você concorda com nossos <terms>Termos de Serviço</terms>.",
+    "title": "Seus casos, onde você estiver",
     "useStella": "Usar o stella"
   },
   "signedFile": {
@@ -1388,6 +1396,8 @@
     "changeFailed": "Não foi possível alterar o cronômetro. Tente novamente.",
     "description": "No que você está trabalhando?",
     "discard": "Descartar",
+    "discardMessage": "Isso remove o cronômetro e o tempo registrado sem salvar um lançamento de tempo.",
+    "discardTitle": "Descartar este cronômetro?",
     "emptyDescription": "Inicie um cronômetro com + e salve-o como lançamento de horas ao terminar.",
     "emptyTitle": "Nenhum cronômetro",
     "loadFailed": "Não foi possível carregar seus cronômetros.",

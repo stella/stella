@@ -41,6 +41,7 @@ export {
   passthroughId,
   publicUrl,
   projectionBranch,
+  strippedObject,
   textWithRefs,
 } from "./projection-fields";
 export type { ChatProjectionSchema } from "./projection-fields";

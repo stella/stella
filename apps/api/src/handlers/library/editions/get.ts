@@ -17,6 +17,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { withContributors } from "@/api/lib/library/contributors";
 import {
   LIBRARY_EDITION_COLUMNS,
   LIBRARY_WORK_COLUMNS,
@@ -242,7 +243,7 @@ const getLibraryEdition = createSafeRootHandler(
     }
 
     return Result.ok({
-      work: data.work,
+      work: withContributors(data.work),
       edition: data.edition,
       revision: data.revision,
       sections: data.sections,

@@ -2201,6 +2201,26 @@
   },
   {
     "schema": "public",
+    "table": "case_law_dropped_copies",
+    "policy": "case_law_dropped_copy_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_dropped_copies",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "case_law_failure_evidence_retry_records",
     "policy": "case_law_ingestion_access",
     "command": "ALL",
@@ -3028,6 +3048,16 @@
     "permissive": "PERMISSIVE",
     "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
     "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "case_law_saved_states",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
   },
   {
     "schema": "public",
@@ -4568,6 +4598,66 @@
     "permissive": "PERMISSIVE",
     "using": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND ((workspace_id IS NULL) OR\nCASE\n    WHEN (workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n    ELSE (workspace_id IN ( SELECT aw.authorized_workspace_id\n       FROM stella_authorized_workspaces aw))\nEND) AND (EXISTS ( SELECT 1\n   FROM chat_threads ct\n  WHERE ((ct.id = chat_turns.thread_id) AND ((ct.organization_id)::text = (chat_turns.organization_id)::text) AND (NOT (ct.workspace_id IS DISTINCT FROM chat_turns.workspace_id)) AND ((cardinality(ct.data_workspace_ids) = 0) OR (NOT (EXISTS ( SELECT 1\n           FROM unnest(ct.data_workspace_ids) scoped_workspace(workspace_id)\n          WHERE ((scoped_workspace.workspace_id IS NULL) OR (NOT ((scoped_workspace.workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) OR (EXISTS ( SELECT 1\n                   FROM stella_authorized_workspaces aw\n                  WHERE ((aw.authorized_workspace_id = scoped_workspace.workspace_id) AND (aw.workspace_status <> 'deleting'::text))))))))))) AND ((ct.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) OR ((EXISTS ( SELECT 1\n           FROM chat_thread_shares cts\n          WHERE ((cts.thread_id = ct.id) AND ((cts.organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (cts.role = 'cowork'::text) AND (((cts.target_kind = 'member'::text) AND (cts.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))) OR ((cts.target_kind = 'matter'::text) AND (cts.workspace_id = ct.workspace_id)))))) AND ((cardinality(ct.context_matter_ids) = 0) OR (NOT (EXISTS ( SELECT 1\n           FROM unnest(ct.context_matter_ids) scoped_workspace(workspace_id)\n          WHERE ((scoped_workspace.workspace_id IS NULL) OR (NOT ((scoped_workspace.workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) OR (EXISTS ( SELECT 1\n                   FROM stella_authorized_workspaces aw\n                  WHERE ((aw.authorized_workspace_id = scoped_workspace.workspace_id) AND (aw.workspace_status <> 'deleting'::text)))))))))))))))))",
     "withCheck": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND ((workspace_id IS NULL) OR\nCASE\n    WHEN (workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n    ELSE (workspace_id IN ( SELECT aw.authorized_workspace_id\n       FROM stella_authorized_workspaces aw))\nEND) AND (EXISTS ( SELECT 1\n   FROM chat_threads ct\n  WHERE ((ct.id = chat_turns.thread_id) AND ((ct.organization_id)::text = (chat_turns.organization_id)::text) AND (NOT (ct.workspace_id IS DISTINCT FROM chat_turns.workspace_id)) AND ((cardinality(ct.data_workspace_ids) = 0) OR (NOT (EXISTS ( SELECT 1\n           FROM unnest(ct.data_workspace_ids) scoped_workspace(workspace_id)\n          WHERE ((scoped_workspace.workspace_id IS NULL) OR (NOT ((scoped_workspace.workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) OR (EXISTS ( SELECT 1\n                   FROM stella_authorized_workspaces aw\n                  WHERE ((aw.authorized_workspace_id = scoped_workspace.workspace_id) AND (aw.workspace_status <> 'deleting'::text))))))))))) AND ((ct.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) OR ((EXISTS ( SELECT 1\n           FROM chat_thread_shares cts\n          WHERE ((cts.thread_id = ct.id) AND ((cts.organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (cts.role = 'cowork'::text) AND (((cts.target_kind = 'member'::text) AND (cts.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))) OR ((cts.target_kind = 'matter'::text) AND (cts.workspace_id = ct.workspace_id)))))) AND ((cardinality(ct.context_matter_ids) = 0) OR (NOT (EXISTS ( SELECT 1\n           FROM unnest(ct.context_matter_ids) scoped_workspace(workspace_id)\n          WHERE ((scoped_workspace.workspace_id IS NULL) OR (NOT ((scoped_workspace.workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) OR (EXISTS ( SELECT 1\n                   FROM stella_authorized_workspaces aw\n                  WHERE ((aw.authorized_workspace_id = scoped_workspace.workspace_id) AND (aw.workspace_status <> 'deleting'::text)))))))))))))))))"
+  },
+  {
+    "schema": "public",
+    "table": "citation_style_user_choices",
+    "policy": "account_erasure_owner_delete",
+    "command": "DELETE",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "((CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('citation_style_user_choices'::regclass)::oid))) AND (user_id = NULLIF(current_setting('app.account_erasure_user_id'::text, true), ''::text)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "citation_style_user_choices",
+    "policy": "account_erasure_owner_select",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "((CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('citation_style_user_choices'::regclass)::oid))) AND (user_id = NULLIF(current_setting('app.account_erasure_user_id'::text, true), ''::text)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "citation_style_user_choices",
+    "policy": "user_delete",
+    "command": "DELETE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "citation_style_user_choices",
+    "policy": "user_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": null,
+    "withCheck": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)))"
+  },
+  {
+    "schema": "public",
+    "table": "citation_style_user_choices",
+    "policy": "user_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "citation_style_user_choices",
+    "policy": "user_update",
+    "command": "UPDATE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)))",
+    "withCheck": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)))"
   },
   {
     "schema": "public",
@@ -6498,6 +6588,26 @@
     "permissive": "PERMISSIVE",
     "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('desktop_runner_runs'::regclass)::oid)))",
     "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('desktop_runner_runs'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "desktop_runner_tool_grants",
+    "policy": "auth_no_stella_access",
+    "command": "ALL",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "false",
+    "withCheck": "false"
+  },
+  {
+    "schema": "public",
+    "table": "desktop_runner_tool_grants",
+    "policy": "desktop_runner_tool_grants_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('desktop_runner_tool_grants'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('desktop_runner_tool_grants'::regclass)::oid)))"
   },
   {
     "schema": "public",
@@ -8808,6 +8918,16 @@
     "permissive": "RESTRICTIVE",
     "using": "(EXISTS ( SELECT 1\n   FROM invoices i\n  WHERE (i.id = invoice_advance_deductions.invoice_id)))",
     "withCheck": "(EXISTS ( SELECT 1\n   FROM invoices i\n  WHERE (i.id = invoice_advance_deductions.invoice_id)))"
+  },
+  {
+    "schema": "public",
+    "table": "invoice_advance_deductions",
+    "policy": "invoice_advance_deductions_owner_select",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('invoice_advance_deductions'::regclass)::oid)))",
+    "withCheck": null
   },
   {
     "schema": "public",
@@ -15077,6 +15197,16 @@
     "roles": ["public"],
     "permissive": "PERMISSIVE",
     "using": "((CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('seller_profiles'::regclass)::oid))) AND ((organization_id)::text = NULLIF(current_setting('app.correspondence_review_reset_organization_id'::text, true), ''::text)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "seller_profiles",
+    "policy": "seller_profiles_owner_select",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('seller_profiles'::regclass)::oid)))",
     "withCheck": null
   },
   {

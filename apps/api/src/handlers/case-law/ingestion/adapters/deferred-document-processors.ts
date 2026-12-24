@@ -40,6 +40,8 @@ const skCourtsDocumentRetention: SkDocumentRetentionCheck = ({
   omittedLines,
   pdfBytes,
 }) => {
+  // loss-ok: the check only reports; the stored document stays as it is and is
+  // checked again when it is next stored
   detached(
     async () =>
       startProjectedRetentionCheck({

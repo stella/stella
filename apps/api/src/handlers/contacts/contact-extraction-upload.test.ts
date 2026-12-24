@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { toSafeId } from "@/api/lib/branded-types";
-
-import { contactExtractionUploadKey } from "./contact-extraction-upload";
+import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 
 describe("contact extraction upload", () => {
   test("stages the object inside its organization signing scope", () => {

@@ -1,0 +1,7 @@
+{
+  "id": "email-gaps",
+  "owner": "jan-kubica",
+  "reason": "The email area gets its journeys one by one; the open ones are listed in journey-gaps-baseline.json.",
+  "expiresAt": "2027-01-19T00:00:00.000Z",
+  "covers": ["area:email"]
+}

@@ -960,6 +960,64 @@ test("terminal dry-run failures count as reviewed failures and allow later previ
   expect(new Set(seen).size).toBe(2);
 });
 
+test("a dry-run row out of attempts counts as failed, unread, and the tick goes on behind it", async () => {
+  const state = fixture(10);
+  state.source.mode = "dry-run";
+  const exhausted = createSafeId<"caseLawDecision">();
+  const resumedAfter: (string | null)[] = [];
+  const { previewBatch, replay } = state.dependencies;
+  state.dependencies.previewBatch = async (source, after) => {
+    resumedAfter.push(after);
+    return resumedAfter.length === 1
+      ? { type: "preview-exhausted", decisionId: exhausted }
+      : await previewBatch(source, after);
+  };
+  const read: string[] = [];
+  state.dependencies.replay = async (batch, options) => {
+    read.push(batch.decisionId);
+    return await replay(batch, options);
+  };
+  expect(await state.run(2)).toMatchObject({
+    status: "row-limit",
+    attempted: 2,
+    failed: 1,
+    errors: 1,
+    applied: 0,
+  });
+  expect(resumedAfter).toEqual([null, exhausted]);
+  expect(read).toHaveLength(1);
+  expect(read).not.toContain(exhausted);
+});
+
+test("a dry-run tick stopped between admission and reading gives the attempt back", async () => {
+  for (const stop of ["killed", "time-limit"] as const) {
+    const state = fixture(10);
+    state.source.mode = "dry-run";
+    const { previewBatch } = state.dependencies;
+    state.dependencies.previewBatch = async (...args) => {
+      const admission = await previewBatch(...args);
+      if (stop === "killed") {
+        state.dependencies.killRequested = async () => true;
+      } else {
+        await state.dependencies.sleep(60_000);
+      }
+      return admission;
+    };
+    state.dependencies.replay = async () => {
+      throw new TypeError("a stopped tick read its row");
+    };
+    const returned: unknown[] = [];
+    state.dependencies.recordFailure = async (_batch, failure) => {
+      returned.push(failure);
+      return "retryable";
+    };
+    expect(await state.run()).toMatchObject({ status: stop, attempted: 0 });
+    expect(returned).toEqual([
+      expect.objectContaining({ code: "tick-cancelled", scope: "systemic" }),
+    ]);
+  }
+});
+
 test("dry-run retryable or halted reports without failure metadata never advance the cursor", async () => {
   for (const outcome of [
     "retryable",

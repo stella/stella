@@ -5,6 +5,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -25,9 +26,12 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { toSafeId } = await import("@/lib/safe-id");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 
+const GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
 const WORKSPACE_ID = toSafeId<"workspace">(
   "00000000-0000-4000-8000-000000000021",
 );
@@ -239,6 +243,7 @@ const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
   const root = createRootRoute({
     component: () => (
       <InvoiceComposer
+        grant={GRANT}
         pendingApprovalCount={0}
         prefill={prefill(issueBlockers)}
         workspaceId={WORKSPACE_ID}
@@ -624,7 +629,10 @@ test.each([null, "after_commit"] as const)(
 const cacheDraft = async () => {
   const client = clients.at(0) ?? panic("The composer mounts with a client");
   const cached = await client.query(
-    invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID),
+    invoiceByIdOptions(GRANT, {
+      workspaceId: WORKSPACE_ID,
+      invoiceId: INVOICE_ID,
+    }),
   );
   expect(cached.status).toBe("draft");
 };

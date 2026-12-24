@@ -5,7 +5,6 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Verdict } from "@stll/db-load-gate/health";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import { Temporal } from "@stll/time";
-import { isUuid } from "@stll/uuid-codec";
 
 import {
   BackfillHeldError,
@@ -20,6 +19,10 @@ import {
   SCHEDULER_BACKFILL_IDS,
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
+import {
+  readStoredCursor,
+  rowIdCursor,
+} from "@/api/lib/scheduler/due-row-walk";
 import {
   schedulerFailureCause,
   type SchedulerTask,
@@ -52,18 +55,7 @@ const PUBLISHER_ID_MAX_LENGTH = 1024;
 
 type ExpressionIdCursor = SafeId<"legislationDocument"> | null;
 
-const backfillCursor = (
-  payload: Record<string, unknown> | null,
-): ExpressionIdCursor => {
-  const cursor = payload?.["cursor"];
-  if (cursor === undefined || cursor === null) {
-    return null;
-  }
-  if (typeof cursor !== "string" || !isUuid(cursor)) {
-    return panic("Legislation expression id backfill cursor must be a UUID");
-  }
-  return brandPersistedLegislationDocumentId(cursor);
-};
+const decodeCursor = rowIdCursor(brandPersistedLegislationDocumentId);
 
 /**
  * Why a row without an id was not given one. Every such row is reported, on
@@ -320,7 +312,10 @@ export const createLegislationExpressionIdBackfill =
       name: SCHEDULER_BACKFILL_IDS.expressionIds,
       tableName: "legislation_documents",
       initialSize: pageRows,
-      initialCursor: backfillCursor(job.payload),
+      initialCursor: readStoredCursor(
+        { job, logger },
+        { stored: job.payload?.["cursor"], decode: decodeCursor },
+      ),
       config: {
         ...schedulerBackfillConfig(),
         minSize: Math.min(100, pageRows),
@@ -339,7 +334,10 @@ export const createLegislationExpressionIdBackfill =
             signal.throwIfAborted();
             const claimedPage = await claimExpressionIdPageTx(
               tx,
-              backfillCursor({ cursor }),
+              readStoredCursor(
+                { job, logger },
+                { stored: cursor, decode: decodeCursor },
+              ),
               size,
             );
             await recordSystemAudit(

@@ -21,6 +21,8 @@ import {
 } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readOpenRunChatThread } from "@/api/lib/desktop-runner/store";
+import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
+import { admitRunCall } from "@/api/lib/desktop-runner/tool-grants";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { McpSession } from "@/api/mcp/auth";
 import { createRunChatScopeReader } from "@/api/mcp/chat-facts";
@@ -34,6 +36,7 @@ import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-boundary";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -166,6 +169,15 @@ export const buildMcpSecurityPrincipal = async ({
             runId: credential.runId,
             safeDb: safeDbFromScoped(bootstrapScope.scopedDb),
           }),
+          admitRunCall: async (call) =>
+            Result.ok(
+              await admitRunCall(
+                // SAFETY: the test database exposes the same Drizzle query and
+                // transaction APIs as the owner connection the runner runs on.
+                asTestRaw<DesktopRunnerDb>(db),
+                call,
+              ),
+            ),
         }
       : {}),
     createOperationDatabaseScope,

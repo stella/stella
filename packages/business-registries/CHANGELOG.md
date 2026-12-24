@@ -1,5 +1,11 @@
 # @stll/business-registries
 
+## 0.18.0
+
+### Minor Changes
+
+- [#12309](https://github.com/stella/stella/pull/12309) [`e5eac44`](https://github.com/stella/stella/commit/e5eac44ff7480c60ca363429946621ffaa353be8) Thanks [@carlomarmo](https://github.com/carlomarmo)! - Add dated Finnish Trade Register notices to the PRH client and check that an exact Business ID lookup returns the requested company.
+
 ## 0.17.5
 
 ### Patch Changes

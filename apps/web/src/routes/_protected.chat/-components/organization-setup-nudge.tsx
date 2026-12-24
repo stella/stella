@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { Button } from "@stll/ui/button";
-import { SparklesIcon, XIcon } from "@stll/ui/icons";
+import { CpuIcon, XIcon } from "@stll/ui/icons";
 
 import { InviteMemberDialog } from "@/components/organization/invite-member-dialog";
 import { useUserStorageState } from "@/lib/account/use-user-storage-state";
@@ -100,7 +100,7 @@ const AISetupLine = ({
         size="sm"
         variant="outline"
       >
-        <SparklesIcon className="size-4" />
+        <CpuIcon className="size-4" />
         {t("organizationSetup.aiAction")}
       </Button>
     </div>

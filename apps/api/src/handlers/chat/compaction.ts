@@ -442,6 +442,27 @@ const trimmedChatHistory = (
   };
 };
 
+/**
+ * The history of a turn no model may summarize for: all of it while it fits
+ * the trigger, otherwise its newest part, and the turn is told so.
+ */
+export const historyWithoutSummary = ({
+  messages,
+  triggerTokens = DEFAULT_TRIGGER_TOKENS,
+}: Pick<
+  PlanChatCompactionOptions,
+  "messages" | "triggerTokens"
+>): CompactedHistory<ChatMessage> => {
+  const plan = planChatCompaction({
+    messages,
+    preserveTokens: triggerTokens,
+    triggerTokens,
+  });
+  return plan.type === "none"
+    ? compacted(messages)
+    : { messages: plan.recentMessages, notice: HISTORY_TRIMMED_NOTICE };
+};
+
 const trimmedModelHistory = (
   messages: ModelMessage[],
   budgetTokens: number,

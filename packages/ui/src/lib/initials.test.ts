@@ -48,6 +48,12 @@ describe("getInitials", () => {
     expect(getInitials("Jasný   Svit")).toBe("JS");
   });
 
+  it("skips a sign between names", () => {
+    expect(getInitials("Harbrook & Partners")).toBe("HP");
+    expect(getInitials("Dvořák – Novák")).toBe("DN");
+    expect(getInitials("& Partners")).toBe("PA");
+  });
+
   it("uppercases Latin initials", () => {
     expect(getInitials("east side")).toBe("ES");
   });

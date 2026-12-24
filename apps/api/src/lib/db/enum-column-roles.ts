@@ -144,6 +144,9 @@ export const ENUM_COLUMN_ROLES = {
   case_law_decisions: {
     case_number_type: ATTRIBUTE,
   },
+  case_law_dropped_copies: {
+    kind: ATTRIBUTE,
+  },
   case_law_held_decision_attachments: {
     match_basis: ATTRIBUTE,
   },
@@ -277,6 +280,9 @@ export const ENUM_COLUMN_ROLES = {
   // Any recorded decision may replace another (a conflict later waived); the
   // decision path still moves it through the transition owner, with a
   // revision in the predicate.
+  citation_style_user_choices: {
+    style: ATTRIBUTE,
+  },
   conflict_checks: {
     decision: ATTRIBUTE,
     outcome: ATTRIBUTE,

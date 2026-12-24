@@ -52,6 +52,7 @@ export const EmailCredentialField = ({
   return (
     <Field name={field.name}>
       <Input
+        aria-label={t("common.email")}
         autoComplete="email"
         autoFocus={autoFocus}
         onBlur={field.handleBlur}
@@ -79,6 +80,7 @@ export const SecretCredentialField = ({
 }) => (
   <Field name={field.name}>
     <SecretInput
+      aria-label={placeholder}
       autoComplete={autoComplete}
       autoFocus={autoFocus}
       onBlur={field.handleBlur}

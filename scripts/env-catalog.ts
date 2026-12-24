@@ -169,6 +169,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DOCUMENT_PROCESSING_CLAIM_MODE",
   "DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES",
   "E2E_DISABLE_AUTH_RATE_LIMIT",
+  "E2E_PDF_SIGNING_HANDOFF_SECONDS",
   "SCHEDULED_JOBS_MODE",
   "EXTENSION_ORIGIN",
   "OUTLOOK_ADDIN_ORIGIN",
@@ -968,6 +969,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DOCUMENT_PROCESSING_CLAIM_MODE: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   E2E_DISABLE_AUTH_RATE_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
+  E2E_PDF_SIGNING_HANDOFF_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   SCHEDULED_JOBS_MODE: ENV_CREDENTIAL_KIND.notCredential,
   EDGAR_USER_AGENT: ENV_CREDENTIAL_KIND.notCredential,
   EMAIL_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
@@ -1673,6 +1675,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "FAKE_BROWSER_SCENARIO",
   // The browser the stella browser's end-to-end leg runs; unset skips it.
   "STELLA_BROWSER_E2E_EXECUTABLE",
+  "STELLA_DESKTOP_EXECUTABLE",
   // The pinned agent CLIs CI installed (scripts/ci-harness-clis.sh); set, the
   // agent engine's installed-CLI suites are required instead of skipped.
   "STELLA_REAL_HARNESS_CLIS",
@@ -1889,6 +1892,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // Exact-base CI rehearsal: loopback URL for the separate disposable clean cluster.
   "CLEAN_DATABASE_URL",
   "CODEX_API_KEY",
+  // Core journeys verdict: where the merged report leaves it for the report step.
+  "CORE_VERDICT_FILE",
   "DEV_API_PROXY_TARGET",
   "DEV_LINKED_PACKAGE_ROOTS",
   // Nightly issue reporter: suppress writes while exercising failure reporting.
@@ -2143,6 +2148,9 @@ export const TOOLING_ENV_KEYS = new Set([
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
   "SEARCH_SCORE_OUTPUT",
   "SEARCH_SCORE_ONLY",
+  // The matter search scorecard: where it writes its numbers, and its last, largest step.
+  "GLOBAL_SEARCH_SCORE_OUTPUT",
+  "GLOBAL_SEARCH_SCORE_FULL",
   // The search timing mode (`search-timing.test.ts`): on, where it writes, its label,
   // engine delay, repeats, and concurrent callers.
   "SEARCH_TIMING",
@@ -2236,7 +2244,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "TEST_QUARANTINED",
   "TEST_RESOLVER_ERROR",
   "TEST_UPSTREAM_BLOCKED",
-  "WXT_STELLA_ORIGINS",
+  "STELLA_EXTENSION_ORIGINS",
   // The Outlook add-in build bakes these origins, the provider name, support
   // link and version into its bundle and manifest
   // (apps/outlook/scripts/render-manifest.ts), records the release's upload

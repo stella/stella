@@ -1,11 +1,17 @@
 import { panic } from "better-result";
 
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
+import { NATIONAL_CITATION_STYLE } from "@stll/citations/citation-style";
+import type {
+  ActiveCitationStyle,
+  CitationStyleName,
+} from "@stll/citations/citation-style";
+import { jurisdictionQuotationMarks } from "@stll/citations/national-decision";
 import {
-  formatNationalDecision,
-  jurisdictionQuotationMarks,
-} from "@stll/citations/national-decision";
-import { formatNationalStatute } from "@stll/citations/national-statute";
+  citationStyleChoice,
+  citePrimarySource,
+} from "@stll/citations/primary-citation";
+import type { PrimarySource } from "@stll/citations/primary-citation";
 import {
   punctuateCitation,
   selectionCopyText,
@@ -43,20 +49,22 @@ export const cleanSelectionText = (range: Range): string => {
     .trim();
 };
 
-/** The citation a copied quotation carries. */
-export const readerTargetCitation = ({
-  locator,
-  spans,
-  target,
-}: {
+type ReaderPassage = {
   locator: string | null;
   /** The paragraphs the passage covers, first one first. */
   spans: readonly { blockAnchorId: string }[];
   target: ReaderAnnotationTarget;
-}) => {
+};
+
+const primarySourceOf = ({
+  locator,
+  spans,
+  target,
+}: ReaderPassage): PrimarySource => {
   switch (target.type) {
-    case "decision": {
-      const citation = formatNationalDecision({
+    case "decision":
+      return {
+        type: "decision",
         caseNumber: target.caseNumber,
         caseNumberType: target.caseNumberType,
         country: target.country,
@@ -67,48 +75,59 @@ export const readerTargetCitation = ({
         name: target.name,
         paragraph: readerSpansParagraphs({ spans, target }),
         pincite: locator,
-      });
-      return citation === null ? null : punctuateCitation(citation);
-    }
-    case "statute": {
-      return punctuateCitation(
-        formatNationalStatute({
-          eli: target.eli,
-          provision: locator,
-          title: target.title,
-          versionValidFrom: target.versionValidFrom,
-        }),
-      );
-    }
-    default: {
+      };
+    case "statute":
+      return {
+        type: "statute",
+        country: target.country,
+        documentType: target.documentType,
+        eli: target.eli,
+        provision: locator,
+        title: target.officialTitle,
+        versionValidFrom: target.versionValidFrom,
+      };
+    default:
       target satisfies never;
       return panic(`Unhandled reader target: ${String(target)}`);
-    }
   }
 };
 
+/** The passage's citation in the national form, whatever style is in use. */
+export const readerTargetCitation = (passage: ReaderPassage) => {
+  const citation = citePrimarySource(
+    primarySourceOf(passage),
+    NATIONAL_CITATION_STYLE,
+  );
+  return citation === null ? null : punctuateCitation(citation);
+};
+
+/** The styles offered beside the passage's copy; null where none matters. */
+export const readerStyleChoice = (
+  passage: ReaderPassage,
+  active: ActiveCitationStyle<CitationStyleName>,
+) => citationStyleChoice(primarySourceOf(passage), active);
+
 type CopyTextOptions = {
   mode: ReaderCopyMode;
-  selected: {
-    cleanText: string;
-    locator: string | null;
-    spans: readonly { blockAnchorId: string }[];
-  };
+  selected: Omit<ReaderPassage, "target"> & { cleanText: string };
+  style: CitationStyleName;
   target: ReaderAnnotationTarget;
 };
 
 export const copyTextFor = ({
   mode,
-  selected,
+  selected: { cleanText, ...place },
+  style,
   target,
-}: CopyTextOptions): SelectionCopyText =>
-  selectionCopyText({
-    citation: readerTargetCitation({
-      locator: selected.locator,
-      spans: selected.spans,
-      target,
-    }),
+}: CopyTextOptions): SelectionCopyText => {
+  const citation = citePrimarySource(
+    primarySourceOf({ ...place, target }),
+    style,
+  );
+  return selectionCopyText({
+    citation: citation === null ? null : punctuateCitation(citation),
     marks: jurisdictionQuotationMarks(target.country),
     mode,
-    quote: selected.cleanText,
+    quote: cleanText,
   });
+};

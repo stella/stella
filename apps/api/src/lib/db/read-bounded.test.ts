@@ -3,7 +3,13 @@ import { describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { readBoundedByGroup, readCappedByGroup } from "./read-bounded";
+import {
+  readBounded,
+  readBoundedByGroup,
+  readCapped,
+  readCappedByGroup,
+  readLeading,
+} from "./read-bounded";
 
 describe("complete reads bounded per group", () => {
   test.each([
@@ -128,10 +134,84 @@ describe("reads capped per group", () => {
         },
       );
       expect(limits).toEqual([cap + 1]);
-      expect(result.rows).toEqual(
-        sourceRows.filter(({ index }) => index < cap),
+      const kept = sourceRows.filter(({ index }) => index < cap);
+      expect(result).toEqual(
+        overflowed.length === 0
+          ? { type: "complete", rows: kept }
+          : {
+              type: "partial",
+              shown: kept,
+              overflowed: new Set(overflowed),
+              cap,
+            },
       );
-      expect([...result.overflowed]).toEqual([...overflowed]);
+    },
+  );
+});
+
+describe("a read that takes its limit as an argument", () => {
+  const rowsUpTo = (held: number) => async (limit: number) =>
+    Array.from({ length: Math.min(held, limit) }, (_unused, index) => index);
+
+  test("a capped read says whether its rows are all of them", async () => {
+    expect(await readCapped(rowsUpTo(3), 3)).toEqual({
+      type: "complete",
+      rows: [0, 1, 2],
+    });
+    expect(await readCapped(rowsUpTo(4), 3)).toEqual({
+      type: "partial",
+      shown: [0, 1, 2],
+      cap: 3,
+    });
+  });
+
+  test("a bounded read refuses, and a leading read asks for no more", async () => {
+    expect(await readBounded(rowsUpTo(4), 3)).toEqual({
+      type: "overflow",
+      cap: 3,
+    });
+    const limits: number[] = [];
+    const rows = await readLeading(async (limit) => {
+      limits.push(limit);
+      return await rowsUpTo(4)(limit);
+    }, 3);
+    expect(rows).toEqual([0, 1, 2]);
+    expect(limits).toEqual([3]);
+  });
+
+  test("a cap of zero is complete only for an empty set", async () => {
+    expect(await readBounded(rowsUpTo(0), 0)).toEqual({
+      type: "complete",
+      rows: [],
+    });
+    expect(await readBounded(rowsUpTo(1), 0)).toEqual({
+      type: "overflow",
+      cap: 0,
+    });
+    expect(await readCapped(rowsUpTo(0), 0)).toEqual({
+      type: "complete",
+      rows: [],
+    });
+    expect(await readCapped(rowsUpTo(1), 0)).toEqual({
+      type: "partial",
+      shown: [],
+      cap: 0,
+    });
+    expect(await readLeading(rowsUpTo(1), 0)).toEqual([]);
+  });
+
+  test.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    "a leading read refuses the count %s before it reads",
+    async (count) => {
+      let reads = 0;
+      const rejection: unknown = await rejectionOf(
+        readLeading(async (limit) => {
+          reads += 1;
+          return await rowsUpTo(1)(limit);
+        }, count),
+      );
+      expect(rejection).toBeInstanceOf(Panic);
+      expect(reads).toBe(0);
     },
   );
 });

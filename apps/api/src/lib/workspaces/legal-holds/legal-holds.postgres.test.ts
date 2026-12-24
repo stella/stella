@@ -927,8 +927,6 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 contextMatterIds: [],
                 dataWorkspaceIds: [workspaceId],
                 webSearchEnabled: false,
-                chatModel: null,
-                chatReasoningEffort: null,
                 chatLocalRunTarget: null,
                 chatCloudApprovals: null,
                 messages: [],

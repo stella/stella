@@ -374,6 +374,17 @@ export const persistCachedMcpToolsForConnection = async ({
   }
 };
 
+/**
+ * The connections whose tools load for the AI. Read it with the organization's
+ * authorization review joined, so that a held connection does not count.
+ */
+export const connectionSuppliesTools = sql<boolean>`(${and(
+  eq(mcpUserConnections.enabled, true),
+  eq(mcpUserConnections.status, "connected"),
+  eq(mcpUserConnections.responseDisposition, MCP_RESPONSE_DISPOSITION.normal),
+  approvedMcpAuthorizationReview,
+)})`;
+
 export const loadActiveMcpConnectionsForUser = async ({
   organizationId,
   safeDb,
@@ -413,13 +424,7 @@ export const loadActiveMcpConnectionsForUser = async ({
         and(
           eq(mcpUserConnections.organizationId, organizationId),
           eq(mcpUserConnections.userId, userId),
-          eq(mcpUserConnections.enabled, true),
-          eq(mcpUserConnections.status, "connected"),
-          eq(
-            mcpUserConnections.responseDisposition,
-            MCP_RESPONSE_DISPOSITION.normal,
-          ),
-          approvedMcpAuthorizationReview,
+          connectionSuppliesTools,
         ),
       )
       .orderBy(asc(mcpUserConnections.createdAt), asc(mcpUserConnections.id))

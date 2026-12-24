@@ -311,8 +311,8 @@ const EXCEPTIONS = new Map([
     "Failed collaboration snapshot cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
-    "lib/uploads/file-comparison/sweep.ts",
-    "Expired comparison staging object cleanup delegates to the guarded organization-file deletion owner.",
+    "lib/uploads/staged-object-deletion.ts",
+    "Expired staging object cleanup (comparisons, uploads to read contacts from) delegates to the guarded organization-file deletion owner, which checks holds for the key.",
   ],
   [
     "lib/uploads/promote-tmp-object.ts",

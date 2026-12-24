@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { cents } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -38,13 +39,17 @@ const { organizationSettingsOptions } =
 const { parseTimeZoneId } = await import("@stll/time");
 const { panic } = await import("better-result");
 
-const { roleOptions } = await import("@/lib/auth-queries");
+const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { Route: invoiceRoute } =
   await import("@/routes/_protected.workspaces/$workspaceId/invoices/$invoiceId");
+
+const GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
 
 type Invoice = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoiceByIdOptions>["queryFn"]>>
@@ -277,6 +282,20 @@ const mountInvoice = async (
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(roleOptions.queryKey, role);
+  client.setQueryData(activeMemberOptions.queryKey, {
+    id: "membership-1",
+    organizationId: invoice.organizationId,
+    role,
+    billingAccess: true,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    userId: "member-1",
+    user: {
+      id: "member-1",
+      email: "member@example.test",
+      name: "Member",
+      image: undefined,
+    },
+  });
   client.setQueryData(
     organizationSettingsOptions({
       organizationId: invoice.organizationId,
@@ -297,6 +316,8 @@ const mountInvoice = async (
       matterNumberPadding: 3,
       matterNumberingEnabled: false,
       notificationDetailsHidden: false,
+      citationStyle: null,
+      myCitationStyle: null,
       practiceJurisdictions: [],
       promptCachingEnabled: true,
       aiInstructions: "",
@@ -317,7 +338,10 @@ const mountInvoice = async (
     } satisfies OrganizationSettings,
   );
   client.setQueryData(
-    invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey,
+    invoiceByIdOptions(GRANT, {
+      workspaceId: WORKSPACE_ID,
+      invoiceId: INVOICE_ID,
+    }).queryKey,
     shownInvoice,
   );
 
@@ -438,11 +462,17 @@ test("editing an invoice saves only the edited fields and keeps a colleague's ne
   });
   // A colleague's change arrives while the form is open.
   await act(async () => {
-    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
-      ...draftInvoice,
-      dueDate: "2026-03-01",
-      notes: "Newer notes",
-    });
+    client.setQueryData(
+      invoiceByIdOptions(GRANT, {
+        workspaceId: WORKSPACE_ID,
+        invoiceId: INVOICE_ID,
+      }).queryKey,
+      {
+        ...draftInvoice,
+        dueDate: "2026-03-01",
+        notes: "Newer notes",
+      },
+    );
   });
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: messages.common.save }));
@@ -460,10 +490,16 @@ test("a field put back to its opening value keeps a colleague's newer one", asyn
   const notes = view.getByLabelText(messages.common.notes);
   fireEvent.change(notes, { target: { value: "Typed by mistake" } });
   await act(async () => {
-    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
-      ...draftInvoice,
-      notes: "Newer notes",
-    });
+    client.setQueryData(
+      invoiceByIdOptions(GRANT, {
+        workspaceId: WORKSPACE_ID,
+        invoiceId: INVOICE_ID,
+      }).queryKey,
+      {
+        ...draftInvoice,
+        notes: "Newer notes",
+      },
+    );
   });
   fireEvent.change(notes, { target: { value: draftInvoice.notes } });
   fireEvent.change(view.getByLabelText(messages.common.reference), {
@@ -658,7 +694,7 @@ const pressAction = async (
     await page.press(label);
     target = within(await page.view.findByRole("alertdialog")).getByRole(
       "button",
-      { name: messages.common.confirm },
+      { name: messages.billing.invoices.voidInvoice },
     );
   }
   await act(async () => {
@@ -771,6 +807,76 @@ test("a transition nobody can confirm blocks further ones until the invoice is r
     page.close();
   }
 });
+
+const VOID = STATUS_ACTIONS[3];
+
+test("voiding with a reply and a status nobody can read closes the question and says so once", async () => {
+  const page = await mountStatusActions(VOID.from);
+  page.server.lostReply = "after_commit";
+  page.server.readable = false;
+  try {
+    await pressAction(page, VOID);
+
+    const notice = await page.view.findByText(
+      messages.billing.invoices.statusUnconfirmed,
+      { selector: "[role=alert] span" },
+    );
+    await page.settled();
+    await waitFor(() =>
+      expect(page.view.queryByRole("alertdialog") === null).toBe(true),
+    );
+    expect(page.view.getAllByRole("alert")).toEqual([
+      notice.closest("[role=alert]") ?? panic("The notice is an alert"),
+    ]);
+    expect(page.toast).not.toHaveBeenCalled();
+
+    page.server.readable = true;
+    await page.press(messages.common.refresh);
+    expect(
+      await page.view.findByText(STATUS_LABELS.void, {
+        selector: "h2 + span",
+      }),
+    ).toBeDefined();
+    expect(page.server.actions).toEqual(["void"]);
+  } finally {
+    page.close();
+  }
+});
+
+test.each(LOSSES)(
+  "a void lost ($lostAs) before the server applied it keeps the question open and says so once",
+  async ({ lostAs }) => {
+    const page = await mountStatusActions(VOID.from);
+    page.server.lostAs = lostAs;
+    page.server.lostReply = "before_commit";
+    try {
+      await pressAction(page, VOID);
+      await page.settled();
+
+      const question = within(await page.view.findByRole("alertdialog"));
+      expect(await question.findByRole("alert")).toBeDefined();
+      expect(page.toast).not.toHaveBeenCalled();
+      expect(page.server.status).toBe(VOID.from);
+
+      await act(async () => {
+        fireEvent.click(
+          question.getByRole("button", {
+            name: messages.billing.invoices.voidInvoice,
+          }),
+        );
+      });
+      expect(
+        await page.view.findByText(STATUS_LABELS.void, {
+          selector: "h2 + span",
+        }),
+      ).toBeDefined();
+      expect(page.server.actions).toEqual(["void", "void"]);
+      expect(page.toast).not.toHaveBeenCalled();
+    } finally {
+      page.close();
+    }
+  },
+);
 
 test("an unconfirmed transition that a later read finds undone reports it once", async () => {
   const page = await mountStatusActions("draft");
@@ -1112,7 +1218,10 @@ test.each(
 
 test("opening an invoice while its status changes shows it as out of date", async () => {
   const page = await mountStatusActions("draft");
-  const { queryKey } = invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID);
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
   const change = Promise.withResolvers<undefined>();
   const opening = Promise.withResolvers<Response>();
   const answer = page.server.answer.bind(page.server);
@@ -1188,6 +1297,148 @@ test("the other status actions wait while one is running", async () => {
     expect(page.server.actions).toEqual(["send"]);
   } finally {
     held.mockRestore();
+    page.close();
+  }
+});
+
+const FOLLOW_UP_ID = toSafeId<"invoice">(
+  "019a0000-0000-7000-8000-000000000008",
+);
+
+test.each([
+  {
+    opens: "the draft that corrects it",
+    start: messages.billing.invoices.removal.correctInvoice,
+    confirm: messages.billing.invoices.removal.correctConfirm,
+    reply: {
+      creditNoteId: "019a0000-0000-7000-8000-000000000009",
+      replacementInvoiceId: FOLLOW_UP_ID,
+    },
+    afterwards: {
+      lines: [BILLED_LINE],
+      removal: { type: "blocked", reason: "draft_credit_note", nextStep: "" },
+    },
+  },
+  {
+    opens: "its credit note",
+    start: messages.billing.invoices.issueCreditNote,
+    confirm: messages.billing.invoices.credit.create,
+    reply: { id: FOLLOW_UP_ID },
+    afterwards: {
+      lines: [{ ...BILLED_LINE, creditedById: FOLLOW_UP_ID }],
+      removal: { type: "correct-only" },
+    },
+  },
+] satisfies readonly {
+  opens: string;
+  start: string;
+  confirm: string;
+  reply: Record<string, string>;
+  afterwards: Partial<Invoice>;
+}[])(
+  "an invoice read again before the reply still opens $opens",
+  async ({ start, confirm, reply, afterwards }) => {
+    const page = await mountStatusActions("sent", {
+      shown: { lines: [BILLED_LINE] },
+    });
+    const pageFetch = globalThis.fetch;
+    const created = Promise.withResolvers<Response>();
+    let writes = 0;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        if (pathname.endsWith("/corrections") || request.method === "PUT") {
+          writes += 1;
+          return await created.promise;
+        }
+        if (request.method === "GET" && pathname.endsWith(INVOICE_ID)) {
+          return Response.json({ ...invoice, ...afterwards, status: "sent" });
+        }
+        if (request.method === "GET" && pathname.endsWith(FOLLOW_UP_ID)) {
+          return Response.json({ ...draftInvoice, id: FOLLOW_UP_ID });
+        }
+        return await pageFetch(request);
+      },
+      { preconnect: () => undefined },
+    );
+    try {
+      await page.press(start);
+      await page.press(confirm);
+      await waitFor(() => expect(writes).toBe(1));
+      await act(async () => {
+        await page.client.invalidateQueries({
+          queryKey: invoiceByIdOptions(GRANT, {
+            workspaceId: WORKSPACE_ID,
+            invoiceId: INVOICE_ID,
+          }).queryKey,
+        });
+      });
+      await waitFor(() =>
+        // The open dialog hides the page behind it from the default query.
+        expect(
+          page.view.queryAllByRole("button", { name: start, hidden: true })
+            .length,
+        ).toBe(0),
+      );
+      await act(async () => {
+        created.resolve(Response.json(reply));
+      });
+      await waitFor(() =>
+        expect(page.history.location.pathname).toBe(
+          `/workspaces/${WORKSPACE_ID}/invoices/${FOLLOW_UP_ID}`,
+        ),
+      );
+      expect(page.view.queryByRole("dialog")).toBeNull();
+    } finally {
+      page.close();
+    }
+  },
+);
+
+test("a correction still running cannot be sent again from a reopened dialog", async () => {
+  const start = messages.billing.invoices.removal.correctInvoice;
+  const confirm = messages.billing.invoices.removal.correctConfirm;
+  const page = await mountStatusActions("sent", {
+    shown: { lines: [BILLED_LINE] },
+  });
+  const pageFetch = globalThis.fetch;
+  const reply = Promise.withResolvers<Response>();
+  let writes = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "GET") {
+        return await pageFetch(request);
+      }
+      writes += 1;
+      return await reply.promise;
+    },
+    { preconnect: () => undefined },
+  );
+  try {
+    await page.press(start);
+    await page.press(confirm);
+    await waitFor(() => expect(writes).toBe(1));
+    await page.press(messages.common.cancel);
+    await waitFor(() =>
+      expect(page.view.queryAllByRole("dialog").length).toBe(0),
+    );
+
+    await page.press(start);
+    const again = await page.findButton(confirm);
+    expect(again.getAttribute("aria-disabled")).toBe("true");
+    await page.press(confirm);
+    await act(async () =>
+      reply.resolve(Response.json({ message: "Refused" }, { status: 409 })),
+    );
+    await page.settled();
+
+    expect(writes).toBe(1);
+    const retry = await page.findButton(confirm);
+    expect(retry.getAttribute("aria-disabled")).not.toBe("true");
+  } finally {
+    globalThis.fetch = pageFetch;
     page.close();
   }
 });

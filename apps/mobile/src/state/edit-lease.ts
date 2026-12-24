@@ -39,7 +39,9 @@ export const watchEditLease = async ({
   onInterrupted,
   onRequest,
   wait = sleep,
-}: WatchOptions): Promise<"stopped" | "leaseLost" | "takenOver"> => {
+}: WatchOptions): Promise<
+  "stopped" | "leaseLost" | "takenOver" | "checkpointUnanswered"
+> => {
   const identity = source.session();
   if (!identity) {
     return "stopped";
@@ -67,9 +69,10 @@ export const watchEditLease = async ({
       } as const;
       const response = await fetch(url, init);
       if (response.status === 409) {
-        // A lost checkpoint reply can also explain a rotated token.
+        // A lost checkpoint reply can also explain a rotated token; sending
+        // the checkpoint again tells the two apart.
         return session.draft === "uncertain"
-          ? ("leaseLost" as const)
+          ? ("checkpointUnanswered" as const)
           : ("takenOver" as const);
       }
       if ([401, 403, 404].includes(response.status)) {
@@ -143,7 +146,7 @@ export const watchEditLease = async ({
 
 export type EditLeaseLoss = Exclude<
   Awaited<ReturnType<typeof watchEditLease>>,
-  "stopped"
+  "stopped" | "checkpointUnanswered"
 >;
 
 // AppState can already be in the background when a slow open finishes.
@@ -156,11 +159,14 @@ export const foregroundEditLease = ({
   onAccepted,
   onRequest,
   onLost,
+  onUnanswered,
 }: Pick<WatchOptions, "fetch" | "source" | "session"> & {
   currentSession: () => EditSession | null;
   onAccepted: (owner: EditSession | null) => void;
   onRequest: (owner: EditSession, at: string) => void;
   onLost: (reason: EditLeaseLoss) => void;
+  /** Only sending the unanswered checkpoint again can recover the token. */
+  onUnanswered: () => void;
 }) => {
   // Checkpointing marks the draft uncertain before upload, without changing
   // the credential that owns the live connection.
@@ -213,7 +219,12 @@ export const foregroundEditLease = ({
           }
         },
       });
-      if (result !== "stopped") {
+      if (result === "checkpointUnanswered") {
+        if (current()) {
+          onAccepted(null);
+          onUnanswered();
+        }
+      } else if (result !== "stopped") {
         lost(result);
       }
     };

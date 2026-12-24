@@ -51,6 +51,11 @@ export type FakeStep =
    */
   | { request: string; params: unknown; id?: string | number; wait?: false }
   | { awaitResponse: true }
+  /**
+   * The turn takes the message of the last `turn/steer`: Codex reports it as
+   * an item once the turn reads it, which may be long after its answer.
+   */
+  | { takeSteer: true }
   /** Survive SIGTERM, as a server that ignores it would. */
   | { ignoreTerm: true }
   /**
@@ -492,6 +497,14 @@ const textDelta = (itemId: string, delta: string): FakeOutput => ({
   notify: "item/agentMessage/delta",
   params: { threadId: FAKE_THREAD_ID, turnId: FAKE_TURN_ID, itemId, delta },
 });
+
+/** A reply left where it stands once the turn takes a steer. */
+const steeredMidMessage = (): FakeStep[] => [
+  textDelta("m-1", "Reading "),
+  { expect: "turn/steer", result: { turnId: FAKE_TURN_ID } },
+  textDelta("m-1", "every lea"),
+  { takeSteer: true },
+];
 
 /** A dev server the agent started and left running past its yield. */
 const devServer = (status: string, extra: object = {}) =>
@@ -1165,8 +1178,76 @@ export const FAKE_SCENARIOS = {
       "completed",
       command("call-long", "completed", { aggregatedOutput: "", exitCode: 0 }),
     ),
+    { takeSteer: true },
     item("completed", agentMessage("m-steer", "Checked the annex as well.")),
     completed(),
+  ],
+  /**
+   * A steer while a reply streams: Codex writes on for a moment, takes the
+   * message and leaves the reply there, its item never completed.
+   */
+  steered_mid_message: [
+    ...freshTurn(),
+    ...steeredMidMessage(),
+    textDelta("m-2", "Only"),
+    item("completed", agentMessage("m-2", "Only the garage.")),
+    completed(),
+  ],
+  /** As `steered_mid_message`, but the reply ends before the message is read. */
+  steered_as_message_ends: [
+    ...freshTurn(),
+    textDelta("m-1", "Reading "),
+    { expect: "turn/steer", result: { turnId: FAKE_TURN_ID } },
+    textDelta("m-1", "every lease."),
+    item("completed", agentMessage("m-1", "Reading every lease.")),
+    { takeSteer: true },
+    item("completed", agentMessage("m-2", "Only the garage.")),
+    completed(),
+  ],
+  /** As `steered_mid_message`, then the model is at capacity. */
+  capacity_after_steer: [
+    ...freshTurn(),
+    ...steeredMidMessage(),
+    completed("failed", OVERLOADED),
+    ...continuation([
+      {
+        notify: "item/completed",
+        params: {
+          threadId: FAKE_THREAD_ID,
+          turnId: CONTINUED_TURN_ID,
+          item: agentMessage("m-r", "Only the garage."),
+        },
+      },
+      {
+        notify: "turn/completed",
+        params: { threadId: FAKE_THREAD_ID, turn: continuedTurn("completed") },
+      },
+    ]),
+  ],
+  /**
+   * The server queues the steer, and the model is at capacity before the turn
+   * reads it: nothing of it is in the thread the next turn continues.
+   */
+  capacity_before_steer_is_read: [
+    ...freshTurn(),
+    item("started", command("call-long", "inProgress")),
+    { expect: "turn/steer", result: { turnId: FAKE_TURN_ID } },
+    item("completed", command("call-long", "completed")),
+    completed("failed", OVERLOADED),
+    ...continuation([
+      nextTurnItem(agentMessage("m-r", "Every lease is read.")),
+      {
+        notify: "turn/completed",
+        params: { threadId: FAKE_THREAD_ID, turn: continuedTurn("completed") },
+      },
+    ]),
+  ],
+  /** The server queues the steer, and the turn ends before it reads it. */
+  steer_never_read: [
+    ...freshTurn(),
+    item("started", command("call-long", "inProgress")),
+    { expect: "turn/steer", result: { turnId: FAKE_TURN_ID } },
+    completed("interrupted"),
   ],
   /**
    * A command asks for approval; the member declines it with a message
@@ -1189,6 +1270,7 @@ export const FAKE_SCENARIOS = {
             ...command("call-rm", "declined"),
             command: "rm draft.md",
           }),
+          { takeSteer: true },
           item(
             "completed",
             agentMessage("m-steer", FAKE_STEERED_OVER_APPROVAL),
@@ -1839,7 +1921,21 @@ const TurnStartParamsSchema = v.looseObject({
 const TurnSteerParamsSchema = v.looseObject({
   ...TurnStartParamsSchema.entries,
   expectedTurnId: v.string(),
+  /** The client's own id for the message, named again by its item. */
+  clientUserMessageId: v.nullish(v.string()),
 });
+
+/** The steer as the item Codex reports once the turn reads the message. */
+const takenSteer = (params: unknown): FakeStep[] => {
+  const { clientUserMessageId, input } = v.parse(TurnSteerParamsSchema, params);
+  const message = {
+    type: "userMessage",
+    id: "item-steer",
+    clientId: clientUserMessageId ?? null,
+    content: input,
+  };
+  return [item("started", message), item("completed", message)];
+};
 
 /** The requests whose params the fake checks against the app-server's shape. */
 const CHECKED_PARAMS: Readonly<Partial<Record<string, v.GenericSchema>>> = {
@@ -2278,7 +2374,8 @@ export const run = async (
     return "interrupted";
   };
   let serverRequestId = 1000;
-  let threadStart: unknown = undefined;
+  /** What the last scripted request of each method asked. */
+  const asked = new Map<string, unknown>();
   /** The client's answer to the last request a step sent. */
   let lastResponse: Awaited<ReturnType<typeof take>> = null;
   const pendingSteps = steps.toReversed();
@@ -2292,10 +2389,8 @@ export const run = async (
       if (message === null) {
         return;
       }
-      if (message.method === "thread/start") {
-        threadStart = message["params"];
-      }
       exitUnlessExpected(message, step.expect, log);
+      asked.set(step.expect, message["params"]);
       write(
         step.error === undefined
           ? {
@@ -2324,6 +2419,8 @@ export const run = async (
       if (lastResponse === null) {
         return;
       }
+    } else if ("takeSteer" in step) {
+      pushEach(pendingSteps, takenSteer(asked.get("turn/steer")).toReversed());
     } else if ("byDecision" in step || "writeFile" in step) {
       pushEach(pendingSteps, playLocally(step, lastResponse, log).toReversed());
     } else if ("ignoreTerm" in step) {
@@ -2347,8 +2444,10 @@ export const run = async (
     } else if ("terminals" in step) {
       terminals = [...step.terminals];
     } else if ("browse" in step) {
+      const threadStart = asked.get("thread/start");
       await playBrowse({ threadStart, write, log });
     } else if ("callStellaTools" in step) {
+      const threadStart = asked.get("thread/start");
       await playStellaTools({ threadStart, write, log, take });
     } else {
       process.exit(step.exit);

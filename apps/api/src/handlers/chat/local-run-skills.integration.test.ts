@@ -16,7 +16,7 @@ import { rootDb } from "@/api/db/root";
 import { agentSkills, auditLogs } from "@/api/db/schema";
 import { buildGlobalPromptParts } from "@/api/handlers/chat/chat-prompt";
 import { LOCAL_RUN_MCP_MODE } from "@/api/handlers/chat/local-run-plan";
-import { loadLocalRunSkillTools } from "@/api/handlers/chat/local-run-skills";
+import { loadLocalRunMcpTools } from "@/api/handlers/chat/local-run-skills";
 import { createMcpRoute } from "@/api/handlers/mcp/routes-core";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
@@ -84,10 +84,13 @@ const callLocalRunMcp = async (
   return v.parse(jsonRpcResultSchema, await response.json()).result;
 };
 
+const listedToolNames = async (token: string) =>
+  ((await callLocalRunMcp(token, "tools/list")).tools ?? []).map(
+    ({ name }) => name,
+  );
+
 const listedSkillToolNames = async (token: string) =>
-  ((await callLocalRunMcp(token, "tools/list")).tools ?? [])
-    .map(({ name }) => name)
-    .filter(isSkillToolName);
+  (await listedToolNames(token)).filter(isSkillToolName);
 
 const signDelegatedUserToken = async (
   userId: string,
@@ -179,6 +182,7 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
 
     const runId = Bun.randomUUIDv7();
     const { token } = await mintAgentRunToken({
+      kind: "desktop_chat",
       organizationId,
       runId,
       userId,
@@ -207,8 +211,8 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
 
     // The turn's prompt lists the same tools, read the way the run's session
     // reads them.
-    const skillTools = (
-      await loadLocalRunSkillTools({
+    const { skillTools, stellaTools } = (
+      await loadLocalRunMcpTools({
         organizationId,
         runId,
         userId,
@@ -218,12 +222,21 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
     expect(skillTools.map(({ toolName }) => toolName).toSorted()).toEqual(
       listed.toSorted(),
     );
+    // So are the stella tools its sections may name.
+    const listedTools = new Set(await listedToolNames(token));
+    expect([...stellaTools].filter((name) => !listedTools.has(name))).toEqual(
+      [],
+    );
+    expect(stellaTools).toContain("read_content_across_matters");
+    // The review tool chat has and this surface does not serve.
+    expect(stellaTools).not.toContain("run_document_review");
     const prompt = buildGlobalPromptParts({
       promptTarget: {
         type: "local_run",
         webSearch: "unasked",
         stellaWrites: "asks",
         skillTools,
+        stellaTools,
       },
       userContext: null,
     }).fullPrompt;

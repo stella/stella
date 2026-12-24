@@ -20,6 +20,7 @@ import { useLayoutMeasurement, useObservedValue } from "@stll/ui/effects-dom";
 import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
+import { isPageEscape } from "@/components/page-escape";
 import {
   addColumnHeaderCellStyle,
   addColumnRailStyle,
@@ -208,7 +209,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
       setExpandedTableCell(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) {
+      if (!isPageEscape(event) || event.defaultPrevented) {
         return;
       }
       setExpandedTableCell(null);

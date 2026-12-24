@@ -93,6 +93,7 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
+import { isPageEscape } from "@/components/page-escape";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
@@ -128,7 +129,10 @@ import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
 import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";
 import type { StudioChange } from "@/routes/knowledge/-components/template-studio-edits";
-import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
+import {
+  useTemplateStudio,
+  useTemplateStudioState,
+} from "@/routes/knowledge/-components/template-studio-store";
 import {
   buildReplacementSuggestions,
   extractFieldMarkerPath,
@@ -338,7 +342,8 @@ const TemplateStudioChatInner = ({
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
   const showToolCallDetails = false;
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const studio = useTemplateStudio();
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
 
   // ---- editor readiness gate ------------------------------------------------
   // Folio's PM view exists almost immediately, but there is a window
@@ -460,11 +465,11 @@ const TemplateStudioChatInner = ({
   // The page queues bilingual-mirror proposals through the store; this
   // surface places them because it is the Studio's only suggestion
   // decoration writer (a second writer would clobber the decorations).
-  const clearMirrorRequests = useTemplateStudioStore(
+  const clearMirrorRequests = useTemplateStudioState(
     (s) => s.clearMirrorRequests,
   );
   const placeMirrorRequests = useLatestCallback((view: EditorView) => {
-    const { pendingMirrorRequests } = useTemplateStudioStore.getState();
+    const { pendingMirrorRequests } = studio.getState();
     if (pendingMirrorRequests.length === 0) {
       return;
     }
@@ -491,7 +496,7 @@ const TemplateStudioChatInner = ({
   // its place in the queue until the view is there.
   useExternalSyncEffect(() => {
     let active = true;
-    if (useTemplateStudioStore.getState().pendingMirrorRequests.length > 0) {
+    if (studio.getState().pendingMirrorRequests.length > 0) {
       detached(
         awaitView().then((view) => {
           if (active && view) {
@@ -502,7 +507,7 @@ const TemplateStudioChatInner = ({
         "template-studio-chat.place-queued-mirrors",
       );
     }
-    const unsubscribe = useTemplateStudioStore.subscribe((state, previous) => {
+    const unsubscribe = studio.subscribe((state, previous) => {
       if (
         state.pendingMirrorRequests === previous.pendingMirrorRequests ||
         state.pendingMirrorRequests.length === 0
@@ -518,7 +523,7 @@ const TemplateStudioChatInner = ({
       active = false;
       unsubscribe();
     };
-  }, [awaitView, editorView, getView, placeMirrorRequests]);
+  }, [awaitView, editorView, getView, placeMirrorRequests, studio]);
 
   // Push suggestion decorations into the live editor. This surface is
   // the only decoration writer in the Studio, so empty pushes (after
@@ -567,7 +572,7 @@ const TemplateStudioChatInner = ({
     if (!meta) {
       return;
     }
-    const exists = useTemplateStudioStore
+    const exists = studio
       .getState()
       .fields.some((field) => field.path === meta.path);
     // A reused path means the field is already configured; don't
@@ -1294,7 +1299,7 @@ const TemplateStudioChatInner = ({
       return undefined;
     }
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event)) {
         setPanelOpen(false);
       }
     };
@@ -1558,8 +1563,7 @@ const TemplateStudioChatInner = ({
           pendingCount={pendingCount}
           presetScopeChooser={{
             appliesTo: (preset) => preset.id === SUGGEST_FIELDS_PRESET_ID,
-            shouldAskForScope: () =>
-              useTemplateStudioStore.getState().ui.hasSelection,
+            shouldAskForScope: () => studio.getState().ui.hasSelection,
             question: t("templates.studio.aiScopeQuestion"),
             selectionLabel: t("templates.studio.aiScopeSelection"),
             documentLabel: t("templates.studio.aiScopeDocument"),

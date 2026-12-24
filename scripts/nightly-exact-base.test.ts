@@ -99,7 +99,7 @@ test("nightly rehearsal checks main without granting issue permissions", () => {
   }
 });
 
-test("manual and scheduled nightlies exercise core workflows but only the schedule explores", () => {
+test("the core journeys run in their own workflow and only the schedule explores", () => {
   const job = v.parse(
     v.object({
       if: v.optional(v.string()),
@@ -113,11 +113,10 @@ test("manual and scheduled nightlies exercise core workflows but only the schedu
     }),
     nightly["workspace-replay"],
   );
-  const core = job.steps.find(({ id }) => id === "core-workflows");
   const exploration = job.steps.find(
     ({ id }) => id === "workspace-exploration",
   );
-  expect(core?.run).toContain("test:e2e:core");
+  expect(job.steps.filter(({ run }) => run?.includes("e2e:core"))).toEqual([]);
   expect(exploration?.run).toContain("test:e2e:soak");
   for (const event of ["schedule", "workflow_dispatch"]) {
     const enabled = (condition: string | undefined) =>
@@ -129,8 +128,7 @@ test("manual and scheduled nightlies exercise core workflows but only the schedu
         },
         status: { cancelled: false, success: true },
       });
-    expect(enabled(job.if)).toBe(true);
-    expect(enabled(core?.if)).toBe(true);
-    expect(enabled(exploration?.if)).toBe(event === "schedule");
+    expect(enabled(job.if)).toBe(event === "schedule");
+    expect(enabled(exploration?.if)).toBe(true);
   }
 });

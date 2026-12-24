@@ -3,6 +3,7 @@
     "addressNotConfigured": "Pred vytvorením adresy nastavte prichádzajúcu korešpondenciu.",
     "addressTitle": "E-mailová adresa spisu",
     "assertedOriginal": "Pôvodné hlavičky (podľa preposielajúceho)",
+    "attachmentCountMismatch": "Prílohy v pôvodnej správe: {expected, number}. Tu uložené: {linked, number}. Skontrolujte pôvodnú správu.",
     "authResults": {
       "fail": "Neúspešné",
       "pass": "Úspešné",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Pôvodný podpis overený (<identifier>d={domain}</identifier>)",
     "receivedAt": "Prijaté",
     "revokeAddress": "Zrušiť adresu",
+    "revokeConsequence": "E-maily odoslané na túto adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
+    "revokeTitle": "Zrušiť adresu {address}?",
     "rotateAddress": "Zmeniť adresu",
+    "rotateConsequence": "Spis dostane novú adresu. E-maily odoslané na pôvodnú adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
+    "rotateTitle": "Zmeniť adresu {address}?",
     "sentAt": "Odoslané dňa",
     "sharedMailboxFiler": "Zdieľaná schránka {address}, schválil(a) {approver}",
     "statedInFile": "Hlavičky (ako sú uvedené v súbore)",
@@ -279,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Zmena sa týka {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v zručnosti <bdi>{skillName}</bdi>",
-      "openProposal": "Otvoriť návrh",
       "openSkill": "Otvoriť zručnosť",
       "transitional": "Prechodné ustanovenia"
     },
@@ -1217,6 +1221,8 @@
       "recentClients": "Nedávni klienti",
       "removeClient": "Odstrániť klienta",
       "removeParty": "Odstrániť stranu",
+      "removePartyConsequence": "Kontakt zostane vo vašich kontaktoch.",
+      "removePartyTitle": "Odstrániť {name} z účastníkov spisu?",
       "searchContacts": "Hľadať kontakty…"
     },
     "pdf": {
@@ -1340,7 +1346,6 @@
       "placeSignatureFirst": "Najprv umiestnite podpis na stránku.",
       "previousPage": "Predchádzajúca strana",
       "selection": {
-        "explainPassagePrompt": "Vysvetli túto pasáž z {citation}:\n\n„{quote}“",
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"
       },

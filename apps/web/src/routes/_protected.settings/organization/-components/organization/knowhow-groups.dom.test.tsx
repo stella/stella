@@ -58,6 +58,10 @@ const renderGroups = (commands: GroupCommand[] | null, query = "") => {
                   mutate: (command) => {
                     commands.push(command);
                   },
+                  mutateAsync: async (command) => {
+                    commands.push(command);
+                    return { success: true };
+                  },
                 }
           }
         />

@@ -207,7 +207,9 @@ Tooltip, TruncatedText.
   which owns the scrollbar; `no-raw-overflow-scroll` rejects a raw
   `overflow-auto`/`overflow-scroll` utility outside the textareas,
   `<pre>` blocks, editor canvases and wide tables that need a native
-  scroller.
+  scroller. Content that can grow after it was drawn sits in
+  `ScrollAreaContent`: the area measures itself only, so its fade and its
+  thumb would otherwise stay as they were.
 - Text that may not fit renders through `TruncatedText`
   (`@stll/ui/truncated-text`), never `truncate` plus a `title=`: it
   shows the full text only when it was cut, and on touch as well.
@@ -330,6 +332,9 @@ When a screen needs a look the components lack, add it once here and in
 | Fixed-height text area in a row or cell                            | `Textarea fieldSizing="fixed"`                                                                                                                                                                                                     |
 | Number with a unit; stepping number                                | `NumberInput suffix`; it reads as a spin button with its bounds                                                                                                                                                                    |
 | Screen a finished flow ends on (connected, signed in, declined)    | `OutcomeScreen` (`tone`, `counterpart`, `details`), with `OutcomeScreenFace` while loading                                                                                                                                         |
+| Setup screen: title with its reason, picture, closing row          | `SetupHeading`, `SetupStage` with one `SetupScene`, `SetupFooter`; `SetupCover` on a phone's or a pane's first screen; held by `@stll/ui/setup-screen-checks`                                                                      |
+| Question whose few answers each say what they mean                 | `ChoiceGroup` with `ChoiceCard` (`details` only for the chosen answer)                                                                                                                                                             |
+| Row for a feature, an app or a permission in a card                | `IconRow` (`media`, `actions`)                                                                                                                                                                                                     |
 | Wide content (a table) on a phone held upright                     | `OrientationGate` (`fit`, `onReveal`), with `OrientationGateFace` while loading                                                                                                                                                    |
 | Effect, latest value, mount state, state reset on a key            | `@stll/ui/effects`: `useMountEffect`, `useExternalSyncEffect`, `useLayoutSyncEffect`, `useKeyedState`; DOM-observed state: `@stll/ui/effects-dom` (`useLayoutMeasurement`, `useObservedPixels`, `useIntersecting`, `useObjectUrl`) |
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                                          |
@@ -398,6 +403,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DetailsGrid` `variant`: `list`, `sheet`
 - `DetailsItem` `span`: `wide`
 - `DialogContent`, `DialogPopup` `size`: `default`, `lg`, `sm`, `xl`
+- `DialogTitle`, `PopoverTitle` `size`: `default`, `sm`
 - `DocumentMark` `kind`: `asicE`, `asicS`, `bdoc`, `cades`, `cadesDetached`, `csv`, `dataBox`, `eAkta`, `epub`, `et3`, `excel`, `fatturaPA`, `isdoc`, `isdocx`, `markdown`, `mbox`, `numbers`, `ofd`, `openDocumentSheet`, `openDocumentText`, `pages`, `pdf`, `powerpoint`, `pst`, `rtf`, `uyap`, `webArchive`, `word`, `wordPerfect`, `works`, `xades`, `xadesZep`, `xml`, `zep`, `zip`
 - `DropdownMenuCheckboxItem`, `MenuCheckboxItem` `variant`: `default`, `switch`
 - `DropdownMenuItem`, `MenuItem` `variant`: `default`, `destructive`
@@ -408,6 +414,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`
 - `Form`, `FormFace` `layout`: `inline`, `sections`, `stack`
+- `FlutedGlass` `variant`: `calm`, `heavy`
 - `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
@@ -426,6 +433,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `LandingItemText` `iconTone`: `matter`, `muted`
 - `LandingRowIcon` `tone`: `matter`, `muted`
 - `ListItem` `layout`: `inline`, `wrap`
+- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`
 - `ListItemDescription` `variant`: `code`, `paragraph`, `text`
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`
@@ -436,13 +444,14 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Loader` `variant`: `decorative`, `status`
 - `MatterIcon` `variant`: `all`, `none`
 - `MatterPickerPopover` `align`: `end`, `start`
+- `NotificationBellTrigger` `placement`: `sidebar`, `toolbar`
+- `NotificationPanel` `placement`: `sidebar`, `toolbar`
 - `OrientationGate`, `OrientationGateFace` `fit`: `container`, `free-space`
 - `OutcomeScreen` `surface`: `embedded`, `page`
 - `OutcomeScreen` `tone`: `error`, `success`
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
 - `PanelTrigger`, `Sidebar` `side`: `left`, `right`
 - `PopoverContent`, `PopoverPopup` `padding`: `default`, `md`, `none`, `sm`, `xs`
-- `PopoverTitle` `size`: `default`, `sm`
 - `PreviewPane` `overflow`: `clip`, `scroll`
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
@@ -461,9 +470,14 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectRow` `presentation`: `menu`, `segmented`
 - `SelectTrigger` `align`: `center`, `start`
+- `SelectTrigger` `variant`: `field`, `text`
 - `SettingsPanel` `inset`: `flush`, `padded`
 - `SettingsRow` `depth`: `nested`, `top`
 - `SettingsRow` `interaction`: `label`, `none`
+- `SetupActionButton` `kind`: `back`, `primary`, `secondary`
+- `SetupActionButton` `size`: `default`, `lg`
+- `SetupDocument` `clauseFocus`: `gone`, `hidden`, `shown`
+- `SetupFocus` `focus`: `gone`, `hidden`, `shown`
 - `SheetContent`, `SheetPopup` `side`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `SheetContent`, `SheetPopup` `variant`: `default`, `inset`
 - `Sidebar` `collapsible`: `icon`, `none`, `offcanvas`
@@ -471,9 +485,11 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SidebarMenuButton` `size`: `default`, `lg`, `rail`, `sm`
 - `SidebarMenuButton` `variant`: `default`, `outline`
 - `SidebarMenuSubButton`, `SplitButton`, `SplitButtonFace` `size`: `md`, `sm`
+- `SidebarPreviewFrame` `active`: `chat`, `matters`
 - `SortDirectionIcon` `direction`: `asc`, `desc`
 - `SortableHead`, `SortableHeadFace` `sortDirection`: `asc`, `desc`
-- `SplitButton` `surface`: `menu`, `popover`
+- `SplitButton` `surface`: `hosted`, `menu`, `popover`
+- `SplitButton` `variant`: `ghost`, `outline`
 - `StatusMark` `status`: `done`, `failed`, `pending`, `running`
 - `Step` `status`: `completed`, `current`, `upcoming`
 - `Steps` `variant`: `compact`, `default`, `progress`

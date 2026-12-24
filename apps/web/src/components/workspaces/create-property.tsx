@@ -391,7 +391,7 @@ export const CreateProperty = ({
 
       <DialogPopup className="sm:max-w-[600px]">
         {dialogOpen && (
-          <Suspense fallback={<DialogLoading />}>
+          <Suspense fallback={<DialogLoading isEditMode={isEditMode} />}>
             <PropertyComposerBody
               createProperty={createProperty}
               onClose={() => setDialogOpen(false)}
@@ -408,8 +408,20 @@ export const CreateProperty = ({
   );
 };
 
-const DialogLoading = () => (
+const ColumnDialogTitle = ({ isEditMode }: { isEditMode: boolean }) => {
+  const t = useTranslations();
+  return (
+    <DialogTitle className="sr-only">
+      {isEditMode
+        ? t("workspaces.properties.editColumn")
+        : t("workspaces.properties.composerTitle")}
+    </DialogTitle>
+  );
+};
+
+const DialogLoading = ({ isEditMode }: { isEditMode: boolean }) => (
   <div className="space-y-4 p-5">
+    <ColumnDialogTitle isEditMode={isEditMode} />
     <Skeleton className="h-6 w-1/3" />
     <Skeleton className="h-32 w-full" />
   </div>
@@ -903,14 +915,11 @@ const PropertyComposerBody = ({
           setScopeDocType(initialDraft.scopeDocType);
         }}
       />
-      <DialogTitle className="sr-only">
-        {isEditMode
-          ? t("workspaces.properties.editColumn")
-          : t("workspaces.properties.composerTitle")}
-      </DialogTitle>
+      <ColumnDialogTitle isEditMode={isEditMode} />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-5 pb-4">
         <Input
+          aria-label={t("workspaces.properties.newColumnName")}
           autoComplete="off"
           autoFocus
           className="text-foreground placeholder:text-foreground-placeholder w-full text-base font-semibold tracking-tight"
@@ -1223,7 +1232,11 @@ const DocumentTypeScopeRow = ({
         }
         value={value ?? SCOPE_ALL_VALUE}
       >
-        <SelectTrigger className="h-7 min-h-0 w-auto min-w-40" size="sm">
+        <SelectTrigger
+          aria-label={classifierName}
+          className="h-7 min-h-0 w-auto min-w-40"
+          size="sm"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>

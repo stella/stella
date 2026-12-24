@@ -5,10 +5,7 @@ import type { CitedParagraphs } from "@stll/citations/national-decision";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 
-import {
-  activeLegalDocumentRef,
-  activeLegalFromReaderTarget,
-} from "@/components/ai-suggestions/active-legal-document";
+import { activeLegalFromReaderTarget } from "@/components/ai-suggestions/active-legal-document";
 import {
   decisionPassageChip,
   decisionPassageContent,
@@ -16,10 +13,10 @@ import {
   writeDecisionPassage,
 } from "@/components/chat-decision-passage";
 import { useOptionalChatEditorManager } from "@/components/chat-editor-provider";
+import { useDocumentPassageChat } from "@/components/document-passage-chat";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
-import { openPublicLawChat } from "@/components/public-law-ask";
 import { decisionChatKey } from "@/features/chat/legal-document-chat-key";
 import { ensureLegalDocumentChatThread } from "@/features/chat/legal-document-chat-threads";
 import {
@@ -58,7 +55,12 @@ export type ReaderAnnotationTarget =
        * an anchor can only ever mean the wording it was placed on. */
       id: string;
       country: string;
+      /** The publisher's kind of act, in its own language. */
+      documentType: string | null;
       eli: string;
+      /** The title as the publisher prints it, which a citation declines;
+       * `title` is how the reader names the act. */
+      officialTitle: string;
       /** The provision each block sits under, so a citation carries a
        * locator rather than pointing at the whole act. */
       provisionByAnchorId: ReadonlyMap<string, string>;
@@ -176,74 +178,52 @@ export const readerSelectionLocator = ({
 };
 
 /**
- * Opens the document's inspector chat on the selected passage. A decision is a
+ * Opens the decision's inspector chat on the selected passage. A decision is a
  * resource the corpus tools can be handed, so the passage lands as chips with
- * the decision attached; a consolidation has no reference chip, so the prompt
- * names it in words. Either way the question joins the conversation the
- * reader's floating composer is already bound to.
+ * the decision attached.
  */
-export const askAboutReaderPassage = ({
-  prompt,
+export const askAboutDecisionPassage = ({
   quote,
   target,
 }: {
-  /** The question as prose, for a target the chat has no reference chip for. */
-  prompt: string;
   quote: string;
-  target: ReaderAnnotationTarget;
+  target: Extract<ReaderAnnotationTarget, { type: "decision" }>;
 }): void => {
-  switch (target.type) {
-    case "decision": {
-      // The decision has one conversation, so the passage joins it instead of
-      // opening a rival thread beside it. The draft this writes replaces
-      // whatever was unsent in that composer: losing a half-typed line is the
-      // lesser harm against asking the question away from the history it
-      // belongs to.
-      const documentKey = decisionChatKey(target.id);
-      const threadId = ensureLegalDocumentChatThread({ documentKey });
-      useChatDraftStore.getState().setDraft(
-        getChatThreadKey({ scope: "global", threadId }),
-        createChatDraftState({
-          doc: {
-            type: "doc",
-            content: [
-              {
-                type: "paragraph",
-                content: decisionPassageContent({
-                  caseNumber: target.caseNumber,
-                  court: target.court,
-                  decisionId: target.id,
-                  quote,
-                }),
-              },
-            ],
+  // The decision has one conversation, so the passage joins it instead of
+  // opening a rival thread beside it. The draft this writes replaces
+  // whatever was unsent in that composer: losing a half-typed line is the
+  // lesser harm against asking the question away from the history it
+  // belongs to.
+  const documentKey = decisionChatKey(target.id);
+  const threadId = ensureLegalDocumentChatThread({ documentKey });
+  useChatDraftStore.getState().setDraft(
+    getChatThreadKey({ scope: "global", threadId }),
+    createChatDraftState({
+      doc: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: decisionPassageContent({
+              caseNumber: target.caseNumber,
+              court: target.court,
+              decisionId: target.id,
+              quote,
+            }),
           },
-        }),
-      );
-      useInspectorTabsStore.getState().openChat({
-        activeLegalKey: documentKey,
-        id: threadId,
-        label: target.caseNumber,
-        focus: INSPECTOR_FOCUS_INTENT.claim,
-      });
-      return;
-    }
-    case "statute": {
-      openPublicLawChat({
-        document: activeLegalFromReaderTarget(target),
-        label: target.title,
-        prompt,
-      });
-      return;
-    }
-    default: {
-      target satisfies never;
-      return panic(`Unhandled reader target: ${String(target)}`);
-    }
-  }
+        ],
+      },
+    }),
+  );
+  useInspectorTabsStore.getState().openChat({
+    activeLegalKey: documentKey,
+    id: threadId,
+    label: target.caseNumber,
+    focus: INSPECTOR_FOCUS_INTENT.claim,
+  });
 };
 
-type AskAboutReaderPassageOptions = {
+type ReaderPassageQuestion = {
   /** The question as prose, naming the passage by its full citation. */
   prompt: string;
   quote: string;
@@ -253,62 +233,72 @@ type AskAboutReaderPassageOptions = {
 };
 
 /**
- * "Ask AI" on a selected passage. The passage lands as a pasted-text chip in
- * the composer floating over the document, the one bound to the document's
- * conversation, and nothing else opens: the reader asks beside the text they
- * are reading. A decision brings its mention too, the reference the corpus
- * tools read it by; a consolidation has none, so its chip carries the full
- * citation for the model while showing only the provision. Where no composer
- * of that conversation is on screen, the chat opens in the inspector instead.
+ * A selected passage put to the document's conversation, beside the text the
+ * reader is reading. To ask, it lands as a pasted-text chip in the composer. A
+ * decision brings its mention too, the reference the corpus tools read it by;
+ * a consolidation has none, so its chip carries the full citation for the
+ * model while showing only the provision. To explain, the prompt is sent.
  */
-export const useAskAboutReaderPassage = () => {
+export const useReaderPassageChat = () => {
   const manager = useOptionalChatEditorManager();
+  const chat = useDocumentPassageChat();
 
-  return ({ locator, prompt, quote, target }: AskAboutReaderPassageOptions) => {
-    const documentKey =
-      target.type === "decision"
-        ? decisionChatKey(target.id)
-        : activeLegalDocumentRef(activeLegalFromReaderTarget(target)).key;
-    const threadRef: ChatThreadRef = {
-      scope: "global",
-      threadId: ensureLegalDocumentChatThread({ documentKey }),
-    };
-    if (manager === null || !manager.hasLiveComposer(threadRef)) {
-      askAboutReaderPassage({ prompt, quote, target });
-      return;
-    }
-    switch (target.type) {
-      case "decision": {
-        const passage = {
-          caseNumber: target.caseNumber,
-          court: target.court,
-          decisionId: target.id,
-          quote,
-        };
-        manager.insertPastedTextIntoThread(
-          threadRef,
-          decisionPassageChip(passage),
-        );
-        manager.insertMentionIntoThread(
-          threadRef,
-          decisionPassageMention(passage),
-        );
-        break;
+  return {
+    ask: ({ locator, prompt, quote, target }: ReaderPassageQuestion): void => {
+      switch (target.type) {
+        case "decision": {
+          const threadRef: ChatThreadRef = {
+            scope: "global",
+            threadId: ensureLegalDocumentChatThread({
+              documentKey: decisionChatKey(target.id),
+            }),
+          };
+          if (manager === null || !manager.hasLiveComposer(threadRef)) {
+            askAboutDecisionPassage({ quote, target });
+            return;
+          }
+          const passage = {
+            caseNumber: target.caseNumber,
+            court: target.court,
+            decisionId: target.id,
+            quote,
+          };
+          manager.insertPastedTextIntoThread(
+            threadRef,
+            decisionPassageChip(passage),
+          );
+          manager.insertMentionIntoThread(
+            threadRef,
+            decisionPassageMention(passage),
+          );
+          manager.focusThread(threadRef);
+          return;
+        }
+        case "statute": {
+          chat.ask({
+            chipLabel: locator ?? target.title,
+            document: activeLegalFromReaderTarget(target),
+            label: target.title,
+            prompt,
+          });
+          return;
+        }
+        default: {
+          target satisfies never;
+          panic(`Unhandled reader target: ${String(target)}`);
+        }
       }
-      case "statute": {
-        manager.insertPastedTextIntoThread(threadRef, {
-          label: locator ?? target.title,
-          source: "paste",
-          text: prompt.trim(),
-        });
-        break;
-      }
-      default: {
-        target satisfies never;
-        panic(`Unhandled reader target: ${String(target)}`);
-      }
-    }
-    manager.focusThread(threadRef);
+    },
+    explain: ({
+      prompt,
+      target,
+    }: Pick<ReaderPassageQuestion, "prompt" | "target">): void => {
+      chat.send({
+        document: activeLegalFromReaderTarget(target),
+        label: target.type === "decision" ? target.caseNumber : target.title,
+        prompt,
+      });
+    },
   };
 };
 

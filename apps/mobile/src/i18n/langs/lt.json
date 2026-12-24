@@ -127,7 +127,6 @@
     "elsewhereReview": "Peržiūrėkite siūlomus pakeitimus dokumentų rengyklėje. Tada grįžkite čia ir atnaujinkite pokalbį.",
     "elsewhereSecret": "Šiam žingsniui reikia rakto. Saugumo sumetimais raktai pridedami stella kompiuteryje, ne programėlėje.",
     "elsewhereUnreadable": "Programėlei nepavyko įkelti kito veiksmo. Norėdami tęsti, atnaujinkite pokalbį arba atverkite jį naršyklėje.",
-    "emptyDescription": "Čia bus rodomi nauji pokalbiai ir naujausios gijos.",
     "emptyTitle": "Pokalbių dar nėra",
     "failure": {
       "aiDeadlineExceeded": "DI neatsakė laiku. Pabandykite po akimirkos dar kartą.",
@@ -837,6 +836,7 @@
     "warmTitle": "Laikyti mikrofoną parengtą"
   },
   "law": {
+    "courtSentencesReadFailed": "Nepavyko įkelti teismo santraukų",
     "headnote": "Santrauka",
     "loadFailed": "Nepavyko įkelti teismų praktikos.",
     "newest": "Naujausi sprendimai",
@@ -1196,6 +1196,7 @@
     "dictationEnabled": "Diktavimas šiame įrenginyje",
     "dictationEnabledHint": "Rodo mikrofono mygtuką pranešimo lauke šiame įrenginyje.",
     "dictationLearnedDelete": "Ištrinti, ką išmoko stella",
+    "dictationLearnedDeleteMessage": "Ištrinami visi iš jūsų pataisymų išmokti pataisymai, įskaitant dar mokomus. Šio veiksmo atšaukti negalima.",
     "dictationLearnedEmpty": "Kol kas nieko neišmokta.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Kai padiktuoto žodžio ar vardo rašybą du kartus pataisote vienodai, stella kituose diktavimuose jį rašys taip. Sinchronizuojama su kitais jūsų įrenginiais; matote tik jūs.",
@@ -1246,28 +1247,35 @@
     "toggleList": "Rodyti arba slėpti sąrašą"
   },
   "signIn": {
-    "continueWithApple": "Tęsti su „Apple“",
+    "continueWithApple": "Tęsti su Apple",
     "continueWithEmail": "Tęsti el. paštu",
-    "continueWithGoogle": "Tęsti su „Google“",
-    "continueWithMicrosoft": "Tęsti su „Microsoft“",
+    "continueWithGoogle": "Tęsti su Google",
+    "continueWithMicrosoft": "Tęsti su Microsoft",
     "continueWithSso": "Tęsti per SSO",
     "done": "Atlikta",
+    "email": "El. paštas",
     "errors": {
       "address": "Įveskite https adresą, pavyzdžiui, stella.example.com.",
       "denied": "Prisijungimas nebuvo patvirtintas.",
       "failed": "Prisijungimas nebuvo baigtas. Bandykite dar kartą.",
       "unreachable": "Šiuo adresu neatsakė joks stella serveris."
     },
-    "headline": "Aiškumas kiekvienai bylai.",
     "options": "Prisijungimo parinktys",
+    "reason": "Skaitykite ir skenuokite dokumentus ir klauskite apie juos programos stella.",
+    "scene": {
+      "matter": "Riverside nuomos sutarties pratęsimas",
+      "saved": "Išsaugota byloje",
+      "scan": "Pasirašyta nuomos sutartis",
+      "scanDetail": "Nuskenuota, 4 psl."
+    },
     "serverDescription": "Programa jungiasi prie stella. Kitą serverį nurodykite tik tada, jei jūsų organizacija turi savo.",
     "serverLabel": "Serverio adresas",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Serveris",
     "sessionEnded": "Jūsų sesija baigėsi. Prisijunkite dar kartą.",
     "submit": "Prisijungti",
-    "subtitle": "Dokumentai, teismų praktika ir peržiūra po kontrole. Su DI pagalba.",
     "terms": "Tęsdami sutinkate su mūsų <terms>paslaugų teikimo sąlygomis</terms>.",
+    "title": "Jūsų bylos visada po ranka",
     "useStella": "Naudoti stella"
   },
   "signedFile": {
@@ -1388,6 +1396,8 @@
     "changeFailed": "Nepavyko pakeisti laikmačio. Bandykite dar kartą.",
     "description": "Prie ko dirbate?",
     "discard": "Atmesti",
+    "discardMessage": "Tai pašalins laikmatį ir įrašytą laiką neišsaugant laiko įrašo.",
+    "discardTitle": "Atsisakyti šio laikmačio?",
     "emptyDescription": "Paleiskite laikmatį mygtuku + ir baigę išsaugokite jį kaip laiko įrašą.",
     "emptyTitle": "Laikmačių nėra",
     "loadFailed": "Nepavyko įkelti jūsų laikmačių.",

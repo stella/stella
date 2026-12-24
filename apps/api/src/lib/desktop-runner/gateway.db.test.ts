@@ -54,6 +54,7 @@ import {
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH,
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_PATH,
   DESKTOP_RUNNER_PROTOCOL,
@@ -243,8 +244,11 @@ const mintGate: {
     release: Promise<void>;
   } | null;
 } = { held: null };
-const mintRunToken: MintRunToken = async () => {
+/** The kinds of token minted for each run, in order. */
+const mintedKinds = new Map<string, string[]>();
+const mintRunToken: MintRunToken = async ({ kind, runId }) => {
   mintedTokens += 1;
+  mintedKinds.set(runId, [...(mintedKinds.get(runId) ?? []), kind]);
   const held = mintGate.held;
   if (held !== null) {
     mintGate.held = null;
@@ -2430,6 +2434,42 @@ describe("outbound frames", () => {
       ).unwrap(),
     ).toEqual({ type: "too_large" });
     await desktop.close();
+  });
+
+  test("instructions longer than one run takes are refused for their size, and a malformed run as malformed", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    const longest = "x".repeat(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH);
+    const chat = startInput(desktopId);
+    const completion = {
+      owner,
+      desktopId,
+      harness: chat.harness,
+      harnessVersion: chat.harnessVersion,
+      model: chat.model,
+      reasoningEffort: null,
+      messages: chat.messages,
+    };
+    for (const start of [
+      async (instructions: string) =>
+        await control.startRun({ ...chat, instructions }),
+      async (instructions: string) =>
+        await control.startCompletionRun({ ...completion, instructions }),
+    ]) {
+      expect((await start(longest)).unwrap()).not.toEqual({
+        type: "too_large",
+      });
+      expect((await start(`${longest}x`)).unwrap()).toEqual({
+        type: "too_large",
+      });
+    }
+    const malformed = await control.startRun({
+      ...chat,
+      model: "",
+      instructions: `${longest}x`,
+    });
+    expect(Result.isError(malformed) && malformed.error._tag).toBe(
+      "DesktopRunnerCommandInvalid",
+    );
   });
 
   test("delivery waits while the socket reports backpressure and resumes when it drains", async () => {
@@ -7872,6 +7912,37 @@ describe("undoing the file changes made since a message", () => {
     }
     return await desktop.receive("run.start", ofRun(started.runId));
   };
+
+  test("a run's token says whether a chat started it, at its start and after a reconnect", async () => {
+    const threadId = await newThread();
+    const chat = { threadId, turnId: await newTurn(threadId) };
+    for (const [started, kind] of [
+      [{ chat }, "desktop_chat"],
+      [{}, "standalone"],
+    ] as const) {
+      const desktopId = Bun.randomUUIDv7();
+      const desktop = await openDesktop(undoInstance, desktopId);
+      await desktop.hello();
+      const run = (
+        await control.startRun({ ...startInput(desktopId), ...started })
+      ).unwrap();
+      const runId =
+        run.type === "assigned"
+          ? run.runId
+          : panic(`the run was not assigned: ${run.type}`);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      desktop.send(textEvent(runId, 1, "Working"));
+      await desktop.receive("ack", ofRun(runId));
+      await desktop.close();
+
+      const back = await openDesktop(undoInstance, desktopId);
+      await back.hello([{ runId, lastSeq: 1 }]);
+      await back.receive("run.token", ofRun(runId));
+      expect(mintedKinds.get(runId)).toEqual([kind, kind]);
+      await back.close();
+    }
+  });
 
   /** A completed turn whose run saved the folder first, unless told not to. */
   const finishedTurn = async (

@@ -3,6 +3,7 @@
     "addressNotConfigured": "Set up incoming correspondence before creating an address.",
     "addressTitle": "Matter email address",
     "assertedOriginal": "Original headers (as stated by the forwarder)",
+    "attachmentCountMismatch": "Attachments in the original message: {expected, number}. Filed here: {linked, number}. Check the original message.",
     "authResults": {
       "fail": "Fail",
       "pass": "Pass",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Original signature verified (<identifier>d={domain}</identifier>)",
     "receivedAt": "Received",
     "revokeAddress": "Revoke address",
+    "revokeConsequence": "Email sent to this address will no longer reach the matter. This cannot be undone.",
+    "revokeTitle": "Revoke {address}?",
     "rotateAddress": "Rotate address",
+    "rotateConsequence": "The matter gets a new address. Email sent to the old address will no longer reach the matter. This cannot be undone.",
+    "rotateTitle": "Rotate {address}?",
     "sentAt": "Sent on",
     "sharedMailboxFiler": "Shared mailbox {address}, approved by {approver}",
     "statedInFile": "Headers (as stated in the file)",
@@ -279,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Affects {count, plural, one {# passage} other {# passages}} in <bdi>{skillName}</bdi>",
-      "openProposal": "Open proposal",
       "openSkill": "Open skill",
       "transitional": "Transitional provisions"
     },
@@ -1217,6 +1221,8 @@
       "recentClients": "Recent clients",
       "removeClient": "Remove client",
       "removeParty": "Remove party",
+      "removePartyConsequence": "The contact stays in your contacts.",
+      "removePartyTitle": "Remove {name} from the matter's parties?",
       "searchContacts": "Search contacts…"
     },
     "pdf": {
@@ -1340,7 +1346,6 @@
       "placeSignatureFirst": "Place the signature on the page first.",
       "previousPage": "Previous page",
       "selection": {
-        "explainPassagePrompt": "Explain this passage of {citation}:\n\n“{quote}”",
         "pageLocator": "p. {page}",
         "pageRangeLocator": "pp. {start}–{end}"
       },

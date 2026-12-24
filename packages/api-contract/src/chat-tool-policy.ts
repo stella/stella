@@ -105,7 +105,6 @@ export const BUILT_IN_CHAT_TOOL_POLICY_KINDS = {
   list_templates: CHAT_TOOL_POLICY_KIND.internal,
   "load-skill": CHAT_TOOL_POLICY_KIND.internal,
   "read-skill-resource": CHAT_TOOL_POLICY_KIND.internal,
-  remember: CHAT_TOOL_POLICY_KIND.mutation,
   // Writes a skill package into the user's library: one approved call per
   // batch of files.
   save_skill_package: CHAT_TOOL_POLICY_KIND.mutation,

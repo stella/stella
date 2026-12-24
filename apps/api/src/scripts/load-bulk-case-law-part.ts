@@ -5,7 +5,7 @@
  *   --extract-prefix operator-output/<extract prefix>/
  *   --output-prefix operator-output/us-case-law/transform/
  *   --part <part> --source-id <uuid> [--dry-run|--apply]
- *   [--writes insert|replace | --restore-run <run>]
+ *   [--writes insert|replace | --restore-run <run>] [--left-out-sha256 <sha256>]
  *   [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]
  *
  * `--writes insert` (the default) loads the part's new decisions and leaves
@@ -26,10 +26,23 @@
  * running it again goes on where it stopped. Its dry run counts what it would
  * restore: it asks whether the files are there, and reads none.
  *
+ * A part may leave out decisions because their payload could not be proven.
+ * Somebody reads them first, one line each from the part's `ledger.json`:
+ *   jq -c '.rows[] | select(.stage == "payload")
+ *     | [.sourceDocumentId, .message, .raw.sha256]'
+ * The message says why: a transform that reads its texts back begins it with
+ * the check that failed (`absent-tokens: ...`), every other names what the
+ * planner found wrong with the payload.
+ * `--left-out-sha256` states the SHA-256 of those lines. Without it, or with
+ * that of another list, neither a load nor its dry run starts; a part that
+ * leaves out none refuses one. A decision left out is not written: one stored
+ * before keeps its text.
+ *
  * A dry run (the default) checks the part is complete and admitted, and
  * surveys what a load would write; it writes nothing. For a replacement it
  * counts the decisions by what would change: `textChanged`, `structureOnly`,
- * `parserVersionOnly`, `unchanged` and `held`. `--apply` loads the
+ * `parserVersionOnly`, `unchanged` and `held`, and names up to 30 of the
+ * first by id (`textChangedSample`). `--apply` loads the
  * part chunk by chunk under the shared load governor, holding the case-law
  * maintenance lane for one chunk at a time; a stopped load names why, and
  * running it again resumes from the ledger. Every committed chunk logs
@@ -37,7 +50,6 @@
  */
 import { panic } from "better-result";
 
-import { sleep } from "@stll/concurrency/sleep";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
 
@@ -47,6 +59,7 @@ import { CASE_LAW_BULK_LOAD_WRITES } from "@/api/db/schema";
 import { corpusStorageMode, envBase } from "@/api/env-base";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { restoreBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
 import {
   type BulkLoadRunOptions,
@@ -80,11 +93,12 @@ import {
   rejectUnknownFlags,
   requiredFlagValue,
 } from "@/api/scripts/repair-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 
 import { openBoundedDatabaseObserver } from "../db/online-index-observer";
 
 const USAGE =
-  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--writes insert|replace | --restore-run <run>] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
+  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--writes insert|replace | --restore-run <run>] [--left-out-sha256 <sha256>] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
 rejectUnknownFlags({
   known: [
     "bucket",
@@ -94,6 +108,7 @@ rejectUnknownFlags({
     "source-id",
     "writes",
     "restore-run",
+    "left-out-sha256",
     "chunk",
     "chunk-floor",
     "attempts",
@@ -133,6 +148,15 @@ if (
   optionalFlagValue({ fallback: "", name: "writes", usage: USAGE }) !== ""
 ) {
   panic(`--restore-run and --writes contradict each other; pass one. ${USAGE}`);
+}
+const statedLeftOut = optionalFlagValue({
+  fallback: "",
+  name: "left-out-sha256",
+  usage: USAGE,
+});
+const leftOutSha256 = statedLeftOut === "" ? null : statedLeftOut;
+if (restoreRun !== null && leftOutSha256 !== null) {
+  panic(`--restore-run reads no left-out decisions. ${USAGE}`);
 }
 const readPriorRowsPrefix = (): string =>
   envBase.CASE_LAW_PRIOR_ROWS_PREFIX ??
@@ -177,10 +201,7 @@ const RUN_MARK_LOCK_TIMEOUT_MS = 5000;
 const LANE_WAIT_MS = 10 * 60_000;
 
 await runScriptWithErrorOutput(async () => {
-  const stop = new AbortController();
-  process.once("SIGTERM", () => {
-    stop.abort(new DOMException("The task was stopped", "AbortError"));
-  });
+  using stop = openScriptStop();
   const { url, ebs } = resolveMaintenanceDatabase();
   // A load marks its run for the whole process, so no index rebuild starts
   // beside it; the session stays open until the process exits, which
@@ -198,7 +219,9 @@ await runScriptWithErrorOutput(async () => {
       "An index rebuild is running, so the load did not start. Run the part again once db:drain-pending-online --maintenance-unit=space-reclaim has stopped.",
     );
   }
-  const reads = await openCaseLawReadOnlySession();
+  const reads = await openCaseLawReadOnlySession({
+    reads: { listedFor: "src/scripts/load-bulk-case-law-part.ts" },
+  });
   const s3 = s3BulkPartObjects({
     bucket,
     extractPrefix,
@@ -264,8 +287,7 @@ await runScriptWithErrorOutput(async () => {
       config: { ...config, targetDurationMs: targetGateHoldMs },
       clock,
       // A stopped task ends a hold or a backoff at once.
-      sleep: async (milliseconds) =>
-        await sleep(milliseconds, { signal: stop.signal }),
+      sleep: stop.sleep,
     },
     chunking: {
       initial,
@@ -288,6 +310,7 @@ await runScriptWithErrorOutput(async () => {
           readExtractManifest: s3.readExtractManifest,
           outputBucket: bucket,
           outputPrefix,
+          leftOutSha256,
           mode: corpusStorageMode(),
           writes,
           putPacks: async (options) =>
@@ -323,5 +346,5 @@ await runScriptWithErrorOutput(async () => {
       outcome,
     }),
   );
-  process.exit(outcome.type === "stopped" ? 2 : 0);
+  process.exit(governedRunExitCode(outcome));
 });

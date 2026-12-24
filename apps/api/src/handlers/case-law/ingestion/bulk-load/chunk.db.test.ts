@@ -66,6 +66,7 @@ import {
   writeCaseLawRedactionTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";
+import { quietChunkGrant } from "@/api/tests/helpers/bulk-chunk-grant";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -110,6 +111,7 @@ beforeAll(async () => {
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      leftOutSha256: null,
       readExtractManifest,
     })
   ).unwrap("the recorded part is loadable");
@@ -196,6 +198,7 @@ const load = async (
   putPacks: typeof putCorpusPacks = landing,
 ) =>
   await loadBulkChunk({
+    grant: await quietChunkGrant(),
     scopedDb,
     putPacks,
     key,
@@ -639,6 +642,7 @@ test("a jurisdiction whose citations the loader would have to write as a graph i
     String(
       await rejectionOf(
         loadBulkChunk({
+          grant: await quietChunkGrant(),
           scopedDb,
           putPacks: landing,
           key,
@@ -692,6 +696,7 @@ test("an annotation-only chunk with docket keys issues no citation probes or arr
   });
   const outcome = (
     await loadBulkChunk({
+      grant: await quietChunkGrant(),
       scopedDb: transactionScopedDb(observed),
       putPacks: landing,
       key,
@@ -718,6 +723,7 @@ test("a committed chunk times each phase within the graph hold", async () => {
   let time = 0;
   let step = 0;
   const outcome = await loadBulkChunk({
+    grant: await quietChunkGrant(),
     scopedDb,
     putPacks: landing,
     key,
@@ -768,6 +774,7 @@ test("the reported graph hold includes transaction commit", async () => {
     return result;
   };
   const outcome = await loadBulkChunk({
+    grant: await quietChunkGrant(),
     scopedDb: timeCommits,
     putPacks: landing,
     key,

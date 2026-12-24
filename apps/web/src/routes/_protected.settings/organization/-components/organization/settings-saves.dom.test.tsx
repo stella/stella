@@ -406,7 +406,7 @@ test("a term added after a lost reply and a return to the page keeps the earlier
     expect(view.getByText(term)).toBeDefined();
   }
   expect(JSON.parse(writes.at(1) ?? "")).toEqual({
-    add: [{ canonical: "Osprey", label: "miscellaneous" }],
+    add: [{ canonical: "Osprey", label: "misc" }],
     remove: [],
   });
 });
@@ -437,7 +437,7 @@ test("an import keeps a term added while its file was being read", async () => {
   expect(JSON.parse(writes.at(1) ?? "")).toEqual({
     add: ["Falcon", "Osprey"].map((canonical) => ({
       canonical,
-      label: "miscellaneous",
+      label: "misc",
     })),
     remove: [],
   });
@@ -446,7 +446,10 @@ test("an import keeps a term added while its file was being read", async () => {
 test("a removal names its own term and leaves one added elsewhere", async () => {
   const { client, view, saved } = await mountDenyList(["Falcon"]);
   // Another administrator adds a term this page has not read.
-  denyList = [...denyList, { canonical: "Heron" }];
+  denyList = [
+    ...denyList,
+    { canonical: "Heron", label: "person", variants: [], enabled: true },
+  ];
   fireEvent.click(
     view.getByRole("button", { name: DENY_LIST_MESSAGES.deleteAction }),
   );

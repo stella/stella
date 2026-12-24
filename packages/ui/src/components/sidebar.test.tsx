@@ -231,16 +231,17 @@ describe("SidebarIdentityButton", () => {
 
     expect(markup).toContain('type="button"');
     expect(markup).toContain('data-slot="sidebar-identity-button"');
-    expect(markup).toContain("w-full gap-2 p-2");
+    expect(markup).toContain("w-full gap-2 pe-2");
   });
 
-  test("is the rail's centred square while collapsed on desktop", () => {
+  test("keeps the avatar's place in the rail while collapsed on desktop", () => {
     const markup = renderToStaticMarkup(
       <SidebarProvider onOpenChange={() => undefined} open={false}>
         <SidebarIdentityButton aria-label="Sign in" />
       </SidebarProvider>,
     );
 
-    expect(markup).toContain("size-8 justify-center");
+    expect(markup).toContain("h-10");
+    expect(markup).toContain("w-8");
   });
 });

@@ -21,6 +21,7 @@ import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import { withGatedTestClients } from "../tests/gated-test-database";
 import { installPopulationBacklogRead } from "../tests/pglite-schema";
+import { readReadyOnlineCatalog } from "../tests/ready-online-catalog";
 import { createCorpusProjectionDeleteReceiptRepair } from "./corpus-projection-delete-receipt-repair";
 import { createDecisionDateCeilingRepair } from "./decision-date-ceiling-repair";
 import type {
@@ -31,7 +32,6 @@ import type {
 } from "./online-migration-connection";
 import {
   ONLINE_MIGRATION_INDEX_CUTOVERS,
-  ONLINE_MIGRATION_INDEXES,
   type OnlineRepairOptions,
   reportOnlineMigrations as reportOnlineMigrationsWithOwnership,
   runOnlineMigrations,
@@ -68,10 +68,6 @@ const reportOnlineMigrations = async (
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const dialect = new PgDialect();
-const readyIndexes = [
-  ...ONLINE_MIGRATION_INDEXES,
-  ...ONLINE_MIGRATION_INDEX_CUTOVERS.map(({ final }) => final),
-];
 
 /** Index handling has its own suite; this adapter routes every repair query to real PG. */
 const repairConnection = (
@@ -81,29 +77,9 @@ const repairConnection = (
   execute: async (statement, parameters = []) => {
     await connection.unsafe(statement, [...parameters]);
   },
-  query: async (statement, parameters = []) => {
-    if (statement.includes("FROM drizzle.__drizzle_migrations")) {
-      return [{ name: newestAppliedMigration }];
-    }
-    if (statement.includes("pg_catalog.pg_index")) {
-      if (statement.includes("starts_with")) {
-        return [];
-      }
-      const index = readyIndexes.find(({ name }) => name === parameters.at(1));
-      return index === undefined
-        ? []
-        : [
-            {
-              name: index.name,
-              isReady: true,
-              isUnique: index.isUnique,
-              isValid: true,
-              definition: `CREATE ${index.isUnique ? "UNIQUE " : ""}INDEX ${index.name} ${index.definitionBody}`,
-            },
-          ];
-    }
-    return await connection.unsafe(statement, [...parameters]);
-  },
+  query: async (statement, parameters = []) =>
+    readReadyOnlineCatalog(statement, parameters, newestAppliedMigration) ??
+    (await connection.unsafe(statement, [...parameters])),
   release: async () => {
     await connection.release();
   },

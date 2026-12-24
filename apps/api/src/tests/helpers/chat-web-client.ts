@@ -46,6 +46,10 @@ const WEB_CHAT_USER_ACTIONS_URL = new URL(
   "../../../../web/src/components/chat/chat-user-actions.ts",
   import.meta.url,
 ).href;
+const WEB_CHAT_REPLAY_URL = new URL(
+  "../../../../web/src/features/chat/hooks/edit-user-message.ts",
+  import.meta.url,
+).href;
 const WEB_CHAT_QUERIES_URL = new URL(
   "../../../../web/src/features/chat/queries.ts",
   import.meta.url,
@@ -88,6 +92,12 @@ type WebChatRuntime = {
     tool: string;
     toolCallId: string;
   }) => Promise<void>;
+  /** The question card's submit, for a question a run on the member's
+   *  computer asked: whether the answer reached the run. */
+  answerLocalRunQuestion: (
+    requestId: string,
+    answers: Record<string, string[]> | null,
+  ) => Promise<string>;
   getSnapshot: () => WebChatSnapshot;
   reload: () => Promise<void>;
   resolveToolApproval: (response: {
@@ -123,7 +133,17 @@ type WebQueryObserver = {
   subscribe: (listener: () => void) => () => void;
 };
 
+/** What became of an answer given again (`answerAskUserAgain`). */
+type AnsweredAgain = { delivery: string; error: Error | undefined };
+
 type WebChatModules = {
+  /** `edit-user-message.ts`: the answered card's Edit answers and re-run. */
+  answerAskUserAgain: (args: {
+    chat: WebChatRuntime;
+    output: unknown;
+    sendMode: ChatSendMode | undefined;
+    toolCallId: string;
+  }) => Promise<AnsweredAgain>;
   /** `queries.ts`: the thread page's query of the stored thread. */
   chatThreadOptions: (args: {
     activeOrganizationId: string;
@@ -167,6 +187,10 @@ type WebChatModules = {
   isOpaquePersistedChatToolCallPart: (part: unknown) => boolean;
   createChatRuntime: (props: {
     activeTurnId: SafeId<"chatTurn"> | null;
+    approvalCeiling: {
+      read: () => undefined;
+      subscribe: (listener: () => void) => () => void;
+    };
     context: WebChatContext | undefined;
     initialMessages: UIMessage[];
     key: { scope: "global"; threadId: string };
@@ -175,7 +199,10 @@ type WebChatModules = {
     reloadThread: () => void;
   }) => WebChatRuntime;
   resetChatRequestStateForTests: () => void;
-  sanitizeRunningToolCalls: (messages: readonly UIMessage[]) => UIMessage[];
+  sanitizeRunningToolCalls: (page: {
+    activeTurnId: SafeId<"chatTurn"> | null;
+    messages: readonly UIMessage[];
+  }) => UIMessage[];
   sendThreadChatMessage: (
     runtime: WebChatRuntime,
     message: { content: string | ContentPart[]; id: string },
@@ -201,10 +228,12 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
   const runtime: unknown = await import(WEB_CHAT_RUNTIME_URL);
   const uiTools: unknown = await import(WEB_CHAT_UI_TOOLS_URL);
   const userActions: unknown = await import(WEB_CHAT_USER_ACTIONS_URL);
+  const replay: unknown = await import(WEB_CHAT_REPLAY_URL);
   const queries: unknown = await import(WEB_CHAT_QUERIES_URL);
   const registry: unknown = await import(WEB_CHAT_RUNTIME_REGISTRY_URL);
   const reactQuery: unknown = await import(WEB_REACT_QUERY_PATH);
   if (
+    !hasFunction(replay, "answerAskUserAgain") ||
     !hasFunction(queries, "chatThreadOptions") ||
     !hasFunction(registry, "acquireChatRuntime") ||
     !hasFunction(reactQuery, "QueryClient") ||
@@ -248,6 +277,7 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
   // which this file states once in `WebChatModules`.
   loadedWebChat = asTestRaw<WebChatModules>({
     acquireChatRuntime: registry.acquireChatRuntime,
+    answerAskUserAgain: replay.answerAskUserAgain,
     chatThreadOptions: queries.chatThreadOptions,
     // As the thread page's DOM tests build it: a failed read is shown, not
     // retried.
@@ -348,7 +378,7 @@ const nextTick = async () => await sleep(0);
 
 // Bun runs the web modules' server branches; give their API header hooks the
 // same request scope a page has when those hooks run during server rendering.
-const inWebRequest = async (action: () => Promise<void>) =>
+export const inWebRequest = async (action: () => Promise<void>) =>
   await runInRequest(action, new Request(webTestApiUrl()));
 
 export type WebChatClient = {
@@ -356,6 +386,8 @@ export type WebChatClient = {
   approve: (toolCallId: string, approved: boolean) => Promise<void>;
   /** The ask-user card's submit. */
   answer: (toolCallId: string, output: unknown) => Promise<void>;
+  /** The answered ask-user card's Edit answers and Re-run from here. */
+  answerAgain: (toolCallId: string, output: unknown) => Promise<AnsweredAgain>;
   cards: () => LiveCard[];
   dispose: () => void;
   messages: () => UIMessage[];
@@ -397,6 +429,13 @@ export type WebChatClient = {
   startUserMessage: (
     id: string,
     text: string,
+    until: (messages: readonly UIMessage[]) => boolean,
+  ) => Promise<void>;
+  /** Answers a question again as `answerAgain` does, and returns once the
+   *  live view satisfies `until`. */
+  startAnswerAgain: (
+    toolCallId: string,
+    output: unknown,
     until: (messages: readonly UIMessage[]) => boolean,
   ) => Promise<void>;
   /** The page posts a client-executed tool's result on its own, with no
@@ -627,6 +666,19 @@ export const createWebChatClient = async ({
       await settle();
     });
 
+  /** Runs a user action until the live view satisfies `until`, without
+   *  waiting for its turn to end. */
+  const start = async (
+    action: () => Promise<unknown>,
+    until: (messages: readonly UIMessage[]) => boolean,
+  ) =>
+    await inWebRequest(async () => {
+      void action().catch((error: unknown) => {
+        errors.push(error instanceof Error ? error : new Error(String(error)));
+      });
+      await waitForMessages(until);
+    });
+
   await inWebRequest(
     async () =>
       await withTimeout(
@@ -677,6 +729,18 @@ export const createWebChatClient = async ({
             toolCallId,
           }),
       );
+    },
+    answerAgain: async (toolCallId, output) => {
+      let answered: AnsweredAgain | undefined;
+      await act(async () => {
+        answered = await web.answerAskUserAgain({
+          chat: runtime(),
+          output,
+          sendMode: undefined,
+          toolCallId,
+        });
+      });
+      return answered ?? panic("The new answer never settled");
     },
     cards,
     // Closing a tab drops its page and its cached reads, which takes its
@@ -752,17 +816,23 @@ export const createWebChatClient = async ({
     },
     settle,
     waitForMessages,
+    startAnswerAgain: async (toolCallId, output, until) =>
+      await start(
+        async () =>
+          await web.answerAskUserAgain({
+            chat: runtime(),
+            output,
+            sendMode: undefined,
+            toolCallId,
+          }),
+        until,
+      ),
     startUserMessage: async (id, text, until) =>
-      await inWebRequest(async () => {
-        void web
-          .sendThreadChatMessage(runtime(), { content: text, id })
-          .catch((error: unknown) => {
-            errors.push(
-              error instanceof Error ? error : new Error(String(error)),
-            );
-          });
-        await waitForMessages(until);
-      }),
+      await start(
+        async () =>
+          await web.sendThreadChatMessage(runtime(), { content: text, id }),
+        until,
+      ),
     stop: async () =>
       await inWebRequest(async () => {
         runtime().stop();

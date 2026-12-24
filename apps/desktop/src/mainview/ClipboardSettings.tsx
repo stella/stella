@@ -13,6 +13,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { ContextMenuActionItems } from "@stll/ui/context-menu";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -89,7 +90,6 @@ import {
   useClipboardGroupDialogFrame,
 } from "../clipboard/ClipboardGroupDialog";
 import { nextClipboardGroupColor } from "../clipboard/ClipboardGroupFields";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useSettingChanges } from "../shared/use-setting-changes";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -111,6 +111,13 @@ type ClipboardSettingsControl =
   | `dialog:${number}`
   | `group:${string}`
   | `exclusion:${string}`;
+
+/** Moving a group and creating, changing or deleting one write the same list
+ *  of groups; every other control writes a setting of its own. */
+const clipboardQueueOf = (control: ClipboardSettingsControl) =>
+  control.startsWith("group:") || control.startsWith("dialog:")
+    ? "groups"
+    : control;
 
 /**
  * The clipboard's settings in the Settings window: how history is kept and
@@ -157,7 +164,7 @@ const ClipboardSettingsShown = ({
   const { act, change, clearFailure, failed, values } = useSettingChanges<
     ClipboardSettingsSnapshot,
     ClipboardSettingsControl
-  >(stored);
+  >(stored, { queueOf: clipboardQueueOf });
   // Each opened dialog is its own session: a save that finishes after its
   // dialog closed never closes the one opened since.
   const [dialog, setDialog] = useState<{
@@ -240,6 +247,16 @@ const ClipboardSettingsShown = ({
                 clipboardSettingsCommands.setRetention(retention),
               ),
           );
+        }}
+        onShorterRetention={async (retention) => {
+          const saved = await act("retention", async () =>
+            save(async () => clipboardSettingsCommands.setRetention(retention)),
+          );
+          if (!saved) {
+            // The open confirmation says it.
+            clearFailure();
+          }
+          return saved;
         }}
         onScreenCapture={(capture) => {
           change(
@@ -414,6 +431,7 @@ const ClipboardHistorySection = ({
   onRemoveExclusion,
   onRetention,
   onScreenCapture,
+  onShorterRetention,
   settings,
 }: {
   failed: boolean;
@@ -423,6 +441,10 @@ const ClipboardHistorySection = ({
   onScreenCapture: (
     capture: ClipboardSettingsSnapshot["screenCapture"],
   ) => void;
+  /** Deletes the clips older than the new limit; resolves to whether it did. */
+  onShorterRetention: (
+    retention: ClipboardSettingsSnapshot["retention"],
+  ) => Promise<boolean>;
   settings: ClipboardSettingsSnapshot;
 }) => {
   const t = useTranslations("clipboardSettings");
@@ -436,13 +458,21 @@ const ClipboardHistorySection = ({
   return (
     <SettingsSection title={t("history")}>
       {shorterRetention === null ? null : (
-        <ConfirmDialog
+        <DestructiveConfirm
+          cancelLabel={tClipboard("cancel")}
           confirmLabel={tClipboard("deleteOlderClips")}
           description={tClipboard("shorterRetentionConfirmation")}
-          onClose={() => setShorterRetention(null)}
-          onConfirm={() => {
-            setShorterRetention(null);
-            onRetention(shorterRetention);
+          describeFailure={() => t("errorSave")}
+          onConfirm={async () =>
+            (await onShorterRetention(shorterRetention))
+              ? "done"
+              : { type: "failed", message: t("errorSave") }
+          }
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setShorterRetention(null);
+            }
           }}
           title={tClipboard("deleteOlderClips")}
         />

@@ -21,904 +21,906 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 ## account-exports
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `account-exports.create` | write | stella:account_export_write | — | generic invoke → `stella capability account-exports create` |
-| `account-exports.download.get` | read | stella:account_export_read | — | generic invoke → `stella capability account-exports download-get` |
-| `account-exports.get` | read | stella:account_export_read | — | generic invoke → `stella capability account-exports get` |
-| `account-exports.status.get` | read | stella:account_export_read | — | generic invoke → `stella capability account-exports status-get` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `account-exports.create` | write | stella:account_export_write | — | generic invoke → `stella capability account-exports create` | `POST /v1/me/data-exports` |
+| `account-exports.download.get` | read | stella:account_export_read | — | generic invoke → `stella capability account-exports download-get` | `GET /v1/me/data-exports/:exportId/download-link` |
+| `account-exports.get` | read | stella:account_export_read | — | generic invoke → `stella capability account-exports get` | `GET /v1/me/data-exports` |
+| `account-exports.status.get` | read | stella:account_export_read | — | generic invoke → `stella capability account-exports status-get` | `GET /v1/me/data-exports/:exportId` |
 
 ## audit-logs
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `audit-logs.list` | read | stella:admin_read | — | curated tool `list_audit_log` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `audit-logs.list` | read | stella:admin_read | — | curated tool `list_audit_log` | `GET /v1/audit-logs` |
 
 ## billing-codes
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `billing-codes.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes create` |
-| `billing-codes.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes delete` |
-| `billing-codes.firm.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-create` |
-| `billing-codes.firm.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-delete` |
-| `billing-codes.firm.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-list` |
-| `billing-codes.firm.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-update` |
-| `billing-codes.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes list` |
-| `billing-codes.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `billing-codes.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes create` | `PUT /v1/billing-codes/:workspaceId` |
+| `billing-codes.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes delete` | `DELETE /v1/billing-codes/:workspaceId` |
+| `billing-codes.firm.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-create` | `PUT /v1/firm-billing-codes` |
+| `billing-codes.firm.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-delete` | `DELETE /v1/firm-billing-codes` |
+| `billing-codes.firm.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-list` | `GET /v1/firm-billing-codes` |
+| `billing-codes.firm.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-update` | `PATCH /v1/firm-billing-codes` |
+| `billing-codes.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes list` | `GET /v1/billing-codes/:workspaceId` |
+| `billing-codes.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes update` | `PATCH /v1/billing-codes/:workspaceId` |
 
 ## case-law
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `case-law.analysis.generate` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law analysis-generate` |
-| `case-law.ingestion.get` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law ingestion-get` |
-| `case-law.matter-links.batch.create` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law matter-links-batch-create` |
-| `case-law.matter-links.create` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law matter-links-create` |
-| `case-law.matter-links.delete` | write, destructive | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law matter-links-delete` |
-| `case-law.matter-links.list` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law matter-links-list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `case-law.analysis.generate` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law analysis-generate` | `GET /v1/case/decisions/:decisionId/analysis` |
+| `case-law.ingestion.get` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law ingestion-get` | `GET /v1/case/admin/ingestion/status` |
+| `case-law.matter-links.batch.create` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law matter-links-batch-create` | `POST /v1/case/matter-links/:workspaceId/batch` |
+| `case-law.matter-links.create` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law matter-links-create` | `POST /v1/case/matter-links/:workspaceId` |
+| `case-law.matter-links.delete` | write, destructive | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law matter-links-delete` | `DELETE /v1/case/matter-links/:workspaceId/:linkId` |
+| `case-law.matter-links.list` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability case-law matter-links-list` | `GET /v1/case/matter-links/:workspaceId` |
 
 ## catalogue
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `catalogue.install` | write | stella:skills | — | generic invoke → `stella capability catalogue install` |
-| `catalogue.list` | read | stella:skills | — | generic invoke → `stella capability catalogue list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `catalogue.install` | write | stella:skills | — | generic invoke → `stella capability catalogue install` | `POST /v1/catalogue/install-skill` |
+| `catalogue.list` | read | stella:skills | — | generic invoke → `stella capability catalogue list` | `GET /v1/catalogue` |
 
 ## chat
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `chat.decision-threads.get` | read | stella:chat | — | generic invoke → `stella capability chat decision-threads-get` |
-| `chat.export.create` | write | stella:chat | — | generic invoke → `stella capability chat export-create` |
-| `chat.fork.create` | write | stella:chat | — | generic invoke → `stella capability chat fork-create` |
-| `chat.messages.list` | read | stella:chat | — | generic invoke → `stella capability chat messages-list` |
-| `chat.messages.revisions.list` | read | stella:chat | — | generic invoke → `stella capability chat messages-revisions-list` |
-| `chat.older-messages.list` | read | stella:chat | — | generic invoke → `stella capability chat older-messages-list` |
-| `chat.threads.delete` | write, destructive | stella:chat | — | generic invoke → `stella capability chat threads-delete` |
-| `chat.threads.list` | read | stella:chat | — | generic invoke → `stella capability chat threads-list` |
-| `chat.threads.pin-state.update` | write | stella:chat | — | generic invoke → `stella capability chat threads-pin-state-update` |
-| `chat.threads.read-state.update` | write | stella:chat | — | generic invoke → `stella capability chat threads-read-state-update` |
-| `chat.threads.rename` | write | stella:chat | — | generic invoke → `stella capability chat threads-rename` |
-| `chat.threads.update` | write | stella:chat | — | generic invoke → `stella capability chat threads-update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `chat.decision-threads.get` | read | stella:chat | — | generic invoke → `stella capability chat decision-threads-get` | `GET /v1/chat/decision-threads/:decisionId` |
+| `chat.export.create` | write | stella:chat | — | generic invoke → `stella capability chat export-create` | `POST /v1/chat/threads/:threadId/export` |
+| `chat.fork.create` | write | stella:chat | — | generic invoke → `stella capability chat fork-create` | `POST /v1/chat/threads/:threadId/fork` |
+| `chat.messages.list` | read | stella:chat | — | generic invoke → `stella capability chat messages-list` | `GET /v1/chat/threads/:threadId/messages` |
+| `chat.messages.revisions.list` | read | stella:chat | — | generic invoke → `stella capability chat messages-revisions-list` | `GET /v1/chat/threads/:threadId/messages/:messageId/revisions` |
+| `chat.older-messages.list` | read | stella:chat | — | generic invoke → `stella capability chat older-messages-list` | `GET /v1/chat/threads/:threadId/messages/older` |
+| `chat.threads.delete` | write, destructive | stella:chat | — | generic invoke → `stella capability chat threads-delete` | `DELETE /v1/chat/threads/:threadId` |
+| `chat.threads.list` | read | stella:chat | — | generic invoke → `stella capability chat threads-list` | `GET /v1/chat/threads` |
+| `chat.threads.pin-state.update` | write | stella:chat | — | generic invoke → `stella capability chat threads-pin-state-update` | `PATCH /v1/chat/threads/:threadId/pin-state` |
+| `chat.threads.read-state.update` | write | stella:chat | — | generic invoke → `stella capability chat threads-read-state-update` | `PATCH /v1/chat/threads/:threadId/read-state` |
+| `chat.threads.rename` | write | stella:chat | — | generic invoke → `stella capability chat threads-rename` | `PATCH /v1/chat/threads/:threadId/title` |
+| `chat.threads.update` | write | stella:chat | — | generic invoke → `stella capability chat threads-update` | `PATCH /v1/chat/threads/:threadId` |
 
 ## clauses
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `clauses.categories.create` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses categories-create` |
-| `clauses.categories.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability clauses categories-delete` |
-| `clauses.categories.list` | read | stella:read | — | covered by `list_clauses` |
-| `clauses.categories.update` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses categories-update` |
-| `clauses.create` | write | stella:knowledge_write | — | curated tool `save_clause` |
-| `clauses.delete` | write, destructive | stella:knowledge_write | — | curated tool `delete_clause` |
-| `clauses.export` | read | stella:read | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. clauses.list then clauses.get covers part of this: returns the same clause data page by page; the single downloadable export file is not produced |
-| `clauses.get` | read | stella:read | — | covered by `list_clauses` |
-| `clauses.import` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. clauses.create covers part of this: creates one clause per call from a JSON body; there is no bulk CSV import over JSON |
-| `clauses.list` | read | stella:read | — | curated tool `list_clauses` |
-| `clauses.rewrite` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses rewrite` |
-| `clauses.template-slots.preview` | read | stella:read | — | generic invoke → `stella capability clauses template-slots-preview` |
-| `clauses.update` | write | stella:knowledge_write | — | covered by `save_clause` |
-| `clauses.variants.create` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses variants-create` |
-| `clauses.variants.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability clauses variants-delete` |
-| `clauses.variants.list` | read | stella:read | — | covered by `list_clauses` |
-| `clauses.variants.update` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses variants-update` |
-| `clauses.versions.diff` | read | stella:read | — | generic invoke → `stella capability clauses versions-diff` |
-| `clauses.versions.get` | read | stella:read | — | covered by `list_clauses` |
-| `clauses.versions.restore` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses versions-restore` |
-| `clauses.versions.summarize` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses versions-summarize` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `clauses.categories.create` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses categories-create` | `PUT /v1/clause-categories` |
+| `clauses.categories.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability clauses categories-delete` | `DELETE /v1/clause-categories/:categoryId` |
+| `clauses.categories.list` | read | stella:read | — | covered by `list_clauses` | `GET /v1/clause-categories` |
+| `clauses.categories.update` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses categories-update` | `POST /v1/clause-categories/:categoryId` |
+| `clauses.create` | write | stella:knowledge_write | — | curated tool `save_clause` | `PUT /v1/clauses` |
+| `clauses.delete` | write, destructive | stella:knowledge_write | — | curated tool `delete_clause` | `DELETE /v1/clauses/:clauseId` |
+| `clauses.export` | read | stella:read | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. clauses.list then clauses.get covers part of this: returns the same clause data page by page; the single downloadable export file is not produced | `POST /v1/clauses/export` |
+| `clauses.get` | read | stella:read | — | covered by `list_clauses` | `GET /v1/clauses/:clauseId` |
+| `clauses.import` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. clauses.create covers part of this: creates one clause per call from a JSON body; there is no bulk CSV import over JSON | `POST /v1/clauses/import`, `PUT /v1/clauses/import` |
+| `clauses.list` | read | stella:read | — | curated tool `list_clauses` | `GET /v1/clauses` |
+| `clauses.rewrite` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses rewrite` | `POST /v1/clauses/ai-rewrite` |
+| `clauses.template-slots.preview` | read | stella:read | — | generic invoke → `stella capability clauses template-slots-preview` | `GET /v1/clauses/template-slot-preview/:templateId` |
+| `clauses.update` | write | stella:knowledge_write | — | covered by `save_clause` | `POST /v1/clauses/:clauseId` |
+| `clauses.variants.create` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses variants-create` | `PUT /v1/clauses/:clauseId/variants` |
+| `clauses.variants.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability clauses variants-delete` | `DELETE /v1/clauses/:clauseId/variants/:variantId` |
+| `clauses.variants.list` | read | stella:read | — | covered by `list_clauses` | `GET /v1/clauses/:clauseId/variants` |
+| `clauses.variants.update` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses variants-update` | `POST /v1/clauses/:clauseId/variants/:variantId` |
+| `clauses.versions.diff` | read | stella:read | — | generic invoke → `stella capability clauses versions-diff` | `GET /v1/clauses/:clauseId/versions/:versionId/diff` |
+| `clauses.versions.get` | read | stella:read | — | covered by `list_clauses` | `GET /v1/clauses/:clauseId/versions/:versionId` |
+| `clauses.versions.restore` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses versions-restore` | `POST /v1/clauses/:clauseId/versions/:versionId/restore` |
+| `clauses.versions.summarize` | write | stella:knowledge_write | — | generic invoke → `stella capability clauses versions-summarize` | `POST /v1/clauses/:clauseId/versions/:versionId/summarize` |
 
 ## client-invoices
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `client-invoices.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability client-invoices create` |
-| `client-invoices.prefill` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability client-invoices prefill` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `client-invoices.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability client-invoices create` | `PUT /v1/client-invoices/:clientId` |
+| `client-invoices.prefill` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability client-invoices prefill` | `GET /v1/client-invoices/:clientId/prefill` |
 
 ## conflict-checks
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `conflict-checks.create` | write | stella:contacts_write | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks create` |
-| `conflict-checks.get` | read | stella:read | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks get` |
-| `conflict-checks.link` | write | stella:contacts_write | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks link` |
-| `conflict-checks.list` | read | stella:read | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks list` |
-| `conflict-checks.review` | write | stella:contacts_write | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks review` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `conflict-checks.create` | write | stella:contacts_write | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks create` | `POST /v1/conflict-checks` |
+| `conflict-checks.get` | read | stella:read | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks get` | `GET /v1/conflict-checks/:checkId` |
+| `conflict-checks.link` | write | stella:contacts_write | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks link` | `PUT /v1/conflict-checks/:checkId/matter/:workspaceId` |
+| `conflict-checks.list` | read | stella:read | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks list` | `GET /v1/conflict-checks` |
+| `conflict-checks.review` | write | stella:contacts_write | FEATURE_CONFLICT_CHECK | generic invoke → `stella capability conflict-checks review` | `POST /v1/conflict-checks/:checkId/decision` |
 
 ## contacts
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `contacts.bulk.delete` | write, destructive | stella:contacts_write | — | generic invoke → `stella capability contacts bulk-delete` |
-| `contacts.business-registries.check` | read | stella:read | — | curated tool `check_counterparty` |
-| `contacts.business-registries.filings.deliveries.create` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-deliveries-create` |
-| `contacts.business-registries.filings.list` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-list` |
-| `contacts.business-registries.lookup` | read | stella:read | — | curated tool `lookup_business_registry` |
-| `contacts.create` | write | stella:contacts_write | — | curated tool `save_contact` |
-| `contacts.delete` | write, destructive | stella:contacts_write | — | curated tool `delete_contact` |
-| `contacts.export` | read | stella:read | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. contacts.list covers part of this: paginates the directory as JSON records without the portable import field set |
-| `contacts.get` | read | stella:read | — | curated tool `read_contact` |
-| `contacts.import` | write | stella:contacts_write | — | generic invoke → `stella capability contacts import` |
-| `contacts.list` | read | stella:read | — | curated tool `list_contacts` |
-| `contacts.sanctions.events.list` | read | stella:read | — | generic invoke → `stella capability contacts sanctions-events-list` |
-| `contacts.sanctions.get` | read | stella:read | — | generic invoke → `stella capability contacts sanctions-get` |
-| `contacts.sanctions.matches.list` | read | stella:read | — | generic invoke → `stella capability contacts sanctions-matches-list` |
-| `contacts.sanctions.monitoring.update` | write | stella:contacts_write | — | generic invoke → `stella capability contacts sanctions-monitoring-update` |
-| `contacts.sanctions.reviews.update` | write | stella:contacts_write | — | generic invoke → `stella capability contacts sanctions-reviews-update` |
-| `contacts.search` | read | stella:read | — | generic invoke → `stella capability contacts search` |
-| `contacts.selection.export` | read | stella:read | — | generic invoke → `stella capability contacts selection-export` |
-| `contacts.update` | write | stella:contacts_write | — | covered by `save_contact` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `contacts.bulk.delete` | write, destructive | stella:contacts_write | — | generic invoke → `stella capability contacts bulk-delete` | `DELETE /v1/contacts` |
+| `contacts.business-registries.check` | read | stella:read | — | curated tool `check_counterparty` | `POST /v1/contacts/business-registries/checks` |
+| `contacts.business-registries.filings.deliveries.create` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-deliveries-create` | `POST /v1/contacts/business-registries/filings/deliveries` |
+| `contacts.business-registries.filings.list` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-list` | `GET /v1/contacts/business-registries/filings` |
+| `contacts.business-registries.lookup` | read | stella:read | — | curated tool `lookup_business_registry` | `GET /v1/contacts/business-registries` |
+| `contacts.create` | write | stella:contacts_write | — | curated tool `save_contact` | `PUT /v1/contacts` |
+| `contacts.delete` | write, destructive | stella:contacts_write | — | curated tool `delete_contact` | `DELETE /v1/contacts/:contactId` |
+| `contacts.export` | read | stella:read | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. contacts.list covers part of this: paginates the directory as JSON records without the portable import field set | `GET /v1/contacts/export` |
+| `contacts.get` | read | stella:read | — | curated tool `read_contact` | `GET /v1/contacts/:contactId` |
+| `contacts.import` | write | stella:contacts_write | — | generic invoke → `stella capability contacts import` | `PUT /v1/contacts/import` |
+| `contacts.list` | read | stella:read | — | curated tool `list_contacts` | `GET /v1/contacts` |
+| `contacts.sanctions.events.list` | read | stella:read | — | generic invoke → `stella capability contacts sanctions-events-list` | `GET /v1/contacts/sanctions/events` |
+| `contacts.sanctions.get` | read | stella:read | — | generic invoke → `stella capability contacts sanctions-get` | `GET /v1/contacts/:contactId/sanctions` |
+| `contacts.sanctions.matches.list` | read | stella:read | — | generic invoke → `stella capability contacts sanctions-matches-list` | `GET /v1/contacts/sanctions/matches` |
+| `contacts.sanctions.monitoring.update` | write | stella:contacts_write | — | generic invoke → `stella capability contacts sanctions-monitoring-update` | `POST /v1/contacts/:contactId/sanctions/monitoring` |
+| `contacts.sanctions.reviews.update` | write | stella:contacts_write | — | generic invoke → `stella capability contacts sanctions-reviews-update` | `POST /v1/contacts/:contactId/sanctions/reviews` |
+| `contacts.search` | read | stella:read | — | generic invoke → `stella capability contacts search` | `GET /v1/contacts/search` |
+| `contacts.selection.export` | read | stella:read | — | generic invoke → `stella capability contacts selection-export` | `POST /v1/contacts/selection/export` |
+| `contacts.update` | write | stella:contacts_write | — | covered by `save_contact` | `POST /v1/contacts/:contactId` |
 
 ## data-exports
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `data-exports.get` | read | stella:admin_read | — | generic invoke → `stella capability data-exports get` |
-| `data-exports.list` | read | stella:admin_read | — | generic invoke → `stella capability data-exports list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `data-exports.get` | read | stella:admin_read | — | generic invoke → `stella capability data-exports get` | `GET /v1/data-exports/:exportId` |
+| `data-exports.list` | read | stella:admin_read | — | generic invoke → `stella capability data-exports list` | `GET /v1/data-exports` |
 
 ## dictation
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `dictation.transcribe` | write | stella:chat | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: Use POST /v1/dictation/transcribe with a multipart audio file. |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `dictation.transcribe` | write | stella:chat | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: Use POST /v1/dictation/transcribe with a multipart audio file. | `POST /v1/dictation/transcribe` |
 
 ## document-translations
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `document-translations.prepare` | read | stella:read | — | generic invoke → `stella capability document-translations prepare` |
-| `document-translations.runs.create` | write | stella:documents_write | — | generic invoke → `stella capability document-translations runs-create` |
-| `document-translations.runs.get` | read | stella:read | — | generic invoke → `stella capability document-translations runs-get` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `document-translations.prepare` | read | stella:read | — | generic invoke → `stella capability document-translations prepare` | `POST /v1/workspaces/:workspaceId/document-translations/prepare` |
+| `document-translations.runs.create` | write | stella:documents_write | — | generic invoke → `stella capability document-translations runs-create` | `POST /v1/workspaces/:workspaceId/document-translations/runs` |
+| `document-translations.runs.get` | read | stella:read | — | generic invoke → `stella capability document-translations runs-get` | `GET /v1/workspaces/:workspaceId/document-translations/runs/:runId` |
 
 ## document-types
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `document-types.create` | write | stella:matters_write | — | generic invoke → `stella capability document-types create` |
-| `document-types.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability document-types delete` |
-| `document-types.list` | read | stella:read | — | generic invoke → `stella capability document-types list` |
-| `document-types.reorder` | write | stella:matters_write | — | generic invoke → `stella capability document-types reorder` |
-| `document-types.update` | write | stella:matters_write | — | generic invoke → `stella capability document-types update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `document-types.create` | write | stella:matters_write | — | generic invoke → `stella capability document-types create` | `POST /v1/document-types` |
+| `document-types.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability document-types delete` | `DELETE /v1/document-types/:documentTypeId` |
+| `document-types.list` | read | stella:read | — | generic invoke → `stella capability document-types list` | `GET /v1/document-types` |
+| `document-types.reorder` | write | stella:matters_write | — | generic invoke → `stella capability document-types reorder` | `POST /v1/document-types/reorder` |
+| `document-types.update` | write | stella:matters_write | — | generic invoke → `stella capability document-types update` | `PATCH /v1/document-types/:documentTypeId` |
 
 ## documents
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `documents.compare` | write | stella:documents_write | — | curated tool `compare_documents` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `documents.compare` | write | stella:documents_write | — | curated tool `compare_documents` | `POST /v1/documents/:workspaceId/document/:documentId/compare` |
 
 ## docx-suggestions
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `docx-suggestions.list` | read | stella:read | — | generic invoke → `stella capability docx-suggestions list` |
-| `docx-suggestions.resolve` | write | stella:documents_write | — | generic invoke → `stella capability docx-suggestions resolve` |
-| `docx-suggestions.revert` | write | stella:documents_write | — | generic invoke → `stella capability docx-suggestions revert` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `docx-suggestions.list` | read | stella:read | — | generic invoke → `stella capability docx-suggestions list` | `GET /v1/docx-suggestions/:workspaceId/entity/:entityId` |
+| `docx-suggestions.resolve` | write | stella:documents_write | — | generic invoke → `stella capability docx-suggestions resolve` | `PATCH /v1/docx-suggestions/:workspaceId/entity/:entityId/suggestion/:suggestionId/resolve` |
+| `docx-suggestions.revert` | write | stella:documents_write | — | generic invoke → `stella capability docx-suggestions revert` | `PATCH /v1/docx-suggestions/:workspaceId/entity/:entityId/suggestion/:suggestionId/revert` |
 
 ## entities
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `entities.bilingual.create` | write | stella:documents_write | — | generic invoke → `stella capability entities bilingual-create` |
-| `entities.blank-document.create` | write | stella:documents_write | — | generic invoke → `stella capability entities blank-document-create` |
-| `entities.clip` | write | stella:matters_write | — | generic invoke → `stella capability entities clip` |
-| `entities.copy` | write, destructive | stella:matters_write, stella:documents_write | — | generic invoke → `stella capability entities copy` |
-| `entities.create` | write | stella:documents_write | — | curated tool `save_document` |
-| `entities.delete` | write, destructive | stella:documents_write | — | curated tool `delete_document` |
-| `entities.duplicate` | write | stella:matters_write, stella:documents_write | — | generic invoke → `stella capability entities duplicate` |
-| `entities.files.list` | read | stella:read | — | covered by `list_documents` |
-| `entities.filesystem-tree.get` | read | stella:read | — | covered by `list_documents` |
-| `entities.folder-from-selection.create` | write | stella:documents_write | — | generic invoke → `stella capability entities folder-from-selection-create` |
-| `entities.folders.list` | read | stella:read | — | covered by `list_documents` |
-| `entities.from-legal-source.create` | write | stella:documents_write | — | generic invoke → `stella capability entities from-legal-source-create` |
-| `entities.get` | read | stella:read | — | curated tool `read_document` |
-| `entities.legal-holds.place` | write | stella:matters_write | — | generic invoke → `stella capability entities legal-holds-place` |
-| `entities.legal-holds.release` | write | stella:matters_write | — | generic invoke → `stella capability entities legal-holds-release` |
-| `entities.list` | read | stella:read | — | curated tool `list_documents` |
-| `entities.move` | write | stella:documents_write | — | covered by `save_document` |
-| `entities.ocr.create` | write | stella:matters_write | — | generic invoke → `stella capability entities ocr-create` |
-| `entities.placements.suggest` | write | stella:matters_write | — | generic invoke → `stella capability entities placements-suggest` |
-| `entities.rename` | write | stella:documents_write | — | covered by `save_document` |
-| `entities.stamps.check` | read | stella:read | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: the lookup reads a reference out of the supplied document's bytes; no capability accepts the reference on its own |
-| `entities.summaries.count` | read | stella:read | — | covered by `list_documents` |
-| `entities.summaries.list` | read | stella:read | — | covered by `list_documents` |
-| `entities.upload` | write | stella:documents_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. Use uploads.create then uploads.update instead: presign with purpose entity_create, PUT the bytes to the returned URL, then finalize |
-| `entities.versions.delete` | write, destructive | stella:documents_write | — | covered by `delete_document` |
-| `entities.versions.description.update` | write | stella:documents_write | — | covered by `save_document` |
-| `entities.versions.diff` | read | stella:read | — | covered by `read_document` |
-| `entities.versions.get` | read | stella:read | — | covered by `read_document` |
-| `entities.versions.label.update` | write | stella:documents_write | — | covered by `save_document` |
-| `entities.versions.list` | read | stella:read | — | covered by `read_document` |
-| `entities.versions.restore` | write | stella:documents_write | — | generic invoke → `stella capability entities versions-restore` |
-| `entities.versions.summarize` | write | stella:matters_write | — | generic invoke → `stella capability entities versions-summarize` |
-| `entities.versions.upload` | write | stella:documents_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. Use uploads.create then uploads.update instead: presign with purpose entity_version, PUT the bytes to the returned URL, then finalize |
-| `entities.window.list` | read | stella:read | — | covered by `read_content_across_matters` |
-| `entities.zip.download` | read | stella:read | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. No JSON-transport alternative: no capability hands out stored file bytes or a download URL; the folder listing is reachable via entities.files.list, the contents are not |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `entities.bilingual.create` | write | stella:documents_write | — | generic invoke → `stella capability entities bilingual-create` | `POST /v1/entities/:workspaceId/bilingual` |
+| `entities.blank-document.create` | write | stella:documents_write | — | generic invoke → `stella capability entities blank-document-create` | `PUT /v1/entities/:workspaceId/blank-document` |
+| `entities.clip` | write | stella:matters_write | — | generic invoke → `stella capability entities clip` | `POST /v1/entities/:workspaceId/clip` |
+| `entities.copy` | write, destructive | stella:matters_write, stella:documents_write | — | generic invoke → `stella capability entities copy` | `POST /v1/entities/:workspaceId/copy-to-workspace` |
+| `entities.create` | write | stella:documents_write | — | curated tool `save_document` | `PUT /v1/entities/:workspaceId` |
+| `entities.delete` | write, destructive | stella:documents_write | — | curated tool `delete_document` | `DELETE /v1/entities/:workspaceId` |
+| `entities.duplicate` | write | stella:matters_write, stella:documents_write | — | generic invoke → `stella capability entities duplicate` | `POST /v1/entities/:workspaceId/duplicate` |
+| `entities.files.list` | read | stella:read | — | covered by `list_documents` | `GET /v1/entities/:workspaceId/files` |
+| `entities.filesystem-tree.get` | read | stella:read | — | covered by `list_documents` | `POST /v1/entities/:workspaceId/filesystem-tree` |
+| `entities.folder-from-selection.create` | write | stella:documents_write | — | generic invoke → `stella capability entities folder-from-selection-create` | `POST /v1/entities/:workspaceId/folder-from-selection` |
+| `entities.folders.list` | read | stella:read | — | covered by `list_documents` | `GET /v1/entities/:workspaceId/folders` |
+| `entities.from-legal-source.create` | write | stella:documents_write | — | generic invoke → `stella capability entities from-legal-source-create` | `POST /v1/entities/:workspaceId/create-from-legal-source` |
+| `entities.get` | read | stella:read | — | curated tool `read_document` | `GET /v1/entities/:workspaceId/entity/:entityId` |
+| `entities.legal-holds.place` | write | stella:matters_write | — | generic invoke → `stella capability entities legal-holds-place` | `POST /v1/entities/:workspaceId/entity/:entityId/legal-holds` |
+| `entities.legal-holds.release` | write | stella:matters_write | — | generic invoke → `stella capability entities legal-holds-release` | `POST /v1/entities/:workspaceId/entity/:entityId/legal-holds/:holdId/release` |
+| `entities.list` | read | stella:read | — | curated tool `list_documents` | `POST /v1/entities/:workspaceId/query` |
+| `entities.move` | write | stella:documents_write | — | covered by `save_document` | `PATCH /v1/entities/:workspaceId/move` |
+| `entities.ocr.create` | write | stella:matters_write | — | generic invoke → `stella capability entities ocr-create` | `POST /v1/entities/:workspaceId/entity/:entityId/ocr` |
+| `entities.placements.suggest` | write | stella:matters_write | — | generic invoke → `stella capability entities placements-suggest` | `POST /v1/entities/:workspaceId/organize-suggestions` |
+| `entities.rename` | write | stella:documents_write | — | covered by `save_document` | `PATCH /v1/entities/:workspaceId/rename` |
+| `entities.stamps.check` | read | stella:read | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: the lookup reads a reference out of the supplied document's bytes; no capability accepts the reference on its own | `POST /v1/entities/:workspaceId/check-stamp` |
+| `entities.summaries.count` | read | stella:read | — | covered by `list_documents` | `GET /v1/entities/:workspaceId/summaries/count` |
+| `entities.summaries.list` | read | stella:read | — | covered by `list_documents` | `GET /v1/entities/:workspaceId/summaries` |
+| `entities.upload` | write | stella:documents_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. Use uploads.create then uploads.update instead: presign with purpose entity_create, PUT the bytes to the returned URL, then finalize | `POST /v1/entities/:workspaceId/upload` |
+| `entities.versions.delete` | write, destructive | stella:documents_write | — | covered by `delete_document` | `DELETE /v1/entities/:workspaceId/entity/:entityId/versions/:versionId` |
+| `entities.versions.description.update` | write | stella:documents_write | — | covered by `save_document` | `PATCH /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/description` |
+| `entities.versions.diff` | read | stella:read | — | covered by `read_document` | `GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/diff` |
+| `entities.versions.get` | read | stella:read | — | covered by `read_document` | `GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId` |
+| `entities.versions.label.update` | write | stella:documents_write | — | covered by `save_document` | `PATCH /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/label` |
+| `entities.versions.list` | read | stella:read | — | covered by `read_document` | `GET /v1/entities/:workspaceId/entity/:entityId/versions` |
+| `entities.versions.restore` | write | stella:documents_write | — | generic invoke → `stella capability entities versions-restore` | `POST /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/restore` |
+| `entities.versions.summarize` | write | stella:matters_write | — | generic invoke → `stella capability entities versions-summarize` | `POST /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/summarize` |
+| `entities.versions.upload` | write | stella:documents_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. Use uploads.create then uploads.update instead: presign with purpose entity_version, PUT the bytes to the returned URL, then finalize | `POST /v1/entities/:workspaceId/upload-version` |
+| `entities.window.list` | read | stella:read | — | covered by `read_content_across_matters` | `POST /v1/entities/:workspaceId/query-window` |
+| `entities.zip.download` | read | stella:read | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. No JSON-transport alternative: no capability hands out stored file bytes or a download URL; the folder listing is reachable via entities.files.list, the contents are not | `GET /v1/entities/:workspaceId/zip/:entityId` |
 
 ## entity-views
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `entity-views.create` | write | stella:matters_write | — | generic invoke → `stella capability entity-views create` |
-| `entity-views.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability entity-views delete` |
-| `entity-views.list` | read | stella:read | — | generic invoke → `stella capability entity-views list` |
-| `entity-views.reorder` | write | stella:matters_write | — | generic invoke → `stella capability entity-views reorder` |
-| `entity-views.rows.list` | read | stella:read | — | covered by `read_content_across_matters` |
-| `entity-views.update` | write | stella:matters_write | — | generic invoke → `stella capability entity-views update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `entity-views.create` | write | stella:matters_write | — | generic invoke → `stella capability entity-views create` | `PUT /v1/entity-views` |
+| `entity-views.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability entity-views delete` | `DELETE /v1/entity-views/:viewId` |
+| `entity-views.list` | read | stella:read | — | generic invoke → `stella capability entity-views list` | `GET /v1/entity-views` |
+| `entity-views.reorder` | write | stella:matters_write | — | generic invoke → `stella capability entity-views reorder` | `POST /v1/entity-views/reorder` |
+| `entity-views.rows.list` | read | stella:read | — | covered by `read_content_across_matters` | `POST /v1/entity-views/query-window` |
+| `entity-views.update` | write | stella:matters_write | — | generic invoke → `stella capability entity-views update` | `PATCH /v1/entity-views/:viewId` |
 
 ## expenses
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `expenses.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability expenses create` |
-| `expenses.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability expenses delete` |
-| `expenses.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability expenses list` |
-| `expenses.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability expenses update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `expenses.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability expenses create` | `PUT /v1/expenses/:workspaceId` |
+| `expenses.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability expenses delete` | `DELETE /v1/expenses/:workspaceId` |
+| `expenses.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability expenses list` | `GET /v1/expenses/:workspaceId` |
+| `expenses.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability expenses update` | `PATCH /v1/expenses/:workspaceId` |
 
 ## fields
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `fields.cell-metadata.update` | write | stella:matters_write | — | generic invoke → `stella capability fields cell-metadata-update` |
-| `fields.column-flag.update` | write | stella:matters_write | — | generic invoke → `stella capability fields column-flag-update` |
-| `fields.kanban-placement.update` | write | stella:documents_write | — | generic invoke → `stella capability fields kanban-placement-update` |
-| `fields.upsert` | write | stella:documents_write | — | curated tool `set_field_value` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `fields.cell-metadata.update` | write | stella:matters_write | — | generic invoke → `stella capability fields cell-metadata-update` | `PATCH /v1/fields/:workspaceId/metadata` |
+| `fields.column-flag.update` | write | stella:matters_write | — | generic invoke → `stella capability fields column-flag-update` | `PATCH /v1/fields/:workspaceId/metadata-batch` |
+| `fields.kanban-placement.update` | write | stella:documents_write | — | generic invoke → `stella capability fields kanban-placement-update` | `PATCH /v1/fields/:workspaceId/kanban-placement` |
+| `fields.upsert` | write | stella:documents_write | — | curated tool `set_field_value` | `POST /v1/fields/:workspaceId` |
 
 ## flows
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `flows.create` | write | stella:matters_write | — | generic invoke → `stella capability flows create` |
-| `flows.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability flows delete` |
-| `flows.get` | read | stella:read | — | generic invoke → `stella capability flows get` |
-| `flows.list` | read | stella:read | — | generic invoke → `stella capability flows list` |
-| `flows.runs.cancel` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-cancel` |
-| `flows.runs.get` | read | stella:read | — | generic invoke → `stella capability flows runs-get` |
-| `flows.runs.list` | read | stella:read | — | generic invoke → `stella capability flows runs-list` |
-| `flows.runs.review` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-review` |
-| `flows.runs.start` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-start` |
-| `flows.update` | write | stella:matters_write | — | generic invoke → `stella capability flows update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `flows.create` | write | stella:matters_write | — | generic invoke → `stella capability flows create` | `POST /v1/flows` |
+| `flows.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability flows delete` | `DELETE /v1/flows/:flowId` |
+| `flows.get` | read | stella:read | — | generic invoke → `stella capability flows get` | `GET /v1/flows/:flowId` |
+| `flows.list` | read | stella:read | — | generic invoke → `stella capability flows list` | `GET /v1/flows` |
+| `flows.runs.cancel` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-cancel` | `POST /v1/workspaces/:workspaceId/flows/runs/:runId/cancel` |
+| `flows.runs.get` | read | stella:read | — | generic invoke → `stella capability flows runs-get` | `GET /v1/workspaces/:workspaceId/flows/runs/:runId` |
+| `flows.runs.list` | read | stella:read | — | generic invoke → `stella capability flows runs-list` | `GET /v1/workspaces/:workspaceId/flows/runs` |
+| `flows.runs.review` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-review` | `POST /v1/workspaces/:workspaceId/flows/runs/:runId/review` |
+| `flows.runs.start` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-start` | `POST /v1/workspaces/:workspaceId/flows/runs` |
+| `flows.update` | write | stella:matters_write | — | generic invoke → `stella capability flows update` | `PUT /v1/flows/:flowId` |
 
 ## invoice-reports
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `invoice-reports.monthly.export` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoice-reports monthly-export` |
-| `invoice-reports.monthly.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoice-reports monthly-get` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `invoice-reports.monthly.export` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoice-reports monthly-export` | `POST /v1/invoice-reports/monthly/export` |
+| `invoice-reports.monthly.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoice-reports monthly-get` | `GET /v1/invoice-reports/monthly` |
 
 ## invoices
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `invoices.corrections.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices corrections-create` |
-| `invoices.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices create` |
-| `invoices.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices delete` |
-| `invoices.entries.add` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices entries-add` |
-| `invoices.entries.remove` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices entries-remove` |
-| `invoices.export` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices export` |
-| `invoices.get` | read | stella:read | FEATURE_TIME_BILLING | covered by `list_invoices` |
-| `invoices.lines.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-create` |
-| `invoices.lines.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-delete` |
-| `invoices.lines.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-update` |
-| `invoices.list` | read | stella:read | FEATURE_TIME_BILLING | curated tool `list_invoices` |
-| `invoices.payments.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-create` |
-| `invoices.payments.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-list` |
-| `invoices.payments.void` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-void` |
-| `invoices.pdf.export` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices pdf-export` |
-| `invoices.prefill` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices prefill` |
-| `invoices.sends.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices sends-create` |
-| `invoices.sends.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices sends-list` |
-| `invoices.sends.revoke` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices sends-revoke` |
-| `invoices.transition` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices transition` |
-| `invoices.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `invoices.corrections.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices corrections-create` | `POST /v1/invoices/:workspaceId/:invoiceId/corrections` |
+| `invoices.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices create` | `PUT /v1/invoices/:workspaceId` |
+| `invoices.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices delete` | `DELETE /v1/invoices/:workspaceId/:invoiceId` |
+| `invoices.entries.add` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices entries-add` | `POST /v1/invoices/:workspaceId/:invoiceId/entries` |
+| `invoices.entries.remove` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices entries-remove` | `DELETE /v1/invoices/:workspaceId/:invoiceId/entries` |
+| `invoices.export` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices export` | `POST /v1/invoices/:workspaceId/export` |
+| `invoices.get` | read | stella:read | FEATURE_TIME_BILLING | covered by `list_invoices` | `GET /v1/invoices/:workspaceId/:invoiceId` |
+| `invoices.lines.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-create` | `POST /v1/invoices/:workspaceId/:invoiceId/lines` |
+| `invoices.lines.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-delete` | `DELETE /v1/invoices/:workspaceId/:invoiceId/lines/:lineId` |
+| `invoices.lines.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-update` | `PATCH /v1/invoices/:workspaceId/:invoiceId/lines/:lineId` |
+| `invoices.list` | read | stella:read | FEATURE_TIME_BILLING | curated tool `list_invoices` | `GET /v1/invoices/:workspaceId` |
+| `invoices.payments.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-create` | `POST /v1/invoices/:workspaceId/:invoiceId/payments` |
+| `invoices.payments.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-list` | `GET /v1/invoices/:workspaceId/:invoiceId/payments` |
+| `invoices.payments.void` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-void` | `POST /v1/invoices/:workspaceId/:invoiceId/payments/:paymentId/void` |
+| `invoices.pdf.export` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices pdf-export` | `POST /v1/invoices/:workspaceId/:invoiceId/pdf` |
+| `invoices.prefill` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices prefill` | `GET /v1/invoices/:workspaceId/prefill` |
+| `invoices.sends.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices sends-create` | `POST /v1/invoices/:workspaceId/:invoiceId/sends` |
+| `invoices.sends.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices sends-list` | `GET /v1/invoices/:workspaceId/:invoiceId/sends` |
+| `invoices.sends.revoke` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices sends-revoke` | `POST /v1/invoices/:workspaceId/:invoiceId/sends/:sendId/revoke` |
+| `invoices.transition` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices transition` | `POST /v1/invoices/:workspaceId/:invoiceId/transition` |
+| `invoices.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices update` | `PATCH /v1/invoices/:workspaceId/:invoiceId` |
 
 ## legal-reader
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `legal-reader.annotations.create` | write | stella:knowledge_write | — | curated tool `create_reader_annotation` |
-| `legal-reader.annotations.delete` | write, destructive | stella:knowledge_write | — | curated tool `delete_reader_annotation` |
-| `legal-reader.annotations.list` | read | stella:read | — | curated tool `list_reader_annotations` |
-| `legal-reader.annotations.update` | write | stella:knowledge_write | — | curated tool `update_reader_annotation` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `legal-reader.annotations.create` | write | stella:knowledge_write | — | curated tool `create_reader_annotation` | `POST /v1/reader/annotations` |
+| `legal-reader.annotations.delete` | write, destructive | stella:knowledge_write | — | curated tool `delete_reader_annotation` | `DELETE /v1/reader/annotations/:annotationId` |
+| `legal-reader.annotations.list` | read | stella:read | — | curated tool `list_reader_annotations` | `GET /v1/reader/annotations` |
+| `legal-reader.annotations.update` | write | stella:knowledge_write | — | curated tool `update_reader_annotation` | `PATCH /v1/reader/annotations/:annotationId` |
 
 ## legislation
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `legislation.boe.law-structure.get` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `search_boe_legislation` |
-| `legislation.boe.laws.get` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `search_boe_legislation` |
-| `legislation.boe.related-laws.list` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `search_boe_legislation` |
-| `legislation.boe.search` | read | stella:read | FEATURE_PUBLIC_LAW | curated tool `search_boe_legislation` |
-| `legislation.boe.text-block.get` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `search_boe_legislation` |
-| `legislation.borme.summary.get` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation borme-summary-get` |
-| `legislation.get` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `read_statute` |
-| `legislation.matter-links.batch.create` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-batch-create` |
-| `legislation.matter-links.create` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-create` |
-| `legislation.matter-links.delete` | write, destructive | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-delete` |
-| `legislation.matter-links.list` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-list` |
-| `legislation.search` | read | stella:read | FEATURE_PUBLIC_LAW | curated tool `search_legislation` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `legislation.boe.law-structure.get` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `search_boe_legislation` | `GET /v1/legislation/laws/:lawId/structure` |
+| `legislation.boe.laws.get` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `search_boe_legislation` | `GET /v1/legislation/laws/:lawId` |
+| `legislation.boe.related-laws.list` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `search_boe_legislation` | `GET /v1/legislation/laws/:lawId/related` |
+| `legislation.boe.search` | read | stella:read | FEATURE_PUBLIC_LAW | curated tool `search_boe_legislation` | `GET /v1/legislation/search` |
+| `legislation.boe.text-block.get` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `search_boe_legislation` | `GET /v1/legislation/laws/:lawId/blocks/:blockId` |
+| `legislation.borme.summary.get` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation borme-summary-get` | `GET /v1/legislation/borme/:date` |
+| `legislation.get` | read | stella:read | FEATURE_PUBLIC_LAW | covered by `read_statute` | `GET /v1/legislation/corpus/:documentId` |
+| `legislation.matter-links.batch.create` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-batch-create` | `POST /v1/legislation/matter-links/:workspaceId/batch` |
+| `legislation.matter-links.create` | write | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-create` | `POST /v1/legislation/matter-links/:workspaceId` |
+| `legislation.matter-links.delete` | write, destructive | stella:matters_write | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-delete` | `DELETE /v1/legislation/matter-links/:workspaceId/:linkId` |
+| `legislation.matter-links.list` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-list` | `GET /v1/legislation/matter-links/:workspaceId` |
+| `legislation.search` | read | stella:read | FEATURE_PUBLIC_LAW | curated tool `search_legislation` | `POST /v1/legislation/corpus/search` |
 
 ## library
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `library.backlinks.decisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-decisions-list` |
-| `library.backlinks.provisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-provisions-list` |
-| `library.collections.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-create` |
-| `library.collections.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library collections-delete` |
-| `library.collections.list` | read | stella:read | — | generic invoke → `stella capability library collections-list` |
-| `library.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-update` |
-| `library.counts.get` | read | stella:read | — | generic invoke → `stella capability library counts-get` |
-| `library.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library create` |
-| `library.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library delete` |
-| `library.editions.annotations.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-create` |
-| `library.editions.annotations.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-delete` |
-| `library.editions.annotations.list` | read | stella:read | — | generic invoke → `stella capability library editions-annotations-list` |
-| `library.editions.annotations.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-update` |
-| `library.editions.coverages.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-coverages-update` |
-| `library.editions.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `source`, which JSON cannot carry. No JSON-transport alternative: A library edition requires an uploaded source file. |
-| `library.editions.get` | read | stella:read | — | generic invoke → `stella capability library editions-get` |
-| `library.editions.search` | read | stella:read | — | generic invoke → `stella capability library editions-search` |
-| `library.editions.sections.citations.list` | read | stella:read | — | generic invoke → `stella capability library editions-sections-citations-list` |
-| `library.editions.sections.get` | read | stella:read | — | generic invoke → `stella capability library editions-sections-get` |
-| `library.get` | read | stella:read | — | generic invoke → `stella capability library get` |
-| `library.imports.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.commits.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.commits.create with the manifest and upload IDs. |
-| `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.previews.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.previews.create with the upload IDs. |
-| `library.imports.uploads.commits.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-commits-create` |
-| `library.imports.uploads.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-create` |
-| `library.imports.uploads.previews.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-previews-create` |
-| `library.list` | read | stella:read | — | generic invoke → `stella capability library list` |
-| `library.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library update` |
-| `library.works.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library works-collections-update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `library.backlinks.decisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-decisions-list` | `GET /v1/library/backlinks/decision/:decisionId` |
+| `library.backlinks.provisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-provisions-list` | `GET /v1/library/backlinks/provision` |
+| `library.collections.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-create` | `POST /v1/library/collections` |
+| `library.collections.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library collections-delete` | `DELETE /v1/library/collections/:collectionId` |
+| `library.collections.list` | read | stella:read | — | generic invoke → `stella capability library collections-list` | `GET /v1/library/collections` |
+| `library.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-update` | `PATCH /v1/library/collections/:collectionId` |
+| `library.counts.get` | read | stella:read | — | generic invoke → `stella capability library counts-get` | `GET /v1/library/counts` |
+| `library.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library create` | `PUT /v1/library/works` |
+| `library.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library delete` | `DELETE /v1/library/works/:workId` |
+| `library.editions.annotations.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-create` | `POST /v1/library/editions/:editionId/sections/:sectionId/annotations` |
+| `library.editions.annotations.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-delete` | `DELETE /v1/library/editions/:editionId/annotations/:annotationId` |
+| `library.editions.annotations.list` | read | stella:read | — | generic invoke → `stella capability library editions-annotations-list` | `GET /v1/library/editions/:editionId/sections/:sectionId/annotations` |
+| `library.editions.annotations.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-update` | `PATCH /v1/library/editions/:editionId/annotations/:annotationId` |
+| `library.editions.coverages.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-coverages-update` | `PUT /v1/library/editions/:editionId/coverages` |
+| `library.editions.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `source`, which JSON cannot carry. No JSON-transport alternative: A library edition requires an uploaded source file. | `POST /v1/library/works/:workId/editions` |
+| `library.editions.get` | read | stella:read | — | generic invoke → `stella capability library editions-get` | `GET /v1/library/editions/:editionId` |
+| `library.editions.readings.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-readings-create` | `POST /v1/library/editions/:editionId/readings` |
+| `library.editions.search` | read | stella:read | — | generic invoke → `stella capability library editions-search` | `GET /v1/library/editions/:editionId/search` |
+| `library.editions.sections.citations.list` | read | stella:read | — | generic invoke → `stella capability library editions-sections-citations-list` | `GET /v1/library/editions/:editionId/sections/:sectionId/citations` |
+| `library.editions.sections.get` | read | stella:read | — | generic invoke → `stella capability library editions-sections-get` | `GET /v1/library/editions/:editionId/sections/:sectionId` |
+| `library.editions.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-update` | `PATCH /v1/library/editions/:editionId` |
+| `library.get` | read | stella:read | — | generic invoke → `stella capability library get` | `GET /v1/library/works/:workId` |
+| `library.imports.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.commits.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.commits.create with the manifest and upload IDs. | `POST /v1/library/imports/commit` |
+| `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.previews.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.previews.create with the upload IDs. | `POST /v1/library/imports/inspect` |
+| `library.imports.uploads.commits.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-commits-create` | `POST /v1/library/imports/uploads/commit` |
+| `library.imports.uploads.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-create` | `POST /v1/library/imports/uploads` |
+| `library.imports.uploads.previews.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-previews-create` | `POST /v1/library/imports/uploads/inspect` |
+| `library.list` | read | stella:read | — | generic invoke → `stella capability library list` | `GET /v1/library/works` |
+| `library.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library update` | `POST /v1/library/works/:workId` |
+| `library.works.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library works-collections-update` | `PUT /v1/library/works/:workId/collections` |
 
 ## lists
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `lists.columns.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists columns-create` |
-| `lists.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists create` |
-| `lists.fact-extractions.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists fact-extractions-create` |
-| `lists.generation-candidates.acceptance.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generation-candidates-acceptance-create` |
-| `lists.generation-candidates.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generation-candidates-create` |
-| `lists.generation-candidates.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generation-candidates-list` |
-| `lists.generation-candidates.rejection.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generation-candidates-rejection-create` |
-| `lists.generations.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generations-create` |
-| `lists.generations.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generations-list` |
-| `lists.get` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists get` |
-| `lists.graph.neighbours.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists graph-neighbours-list` |
-| `lists.graph.nodes.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists graph-nodes-list` |
-| `lists.graph.paths.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists graph-paths-list` |
-| `lists.items.activity.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-activity-list` |
-| `lists.items.comments.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-comments-create` |
-| `lists.items.fact-details.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-fact-details-update` |
-| `lists.items.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-list` |
-| `lists.items.reviews.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-reviews-update` |
-| `lists.items.sources.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-sources-create` |
-| `lists.items.sources.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-sources-list` |
-| `lists.items.sources.verification.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-sources-verification-update` |
-| `lists.items.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-update` |
-| `lists.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists list` |
-| `lists.sample-case.create` | write | stella:documents_write, stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists sample-case-create` |
-| `lists.sections.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists sections-create` |
-| `lists.source-documents.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists source-documents-list` |
-| `lists.source-documents.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists source-documents-update` |
-| `lists.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists update` |
-| `lists.verifications.claim-comments.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-comments-create` |
-| `lists.verifications.claim-comments.delete` | write, destructive | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-comments-delete` |
-| `lists.verifications.claim-comments.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-comments-list` |
-| `lists.verifications.claim-comments.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-comments-update` |
-| `lists.verifications.claim-rechecks.bulk.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-rechecks-bulk-create` |
-| `lists.verifications.claim-rechecks.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-rechecks-create` |
-| `lists.verifications.claim-reviews.bulk.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-reviews-bulk-create` |
-| `lists.verifications.claim-reviews.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-reviews-create` |
-| `lists.verifications.claim-reviews.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-reviews-list` |
-| `lists.verifications.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-create` |
-| `lists.verifications.get` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-get` |
-| `lists.verifications.graph.get` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-graph-get` |
-| `lists.verifications.latest.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-latest-list` |
-| `lists.verifications.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `lists.columns.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists columns-create` | `POST /v1/lists/:workspaceId/columns` |
+| `lists.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists create` | `PUT /v1/lists/:workspaceId` |
+| `lists.fact-extractions.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists fact-extractions-create` | `POST /v1/lists/:workspaceId/fact-extractions` |
+| `lists.generation-candidates.acceptance.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generation-candidates-acceptance-create` | `POST /v1/lists/:workspaceId/generation-candidates/accept` |
+| `lists.generation-candidates.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generation-candidates-create` | `POST /v1/lists/:workspaceId/generation-candidates` |
+| `lists.generation-candidates.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generation-candidates-list` | `GET /v1/lists/:workspaceId/:listId/generations/:runId/candidates` |
+| `lists.generation-candidates.rejection.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generation-candidates-rejection-create` | `POST /v1/lists/:workspaceId/generation-candidates/reject` |
+| `lists.generations.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generations-create` | `POST /v1/lists/:workspaceId/generations` |
+| `lists.generations.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists generations-list` | `GET /v1/lists/:workspaceId/:listId/generations` |
+| `lists.get` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists get` | `GET /v1/lists/:workspaceId/:listId` |
+| `lists.graph.neighbours.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists graph-neighbours-list` | `GET /v1/lists/:workspaceId/graph/neighbours` |
+| `lists.graph.nodes.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists graph-nodes-list` | `GET /v1/lists/:workspaceId/graph/nodes` |
+| `lists.graph.paths.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists graph-paths-list` | `GET /v1/lists/:workspaceId/graph/paths` |
+| `lists.items.activity.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-activity-list` | `GET /v1/lists/:workspaceId/:listId/items/:itemEntityId/activity` |
+| `lists.items.comments.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-comments-create` | `POST /v1/lists/:workspaceId/item-comments` |
+| `lists.items.fact-details.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-fact-details-update` | `PUT /v1/lists/:workspaceId/item-fact-details` |
+| `lists.items.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-list` | `GET /v1/lists/:workspaceId/:listId/items` |
+| `lists.items.reviews.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-reviews-update` | `POST /v1/lists/:workspaceId/item-reviews` |
+| `lists.items.sources.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-sources-create` | `POST /v1/lists/:workspaceId/item-sources` |
+| `lists.items.sources.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-sources-list` | `GET /v1/lists/:workspaceId/:listId/items/:itemEntityId/sources` |
+| `lists.items.sources.verification.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-sources-verification-update` | `PATCH /v1/lists/:workspaceId/item-sources` |
+| `lists.items.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-update` | `PATCH /v1/lists/:workspaceId/items` |
+| `lists.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists list` | `GET /v1/lists/:workspaceId` |
+| `lists.sample-case.create` | write | stella:documents_write, stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists sample-case-create` | `POST /v1/lists/:workspaceId/sample-case` |
+| `lists.sections.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists sections-create` | `POST /v1/lists/:workspaceId/sections` |
+| `lists.source-documents.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists source-documents-list` | `POST /v1/lists/:workspaceId/source-documents/kinds` |
+| `lists.source-documents.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists source-documents-update` | `PATCH /v1/lists/:workspaceId/source-documents` |
+| `lists.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists update` | `PATCH /v1/lists/:workspaceId` |
+| `lists.verifications.claim-comments.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-comments-create` | `POST /v1/lists/:workspaceId/claim-comments` |
+| `lists.verifications.claim-comments.delete` | write, destructive | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-comments-delete` | `DELETE /v1/lists/:workspaceId/claim-comments/:annotationId` |
+| `lists.verifications.claim-comments.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-comments-list` | `GET /v1/lists/:workspaceId/claim-comments` |
+| `lists.verifications.claim-comments.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-comments-update` | `PATCH /v1/lists/:workspaceId/claim-comments/:annotationId` |
+| `lists.verifications.claim-rechecks.bulk.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-rechecks-bulk-create` | `POST /v1/lists/:workspaceId/claim-rechecks/bulk` |
+| `lists.verifications.claim-rechecks.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-rechecks-create` | `POST /v1/lists/:workspaceId/claim-rechecks` |
+| `lists.verifications.claim-reviews.bulk.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-reviews-bulk-create` | `POST /v1/lists/:workspaceId/claim-reviews/bulk` |
+| `lists.verifications.claim-reviews.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-reviews-create` | `POST /v1/lists/:workspaceId/claim-reviews` |
+| `lists.verifications.claim-reviews.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-claim-reviews-list` | `GET /v1/lists/:workspaceId/claim-reviews` |
+| `lists.verifications.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-create` | `POST /v1/lists/:workspaceId/verifications` |
+| `lists.verifications.get` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-get` | `GET /v1/lists/:workspaceId/verifications/:runId` |
+| `lists.verifications.graph.get` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-graph-get` | `GET /v1/lists/:workspaceId/verifications/graph` |
+| `lists.verifications.latest.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-latest-list` | `POST /v1/lists/:workspaceId/verifications/latest` |
+| `lists.verifications.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists verifications-list` | `GET /v1/lists/:workspaceId/verifications` |
 
 ## matters
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `matters.anonymization-allowlist.create` | write | stella:matters_write | — | generic invoke → `stella capability matters anonymization-allowlist-create` |
-| `matters.anonymization-allowlist.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability matters anonymization-allowlist-delete` |
-| `matters.anonymization-allowlist.list` | read | stella:read | — | generic invoke → `stella capability matters anonymization-allowlist-list` |
-| `matters.anonymization-terms.create` | write | stella:matters_write | — | generic invoke → `stella capability matters anonymization-terms-create` |
-| `matters.anonymization-terms.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability matters anonymization-terms-delete` |
-| `matters.anonymization-terms.list` | read | stella:read | — | generic invoke → `stella capability matters anonymization-terms-list` |
-| `matters.archive` | write | stella:matters_write | — | covered by `save_matter` |
-| `matters.cells.retry` | write | stella:matters_write | — | generic invoke → `stella capability matters cells-retry` |
-| `matters.cells.translate` | write | stella:documents_write | — | generic invoke → `stella capability matters cells-translate` |
-| `matters.contacts.create` | write | stella:matters_write | — | curated tool `link_matter_contact` |
-| `matters.contacts.delete` | write, destructive | stella:matters_write | — | covered by `link_matter_contact` |
-| `matters.contacts.list` | read | stella:read | — | covered by `list_matters` |
-| `matters.correspondence.get` | read | stella:read | — | generic invoke → `stella capability matters correspondence-get` |
-| `matters.correspondence.list` | read | stella:read | — | generic invoke → `stella capability matters correspondence-list` |
-| `matters.correspondence.update` | write | stella:matters_write | — | generic invoke → `stella capability matters correspondence-update` |
-| `matters.create` | write | stella:matters_write | — | curated tool `save_matter` |
-| `matters.deadlines.create` | write | stella:matters_write | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-create` |
-| `matters.deadlines.list` | read | stella:read | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-list` |
-| `matters.deadlines.preview` | read | stella:read | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-preview` |
-| `matters.delete` | write, destructive | stella:matters_write | — | curated tool `delete_matter` |
-| `matters.duplicate` | write | stella:matters_write | — | generic invoke → `stella capability matters duplicate` |
-| `matters.get` | read | stella:read | — | covered by `list_matters` |
-| `matters.justifications.list` | read | stella:read | — | generic invoke → `stella capability matters justifications-list` |
-| `matters.legal-holds.place` | write | stella:matters_write | — | generic invoke → `stella capability matters legal-holds-place` |
-| `matters.legal-holds.release` | write | stella:matters_write | — | generic invoke → `stella capability matters legal-holds-release` |
-| `matters.list` | read | stella:read | — | curated tool `list_matters` |
-| `matters.matter-numbering.get` | read | stella:read | — | generic invoke → `stella capability matters matter-numbering-get` |
-| `matters.member-candidates.list` | read | stella:read | — | generic invoke → `stella capability matters member-candidates-list` |
-| `matters.members.add` | write | stella:matters_write | — | curated tool `add_matter_member` |
-| `matters.members.list` | read | stella:read | — | covered by `list_matters` |
-| `matters.members.remove` | write, destructive | stella:matters_write | — | curated tool `remove_matter_member` |
-| `matters.search-preview.get` | read | stella:read | — | covered by `list_matters` |
-| `matters.unarchive` | write | stella:matters_write | — | covered by `save_matter` |
-| `matters.update` | write | stella:matters_write | — | covered by `save_matter` |
-| `matters.vocabulary.get` | read | stella:read | — | generic invoke → `stella capability matters vocabulary-get` |
-| `matters.workflow.get` | read | stella:read | — | generic invoke → `stella capability matters workflow-get` |
-| `matters.workflow.start` | write | stella:matters_write | — | generic invoke → `stella capability matters workflow-start` |
-| `matters.workflow.targets.count` | read | stella:read | — | generic invoke → `stella capability matters workflow-targets-count` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `matters.anonymization-allowlist.create` | write | stella:matters_write | — | generic invoke → `stella capability matters anonymization-allowlist-create` | `PUT /v1/workspaces/:workspaceId/anonymization-allowlist` |
+| `matters.anonymization-allowlist.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability matters anonymization-allowlist-delete` | `DELETE /v1/workspaces/:workspaceId/anonymization-allowlist/:entryId` |
+| `matters.anonymization-allowlist.list` | read | stella:read | — | generic invoke → `stella capability matters anonymization-allowlist-list` | `GET /v1/workspaces/:workspaceId/anonymization-allowlist` |
+| `matters.anonymization-terms.create` | write | stella:matters_write | — | generic invoke → `stella capability matters anonymization-terms-create` | `PUT /v1/workspaces/:workspaceId/anonymization-terms` |
+| `matters.anonymization-terms.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability matters anonymization-terms-delete` | `DELETE /v1/workspaces/:workspaceId/anonymization-terms/:entryId` |
+| `matters.anonymization-terms.list` | read | stella:read | — | generic invoke → `stella capability matters anonymization-terms-list` | `GET /v1/workspaces/:workspaceId/anonymization-terms` |
+| `matters.archive` | write | stella:matters_write | — | covered by `save_matter` | `POST /v1/workspaces/:workspaceId/archive` |
+| `matters.cells.retry` | write | stella:matters_write | — | generic invoke → `stella capability matters cells-retry` | `POST /v1/workspaces/:workspaceId/cell-retry` |
+| `matters.cells.translate` | write | stella:documents_write | — | generic invoke → `stella capability matters cells-translate` | `POST /v1/workspaces/:workspaceId/cells/translate` |
+| `matters.contacts.create` | write | stella:matters_write | — | curated tool `link_matter_contact` | `PUT /v1/workspaces/:workspaceId/contacts` |
+| `matters.contacts.delete` | write, destructive | stella:matters_write | — | covered by `link_matter_contact` | `DELETE /v1/workspaces/:workspaceId/contacts/:workspaceContactId` |
+| `matters.contacts.list` | read | stella:read | — | covered by `list_matters` | `GET /v1/workspaces/:workspaceId/contacts` |
+| `matters.correspondence.get` | read | stella:read | — | generic invoke → `stella capability matters correspondence-get` | `GET /v1/workspaces/:workspaceId/correspondence/:correspondenceId` |
+| `matters.correspondence.list` | read | stella:read | — | generic invoke → `stella capability matters correspondence-list` | `GET /v1/workspaces/:workspaceId/correspondence` |
+| `matters.correspondence.update` | write | stella:matters_write | — | generic invoke → `stella capability matters correspondence-update` | `PATCH /v1/workspaces/:workspaceId/correspondence/:correspondenceId` |
+| `matters.create` | write | stella:matters_write | — | curated tool `save_matter` | `PUT /v1/workspaces` |
+| `matters.deadlines.create` | write | stella:matters_write | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-create` | `POST /v1/workspaces/:workspaceId/deadlines` |
+| `matters.deadlines.list` | read | stella:read | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-list` | `GET /v1/workspaces/:workspaceId/deadlines` |
+| `matters.deadlines.preview` | read | stella:read | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-preview` | `POST /v1/workspaces/:workspaceId/deadlines/preview` |
+| `matters.delete` | write, destructive | stella:matters_write | — | curated tool `delete_matter` | `DELETE /v1/workspaces/:workspaceId` |
+| `matters.duplicate` | write | stella:matters_write | — | generic invoke → `stella capability matters duplicate` | `POST /v1/workspaces/:workspaceId/duplicate` |
+| `matters.get` | read | stella:read | — | covered by `list_matters` | `GET /v1/workspaces/:workspaceId` |
+| `matters.justifications.list` | read | stella:read | — | generic invoke → `stella capability matters justifications-list` | `POST /v1/workspaces/:workspaceId/justifications/query` |
+| `matters.legal-holds.place` | write | stella:matters_write | — | generic invoke → `stella capability matters legal-holds-place` | `POST /v1/workspaces/:workspaceId/legal-holds` |
+| `matters.legal-holds.release` | write | stella:matters_write | — | generic invoke → `stella capability matters legal-holds-release` | `POST /v1/workspaces/:workspaceId/legal-holds/:holdId/release` |
+| `matters.list` | read | stella:read | — | curated tool `list_matters` | `GET /v1/workspaces` |
+| `matters.matter-numbering.get` | read | stella:read | — | generic invoke → `stella capability matters matter-numbering-get` | `GET /v1/workspaces/matter-numbering` |
+| `matters.member-candidates.list` | read | stella:read | — | generic invoke → `stella capability matters member-candidates-list` | `GET /v1/workspaces/member-candidates` |
+| `matters.members.add` | write | stella:matters_write | — | curated tool `add_matter_member` | `PUT /v1/workspaces/:workspaceId/members` |
+| `matters.members.list` | read | stella:read | — | covered by `list_matters` | `GET /v1/workspaces/:workspaceId/members` |
+| `matters.members.remove` | write, destructive | stella:matters_write | — | curated tool `remove_matter_member` | `DELETE /v1/workspaces/:workspaceId/members/:userId` |
+| `matters.search-preview.get` | read | stella:read | — | covered by `list_matters` | `GET /v1/workspaces/:workspaceId/search-preview` |
+| `matters.unarchive` | write | stella:matters_write | — | covered by `save_matter` | `POST /v1/workspaces/:workspaceId/unarchive` |
+| `matters.update` | write | stella:matters_write | — | covered by `save_matter` | `POST /v1/workspaces/:workspaceId` |
+| `matters.vocabulary.get` | read | stella:read | — | generic invoke → `stella capability matters vocabulary-get` | `GET /v1/workspaces/:workspaceId/vocabulary` |
+| `matters.workflow.get` | read | stella:read | — | generic invoke → `stella capability matters workflow-get` | `GET /v1/workspaces/:workspaceId/workflow` |
+| `matters.workflow.start` | write | stella:matters_write | — | generic invoke → `stella capability matters workflow-start` | `POST /v1/workspaces/:workspaceId/workflow/start` |
+| `matters.workflow.targets.count` | read | stella:read | — | generic invoke → `stella capability matters workflow-targets-count` | `POST /v1/workspaces/:workspaceId/workflow/target-count` |
 
 ## memories
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `memories.create` | write | stella:memory_write | FEATURE_AI_MEMORY | generic invoke → `stella capability memories create` |
-| `memories.list` | read | stella:chat | FEATURE_AI_MEMORY | generic invoke → `stella capability memories list` |
-| `memories.update` | write | stella:memory_write | FEATURE_AI_MEMORY | generic invoke → `stella capability memories update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `memories.create` | write | stella:memory_write | FEATURE_AI_MEMORY | generic invoke → `stella capability memories create` | `POST /v1/memories` |
+| `memories.list` | read | stella:chat | FEATURE_AI_MEMORY | generic invoke → `stella capability memories list` | `GET /v1/memories` |
+| `memories.update` | write | stella:memory_write | FEATURE_AI_MEMORY | generic invoke → `stella capability memories update` | `PATCH /v1/memories/:memoryId` |
 
 ## notifications
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `notifications.list` | read | stella:read | — | generic invoke → `stella capability notifications list` |
-| `notifications.read-state.update` | write | stella:matters_write | — | generic invoke → `stella capability notifications read-state-update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `notifications.list` | read | stella:read | — | generic invoke → `stella capability notifications list` | `GET /v1/notifications` |
+| `notifications.read-state.update` | write | stella:matters_write | — | generic invoke → `stella capability notifications read-state-update` | `PATCH /v1/notifications/:notificationId/read` |
 
 ## number-series
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `number-series.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series archive` |
-| `number-series.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series create` |
-| `number-series.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series default-update` |
-| `number-series.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series get` |
-| `number-series.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series list` |
-| `number-series.preview` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series preview` |
-| `number-series.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `number-series.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series archive` | `POST /v1/number-series/:numberSeriesId/archive` |
+| `number-series.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series create` | `POST /v1/number-series` |
+| `number-series.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series default-update` | `POST /v1/number-series/:numberSeriesId/default` |
+| `number-series.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series get` | `GET /v1/number-series/:numberSeriesId` |
+| `number-series.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series list` | `GET /v1/number-series` |
+| `number-series.preview` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series preview` | `GET /v1/number-series/:numberSeriesId/preview` |
+| `number-series.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series update` | `PATCH /v1/number-series/:numberSeriesId` |
 
 ## organization-settings
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `organization-settings.ai-availability.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings ai-availability-get` |
-| `organization-settings.anonymization-blacklist.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings anonymization-blacklist-get` |
-| `organization-settings.anonymization-blacklist.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings anonymization-blacklist-update` |
-| `organization-settings.billing-drafts.get` | read | stella:admin_read | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings billing-drafts-get` |
-| `organization-settings.billing-drafts.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings billing-drafts-update` |
-| `organization-settings.correspondence.allowed-senders.create` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-create` |
-| `organization-settings.correspondence.allowed-senders.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-delete` |
-| `organization-settings.correspondence.allowed-senders.list` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-list` |
-| `organization-settings.correspondence.allowed-senders.scope.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-scope-add` |
-| `organization-settings.correspondence.allowed-senders.scope.remove` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-scope-remove` |
-| `organization-settings.correspondence.data-boxes.create` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-data-boxes-create` |
-| `organization-settings.correspondence.data-boxes.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-data-boxes-delete` |
-| `organization-settings.correspondence.data-boxes.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings correspondence-data-boxes-get` |
-| `organization-settings.deepl-availability.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings deepl-availability-get` |
-| `organization-settings.dictation-vocabulary.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings dictation-vocabulary-add` |
-| `organization-settings.dictation-vocabulary.check` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings dictation-vocabulary-check` |
-| `organization-settings.dictation-vocabulary.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings dictation-vocabulary-delete` |
-| `organization-settings.dictation-vocabulary.export` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings dictation-vocabulary-export` |
-| `organization-settings.dictation-vocabulary.list` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings dictation-vocabulary-list` |
-| `organization-settings.document-ocr-availability.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings document-ocr-availability-get` |
-| `organization-settings.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings get` |
-| `organization-settings.groups.create` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-create` |
-| `organization-settings.groups.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-delete` |
-| `organization-settings.groups.list` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings groups-list` |
-| `organization-settings.groups.members.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-add` |
-| `organization-settings.groups.members.remove` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-remove` |
-| `organization-settings.groups.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-update` |
-| `organization-settings.letterhead.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings letterhead-delete` |
-| `organization-settings.letterhead.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings letterhead-get` |
-| `organization-settings.letterhead.update` | write | stella:admin_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: Letterhead setup requires the source DOCX with its embedded images and page settings. |
-| `organization-settings.members.billing-access.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings members-billing-access-update` |
-| `organization-settings.practice-jurisdictions.update` | write | stella:admin_write | — | covered by `set_practice_jurisdictions` |
-| `organization-settings.preview` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings preview` |
-| `organization-settings.sanctions-monitoring.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings sanctions-monitoring-update` |
-| `organization-settings.update` | write | stella:admin_write | — | curated tool `update_organization_settings` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `organization-settings.ai-availability.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings ai-availability-get` | `GET /v1/organization-settings/ai-availability` |
+| `organization-settings.anonymization-blacklist.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings anonymization-blacklist-get` | `GET /v1/organization-settings/anonymization-blacklist` |
+| `organization-settings.anonymization-blacklist.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings anonymization-blacklist-update` | `PATCH /v1/organization-settings/anonymization-blacklist` |
+| `organization-settings.billing-drafts.get` | read | stella:admin_read | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings billing-drafts-get` | `GET /v1/organization-settings/billing-drafts` |
+| `organization-settings.billing-drafts.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings billing-drafts-update` | `POST /v1/organization-settings/billing-drafts` |
+| `organization-settings.correspondence.allowed-senders.create` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-create` | `POST /v1/organization-settings/correspondence/allowed-senders` |
+| `organization-settings.correspondence.allowed-senders.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-delete` | `DELETE /v1/organization-settings/correspondence/allowed-senders/:senderId` |
+| `organization-settings.correspondence.allowed-senders.list` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-list` | `GET /v1/organization-settings/correspondence/allowed-senders` |
+| `organization-settings.correspondence.allowed-senders.scope.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-scope-add` | `POST /v1/organization-settings/correspondence/allowed-senders/:senderId/scope` |
+| `organization-settings.correspondence.allowed-senders.scope.remove` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-allowed-senders-scope-remove` | `DELETE /v1/organization-settings/correspondence/allowed-senders/:senderId/scope` |
+| `organization-settings.correspondence.data-boxes.create` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-data-boxes-create` | `POST /v1/organization-settings/correspondence/data-boxes` |
+| `organization-settings.correspondence.data-boxes.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings correspondence-data-boxes-delete` | `DELETE /v1/organization-settings/correspondence/data-boxes/:boxId` |
+| `organization-settings.correspondence.data-boxes.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings correspondence-data-boxes-get` | `GET /v1/organization-settings/correspondence/data-boxes` |
+| `organization-settings.deepl-availability.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings deepl-availability-get` | `GET /v1/organization-settings/deepl` |
+| `organization-settings.dictation-vocabulary.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings dictation-vocabulary-add` | `POST /v1/organization-settings/dictation-vocabulary` |
+| `organization-settings.dictation-vocabulary.check` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings dictation-vocabulary-check` | `POST /v1/organization-settings/dictation-vocabulary/check` |
+| `organization-settings.dictation-vocabulary.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings dictation-vocabulary-delete` | `DELETE /v1/organization-settings/dictation-vocabulary` |
+| `organization-settings.dictation-vocabulary.export` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings dictation-vocabulary-export` | `GET /v1/organization-settings/dictation-vocabulary/export` |
+| `organization-settings.dictation-vocabulary.list` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings dictation-vocabulary-list` | `GET /v1/organization-settings/dictation-vocabulary` |
+| `organization-settings.document-ocr-availability.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings document-ocr-availability-get` | `GET /v1/organization-settings/document-ocr-availability` |
+| `organization-settings.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings get` | `GET /v1/organization-settings` |
+| `organization-settings.groups.create` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-create` | `POST /v1/organization-settings/groups` |
+| `organization-settings.groups.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-delete` | `DELETE /v1/organization-settings/groups/:groupId` |
+| `organization-settings.groups.list` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings groups-list` | `GET /v1/organization-settings/groups` |
+| `organization-settings.groups.members.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-add` | `PUT /v1/organization-settings/groups/:groupId/members/:userId` |
+| `organization-settings.groups.members.remove` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-remove` | `DELETE /v1/organization-settings/groups/:groupId/members/:userId` |
+| `organization-settings.groups.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-update` | `PATCH /v1/organization-settings/groups/:groupId` |
+| `organization-settings.letterhead.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings letterhead-delete` | `DELETE /v1/organization-settings/letterhead` |
+| `organization-settings.letterhead.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings letterhead-get` | `GET /v1/organization-settings/letterhead` |
+| `organization-settings.letterhead.update` | write | stella:admin_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: Letterhead setup requires the source DOCX with its embedded images and page settings. | `POST /v1/organization-settings/letterhead` |
+| `organization-settings.members.billing-access.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings members-billing-access-update` | `PUT /v1/organization-settings/members/:memberId/billing` |
+| `organization-settings.practice-jurisdictions.update` | write | stella:admin_write | — | covered by `set_practice_jurisdictions` | `POST /v1/organization-settings/practice-jurisdictions` |
+| `organization-settings.preview` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings preview` | `POST /v1/organization-settings/preview` |
+| `organization-settings.sanctions-monitoring.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings sanctions-monitoring-update` | `POST /v1/organization-settings/sanctions-monitoring` |
+| `organization-settings.update` | write | stella:admin_write | — | curated tool `update_organization_settings` | `POST /v1/organization-settings` |
 
 ## organizations
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `organizations.create` | write | stella:organization_create | — | generic invoke → `stella capability organizations create` |
-| `organizations.slug.update` | write | stella:admin_write | — | generic invoke → `stella capability organizations slug-update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `organizations.create` | write | stella:organization_create | — | generic invoke → `stella capability organizations create` | `POST /v1/organizations` |
+| `organizations.slug.update` | write | stella:admin_write | — | generic invoke → `stella capability organizations slug-update` | `POST /v1/organizations/slug` |
 
 ## playbooks
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `playbooks.applicable.run` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks applicable-run` |
-| `playbooks.approve` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks approve` |
-| `playbooks.create` | write | stella:knowledge_write | — | curated tool `save_playbook` |
-| `playbooks.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability playbooks delete` |
-| `playbooks.from-run.create` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks from-run-create` |
-| `playbooks.from-starter.create` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks from-starter-create` |
-| `playbooks.get` | read | stella:read | — | covered by `list_playbooks` |
-| `playbooks.list` | read | stella:read | — | curated tool `list_playbooks` |
-| `playbooks.recent.list` | read | stella:read | — | generic invoke → `stella capability playbooks recent-list` |
-| `playbooks.run` | write | stella:knowledge_write | — | curated tool `run_playbook` |
-| `playbooks.starters.list` | read | stella:read | — | generic invoke → `stella capability playbooks starters-list` |
-| `playbooks.update` | write | stella:knowledge_write | — | covered by `save_playbook` |
-| `playbooks.versions.list` | read | stella:read | — | generic invoke → `stella capability playbooks versions-list` |
-| `playbooks.versions.restore` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks versions-restore` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `playbooks.applicable.run` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks applicable-run` | `POST /v1/workspaces/:workspaceId/playbooks/auto-run` |
+| `playbooks.approve` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks approve` | `POST /v1/playbooks/:playbookId/approve` |
+| `playbooks.create` | write | stella:knowledge_write | — | curated tool `save_playbook` | `POST /v1/playbooks` |
+| `playbooks.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability playbooks delete` | `DELETE /v1/playbooks/:playbookId` |
+| `playbooks.from-run.create` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks from-run-create` | `POST /v1/playbooks/from-run` |
+| `playbooks.from-starter.create` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks from-starter-create` | `POST /v1/playbooks/from-starter` |
+| `playbooks.get` | read | stella:read | — | covered by `list_playbooks` | `GET /v1/playbooks/:playbookId` |
+| `playbooks.list` | read | stella:read | — | curated tool `list_playbooks` | `GET /v1/playbooks` |
+| `playbooks.recent.list` | read | stella:read | — | generic invoke → `stella capability playbooks recent-list` | `GET /v1/playbooks/recent` |
+| `playbooks.run` | write | stella:knowledge_write | — | curated tool `run_playbook` | `POST /v1/workspaces/:workspaceId/playbooks/:playbookId/run` |
+| `playbooks.starters.list` | read | stella:read | — | generic invoke → `stella capability playbooks starters-list` | `GET /v1/playbooks/starters` |
+| `playbooks.update` | write | stella:knowledge_write | — | covered by `save_playbook` | `PUT /v1/playbooks/:playbookId` |
+| `playbooks.versions.list` | read | stella:read | — | generic invoke → `stella capability playbooks versions-list` | `GET /v1/playbooks/:playbookId/versions` |
+| `playbooks.versions.restore` | write | stella:knowledge_write | — | generic invoke → `stella capability playbooks versions-restore` | `POST /v1/playbooks/:playbookId/versions/:version/restore` |
 
 ## properties
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `properties.batch.create` | write | stella:matters_write | — | generic invoke → `stella capability properties batch-create` |
-| `properties.create` | write | stella:matters_write | — | generic invoke → `stella capability properties create` |
-| `properties.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability properties delete` |
-| `properties.list` | read | stella:read | — | curated tool `list_properties` |
-| `properties.preview` | write | stella:matters_write | — | generic invoke → `stella capability properties preview` |
-| `properties.prompt.suggest` | write | stella:matters_write | — | generic invoke → `stella capability properties prompt-suggest` |
-| `properties.update` | write | stella:matters_write | — | generic invoke → `stella capability properties update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `properties.batch.create` | write | stella:matters_write | — | generic invoke → `stella capability properties batch-create` | `PUT /v1/properties/:workspaceId/batch` |
+| `properties.create` | write | stella:matters_write | — | generic invoke → `stella capability properties create` | `PUT /v1/properties/:workspaceId` |
+| `properties.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability properties delete` | `DELETE /v1/properties/:workspaceId/property/:propertyId` |
+| `properties.list` | read | stella:read | — | curated tool `list_properties` | `GET /v1/properties/:workspaceId` |
+| `properties.preview` | write | stella:matters_write | — | generic invoke → `stella capability properties preview` | `POST /v1/properties/:workspaceId/preview` |
+| `properties.prompt.suggest` | write | stella:matters_write | — | generic invoke → `stella capability properties prompt-suggest` | `POST /v1/properties/:workspaceId/suggest-prompt` |
+| `properties.update` | write | stella:matters_write | — | generic invoke → `stella capability properties update` | `POST /v1/properties/:workspaceId/property/:propertyId` |
 
 ## rates
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `rates.arrangement.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-get` |
-| `rates.arrangement.summary.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-summary-get` |
-| `rates.arrangement.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-update` |
-| `rates.cards.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-create` |
-| `rates.cards.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-delete` |
-| `rates.cards.entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-create` |
-| `rates.cards.entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-delete` |
-| `rates.cards.entries.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-list` |
-| `rates.cards.entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-update` |
-| `rates.cards.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-list` |
-| `rates.cards.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-update` |
-| `rates.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates create` |
-| `rates.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates delete` |
-| `rates.entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-create` |
-| `rates.entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-delete` |
-| `rates.entries.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-list` |
-| `rates.entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-update` |
-| `rates.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates list` |
-| `rates.resolve` | read | stella:read | FEATURE_TIME_BILLING | curated tool `resolve_rate` |
-| `rates.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `rates.arrangement.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-get` | `GET /v1/rates/:workspaceId/arrangement` |
+| `rates.arrangement.summary.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-summary-get` | `GET /v1/rates/:workspaceId/summary` |
+| `rates.arrangement.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-update` | `PUT /v1/rates/:workspaceId/arrangement` |
+| `rates.cards.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-create` | `PUT /v1/rate-cards` |
+| `rates.cards.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-delete` | `DELETE /v1/rate-cards` |
+| `rates.cards.entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-create` | `PUT /v1/rate-cards/:rateTableId/entries` |
+| `rates.cards.entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-delete` | `DELETE /v1/rate-cards/:rateTableId/entries` |
+| `rates.cards.entries.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-list` | `GET /v1/rate-cards/:rateTableId/entries` |
+| `rates.cards.entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-update` | `PATCH /v1/rate-cards/:rateTableId/entries` |
+| `rates.cards.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-list` | `GET /v1/rate-cards` |
+| `rates.cards.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-update` | `PATCH /v1/rate-cards` |
+| `rates.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates create` | `PUT /v1/rates/:workspaceId` |
+| `rates.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates delete` | `DELETE /v1/rates/:workspaceId` |
+| `rates.entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-create` | `PUT /v1/rates/:workspaceId/:rateTableId/entries` |
+| `rates.entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-delete` | `DELETE /v1/rates/:workspaceId/:rateTableId/entries` |
+| `rates.entries.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-list` | `GET /v1/rates/:workspaceId/:rateTableId/entries` |
+| `rates.entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-update` | `PATCH /v1/rates/:workspaceId/:rateTableId/entries` |
+| `rates.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates list` | `GET /v1/rates/:workspaceId` |
+| `rates.resolve` | read | stella:read | FEATURE_TIME_BILLING | curated tool `resolve_rate` | `GET /v1/rates/:workspaceId/resolve` |
+| `rates.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates update` | `PATCH /v1/rates/:workspaceId` |
 
 ## recording-transcriptions
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `recording-transcriptions.runs.create` | write | stella:matters_write | — | generic invoke → `stella capability recording-transcriptions runs-create` |
-| `recording-transcriptions.runs.get` | read | stella:read | — | generic invoke → `stella capability recording-transcriptions runs-get` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `recording-transcriptions.runs.create` | write | stella:matters_write | — | generic invoke → `stella capability recording-transcriptions runs-create` | `POST /v1/workspaces/:workspaceId/recording-transcriptions/runs` |
+| `recording-transcriptions.runs.get` | read | stella:read | — | generic invoke → `stella capability recording-transcriptions runs-get` | `GET /v1/workspaces/:workspaceId/recording-transcriptions/runs/:runId` |
 
 ## reports
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `reports.builtins.clone` | write | stella:matters_write | — | generic invoke → `stella capability reports builtins-clone` |
-| `reports.exports.get` | write | stella:matters_write | — | generic invoke → `stella capability reports exports-get` |
-| `reports.exports.list` | read | stella:read | — | generic invoke → `stella capability reports exports-list` |
-| `reports.templates.list` | read | stella:read | — | generic invoke → `stella capability reports templates-list` |
-| `reports.views.export` | write | stella:matters_write | — | generic invoke → `stella capability reports views-export` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `reports.builtins.clone` | write | stella:matters_write | — | generic invoke → `stella capability reports builtins-clone` | `POST /v1/workspaces/:workspaceId/reports/templates/clone-builtin` |
+| `reports.exports.get` | write | stella:matters_write | — | generic invoke → `stella capability reports exports-get` | `GET /v1/workspaces/:workspaceId/reports/:exportId` |
+| `reports.exports.list` | read | stella:read | — | generic invoke → `stella capability reports exports-list` | `GET /v1/workspaces/:workspaceId/reports` |
+| `reports.templates.list` | read | stella:read | — | generic invoke → `stella capability reports templates-list` | `GET /v1/workspaces/:workspaceId/reports/templates` |
+| `reports.views.export` | write | stella:matters_write | — | generic invoke → `stella capability reports views-export` | `POST /v1/workspaces/:workspaceId/reports/export` |
 
 ## saved-time-narratives
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `saved-time-narratives.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability saved-time-narratives create` |
-| `saved-time-narratives.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability saved-time-narratives delete` |
-| `saved-time-narratives.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability saved-time-narratives list` |
-| `saved-time-narratives.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability saved-time-narratives update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `saved-time-narratives.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability saved-time-narratives create` | `POST /v1/saved-time-narratives` |
+| `saved-time-narratives.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability saved-time-narratives delete` | `DELETE /v1/saved-time-narratives/:id` |
+| `saved-time-narratives.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability saved-time-narratives list` | `GET /v1/saved-time-narratives` |
+| `saved-time-narratives.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability saved-time-narratives update` | `PATCH /v1/saved-time-narratives/:id` |
 
 ## search
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `search.results.list` | read | stella:read | — | generic invoke → `stella capability search results-list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `search.results.list` | read | stella:read | — | generic invoke → `stella capability search results-list` | `POST /v1/search` |
 
 ## search-history
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `search-history.clear` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability search-history clear` |
-| `search-history.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability search-history delete` |
-| `search-history.list` | read | stella:read | — | generic invoke → `stella capability search-history list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `search-history.clear` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability search-history clear` | `DELETE /v1/search-history` |
+| `search-history.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability search-history delete` | `DELETE /v1/search-history/:entryId` |
+| `search-history.list` | read | stella:read | — | generic invoke → `stella capability search-history list` | `GET /v1/search-history` |
 
 ## seller-profiles
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `seller-profiles.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles archive` |
-| `seller-profiles.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles create` |
-| `seller-profiles.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles default-update` |
-| `seller-profiles.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles get` |
-| `seller-profiles.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles list` |
-| `seller-profiles.logo.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-delete` |
-| `seller-profiles.logo.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-update` |
-| `seller-profiles.logo.uploads.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-uploads-create` |
-| `seller-profiles.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `seller-profiles.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles archive` | `POST /v1/seller-profiles/:sellerProfileId/archive` |
+| `seller-profiles.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles create` | `POST /v1/seller-profiles` |
+| `seller-profiles.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles default-update` | `POST /v1/seller-profiles/:sellerProfileId/default` |
+| `seller-profiles.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles get` | `GET /v1/seller-profiles/:sellerProfileId` |
+| `seller-profiles.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles list` | `GET /v1/seller-profiles` |
+| `seller-profiles.logo.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-delete` | `DELETE /v1/seller-profiles/:sellerProfileId/logo` |
+| `seller-profiles.logo.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-update` | `PUT /v1/seller-profiles/:sellerProfileId/logo` |
+| `seller-profiles.logo.uploads.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-uploads-create` | `POST /v1/seller-profiles/:sellerProfileId/logo/uploads` |
+| `seller-profiles.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles update` | `PATCH /v1/seller-profiles/:sellerProfileId` |
 
 ## sharepoint
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `sharepoint.conflicts.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint conflicts-list` |
-| `sharepoint.conflicts.resolve` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint conflicts-resolve` |
-| `sharepoint.drives.items.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint drives-items-list` |
-| `sharepoint.drives.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint drives-list` |
-| `sharepoint.imports.create` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint imports-create` |
-| `sharepoint.links.create` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-create` |
-| `sharepoint.links.delete` | write, destructive | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-delete` |
-| `sharepoint.links.get` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-get` |
-| `sharepoint.links.push` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-push` |
-| `sharepoint.links.sync` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-sync` |
-| `sharepoint.links.update` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-update` |
-| `sharepoint.readers.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint readers-list` |
-| `sharepoint.sites.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint sites-list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `sharepoint.conflicts.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint conflicts-list` | `GET /v1/sharepoint/conflicts/:workspaceId/:entityId` |
+| `sharepoint.conflicts.resolve` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint conflicts-resolve` | `POST /v1/sharepoint/conflicts/:workspaceId/:entityId/:conflictId/resolve` |
+| `sharepoint.drives.items.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint drives-items-list` | `GET /v1/sharepoint/drives/:driveId/items/:itemId/children` |
+| `sharepoint.drives.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint drives-list` | `GET /v1/sharepoint/drives` |
+| `sharepoint.imports.create` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint imports-create` | `POST /v1/sharepoint/imports/:workspaceId` |
+| `sharepoint.links.create` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-create` | `POST /v1/sharepoint/links/:workspaceId/:entityId` |
+| `sharepoint.links.delete` | write, destructive | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-delete` | `DELETE /v1/sharepoint/links/:workspaceId/:entityId` |
+| `sharepoint.links.get` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-get` | `GET /v1/sharepoint/links/:workspaceId/:entityId` |
+| `sharepoint.links.push` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-push` | `POST /v1/sharepoint/links/:workspaceId/:entityId/push` |
+| `sharepoint.links.sync` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-sync` | `POST /v1/sharepoint/links/:workspaceId/:entityId/sync` |
+| `sharepoint.links.update` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-update` | `PATCH /v1/sharepoint/links/:workspaceId/:entityId` |
+| `sharepoint.readers.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint readers-list` | `GET /v1/sharepoint/readers/:workspaceId` |
+| `sharepoint.sites.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint sites-list` | `GET /v1/sharepoint/sites` |
 
 ## signals
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `signals.acceptances.create` | write | stella:matters_write | — | generic invoke → `stella capability signals acceptances-create` |
-| `signals.assignments.create` | write | stella:matters_write | — | generic invoke → `stella capability signals assignments-create` |
-| `signals.dismissals.create` | write | stella:matters_write | — | generic invoke → `stella capability signals dismissals-create` |
-| `signals.get` | read | stella:read | — | generic invoke → `stella capability signals get` |
-| `signals.list` | read | stella:read | — | generic invoke → `stella capability signals list` |
-| `signals.requests.create` | write | stella:matters_write | — | generic invoke → `stella capability signals requests-create` |
-| `signals.snoozes.create` | write | stella:matters_write | — | generic invoke → `stella capability signals snoozes-create` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `signals.acceptances.create` | write | stella:matters_write | — | generic invoke → `stella capability signals acceptances-create` | `POST /v1/signals/:signalId/acceptances` |
+| `signals.assignments.create` | write | stella:matters_write | — | generic invoke → `stella capability signals assignments-create` | `POST /v1/signals/:signalId/assignments` |
+| `signals.dismissals.create` | write | stella:matters_write | — | generic invoke → `stella capability signals dismissals-create` | `POST /v1/signals/:signalId/dismissals` |
+| `signals.get` | read | stella:read | — | generic invoke → `stella capability signals get` | `GET /v1/signals/:signalId` |
+| `signals.list` | read | stella:read | — | generic invoke → `stella capability signals list` | `GET /v1/signals` |
+| `signals.requests.create` | write | stella:matters_write | — | generic invoke → `stella capability signals requests-create` | `POST /v1/signals/requests` |
+| `signals.snoozes.create` | write | stella:matters_write | — | generic invoke → `stella capability signals snoozes-create` | `POST /v1/signals/:signalId/snoozes` |
 
 ## skills
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `skills.commands.list` | read | stella:skills | — | generic invoke → `stella capability skills commands-list` |
-| `skills.comments.create` | write | stella:skills | — | generic invoke → `stella capability skills comments-create` |
-| `skills.comments.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills comments-delete` |
-| `skills.comments.list` | read | stella:skills | — | generic invoke → `stella capability skills comments-list` |
-| `skills.comments.update` | write | stella:skills | — | generic invoke → `stella capability skills comments-update` |
-| `skills.create` | write | stella:skills | — | generic invoke → `stella capability skills create` |
-| `skills.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills delete` |
-| `skills.discover` | write | stella:skills | — | generic invoke → `stella capability skills discover` |
-| `skills.draft.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills draft-delete` |
-| `skills.draft.files.get` | read | stella:skills | — | generic invoke → `stella capability skills draft-files-get` |
-| `skills.draft.get` | read | stella:skills | — | generic invoke → `stella capability skills draft-get` |
-| `skills.drafts.generate` | write | stella:skills | — | generic invoke → `stella capability skills drafts-generate` |
-| `skills.export` | write | stella:skills | — | generic invoke → `stella capability skills export` |
-| `skills.from-blueprint.create` | write | stella:skills | — | generic invoke → `stella capability skills from-blueprint-create` |
-| `skills.from-url.import` | write | stella:skills | — | generic invoke → `stella capability skills from-url-import` |
-| `skills.get` | read | stella:skills | — | generic invoke → `stella capability skills get` |
-| `skills.import` | write | stella:skills | — | generic invoke → `stella capability skills import` |
-| `skills.list` | read | stella:skills | — | generic invoke → `stella capability skills list` |
-| `skills.monitor.get` | read | stella:skills | — | generic invoke → `stella capability skills monitor-get` |
-| `skills.proposals.base.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-base-update` |
-| `skills.proposals.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-create` |
-| `skills.proposals.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills proposals-delete` |
-| `skills.proposals.from-comments.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-from-comments-create` |
-| `skills.proposals.get` | read | stella:skills | — | generic invoke → `stella capability skills proposals-get` |
-| `skills.proposals.list` | read | stella:skills | — | generic invoke → `stella capability skills proposals-list` |
-| `skills.proposals.review` | write | stella:skills | — | generic invoke → `stella capability skills proposals-review` |
-| `skills.proposals.suggest-improvements.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-suggest-improvements-create` |
-| `skills.proposals.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-update` |
-| `skills.publish` | write | stella:skills | — | generic invoke → `stella capability skills publish` |
-| `skills.resources.archive` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the files as text or download the whole package to obtain their original bytes. |
-| `skills.resources.changes.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-changes-create` |
-| `skills.resources.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-create` |
-| `skills.resources.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills resources-delete` |
-| `skills.resources.download` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the file as text or download the whole package to obtain its original bytes. |
-| `skills.resources.rename` | write | stella:skills | — | generic invoke → `stella capability skills resources-rename` |
-| `skills.resources.rewrite` | write | stella:skills | — | generic invoke → `stella capability skills resources-rewrite` |
-| `skills.resources.update` | write | stella:skills | — | generic invoke → `stella capability skills resources-update` |
-| `skills.resources.upload` | write | stella:skills | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. skills.resources.create covers part of this: creates a resource from text `content`; a binary DOCX/PDF resource has no JSON form |
-| `skills.revisions.get` | read | stella:skills | — | generic invoke → `stella capability skills revisions-get` |
-| `skills.revisions.list` | read | stella:skills | — | generic invoke → `stella capability skills revisions-list` |
-| `skills.update` | write | stella:skills | — | generic invoke → `stella capability skills update` |
-| `skills.upload` | write | stella:skills | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. Use uploads.create then uploads.update instead: presign with purpose agent_skill, PUT the skill pack to the returned URL, then finalize |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `skills.commands.list` | read | stella:skills | — | generic invoke → `stella capability skills commands-list` | `GET /v1/skills/commands` |
+| `skills.comments.create` | write | stella:skills | — | generic invoke → `stella capability skills comments-create` | `POST /v1/skills/:skillId/comments` |
+| `skills.comments.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills comments-delete` | `DELETE /v1/skills/:skillId/comments/:commentId` |
+| `skills.comments.list` | read | stella:skills | — | generic invoke → `stella capability skills comments-list` | `GET /v1/skills/:skillId/comments` |
+| `skills.comments.update` | write | stella:skills | — | generic invoke → `stella capability skills comments-update` | `PATCH /v1/skills/:skillId/comments/:commentId` |
+| `skills.create` | write | stella:skills | — | generic invoke → `stella capability skills create` | `POST /v1/skills` |
+| `skills.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills delete` | `DELETE /v1/skills/:skillId` |
+| `skills.discover` | write | stella:skills | — | generic invoke → `stella capability skills discover` | `POST /v1/skills/discover-url` |
+| `skills.draft.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills draft-delete` | `DELETE /v1/skills/:skillId/draft` |
+| `skills.draft.files.get` | read | stella:skills | — | generic invoke → `stella capability skills draft-files-get` | `GET /v1/skills/:skillId/draft/files/:fileId` |
+| `skills.draft.get` | read | stella:skills | — | generic invoke → `stella capability skills draft-get` | `GET /v1/skills/:skillId/draft` |
+| `skills.drafts.generate` | write | stella:skills | — | generic invoke → `stella capability skills drafts-generate` | `POST /v1/skills/generate-draft` |
+| `skills.export` | write | stella:skills | — | generic invoke → `stella capability skills export` | `GET /v1/skills/:skillId/export` |
+| `skills.from-blueprint.create` | write | stella:skills | — | generic invoke → `stella capability skills from-blueprint-create` | `POST /v1/skills/from-blueprint` |
+| `skills.from-url.import` | write | stella:skills | — | generic invoke → `stella capability skills from-url-import` | `POST /v1/skills/import-url` |
+| `skills.get` | read | stella:skills | — | generic invoke → `stella capability skills get` | `GET /v1/skills/:skillId` |
+| `skills.import` | write | stella:skills | — | generic invoke → `stella capability skills import` | `POST /v1/skills/import-urls` |
+| `skills.list` | read | stella:skills | — | generic invoke → `stella capability skills list` | `GET /v1/skills` |
+| `skills.monitor.get` | read | stella:skills | — | generic invoke → `stella capability skills monitor-get` | `GET /v1/skills/:skillId/monitor` |
+| `skills.proposals.base.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-base-update` | `PUT /v1/skills/:skillId/proposals/:proposalId/base` |
+| `skills.proposals.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-create` | `POST /v1/skills/:skillId/proposals` |
+| `skills.proposals.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills proposals-delete` | `DELETE /v1/skills/:skillId/proposals/:proposalId` |
+| `skills.proposals.from-comments.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-from-comments-create` | `POST /v1/skills/:skillId/proposals/from-comments` |
+| `skills.proposals.get` | read | stella:skills | — | generic invoke → `stella capability skills proposals-get` | `GET /v1/skills/:skillId/proposals/:proposalId` |
+| `skills.proposals.list` | read | stella:skills | — | generic invoke → `stella capability skills proposals-list` | `GET /v1/skills/:skillId/proposals` |
+| `skills.proposals.review` | write | stella:skills | — | generic invoke → `stella capability skills proposals-review` | `POST /v1/skills/:skillId/proposals/:proposalId/review` |
+| `skills.proposals.suggest-improvements.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-suggest-improvements-create` | `POST /v1/skills/:skillId/proposals/suggest-improvements` |
+| `skills.proposals.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-update` | `PATCH /v1/skills/:skillId/proposals/:proposalId` |
+| `skills.publish` | write | stella:skills | — | generic invoke → `stella capability skills publish` | `POST /v1/skills/:skillId/publish` |
+| `skills.resources.archive` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the files as text or download the whole package to obtain their original bytes. | `POST /v1/skills/:skillId/resources/archive` |
+| `skills.resources.changes.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-changes-create` | `POST /v1/skills/:skillId/resources/changes` |
+| `skills.resources.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-create` | `POST /v1/skills/:skillId/resources` |
+| `skills.resources.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills resources-delete` | `DELETE /v1/skills/:skillId/resources` |
+| `skills.resources.download` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the file as text or download the whole package to obtain its original bytes. | `GET /v1/skills/:skillId/resources/download` |
+| `skills.resources.rename` | write | stella:skills | — | generic invoke → `stella capability skills resources-rename` | `POST /v1/skills/:skillId/resources/rename` |
+| `skills.resources.rewrite` | write | stella:skills | — | generic invoke → `stella capability skills resources-rewrite` | `POST /v1/skills/:skillId/resources/rewrite` |
+| `skills.resources.update` | write | stella:skills | — | generic invoke → `stella capability skills resources-update` | `PATCH /v1/skills/:skillId/resources` |
+| `skills.resources.upload` | write | stella:skills | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. skills.resources.create covers part of this: creates a resource from text `content`; a binary DOCX/PDF resource has no JSON form | `POST /v1/skills/:skillId/resources/upload` |
+| `skills.revisions.get` | read | stella:skills | — | generic invoke → `stella capability skills revisions-get` | `GET /v1/skills/:skillId/revisions/:revisionId` |
+| `skills.revisions.list` | read | stella:skills | — | generic invoke → `stella capability skills revisions-list` | `GET /v1/skills/:skillId/revisions` |
+| `skills.update` | write | stella:skills | — | generic invoke → `stella capability skills update` | `PATCH /v1/skills/:skillId` |
+| `skills.upload` | write | stella:skills | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. Use uploads.create then uploads.update instead: presign with purpose agent_skill, PUT the skill pack to the returned URL, then finalize | `POST /v1/skills/upload` |
 
 ## soft-law
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `soft-law.get` | read | stella:read | FEATURE_PUBLIC_LAW | curated tool `read_guidance` |
-| `soft-law.search` | read | stella:search | FEATURE_PUBLIC_LAW | curated tool `search_guidance` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `soft-law.get` | read | stella:read | FEATURE_PUBLIC_LAW | curated tool `read_guidance` | `GET /v1/soft-law/:documentId` |
+| `soft-law.search` | read | stella:search | FEATURE_PUBLIC_LAW | curated tool `search_guidance` | `GET /v1/soft-law/search` |
 
 ## style-sets
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `style-sets.create` | write | stella:templates | — | not runnable over the generic transport: requires a file in `styleSource`, which JSON cannot carry. style-sets.from-editor.create covers part of this: builds the style set from explicit settings in the body; styles cannot be extracted from an existing DOCX |
-| `style-sets.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability style-sets delete` |
-| `style-sets.download` | read | stella:templates | — | generic invoke → `stella capability style-sets download` |
-| `style-sets.editor.get` | read | stella:templates | — | generic invoke → `stella capability style-sets editor-get` |
-| `style-sets.from-editor.create` | write | stella:templates | — | generic invoke → `stella capability style-sets from-editor-create` |
-| `style-sets.from-editor.update` | write | stella:templates | — | generic invoke → `stella capability style-sets from-editor-update` |
-| `style-sets.list` | read | stella:templates | — | generic invoke → `stella capability style-sets list` |
-| `style-sets.replace` | write | stella:templates | — | not runnable over the generic transport: requires a file in `styleSource`, which JSON cannot carry. style-sets.from-editor.update covers part of this: replaces the styles from explicit settings in the body; styles cannot be extracted from an existing DOCX |
-| `style-sets.stella-editor.get` | read | stella:templates | — | generic invoke → `stella capability style-sets stella-editor-get` |
-| `style-sets.update` | write | stella:templates | — | generic invoke → `stella capability style-sets update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `style-sets.create` | write | stella:templates | — | not runnable over the generic transport: requires a file in `styleSource`, which JSON cannot carry. style-sets.from-editor.create covers part of this: builds the style set from explicit settings in the body; styles cannot be extracted from an existing DOCX | `PUT /v1/style-sets` |
+| `style-sets.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability style-sets delete` | `DELETE /v1/style-sets/:styleSetId` |
+| `style-sets.download` | read | stella:templates | — | generic invoke → `stella capability style-sets download` | `GET /v1/style-sets/:styleSetId/download` |
+| `style-sets.editor.get` | read | stella:templates | — | generic invoke → `stella capability style-sets editor-get` | `GET /v1/style-sets/:styleSetId/editor` |
+| `style-sets.from-editor.create` | write | stella:templates | — | generic invoke → `stella capability style-sets from-editor-create` | `PUT /v1/style-sets/editor` |
+| `style-sets.from-editor.update` | write | stella:templates | — | generic invoke → `stella capability style-sets from-editor-update` | `POST /v1/style-sets/:styleSetId/editor` |
+| `style-sets.list` | read | stella:templates | — | generic invoke → `stella capability style-sets list` | `GET /v1/style-sets` |
+| `style-sets.replace` | write | stella:templates | — | not runnable over the generic transport: requires a file in `styleSource`, which JSON cannot carry. style-sets.from-editor.update covers part of this: replaces the styles from explicit settings in the body; styles cannot be extracted from an existing DOCX | `POST /v1/style-sets/:styleSetId/source` |
+| `style-sets.stella-editor.get` | read | stella:templates | — | generic invoke → `stella capability style-sets stella-editor-get` | `GET /v1/style-sets/editor/stella` |
+| `style-sets.update` | write | stella:templates | — | generic invoke → `stella capability style-sets update` | `POST /v1/style-sets/:styleSetId` |
 
 ## tasks
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `tasks.assignees.add` | write | stella:matters_write | — | covered by `save_task` |
-| `tasks.assignees.move` | write | stella:matters_write | — | covered by `save_task` |
-| `tasks.assignees.remove` | write, destructive | stella:matters_write | — | covered by `save_task` |
-| `tasks.calendar.list` | read | stella:read | — | covered by `list_tasks` |
-| `tasks.create` | write | stella:matters_write | — | curated tool `save_task` |
-| `tasks.delete` | write, destructive | stella:matters_write | — | covered by `delete_task` |
-| `tasks.entity-links.create` | write | stella:matters_write | — | covered by `save_task` |
-| `tasks.entity-links.delete` | write, destructive | stella:matters_write | — | covered by `save_task` |
-| `tasks.entity-links.list` | read | stella:read | — | covered by `list_tasks` |
-| `tasks.get` | read | stella:read | — | covered by `list_tasks` |
-| `tasks.list` | read | stella:read | — | covered by `list_tasks` |
-| `tasks.update` | write | stella:matters_write | — | covered by `save_task` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `tasks.assignees.add` | write | stella:matters_write | — | covered by `save_task` | `POST /v1/tasks/:workspaceId/assignees` |
+| `tasks.assignees.move` | write | stella:matters_write | — | covered by `save_task` | `POST /v1/tasks/:workspaceId/assignees/move` |
+| `tasks.assignees.remove` | write, destructive | stella:matters_write | — | covered by `save_task` | `DELETE /v1/tasks/:workspaceId/assignees` |
+| `tasks.calendar.list` | read | stella:read | — | covered by `list_tasks` | `POST /v1/tasks/:workspaceId/calendar` |
+| `tasks.create` | write | stella:matters_write | — | curated tool `save_task` | `PUT /v1/tasks/:workspaceId` |
+| `tasks.delete` | write, destructive | stella:matters_write | — | covered by `delete_task` | `DELETE /v1/tasks/:workspaceId/:taskId` |
+| `tasks.entity-links.create` | write | stella:matters_write | — | covered by `save_task` | `POST /v1/tasks/:workspaceId/links` |
+| `tasks.entity-links.delete` | write, destructive | stella:matters_write | — | covered by `save_task` | `DELETE /v1/tasks/:workspaceId/links` |
+| `tasks.entity-links.list` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks/:workspaceId/:taskId/links` |
+| `tasks.get` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks/:workspaceId/:taskId` |
+| `tasks.list` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks` |
+| `tasks.update` | write | stella:matters_write | — | covered by `save_task` | `PATCH /v1/tasks/:workspaceId` |
 
 ## template-packs
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `template-packs.get` | read | stella:templates | FEATURE_TEMPLATE_PACKS | generic invoke → `stella capability template-packs get` |
-| `template-packs.installs.create` | write | stella:templates | FEATURE_TEMPLATE_PACKS | generic invoke → `stella capability template-packs installs-create` |
-| `template-packs.list` | read | stella:templates | FEATURE_TEMPLATE_PACKS | generic invoke → `stella capability template-packs list` |
-| `template-packs.visibility.update` | write | stella:templates | FEATURE_TEMPLATE_PACKS | generic invoke → `stella capability template-packs visibility-update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `template-packs.get` | read | stella:templates | FEATURE_TEMPLATE_PACKS | generic invoke → `stella capability template-packs get` | `GET /v1/template-packs/:packId` |
+| `template-packs.installs.create` | write | stella:templates | FEATURE_TEMPLATE_PACKS | generic invoke → `stella capability template-packs installs-create` | `POST /v1/template-packs/:packId/install` |
+| `template-packs.list` | read | stella:templates | FEATURE_TEMPLATE_PACKS | generic invoke → `stella capability template-packs list` | `GET /v1/template-packs` |
+| `template-packs.visibility.update` | write | stella:templates | FEATURE_TEMPLATE_PACKS | generic invoke → `stella capability template-packs visibility-update` | `POST /v1/template-packs/visibility` |
 
 ## template-recipes
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `template-recipes.create` | write | stella:templates | — | generic invoke → `stella capability template-recipes create` |
-| `template-recipes.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability template-recipes delete` |
-| `template-recipes.list` | read | stella:templates | — | generic invoke → `stella capability template-recipes list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `template-recipes.create` | write | stella:templates | — | generic invoke → `stella capability template-recipes create` | `PUT /v1/template-recipes` |
+| `template-recipes.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability template-recipes delete` | `DELETE /v1/template-recipes/:recipeId` |
+| `template-recipes.list` | read | stella:templates | — | generic invoke → `stella capability template-recipes list` | `GET /v1/template-recipes` |
 
 ## templates
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `templates.bindings.list` | read | stella:templates | — | generic invoke → `stella capability templates bindings-list` |
-| `templates.blank.create` | write | stella:templates | — | generic invoke → `stella capability templates blank-create` |
-| `templates.categories.create` | write | stella:templates | — | generic invoke → `stella capability templates categories-create` |
-| `templates.categories.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability templates categories-delete` |
-| `templates.categories.list` | read | stella:templates | — | generic invoke → `stella capability templates categories-list` |
-| `templates.categories.update` | write | stella:templates | — | generic invoke → `stella capability templates categories-update` |
-| `templates.check` | read | stella:templates | — | generic invoke → `stella capability templates check` |
-| `templates.clause-slots.list` | read | stella:templates | — | generic invoke → `stella capability templates clause-slots-list` |
-| `templates.clause-slots.update` | write | stella:templates | — | generic invoke → `stella capability templates clause-slots-update` |
-| `templates.clauses.link` | write | stella:templates | — | generic invoke → `stella capability templates clauses-link` |
-| `templates.clauses.list` | read | stella:templates | — | generic invoke → `stella capability templates clauses-list` |
-| `templates.clauses.sync` | write | stella:templates | — | generic invoke → `stella capability templates clauses-sync` |
-| `templates.clauses.unlink` | write | stella:templates | — | generic invoke → `stella capability templates clauses-unlink` |
-| `templates.condition-decisions.get` | read | stella:templates | — | curated tool `preview_template_conditions` |
-| `templates.create` | write | stella:templates | — | curated tool `create_template` |
-| `templates.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability templates delete` |
-| `templates.discover` | read | stella:templates | — | generic invoke → `stella capability templates discover` (JSON mode only: `file` cannot be supplied) |
-| `templates.document.update` | write | stella:templates | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: the new template version IS the edited DOCX body; no capability accepts that body as JSON |
-| `templates.fields.suggest` | write | stella:templates | — | generic invoke → `stella capability templates fields-suggest` |
-| `templates.fill` | write | stella:templates | — | curated tool `fill_template` |
-| `templates.fills.create` | write | stella:documents_write, stella:templates | — | covered by `save_filled_template` |
-| `templates.fills.download` | read | stella:templates | — | covered by `fill_template` |
-| `templates.fills.preview` | read | stella:templates | — | covered by `fill_template` |
-| `templates.from-style-set.create` | write | stella:templates | — | generic invoke → `stella capability templates from-style-set-create` |
-| `templates.from-styles.create` | write | stella:templates | — | not runnable over the generic transport: requires a file in `styleSource`, which JSON cannot carry. style-sets.from-editor.create then templates.from-style-set.create covers part of this: the styles must be declared as settings rather than extracted from a DOCX |
-| `templates.get` | read | stella:templates | — | covered by `list_templates` |
-| `templates.list` | read | stella:templates | — | curated tool `list_templates` |
-| `templates.lookup-formats.create` | write | stella:templates | — | generic invoke → `stella capability templates lookup-formats-create` |
-| `templates.lookup-formats.default.update` | write | stella:templates | — | generic invoke → `stella capability templates lookup-formats-default-update` |
-| `templates.lookup-formats.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability templates lookup-formats-delete` |
-| `templates.lookup-formats.list` | read | stella:templates | — | generic invoke → `stella capability templates lookup-formats-list` |
-| `templates.lookup-formats.my-default.update` | write | stella:templates | — | generic invoke → `stella capability templates lookup-formats-my-default-update` |
-| `templates.lookups.preview` | read | stella:templates | — | generic invoke → `stella capability templates lookups-preview` |
-| `templates.outdated-clauses.sync` | write | stella:templates | — | generic invoke → `stella capability templates outdated-clauses-sync` |
-| `templates.prefill` | write | stella:templates | — | generic invoke → `stella capability templates prefill` (JSON mode only: `file` cannot be supplied) |
-| `templates.prepare` | write | stella:templates | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: the model marks fields in the supplied document's own bytes; there is no stored-document equivalent |
-| `templates.preview` | read | stella:templates | — | generic invoke → `stella capability templates preview` |
-| `templates.update` | write | stella:templates | — | generic invoke → `stella capability templates update` |
-| `templates.versions.diff` | read | stella:templates | — | generic invoke → `stella capability templates versions-diff` |
-| `templates.versions.get` | read | stella:templates | — | generic invoke → `stella capability templates versions-get` |
-| `templates.versions.list` | read | stella:templates | — | generic invoke → `stella capability templates versions-list` |
-| `templates.versions.summarize` | write | stella:templates | — | generic invoke → `stella capability templates versions-summarize` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `templates.bindings.list` | read | stella:templates | — | generic invoke → `stella capability templates bindings-list` | `GET /v1/templates/binding-catalog` |
+| `templates.blank.create` | write | stella:templates | — | generic invoke → `stella capability templates blank-create` | `PUT /v1/templates/blank` |
+| `templates.categories.create` | write | stella:templates | — | generic invoke → `stella capability templates categories-create` | `PUT /v1/template-categories` |
+| `templates.categories.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability templates categories-delete` | `DELETE /v1/template-categories/:categoryId` |
+| `templates.categories.list` | read | stella:templates | — | generic invoke → `stella capability templates categories-list` | `GET /v1/template-categories` |
+| `templates.categories.update` | write | stella:templates | — | generic invoke → `stella capability templates categories-update` | `POST /v1/template-categories/:categoryId` |
+| `templates.check` | read | stella:templates | — | generic invoke → `stella capability templates check` | `GET /v1/templates/:templateId/check` |
+| `templates.clause-slots.list` | read | stella:templates | — | generic invoke → `stella capability templates clause-slots-list` | `GET /v1/templates/:templateId/clause-slots` |
+| `templates.clause-slots.update` | write | stella:templates | — | generic invoke → `stella capability templates clause-slots-update` | `PATCH /v1/templates/:templateId/clauses/:linkId` |
+| `templates.clauses.link` | write | stella:templates | — | generic invoke → `stella capability templates clauses-link` | `PUT /v1/templates/:templateId/clauses` |
+| `templates.clauses.list` | read | stella:templates | — | generic invoke → `stella capability templates clauses-list` | `GET /v1/templates/:templateId/clauses` |
+| `templates.clauses.sync` | write | stella:templates | — | generic invoke → `stella capability templates clauses-sync` | `POST /v1/templates/:templateId/clauses/:linkId/sync` |
+| `templates.clauses.unlink` | write | stella:templates | — | generic invoke → `stella capability templates clauses-unlink` | `DELETE /v1/templates/:templateId/clauses/:linkId` |
+| `templates.condition-decisions.get` | read | stella:templates | — | curated tool `preview_template_conditions` | `POST /v1/templates/:templateId/decide-conditions` |
+| `templates.create` | write | stella:templates | — | curated tool `create_template` | `PUT /v1/templates` |
+| `templates.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability templates delete` | `DELETE /v1/templates/:templateId` |
+| `templates.discover` | read | stella:templates | — | generic invoke → `stella capability templates discover` (JSON mode only: `file` cannot be supplied) | `POST /v1/templates/discover` |
+| `templates.document.update` | write | stella:templates | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: the new template version IS the edited DOCX body; no capability accepts that body as JSON | `POST /v1/templates/:templateId/document` |
+| `templates.fields.suggest` | write | stella:templates | — | generic invoke → `stella capability templates fields-suggest` | `POST /v1/templates/suggest-fields` |
+| `templates.fill` | write | stella:templates | — | curated tool `fill_template` | `POST /v1/templates/fill` |
+| `templates.fills.create` | write | stella:documents_write, stella:templates | — | covered by `save_filled_template` | `POST /v1/templates/:templateId/fill-to/:workspaceId` |
+| `templates.fills.download` | read | stella:templates | — | covered by `fill_template` | `POST /v1/templates/:templateId/fill` |
+| `templates.fills.preview` | read | stella:templates | — | covered by `fill_template` | `POST /v1/templates/:templateId/fill-preview` |
+| `templates.from-style-set.create` | write | stella:templates | — | generic invoke → `stella capability templates from-style-set-create` | `PUT /v1/templates/style-set` |
+| `templates.from-styles.create` | write | stella:templates | — | not runnable over the generic transport: requires a file in `styleSource`, which JSON cannot carry. style-sets.from-editor.create then templates.from-style-set.create covers part of this: the styles must be declared as settings rather than extracted from a DOCX | `PUT /v1/templates/styles` |
+| `templates.get` | read | stella:templates | — | covered by `list_templates` | `GET /v1/templates/:templateId` |
+| `templates.list` | read | stella:templates | — | curated tool `list_templates` | `GET /v1/templates` |
+| `templates.lookup-formats.create` | write | stella:templates | — | generic invoke → `stella capability templates lookup-formats-create` | `POST /v1/templates/lookup-formats` |
+| `templates.lookup-formats.default.update` | write | stella:templates | — | generic invoke → `stella capability templates lookup-formats-default-update` | `POST /v1/templates/lookup-formats/default` |
+| `templates.lookup-formats.delete` | write, destructive | stella:templates | — | generic invoke → `stella capability templates lookup-formats-delete` | `DELETE /v1/templates/lookup-formats/:formatId` |
+| `templates.lookup-formats.list` | read | stella:templates | — | generic invoke → `stella capability templates lookup-formats-list` | `GET /v1/templates/lookup-formats` |
+| `templates.lookup-formats.my-default.update` | write | stella:templates | — | generic invoke → `stella capability templates lookup-formats-my-default-update` | `POST /v1/templates/lookup-formats/my-default` |
+| `templates.lookups.preview` | read | stella:templates | — | generic invoke → `stella capability templates lookups-preview` | `POST /v1/templates/lookup-preview` |
+| `templates.outdated-clauses.sync` | write | stella:templates | — | generic invoke → `stella capability templates outdated-clauses-sync` | `POST /v1/templates/:templateId/clauses/sync` |
+| `templates.prefill` | write | stella:templates | — | generic invoke → `stella capability templates prefill` (JSON mode only: `file` cannot be supplied) | `POST /v1/templates/:templateId/prefill` |
+| `templates.prepare` | write | stella:templates | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: the model marks fields in the supplied document's own bytes; there is no stored-document equivalent | `POST /v1/templates/prepare` |
+| `templates.preview` | read | stella:templates | — | generic invoke → `stella capability templates preview` | `GET /v1/templates/:templateId/preview` |
+| `templates.update` | write | stella:templates | — | generic invoke → `stella capability templates update` | `POST /v1/templates/:templateId` |
+| `templates.versions.diff` | read | stella:templates | — | generic invoke → `stella capability templates versions-diff` | `GET /v1/templates/:templateId/versions/:versionId/diff` |
+| `templates.versions.get` | read | stella:templates | — | generic invoke → `stella capability templates versions-get` | `GET /v1/templates/:templateId/versions/:versionId` |
+| `templates.versions.list` | read | stella:templates | — | generic invoke → `stella capability templates versions-list` | `GET /v1/templates/:templateId/versions` |
+| `templates.versions.summarize` | write | stella:templates | — | generic invoke → `stella capability templates versions-summarize` | `POST /v1/templates/:templateId/versions/:versionId/summarize` |
 
 ## time-entries
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `time-entries.approval-queue.approve` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries approval-queue-approve` |
-| `time-entries.approval-queue.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries approval-queue-list` |
-| `time-entries.approval-queue.return` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries approval-queue-return` |
-| `time-entries.batch.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries batch-delete` |
-| `time-entries.batch.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries batch-update` |
-| `time-entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | curated tool `save_time_entry` |
-| `time-entries.csv.export` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries csv-export` |
-| `time-entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | curated tool `delete_time_entry` |
-| `time-entries.get` | read | stella:read | FEATURE_TIME_BILLING | covered by `list_time_entries` |
-| `time-entries.internal.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries internal-create` |
-| `time-entries.ledes.export` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries ledes-export` |
-| `time-entries.list` | read | stella:read | FEATURE_TIME_BILLING | curated tool `list_time_entries` |
-| `time-entries.me.daily-target.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries me-daily-target-update` |
-| `time-entries.me.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries me-list` |
-| `time-entries.me.submissions.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries me-submissions-create` |
-| `time-entries.me.suggestions.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries me-suggestions-list` |
-| `time-entries.members.daily-target.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries members-daily-target-update` |
-| `time-entries.pdf.export` | read | stella:read | FEATURE_TIME_BILLING | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. time-entries.csv.export covers part of this: returns the same entries as CSV text (time-entries.ledes.export returns LEDES instead); the rendered PDF is not produced |
-| `time-entries.report.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries report-get` |
-| `time-entries.split` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries split` |
-| `time-entries.suggestions.decisions.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries suggestions-decisions-create` |
-| `time-entries.suggestions.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries suggestions-list` |
-| `time-entries.summary.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries summary-get` |
-| `time-entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | covered by `save_time_entry` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `time-entries.approval-queue.approve` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries approval-queue-approve` | `POST /v1/time-entries/approve` |
+| `time-entries.approval-queue.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries approval-queue-list` | `GET /v1/time-entries/approval-queue` |
+| `time-entries.approval-queue.return` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries approval-queue-return` | `POST /v1/time-entries/approval-queue/return` |
+| `time-entries.batch.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries batch-delete` | `DELETE /v1/time-entries/:workspaceId/batch` |
+| `time-entries.batch.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries batch-update` | `POST /v1/time-entries/:workspaceId/batch` |
+| `time-entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | curated tool `save_time_entry` | `PUT /v1/time-entries/:workspaceId` |
+| `time-entries.csv.export` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries csv-export` | `GET /v1/time-entries/:workspaceId/export/csv` |
+| `time-entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | curated tool `delete_time_entry` | `DELETE /v1/time-entries/:workspaceId` |
+| `time-entries.get` | read | stella:read | FEATURE_TIME_BILLING | covered by `list_time_entries` | `GET /v1/time-entries/:workspaceId/:id` |
+| `time-entries.internal.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries internal-create` | `POST /v1/time-entries/internal` |
+| `time-entries.ledes.export` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries ledes-export` | `GET /v1/time-entries/:workspaceId/export/ledes` |
+| `time-entries.list` | read | stella:read | FEATURE_TIME_BILLING | curated tool `list_time_entries` | `GET /v1/time-entries/:workspaceId` |
+| `time-entries.me.daily-target.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries me-daily-target-update` | `PUT /v1/time-entries/me/daily-target` |
+| `time-entries.me.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries me-list` | `GET /v1/time-entries/me` |
+| `time-entries.me.submissions.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries me-submissions-create` | `POST /v1/time-entries/me/submissions` |
+| `time-entries.me.suggestions.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries me-suggestions-list` | `GET /v1/time-entries/me/suggestions` |
+| `time-entries.members.daily-target.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries members-daily-target-update` | `PUT /v1/time-entries/members/:userId/daily-target` |
+| `time-entries.pdf.export` | read | stella:read | FEATURE_TIME_BILLING | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. time-entries.csv.export covers part of this: returns the same entries as CSV text (time-entries.ledes.export returns LEDES instead); the rendered PDF is not produced | `GET /v1/time-entries/:workspaceId/export/pdf` |
+| `time-entries.report.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries report-get` | `GET /v1/time-entries/report` |
+| `time-entries.split` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries split` | `POST /v1/time-entries/:workspaceId/split` |
+| `time-entries.suggestions.decisions.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries suggestions-decisions-create` | `POST /v1/time-entries/:workspaceId/suggestions/decisions` |
+| `time-entries.suggestions.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries suggestions-list` | `GET /v1/time-entries/:workspaceId/suggestions` |
+| `time-entries.summary.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-entries summary-get` | `GET /v1/time-entries/:workspaceId/summary` |
+| `time-entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | covered by `save_time_entry` | `PATCH /v1/time-entries/:workspaceId` |
 
 ## time-timers
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `time-timers.admin.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers admin-list` |
-| `time-timers.admin.stop` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers admin-stop` |
-| `time-timers.confirm` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers confirm` |
-| `time-timers.discard` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers discard` |
-| `time-timers.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers list` |
-| `time-timers.pause` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers pause` |
-| `time-timers.resume` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers resume` |
-| `time-timers.start` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers start` |
-| `time-timers.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `time-timers.admin.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers admin-list` | `GET /v1/time-timers/admin` |
+| `time-timers.admin.stop` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers admin-stop` | `POST /v1/time-timers/admin/:id/stop` |
+| `time-timers.confirm` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers confirm` | `POST /v1/time-timers/:id/confirm` |
+| `time-timers.discard` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers discard` | `DELETE /v1/time-timers/:id` |
+| `time-timers.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers list` | `GET /v1/time-timers` |
+| `time-timers.pause` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers pause` | `POST /v1/time-timers/:id/pause` |
+| `time-timers.resume` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers resume` | `POST /v1/time-timers/:id/resume` |
+| `time-timers.start` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers start` | `POST /v1/time-timers/start` |
+| `time-timers.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability time-timers update` | `PATCH /v1/time-timers/:id` |
 
 ## uploads
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `uploads.create` | write | stella:matters_write | — | generic invoke → `stella capability uploads create` |
-| `uploads.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability uploads delete` |
-| `uploads.update` | write | stella:matters_write | — | generic invoke → `stella capability uploads update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `uploads.create` | write | stella:matters_write | — | generic invoke → `stella capability uploads create` | `POST /v1/uploads/:workspaceId/presign` |
+| `uploads.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability uploads delete` | `POST /v1/uploads/:workspaceId/:uploadId/abort` |
+| `uploads.update` | write | stella:matters_write | — | generic invoke → `stella capability uploads update` | `POST /v1/uploads/:workspaceId/:uploadId/finalize` |
 
 ## usage
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `usage.entitlement.get` | read | stella:read | FEATURE_USAGE | curated tool `get_usage` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `usage.entitlement.get` | read | stella:read | FEATURE_USAGE | curated tool `get_usage` | `GET /v1/usage/entitlement` |
 
 ## vat-rates
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `vat-rates.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates archive` |
-| `vat-rates.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates create` |
-| `vat-rates.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates list` |
-| `vat-rates.presets.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates presets-create` |
-| `vat-rates.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `vat-rates.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates archive` | `POST /v1/vat-rates/:vatRateId/archive` |
+| `vat-rates.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates create` | `POST /v1/vat-rates` |
+| `vat-rates.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates list` | `GET /v1/vat-rates` |
+| `vat-rates.presets.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates presets-create` | `POST /v1/vat-rates/apply-preset` |
+| `vat-rates.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability vat-rates update` | `PATCH /v1/vat-rates/:vatRateId` |
 
 ## view-templates
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `view-templates.create` | write | stella:matters_write | — | generic invoke → `stella capability view-templates create` |
-| `view-templates.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability view-templates delete` |
-| `view-templates.list` | read | stella:read | — | generic invoke → `stella capability view-templates list` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `view-templates.create` | write | stella:matters_write | — | generic invoke → `stella capability view-templates create` | `PUT /v1/view-templates/:workspaceId` |
+| `view-templates.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability view-templates delete` | `DELETE /v1/view-templates/:workspaceId/:templateId` |
+| `view-templates.list` | read | stella:read | — | generic invoke → `stella capability view-templates list` | `GET /v1/view-templates/:workspaceId` |
 
 ## views
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `views.convert` | write | stella:matters_write | — | generic invoke → `stella capability views convert` |
-| `views.create` | write | stella:matters_write | — | generic invoke → `stella capability views create` |
-| `views.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability views delete` |
-| `views.list` | read | stella:read | — | generic invoke → `stella capability views list` |
-| `views.reorder` | write | stella:matters_write | — | generic invoke → `stella capability views reorder` |
-| `views.table.export` | read | stella:read | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. No JSON-transport alternative: no capability returns a view's rendered row set; views.list describes the view, not its rows |
-| `views.update` | write | stella:matters_write | — | generic invoke → `stella capability views update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `views.convert` | write | stella:matters_write | — | generic invoke → `stella capability views convert` | `POST /v1/views/:workspaceId/view/:viewId/convert` |
+| `views.create` | write | stella:matters_write | — | generic invoke → `stella capability views create` | `PUT /v1/views/:workspaceId` |
+| `views.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability views delete` | `DELETE /v1/views/:workspaceId/view/:viewId` |
+| `views.list` | read | stella:read | — | generic invoke → `stella capability views list` | `GET /v1/views/:workspaceId` |
+| `views.reorder` | write | stella:matters_write | — | generic invoke → `stella capability views reorder` | `POST /v1/views/:workspaceId/reorder` |
+| `views.table.export` | read | stella:read | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. No JSON-transport alternative: no capability returns a view's rendered row set; views.list describes the view, not its rows | `GET /v1/views/:workspaceId/view/:viewId/export` |
+| `views.update` | write | stella:matters_write | — | generic invoke → `stella capability views update` | `POST /v1/views/:workspaceId/view/:viewId` |
 
 ## work-obligations
 
-| Capability | Access | Scope | Feature | Reachable via |
-| --- | --- | --- | --- | --- |
-| `work-obligations.acknowledgements.create` | write | stella:matters_write | FEATURE_GOVERNED_WORKFLOW | generic invoke → `stella capability work-obligations acknowledgements-create` |
-| `work-obligations.queues.list` | read | stella:read | FEATURE_GOVERNED_WORKFLOW | generic invoke → `stella capability work-obligations queues-list` |
-| `work-obligations.transition` | write | stella:matters_write | FEATURE_GOVERNED_WORKFLOW | generic invoke → `stella capability work-obligations transition` |
-| `work-obligations.update` | write | stella:matters_write | FEATURE_GOVERNED_WORKFLOW | generic invoke → `stella capability work-obligations update` |
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `work-obligations.acknowledgements.create` | write | stella:matters_write | FEATURE_GOVERNED_WORKFLOW | generic invoke → `stella capability work-obligations acknowledgements-create` | `POST /v1/work-obligations/:workspaceId/:entityId/acknowledge` |
+| `work-obligations.queues.list` | read | stella:read | FEATURE_GOVERNED_WORKFLOW | generic invoke → `stella capability work-obligations queues-list` | `GET /v1/my-work` |
+| `work-obligations.transition` | write | stella:matters_write | FEATURE_GOVERNED_WORKFLOW | generic invoke → `stella capability work-obligations transition` | `POST /v1/work-obligations/:workspaceId/:entityId/transition` |
+| `work-obligations.update` | write | stella:matters_write | FEATURE_GOVERNED_WORKFLOW | generic invoke → `stella capability work-obligations update` | `PATCH /v1/work-obligations/:workspaceId/:entityId` |
 
 ## Waived internal handlers
 
@@ -942,13 +944,13 @@ mechanics, and similar), not gaps in coverage.
 | human_confirmation | 5 |
 | mcp_transport | 12 |
 | native_device | 6 |
-| native_tool_ui | 26 |
+| native_tool_ui | 27 |
 | organization_export | 2 |
 | provider_secret | 49 |
 | public_indexing | 15 |
 | realtime_stream | 11 |
 | search_ui | 27 |
-| session_token_exchange | 26 |
-| ui_navigation_state | 14 |
+| session_token_exchange | 27 |
+| ui_navigation_state | 15 |
 | upload_mechanics | 40 |
 | url_preview | 2 |

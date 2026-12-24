@@ -138,6 +138,7 @@ export const settleKeptTranscript = async ({
 
 /** {@link settleKeptTranscript} in the background. */
 export const deleteKeptTranscript = (options: DeleteKeptTranscriptOptions) => {
+  // recovered-by: dictation.deleteKeptTranscripts
   detached(
     async () => await settleKeptTranscript(options),
     "dictation.elevenlabs-transcript-delete",

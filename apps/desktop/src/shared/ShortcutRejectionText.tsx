@@ -50,7 +50,7 @@ export const ShortcutRejectionText = ({
         shortcut,
       });
     case "windowsKeyReserved":
-      return t("windowsKeyReserved");
+      return t("reservedByWindows");
     case "taken":
       return t("taken", { shortcut });
     default:

@@ -283,6 +283,14 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/core-journeys.yml/journeys": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
+  "candidate:.github/workflows/core-journeys.yml/verdict": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/dated-waiver-healing.yml/heal": {
     "kind": "priority",
     "qualifier": "Publishes dated-waiver fixes with a contents-write app token."
@@ -362,6 +370,10 @@
   "candidate:.github/workflows/deploy-staging.yml/staging-wake": {
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
+  },
+  "candidate:.github/workflows/desktop-journey.yml/windows": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
   },
   "candidate:.github/workflows/disarm-auto-merge.yml/disarm": {
     "kind": "priority",
@@ -508,6 +520,10 @@
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
   "candidate:.github/workflows/nightly-test.yml/marketing-screenshots": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
+  "candidate:.github/workflows/nightly-test.yml/matter-search-scale": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },

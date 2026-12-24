@@ -36,6 +36,7 @@
 // env at module load), so run under `bun --env-file=apps/api/.env`. Wired into
 // `bun run verify` and CI next to the CLI registry-snapshot drift guard.
 import { panic, Result } from "better-result";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -722,6 +723,8 @@ const resolveScopeAgainstPrimitives = ({
 
 type BuildResult = {
   entries: CapabilityEntry[];
+  /** Capability id to the mounted routes that serve it, as `METHOD /path`. */
+  routesById: ReadonlyMap<string, readonly string[]>;
   dispatchRecords: CapabilityDispatchRecord[];
   errors: string[];
   /**
@@ -1112,7 +1115,7 @@ const collectClassGuardErrors = ({
   return errors;
 };
 
-const readFeatureDeclarationSources = async () => {
+const readFeatureDeclarationSources = () => {
   const featureSources = new Map<string, string>();
   for (const file of new Bun.Glob(
     "apps/api/{src,scripts}/**/*.{ts,tsx}",
@@ -1126,7 +1129,7 @@ const readFeatureDeclarationSources = async () => {
     }
     featureSources.set(
       repoFile,
-      await Bun.file(path.join(REPO_ROOT, repoFile)).text(),
+      readFileSync(path.join(REPO_ROOT, repoFile), "utf-8"),
     );
   }
   return featureSources;
@@ -1177,7 +1180,7 @@ const buildCatalog = async (
 ): Promise<BuildResult> => {
   const { endpoints, files, importErrors } = await discoverSafeHandlers();
   const errors: string[] = [];
-  const featureSources = await readFeatureDeclarationSources();
+  const featureSources = readFeatureDeclarationSources();
   const { invoiceSendManagementRoute } =
     await import("../src/handlers/invoices/routes");
   const { classifyRouteGate: classifyManagementGate } =
@@ -1764,8 +1767,21 @@ const buildCatalog = async (
 
   entries.sort((a, b) => compareCapabilityIds(a.id, b.id));
   dispatchRecords.sort((a, b) => compareCapabilityIds(a.id, b.id));
+  const routesByDefinition = Map.groupBy<object, (typeof apiRoutes)[number]>(
+    apiRoutes,
+    ({ definition }) => definition,
+  );
+  const routesById = new Map(
+    [...entryDefinitions].map(([id, definition]) => [
+      id,
+      (routesByDefinition.get(definition) ?? []).map(
+        ({ method, path: routePath }) => `${method} ${routePath}`,
+      ),
+    ]),
+  );
   return {
     entries,
+    routesById,
     dispatchRecords,
     errors,
     internalWaiverCounts,
@@ -1928,7 +1944,7 @@ export const exportCapabilityCatalog = async (
   const checkMode = mode === "check";
   const shardsInScope = scope !== "runtime";
   const runtimeInScope = scope !== "shards";
-  const { entries, errors, internalWaiverCounts } =
+  const { entries, routesById, errors, internalWaiverCounts } =
     await buildRepositoryCatalog();
 
   if (errors.length > 0) {
@@ -1987,7 +2003,10 @@ export const exportCapabilityCatalog = async (
   // Unpadded rows keep a wider cell from rewriting every other row. This
   // generated document is excluded from the formatter for the same reason.
   const doc = serializeCoverageDoc({
-    entries,
+    entries: entries.map((entry) => ({
+      ...entry,
+      routes: routesById.get(entry.id) ?? [],
+    })),
     cliCommandPathById,
     internalWaiverCounts,
   });

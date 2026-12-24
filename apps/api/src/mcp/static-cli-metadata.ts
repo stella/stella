@@ -287,6 +287,11 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       excluded: true,
       scope: "chat",
     },
+    remember: {
+      command: ["memory", "remember"],
+      excluded: true,
+      scope: "memory_write",
+    },
 
     search_across_matters: {
       command: ["search", "matters"],

@@ -1,10 +1,6 @@
 import { useId, useState } from "react";
 
-import {
-  useIsMutating,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -35,6 +31,7 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -86,6 +83,11 @@ const PROBLEM_LABELS = {
   more_than_line: "billing.invoices.credit.amountTooHigh",
 } as const satisfies Record<CreditAmountProblem, TranslationKey>;
 
+const creditNoteKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "createCreditNote",
+];
+
 type CreditNoteDialogProps = {
   invoice: CreditedInvoice;
   workspaceId: string;
@@ -102,35 +104,32 @@ export const CreditNoteDialog = ({
   open,
   onOpenChange,
   ...props
-}: CreditNoteDialogProps) => {
-  const submit = useIdempotentSubmit();
-  return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-lg">
-        {open && (
-          <CreditNoteForm
-            key={JSON.stringify([props.workspaceId, props.invoice.id])}
-            {...props}
-            submit={submit}
-            onClose={() => onOpenChange(false)}
-          />
-        )}
-      </DialogPopup>
-    </Dialog>
-  );
-};
+}: CreditNoteDialogProps) => (
+  <Dialog onOpenChange={onOpenChange} open={open}>
+    <DialogPopup className="max-w-lg">
+      {open && (
+        <CreditNoteForm
+          key={JSON.stringify([props.workspaceId, props.invoice.id])}
+          {...props}
+          onClose={() => onOpenChange(false)}
+        />
+      )}
+    </DialogPopup>
+  </Dialog>
+);
 
 const CreditNoteForm = ({
   invoice,
   workspaceId,
   onClose,
-  submit,
 }: {
   invoice: CreditNoteDialogProps["invoice"];
   workspaceId: CreditNoteDialogProps["workspaceId"];
-  submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
+  const creditKey = creditNoteKey(workspaceId, invoice.id);
+  const flight = useSharedFlight(creditKey);
+  const submit = useIdempotentSubmit(creditKey);
   const t = useTranslations();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
@@ -193,13 +192,7 @@ const CreditNoteForm = ({
       );
     },
   });
-  const mutationKey = [
-    ...invoicesKeys.byId(workspaceId, invoice.id),
-    "createCreditNote",
-  ];
-  const pending = useIsMutating({ mutationKey }) > 0;
   const create = useMutation({
-    mutationKey,
     mutationFn: createCreditNote,
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({
@@ -232,8 +225,7 @@ const CreditNoteForm = ({
     }
   };
   const submission = useBlockingSubmission({
-    busy: pending,
-    validate: () => queryClient.isMutating({ mutationKey }) === 0,
+    sharedFlight: flight,
     onSubmit: submitCredit,
   });
 

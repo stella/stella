@@ -7,7 +7,6 @@ import {
   LIBRARY_CITATION_EVIDENCES,
   LIBRARY_CITATION_ORIGINS,
   LIBRARY_CITATION_RELATIONS,
-  LIBRARY_CITATION_RESOLUTION_REASONS,
   LIBRARY_CITATION_RESOLUTION_STATUSES,
   LIBRARY_CITATION_STATUSES,
   LIBRARY_CITATION_TARGET_KINDS,
@@ -17,10 +16,12 @@ import {
   LIBRARY_INGESTION_STAGES,
   LIBRARY_PARSE_STATUSES,
   LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+  LIBRARY_STORED_RESOLUTION_REASONS,
   LIBRARY_TEMPORAL_BASES,
   LIBRARY_WORK_KINDS,
 } from "@stll/api-contract/library";
 import type { LibraryNoteKind } from "@stll/api-contract/library";
+import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import type { Block, HeadingLevel } from "@stll/legal-ast/document-ast";
 
 import type { FileKey } from "@/api/lib/file-key";
@@ -107,6 +108,12 @@ export const libraryWorks = p.pgTable(
       .generatedAlwaysAs((): SQL => libraryTitleKey(libraryWorks.title)),
     /** Ordered author names for bibliographic display and citation. */
     authors: jsonb().$type<string[]>().notNull().default([]),
+    /**
+     * People and organizations behind the work, in order, with their roles.
+     * Null where only `authors` was ever given; a write goes through
+     * `libraryPeopleColumns`, which keeps the two in step.
+     */
+    contributors: jsonb().$type<LibraryContributor[]>(),
     /** Classification of the work; commentaries carry a primary statutory act. */
     workKind: p
       .text("work_kind", { enum: LIBRARY_WORK_KINDS })
@@ -166,6 +173,8 @@ export const libraryEditions = p.pgTable(
     editionLabel: p.varchar("edition_label", { length: 128 }),
     publicationYear: p.integer("publication_year"),
     publisher: p.varchar({ length: 160 }),
+    /** Place of publication as the title page states it (e.g. "Praha"). */
+    publicationPlace: p.varchar("publication_place", { length: 160 }),
     isbn: p.varchar({ length: 32 }),
     /** ISBN without spaces and hyphens; finds an edition by it. */
     isbnKey: p
@@ -687,9 +696,9 @@ export const libraryCitationOccurrences = p.pgTable(
       .text("origin", { enum: LIBRARY_CITATION_ORIGINS })
       .notNull()
       .default("detected"),
-    /** Why a stated target is not confirmed; null for a detected citation. */
+    /** Why the target is not confirmed, where that is told. */
     resolutionReason: p.text("resolution_reason", {
-      enum: LIBRARY_CITATION_RESOLUTION_REASONS,
+      enum: LIBRARY_STORED_RESOLUTION_REASONS,
     }),
     /** The address the author wrote, kept as it stands in the book. */
     statedAddress: p.varchar("stated_address", {
@@ -774,7 +783,7 @@ export const libraryCitationOccurrences = p.pgTable(
     ),
     p.check(
       "library_citation_occurrences_resolution_reason_check",
-      sql`${table.resolutionReason} IN (${sqlEnumList(LIBRARY_CITATION_RESOLUTION_REASONS)})`,
+      sql`${table.resolutionReason} IN (${sqlEnumList(LIBRARY_STORED_RESOLUTION_REASONS)})`,
     ),
     ...orgPolicies(),
   ],

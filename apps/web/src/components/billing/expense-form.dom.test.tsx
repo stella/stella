@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -31,6 +32,8 @@ const { ExpenseForm } = await import("./expense-form");
 
 const { useCreateExpense } =
   await import("@/lib/workspaces/mutations/expenses");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { expensesOptions } = await import("@/lib/workspaces/queries/expenses");
 const WORKSPACE_ID = "0199a3c4-5b6d-7e8f-9a0b-000000009098";
 const SUBMIT_LABEL = "Record expense";
@@ -142,6 +145,23 @@ describe("ExpenseForm locale amount", () => {
   });
 });
 
+test("every expense field answers to its visible label", () => {
+  const { client } = mount();
+  for (const [role, name] of [
+    ["button", messages.billing.expenses.dateIncurred],
+    ["combobox", messages.common.category],
+    ["textbox", messages.common.description],
+    ["checkbox", messages.billing.billable],
+    ["spinbutton", messages.billing.expenses.markup],
+  ] as const) {
+    const field = screen.getByRole(role, {
+      name: (accessibleName) => accessibleName.startsWith(name),
+    });
+    expect(field).toBeTruthy();
+  }
+  client.clear();
+});
+
 test("an expense blocks repeat submission while pending and permits correction afterwards", async () => {
   const request = Promise.withResolvers<undefined>();
   const { client, submitted } = mount({}, request.promise);
@@ -170,7 +190,10 @@ test("an expense blocks repeat submission while pending and permits correction a
 
 test("creating an expense refreshes an observed filtered list without a live event", async () => {
   const matterId = "0199a3c4-5b6d-7e8f-9a0b-000000009099";
-  const list = expensesOptions(WORKSPACE_ID, { matterId });
+  const list = expensesOptions(ownerGrant(BILLING_MATTER_READ_PERMISSION), {
+    workspaceId: WORKSPACE_ID,
+    filters: { matterId },
+  });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });

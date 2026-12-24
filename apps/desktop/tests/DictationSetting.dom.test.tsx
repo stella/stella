@@ -224,12 +224,14 @@ test("reports a failed dictation", async () => {
   });
 
   expect(getByRole("status").textContent).toBe(
-    defaultMessages.dictation.failure.microphone,
+    defaultMessages.dictation.failure.microphonePc,
   );
 });
 
-/** The switch's line when no row below it says where the text goes. */
-const cleanupInCloudDescription = `${defaultMessages.dictation.cleanup.description} ${defaultMessages.dictation.cleanupPlace.cloudDescription}`;
+/** The switch's line says what cleanup learns about the app, everywhere. */
+const cleanupDescription = `${defaultMessages.dictation.cleanup.description} ${defaultMessages.dictation.cleanup.toldAppKind}`;
+/** Its line when no row below it says where the text goes. */
+const cleanupInCloudDescription = `${cleanupDescription} ${defaultMessages.dictation.cleanupPlace.cloudDescription}`;
 
 test("offers AI cleanup, on by default, with a truthful description", async () => {
   const { getByRole, getByText } = await renderSetting(ENABLED_SNAPSHOT);
@@ -751,12 +753,12 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
     fireEvent.click(getByText(defaultMessages.dictation.learned.delete));
   });
   // Nothing is deleted until the question is answered.
-  const question = await findByRole("dialog");
+  const question = await findByRole("alertdialog");
   expect(calls).toHaveLength(1);
   await act(async () => {
     fireEvent.click(
       within(question).getByRole("button", {
-        name: defaultMessages.activity.delete,
+        name: defaultMessages.dictation.learned.delete,
       }),
     );
   });
@@ -767,6 +769,116 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
     ["dictation_learned_switch", { from: "najem", status: "off" }],
     ["dictation_learned_delete", {}],
   ]);
+});
+
+test("the question to delete the learned fixes stays until its answer and never comes back by itself", async () => {
+  const fix = { from: "najem", seen: 2, status: "on", to: "Nájem" };
+  let learned = { fixes: [fix] };
+  const deleted = Promise.withResolvers<typeof learned>();
+  mockIPC(
+    async (command) => {
+      switch (command) {
+        case "dictation_get_snapshot":
+          return ENABLED_SNAPSHOT;
+        case "dictation_learned_get":
+          return learned;
+        case "dictation_learned_delete":
+          return await deleted.promise;
+        default:
+          return undefined;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting />
+    </DesktopIntlProvider>,
+  );
+  const label = defaultMessages.dictation.learned.delete;
+  await view.findByLabelText("najem → Nájem");
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: label }));
+  });
+  const question = await view.findByRole("alertdialog");
+  await act(async () => {
+    fireEvent.click(within(question).getByRole("button", { name: label }));
+  });
+
+  // The native side says the list changed before it answers the delete.
+  learned = { fixes: [] };
+  await act(async () => {
+    await emit("dictation-learned-changed");
+  });
+  await waitFor(() => {
+    expect(view.queryByLabelText("najem → Nájem") === null).toBe(true);
+  });
+  expect(view.queryByRole("alertdialog") === null).toBe(false);
+  await act(async () => {
+    deleted.resolve({ fixes: [] });
+    await deleted.promise;
+  });
+  await waitFor(() => {
+    expect(view.queryByRole("alertdialog") === null).toBe(true);
+  });
+
+  learned = { fixes: [fix] };
+  await act(async () => {
+    await emit("dictation-learned-changed");
+  });
+  await view.findByLabelText("najem → Nájem");
+  expect(view.queryByRole("alertdialog") === null).toBe(true);
+});
+
+test("deleting the learned fixes comes after the switches pressed before it", async () => {
+  const fix = { from: "najem", seen: 2, status: "on", to: "Nájem" };
+  const sent: string[] = [];
+  const first = Promise.withResolvers<{ fixes: (typeof fix)[] }>();
+  mockIPC(async (command) => {
+    switch (command) {
+      case "dictation_get_snapshot":
+        return ENABLED_SNAPSHOT;
+      case "dictation_learned_get":
+        return { fixes: [fix] };
+      case "dictation_learned_switch":
+        sent.push("switch");
+        return sent.length === 1 ? await first.promise : { fixes: [fix] };
+      case "dictation_learned_delete":
+        sent.push("delete");
+        return { fixes: [] };
+      default:
+        return undefined;
+    }
+  });
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting />
+    </DesktopIntlProvider>,
+  );
+  const toggle = await view.findByLabelText("najem → Nájem");
+  // The second press waits for the first one's answer.
+  for (const pressed of [toggle, toggle]) {
+    await act(async () => {
+      fireEvent.click(pressed);
+    });
+  }
+  const label = defaultMessages.dictation.learned.delete;
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: label }));
+  });
+  const question = await view.findByRole("alertdialog");
+  await act(async () => {
+    fireEvent.click(within(question).getByRole("button", { name: label }));
+  });
+  expect(sent).toEqual(["switch"]);
+  await act(async () => {
+    first.resolve({ fixes: [{ ...fix, status: "off" }] });
+    await first.promise;
+  });
+  await waitFor(() => {
+    expect(view.queryByRole("alertdialog") === null).toBe(true);
+  });
+  expect(sent).toEqual(["switch", "switch", "delete"]);
 });
 
 test("removing an app's own settings stores the rest", async () => {
@@ -948,7 +1060,9 @@ test("stella AI transcription names the region's model and says audio leaves the
     getByText(defaultMessages.dictation.destination.cloudDescription),
   ).toBeTruthy();
   expect(
-    getByText(defaultMessages.dictation.cleanup.descriptionCloud),
+    getByText(
+      `${defaultMessages.dictation.cleanup.descriptionCloud} ${defaultMessages.dictation.cleanup.toldAppKind}`,
+    ),
   ).toBeTruthy();
   // The speech model download is not needed for stella AI.
   expect(queryByRole("button", { name: /Download/u })).toBeNull();
@@ -1512,7 +1626,7 @@ test("a key the system also acts on offers its Keyboard settings until that is c
       return undefined;
     },
   );
-  const note = defaultMessages.dictation.holdKey.systemResponds.replace(
+  const note = defaultMessages.dictation.holdKey.systemRespondsMac.replace(
     "{shortcut}",
     "fn",
   );
@@ -2496,7 +2610,7 @@ test("Windows says where the speech model runs, and why on the processor after a
   expect(mac.queryByText(messages.title)).toBeNull();
 });
 
-const { cleanup: cleanupCopy, cleanupPlace } = defaultMessages.dictation;
+const { cleanupPlace } = defaultMessages.dictation;
 
 /** An account with local agents and Claude Code connected. */
 const PLACED_SNAPSHOT = { ...ENABLED_SNAPSHOT, cleanupComputerMiss: null };
@@ -2548,7 +2662,7 @@ test("the speaker chooses where cleanup runs, and the line says where the text g
     cleanupPlace.computerDescription,
   );
   // The switch no longer says the text goes through stella only.
-  expect(view.getByText(cleanupCopy.description)).toBeTruthy();
+  expect(view.getByText(cleanupDescription)).toBeTruthy();
 
   const listbox = await openSelect(view, cleanupPlace.title);
   const options = within(listbox).getAllByRole("option");

@@ -1,5 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import type { MutateOptions, UseMutationOptions } from "@tanstack/react-query";
+import type {
+  MutateOptions,
+  QueryKey,
+  UseMutationOptions,
+} from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { IDEMPOTENT_SUBMISSION } from "@/lib/idempotency/mutation-submission.logic";
@@ -21,6 +25,8 @@ type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
   "mutationFn"
 > & {
   idempotencyScope?: string;
+  /** The key of the shared flight this write runs in; see `useIdempotentSubmit`. */
+  sharedSubmission?: QueryKey | undefined;
   mutationFn: (
     variables: TVariables,
     request: IdempotentRequest,
@@ -104,13 +110,14 @@ export const useIdempotentMutation = <
 >({
   mutationFn,
   idempotencyScope = "mutation",
+  sharedSubmission,
   onMutate,
   onSuccess,
   onError,
   onSettled,
   ...options
 }: IdempotentMutationOptions<TData, TError, TVariables, TContext>) => {
-  const submit = useIdempotentSubmit();
+  const submit = useIdempotentSubmit(sharedSubmission);
   const mutation = useMutation({
     ...options,
     mutationFn: async (

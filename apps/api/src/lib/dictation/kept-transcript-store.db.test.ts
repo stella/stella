@@ -249,13 +249,38 @@ describe("kept transcript deletion task", () => {
     });
   });
 
-  test("does nothing on a deployment with zero retention or without a key", async () => {
-    await insertKept({ transcriptionId: "kept" });
-    for (const deployment of [{ ...KEPT, zeroRetention: true }, null]) {
+  test("works off its queue on a deployment that has zero retention", async () => {
+    await insertKept({ transcriptionId: "queued" });
+    const { asked } = await run({
+      deployment: { ...KEPT, zeroRetention: true },
+    });
+    expect(asked).toEqual(["queued"]);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("keeps and reports overdue transcripts on a deployment without a key", async () => {
+    await insertKept({
+      transcriptionId: "overdue",
+      recordedAgoMs: 2 * 60 * 60 * 1000,
+    });
+    const { asked, logged } = await run({ deployment: null });
+    expect(asked).toEqual([]);
+    expect(logged).toEqual([
+      expect.objectContaining({
+        level: "error",
+        event: KEPT_TRANSCRIPT_EVENTS.overdue,
+      }),
+    ]);
+    expect(await rows()).toMatchObject([
+      { transcriptionId: "overdue", attempts: 0 },
+    ]);
+  });
+
+  test("says nothing when nothing is queued", async () => {
+    for (const deployment of [KEPT, { ...KEPT, zeroRetention: true }, null]) {
       const { asked, logged } = await run({ deployment });
       expect(asked).toEqual([]);
       expect(logged).toEqual([]);
     }
-    expect(await rows()).toHaveLength(1);
   });
 });

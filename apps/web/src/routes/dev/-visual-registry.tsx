@@ -17,6 +17,13 @@ const visualLoaders = {
       return { default: AnonymizedExportPlayground };
     },
   },
+  "library-contributors": {
+    load: async () => {
+      const { LibraryContributorsPlayground } =
+        await import("./-components/library-contributors-playground");
+      return { default: LibraryContributorsPlayground };
+    },
+  },
   "browser-extension-chip": {
     load: async () => {
       const { BrowserExtensionChipPlayground } =

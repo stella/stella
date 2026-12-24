@@ -27,7 +27,7 @@ import { panic } from "better-result";
 //   Add --matrix PATH to validate or run an alternate matrix (e.g. a fixture).
 //   bun apps/api/scripts/chat-mutation-matrix.ts --self-test check the restore
 //
-// Scenarios run on demand and nightly; PR CI validates the targets with --check.
+// Scenarios run on demand; PR CI validates the targets with --check.
 // Each scenario entry runs twice, once unchanged and once mutated. The API
 // and web test runners check every run that includes a scenario file in full:
 // each active entry of that file must name a test that ran and was not

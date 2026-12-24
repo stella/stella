@@ -97,7 +97,7 @@ export const selectPrGuards = (
       command: [
         "bun",
         "test",
-        ".oxlint-plugins/__tests__/ui-api-snapshot.test.ts",
+        "./.oxlint-plugins/__tests__/ui-api-snapshot.test.ts",
       ],
       fixHint:
         "Run `bun scripts/ui-api-snapshot.ts --write` (and update DESIGN.md if closed prop unions changed).",

@@ -4,14 +4,20 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
+import type { SetupAction } from "@stll/ui/setup-screen";
 
+import {
+  shownCloudModel,
+  suggestsCloud,
+  useCloudModels,
+} from "../mainview/DictationDestination";
 import type { Permission } from "../shared/permissions";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import {
+  applicableDictationScreens,
   DICTATION_SETUP_SCREENS,
-  dictationSetupScreens,
   microphoneScreenPermissions,
+  shownDestination,
 } from "./dictation-setup-steps";
 import type { DictationSetupScreen } from "./dictation-setup-steps";
 import { DictationSetupScreenBody } from "./DictationSetupScreens";
@@ -23,11 +29,12 @@ import type { DictationControls } from "./use-dictation";
 /** The step's own actions, for the footer the step draws them in. */
 type DictationSetupActions = {
   onBack: (() => void) | undefined;
-  primary: ReactNode;
+  /** None until the state is read. */
+  primary: SetupAction | null;
   /** Where the screen on view is among the screens; none before they
    *  load. */
   screens: ScreenProgress | undefined;
-  secondary: ReactNode;
+  secondary: SetupAction | null;
 };
 
 type DictationSetupFlowProps = {
@@ -49,13 +56,11 @@ type DictationSetupFlowProps = {
 };
 
 /**
- * Dictation set up one choice per screen: the microphone and the
- * permissions, where speech is transcribed, AI cleanup and the app it
- * writes for, more context for cleanup, and custom words. Each screen
- * writes the same stored preference as Settings → Dictation the moment it
- * changes, so leaving at any screen keeps what was chosen and the rest
- * keeps its default. The screens follow the live state: one whose setting
- * would change nothing is left out.
+ * Dictation set up one choice per screen: the microphone with its
+ * permissions, then where speech is transcribed, then whether AI cleans it
+ * up. Each screen writes the same stored preference as Settings → Dictation
+ * the moment it changes, so leaving at any screen keeps what was chosen and
+ * the rest keeps its default.
  */
 export const DictationSetupFlow = ({
   controls,
@@ -68,16 +73,19 @@ export const DictationSetupFlow = ({
   skipLabel,
 }: DictationSetupFlowProps) => {
   const t = useTranslations("onboarding");
+  const destinationT = useTranslations("dictation.destination");
+  const transcribeT = useTranslations("transcribe.destination");
   const [requested, setRequested] = useState<DictationSetupScreen>(
     DICTATION_SETUP_SCREENS[0],
   );
   const [busy, setBusy] = useState(false);
+  const cloud = useCloudModels();
   const { snapshot } = controls;
 
   if (snapshot?.access !== "available") {
     return (
       <>
-        <h1 className="text-xl font-semibold">{label}</h1>
+        <h1 className="text-3xl font-light tracking-tight">{label}</h1>
         {snapshot === null && controls.unread ? (
           <div className="mt-4">
             <Unread onReload={controls.reload} />
@@ -87,23 +95,24 @@ export const DictationSetupFlow = ({
           onBack: onLeaveBack,
           primary: null,
           screens: undefined,
-          secondary: (
-            <Button onClick={onLeaveForward} variant="ghost">
-              {skipLabel}
-            </Button>
-          ),
+          secondary: { label: skipLabel, onAct: onLeaveForward },
         })}
       </>
     );
   }
 
-  const screens = dictationSetupScreens(snapshot);
+  const screens = applicableDictationScreens(snapshot);
   const screen = shownScreen({
     order: DICTATION_SETUP_SCREENS,
     screen: requested,
     screens,
   });
   const position = screens.indexOf(screen);
+  const { cloudModel, cloudModelUnreadable } = snapshot;
+  const destination = shownDestination(
+    snapshot,
+    suggestsCloud(cloud.offered, cloudModel, cloudModelUnreadable),
+  );
   const last = position === screens.length - 1;
 
   const go = (direction: "back" | "continue") => {
@@ -140,22 +149,49 @@ export const DictationSetupFlow = ({
         return;
       }
     }
+    // A suggestion the user left as it is becomes their choice here.
+    if (screen === "transcription" && !snapshot.destinationChosen) {
+      setBusy(true);
+      const saved = await controls.setDestination(destination);
+      setBusy(false);
+      if (!saved) {
+        return;
+      }
+    }
     go("continue");
+  };
+
+  const waitingFor = () => {
+    if (busy) {
+      return t("enablingDictation");
+    }
+    if (screen !== "transcription" || destination !== "cloud") {
+      return undefined;
+    }
+    // stella AI is left as the choice only with its model on view, or with
+    // the reason there is none.
+    if (cloud.offered === null) {
+      return cloud.reason === null ? transcribeT("loadingModel") : undefined;
+    }
+    return shownCloudModel(cloud.offered, cloudModel, cloudModelUnreadable) ===
+      null
+      ? destinationT("chooseModel")
+      : undefined;
   };
 
   const secondary = (() => {
     if (!snapshot.enabled) {
-      return (
-        <Button onClick={onLeaveForward} variant="ghost">
-          {skipLabel}
-        </Button>
-      );
+      return { label: skipLabel, onAct: onLeaveForward };
     }
-    return last ? null : (
-      <Button onClick={onLeaveForward} variant="ghost">
-        {t("skipRest")}
-      </Button>
-    );
+    // Past the microphone a screen shows a choice as made, which only
+    // Continue saves: skipping there would leave without it.
+    if (screen === "microphone") {
+      return { label: t("skipRest"), onAct: onLeaveForward };
+    }
+    // A choice that cannot be saved must not hold the setup up.
+    return !snapshot.destinationChosen && controls.failed
+      ? { label: skipLabel, onAct: onLeaveForward }
+      : null;
   })();
 
   return (
@@ -166,7 +202,9 @@ export const DictationSetupFlow = ({
         key={screen}
       >
         <DictationSetupScreenBody
+          cloud={cloud}
           controls={controls}
+          destination={destination}
           permissions={microphoneScreenPermissions(
             permissions,
             DESKTOP_PLATFORM,
@@ -192,17 +230,13 @@ export const DictationSetupFlow = ({
             : () => {
                 go("back");
               },
-        primary: (
-          <Button
-            disabled={busy}
-            disabledReason={t("enablingDictation")}
-            onClick={() => {
-              void onContinue();
-            }}
-          >
-            {last ? finishLabel : t("continue")}
-          </Button>
-        ),
+        primary: {
+          label: last ? finishLabel : t("continue"),
+          onAct: () => {
+            void onContinue();
+          },
+          waitingFor: waitingFor(),
+        },
         screens: {
           label,
           names: screens.map((candidate) =>

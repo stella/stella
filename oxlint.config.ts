@@ -112,6 +112,10 @@ const colourExemptions = [
     files: ["packages/brand/src/palette.ts"],
   },
   {
+    reason: "The brand's glass, drawn once for every surface.",
+    files: ["packages/ui/src/components/fluted-glass.shared.ts"],
+  },
+  {
     reason:
       "Tests, fixtures and browser-test harnesses assert the colours code " +
       "produces or a file contains; they define no design. Other rules' " +
@@ -180,7 +184,7 @@ const colourExemptions = [
       // Seeded sample emails and documents.
       "apps/api/scripts/seed-content/**",
       // The XLSX comment shape's fill is Excel's own comment default.
-      "apps/api/src/lib/views/table-export.ts",
+      "packages/spreadsheet/src/xlsx.ts",
       // An awareness placeholder the collaboration server replaces; never drawn.
       "apps/web/src/components/docx/use-folio-collaboration-room.ts",
       // A third-party page's computed colours, compared to find hidden text.
@@ -400,6 +404,13 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-raw-e2e-router-push.fixture.ts", [
     "no-raw-e2e-router-push/no-raw-e2e-router-push",
+  ]),
+  fixtureRuleOverride("no-raw-e2e-mcp-call.fixture.ts", [
+    "no-raw-e2e-mcp-call/no-raw-e2e-mcp-call",
+  ]),
+  fixtureRuleOverride("e2e-proven-presence.fixture.ts", [
+    "e2e-proven-presence/no-absence-before-render",
+    "e2e-proven-presence/no-assertion-behind-visibility",
   ]),
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
@@ -835,6 +846,18 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-hand-rolled-setup-choice.fixture.tsx", [
     "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
   ]),
+  fixtureRuleOverride("detached-work-durable-source.fixture.ts", [
+    "detached-work-durable-source/detached-work-durable-source",
+  ]),
+  fixtureRuleOverride("no-hand-drawn-voice.fixture.tsx", [
+    "no-hand-drawn-voice/no-hand-drawn-voice",
+  ]),
+  fixtureRuleOverride("form-control-name.fixture.tsx", [
+    "form-control-name/form-control-name",
+  ]),
+  fixtureRuleOverride("no-coloured-gradient.fixture.tsx", [
+    "no-coloured-gradient/no-coloured-gradient",
+  ]),
   fixtureRuleOverride("dialog-footer-owns-actions.fixture.tsx", [
     "dialog-footer-owns-actions/dialog-footer-owns-actions",
   ]),
@@ -849,6 +872,12 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("review-decision-map-owner.fixture.ts", [
     "review-decision-map-owner/review-decision-map-owner",
+  ]),
+  fixtureRuleOverride("due-rows-in-laps.fixture.ts", [
+    "due-rows-in-laps/due-rows-in-laps",
+  ]),
+  fixtureRuleOverride("stored-cursor-owner.fixture.ts", [
+    "stored-cursor-owner/stored-cursor-owner",
   ]),
   fixtureRuleOverride("text-mark-not-in-button.fixture.tsx", [
     "text-mark-not-in-button/text-mark-not-in-button",
@@ -1367,6 +1396,15 @@ const workspaceUiUseIntlFormattingImport = {
   importNames: ["useFormatter", "useLocale"],
   message:
     "Import useFormatter or useFormattingLocale from './formatting', which format in the host's formatting locale rather than the UI language.",
+};
+
+// A `PermissionGrant` proves the signed-in member's own standing, so only the
+// modules that read that standing may issue one.
+const webPermissionGrantIssuerImport = {
+  name: "@/lib/organization/permissions/permission-grant",
+  importNames: ["permissionGrantFor"],
+  message:
+    "Take the grant from PermissionGate or usePermissionGrant in a component, or from ensurePermissionGrant in a loader.",
 };
 
 const apiSafeIdBrandingImport = {
@@ -2600,6 +2638,8 @@ const config = {
     "./.oxlint-plugins/require-stable-geometry.ts",
     "./.oxlint-plugins/no-raw-e2e-router-push.ts",
     "./.oxlint-plugins/no-raw-e2e-route-fulfill.ts",
+    "./.oxlint-plugins/e2e-proven-presence.ts",
+    "./.oxlint-plugins/no-raw-e2e-mcp-call.ts",
     "./.oxlint-plugins/no-direct-cli-transport.ts",
     "./.oxlint-plugins/no-workspace-field-value-drift.ts",
     "./.oxlint-plugins/icon-button-requires-tooltip.ts",
@@ -2621,10 +2661,16 @@ const config = {
     "./.oxlint-plugins/no-raw-reader-scroll.ts",
     "./.oxlint-plugins/no-sm-breakpoint-in-desktop.ts",
     "./.oxlint-plugins/no-hand-rolled-setup-choice.ts",
+    "./.oxlint-plugins/detached-work-durable-source.ts",
+    "./.oxlint-plugins/no-hand-drawn-voice.ts",
+    "./.oxlint-plugins/form-control-name.ts",
+    "./.oxlint-plugins/no-coloured-gradient.ts",
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
     "./.oxlint-plugins/review-decision-map-owner.ts",
+    "./.oxlint-plugins/due-rows-in-laps.ts",
+    "./.oxlint-plugins/stored-cursor-owner.ts",
     "./.oxlint-plugins/text-mark-not-in-button.ts",
     "./.oxlint-plugins/require-safe-window-open.ts",
     "./.oxlint-plugins/require-safe-outbound-target.ts",
@@ -3000,6 +3046,23 @@ const config = {
       excludeFiles: ["apps/web/e2e/helpers/route-mock.ts"],
       rules: {
         "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill": "error",
+      },
+    },
+    {
+      // A failed tool answers with HTTP 200; the owner reads the body.
+      files: ["apps/web/e2e/**/*.ts"],
+      excludeFiles: ["apps/web/e2e/helpers/mcp.ts"],
+      rules: {
+        "no-raw-e2e-mcp-call/no-raw-e2e-mcp-call": "error",
+      },
+    },
+    {
+      // A check that passes on an empty page, or that a late element skips,
+      // reads as proof and is none.
+      files: ["apps/web/e2e/**/*.ts"],
+      rules: {
+        "e2e-proven-presence/no-absence-before-render": "error",
+        "e2e-proven-presence/no-assertion-behind-visibility": "error",
       },
     },
     {
@@ -3888,22 +3951,16 @@ const config = {
             // same file still fails.
             allowedFiles: [
               {
-                path: "apps/web/src/routes/onboarding/-components/globe.tsx",
-                reason:
-                  "Decorative globe canvas fades in once after it draws; nothing waits on it.",
-                utilities: ["duration-700"],
-              },
-              {
                 path: "apps/web/src/routes/knowledge/-components/template-studio-selection-gesture.tsx",
                 reason:
                   "Teaching animation: a one-shot cross-fade from the template to its filled result, slow enough to follow.",
                 utilities: ["duration-500"],
               },
               {
-                path: "apps/web/src/routes/onboarding/-components/sidebar-preview.tsx",
+                path: "packages/ui/src/components/fluted-glass.tsx",
                 reason:
-                  "Onboarding preview: a status dot pulses slowly to show a connection in progress.",
-                utilities: ["duration-500"],
+                  "Decorative backdrop: the glass glides to the next arrangement behind a preview; nothing waits on it.",
+                utilities: ["duration-1000"],
               },
               {
                 path: "apps/web/src/routes/_protected.workspaces/-components/alphabet-index.tsx",
@@ -5334,13 +5391,92 @@ const config = {
     {
       // Setup screens offer a choice through the shared `ChoiceGroup` and
       // `ChoiceCard`; only their owner draws radios and choice cards.
-      files: ["apps/desktop/src/onboarding/**/*.tsx"],
+      files: [
+        "apps/desktop/src/onboarding/**/*.tsx",
+        "apps/web/src/routes/onboarding/**/*.tsx",
+      ],
+      excludeFiles: ["**/*.test.tsx"],
+      rules: {
+        "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice": "error",
+      },
+    },
+    {
+      // Every window that shows a voice draws the same dots; only their
+      // owner draws them.
+      files: ["apps/desktop/src/**/*.tsx"],
       excludeFiles: [
-        "apps/desktop/src/onboarding/SetupScreenParts.tsx",
+        "apps/desktop/src/dictation/DotScope.tsx",
         "**/*.test.tsx",
       ],
       rules: {
-        "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice": "error",
+        "no-hand-drawn-voice/no-hand-drawn-voice": "error",
+      },
+    },
+    {
+      // Work a request handler detaches names what makes up for its loss, also
+      // where the module that owns the repair starts it for the handlers.
+      files: [
+        "apps/api/src/handlers/**/*.ts",
+        "apps/api/src/lib/document-processing-handoff.ts",
+        "apps/api/src/lib/file-derivative-queue.ts",
+        "apps/api/src/lib/search/index-chat.ts",
+        "apps/api/src/lib/search/projection-repair-flush.ts",
+        "apps/api/src/mcp/tool-freshness.ts",
+      ],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "detached-work-durable-source/detached-work-durable-source": "error",
+      },
+    },
+    {
+      // A job gets past the rows that stay due.
+      files: [
+        "apps/api/src/lib/scheduler/tasks/**/*.ts",
+        "apps/api/src/lib/**/*{sweep,reconcile,reconciliation,recovery,retention,cleanup,expiry,reaper,repair}*.ts",
+      ],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "due-rows-in-laps/due-rows-in-laps": "error",
+      },
+    },
+    {
+      // A job reads the cursor it stored through one owner.
+      files: ["apps/api/src/lib/scheduler/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/lib/scheduler/due-row-walk.ts",
+        "**/*.test.ts",
+      ],
+      rules: {
+        "stored-cursor-owner/stored-cursor-owner": "error",
+      },
+    },
+    {
+      // `FlutedGlass` is the one coloured backdrop on every surface. Colour
+      // pickers draw the spectrum they pick from.
+      files: [
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "apps/landing/src/**/*.{ts,tsx}",
+        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/outlook/src/**/*.{ts,tsx}",
+        "apps/web/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+        "packages/workspace-ui/src/**/*.{ts,tsx}",
+      ],
+      excludeFiles: [
+        // The sign-in sky, whose colours the web's `data-sky` rules own.
+        "apps/mobile/src/components/auth-backdrop-view.tsx",
+        // The product pages' scenes still stand on a faint wash of their own.
+        "apps/landing/src/components/react/previews/CliMcpPreview.tsx",
+        // Third-party logos keep their owners' colours.
+        "packages/ui/src/components/brand-icons.tsx",
+        "packages/ui/src/components/fluted-glass.shared.ts",
+        "packages/ui/src/components/fluted-glass.tsx",
+        "packages/ui/src/components/color-picker.tsx",
+        "packages/ui/src/components/hex-color-picker.tsx",
+        "**/*.test.{ts,tsx}",
+      ],
+      rules: {
+        "no-coloured-gradient/no-coloured-gradient": "error",
       },
     },
     {
@@ -5617,6 +5753,12 @@ const config = {
       },
     },
     {
+      files: productUiComponentFiles,
+      rules: {
+        "form-control-name/form-control-name": "error",
+      },
+    },
+    {
       files: [
         ...productUiComponentFiles,
         ".oxlint-plugins/__fixtures__/ui-accessibility.fixture.tsx",
@@ -5872,7 +6014,21 @@ const config = {
           "error",
           { allowedFiles: ["apps/web/src/hooks/use-unsaved-work.ts"] },
         ],
-        "@tanstack/query/exhaustive-deps": "error",
+        // A `PermissionGrant` proves the caller may read; it does not change
+        // what the read returns, so it is no part of a query's key.
+        "@tanstack/query/exhaustive-deps": [
+          "error",
+          {
+            allowlist: {
+              types: [
+                "PermissionGrant",
+                "BillingReadGrant",
+                "InvoicePrefillGrant",
+                "RateCardReadGrant",
+              ],
+            },
+          },
+        ],
         "@tanstack/query/infinite-query-property-order": "error",
         "@tanstack/query/mutation-property-order": "error",
         "@tanstack/query/no-rest-destructuring": "error",
@@ -6090,6 +6246,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6125,7 +6282,47 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+            ],
+            patterns: [
+              {
+                group: webLocalApiImportGroup,
+                message: "Use '@/lib/api-contract' instead of '@/api/'.",
+              },
+              ...webCrossWorkspaceImports,
+              webDatePickerImport,
+              webCitationChipImport,
+              pragmaticDragAdapterDeepImportBan,
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // The modules that read the member's standing and issue its grants. Every
+      // other apps/web import restriction still applies.
+      files: [
+        "apps/web/src/hooks/use-permission-grant.ts",
+        "apps/web/src/lib/auth-queries.ts",
+        "apps/web/src/lib/organization/permissions/permission-grant.test-fixtures.ts",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              noZodImport,
+              noFastXmlParserImport,
+              noCheerioImport,
+              noClassicTypeScriptImport,
+              ...noRetiredHttpFrameworkImports,
+              ...noRetiredZipImports,
+              ...noReactEmailImports,
+              webPragmaticDragAdapterImport,
+              ...webFolioAllLocalesImports,
+              webUseIntlFormatterImport,
+              webUseIntlLocaleImport,
             ],
             patterns: [
               {
@@ -6167,6 +6364,7 @@ const config = {
               ...noRetiredZipImports,
               ...noReactEmailImports,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6449,6 +6647,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6489,6 +6688,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6524,6 +6724,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {
@@ -6567,6 +6768,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6621,6 +6823,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {
@@ -6673,6 +6876,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {
@@ -6985,9 +7189,9 @@ const config = {
               // e2e infra has no app env module to route through.
               "apps/web/e2e/agent/drive.ts",
               "apps/web/e2e/helpers/api.ts",
-              // Passes its own environment on to the correspondence seed,
-              // adding the local development opt-in seeds require.
-              "apps/web/e2e/helpers/correspondence.ts",
+              // Passes its own environment on to a program of the API, adding
+              // the local development opt-in those programs require.
+              "apps/web/e2e/helpers/api-script.ts",
               // Reads E2E_API_URL (same contract as helpers/api.ts) and the
               // E2E_NETWORK_BASELINE write/rewrite mode switch; e2e infra has
               // no app env module to route through.

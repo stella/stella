@@ -57,6 +57,7 @@ import {
   chatMessages,
   chatSubagentRuns,
   chatThreads,
+  citationStyleUserChoices,
   clipboardPinEnvelopes,
   contacts,
   correspondence,
@@ -1828,6 +1829,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   legalReaderAnnotations,
   savedTimeNarratives,
   billingDraftUserSettings,
+  citationStyleUserChoices,
   savedSearches,
   skillBlindTests,
   skillBuilds,
@@ -1841,7 +1843,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
 
 /**
  * 17. Personal records including encrypted clipboard pins, private reader notes,
- * saved narratives and searches, skill builds, billing-draft and template preferences, the
+ * saved narratives and searches, skill builds, billing-draft, citation and template preferences, the
  * dictation fixes learned from the member's corrections, the research notes
  * the agent kept about websites, and the professional-use acceptance. Shared reader notes stay with the
  * organization. Filed feedback stays with the maintainers without its
@@ -1873,6 +1875,10 @@ export const deletePersonalRecords = async (
   await tx
     .delete(billingDraftUserSettings)
     .where(eq(billingDraftUserSettings.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(citationStyleUserChoices)
+    .where(eq(citationStyleUserChoices.userId, currentUserId));
   await tx.execute(
     sql`SELECT set_config(${ACCOUNT_ERASURE_USER_SETTING}, '', true)`,
   );

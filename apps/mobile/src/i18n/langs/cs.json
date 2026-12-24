@@ -127,7 +127,6 @@
     "elsewhereReview": "Zkontrolujte navržené změny v editoru dokumentů. Pak se sem vraťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potřebuje klíč. Z bezpečnostních důvodů se klíče přidávají v aplikaci stella na počítači, ne v mobilní aplikaci.",
     "elsewhereUnreadable": "Aplikaci se nepodařilo načíst další krok. Obnovte chat nebo ho otevřete na webu.",
-    "emptyDescription": "Zde se zobrazí nové konverzace a nedávná vlákna.",
     "emptyTitle": "Zatím žádné konverzace",
     "failure": {
       "aiDeadlineExceeded": "AI neodpověděla včas. Zkuste to za chvíli znovu.",
@@ -837,6 +836,7 @@
     "warmTitle": "Nechat mikrofon zapnutý"
   },
   "law": {
+    "courtSentencesReadFailed": "Právní věty soudu se nepodařilo načíst",
     "headnote": "Právní věta",
     "loadFailed": "Judikaturu se nepodařilo načíst.",
     "newest": "Nejnovější rozhodnutí",
@@ -1196,6 +1196,7 @@
     "dictationEnabled": "Diktování na tomto zařízení",
     "dictationEnabledHint": "Zobrazí tlačítko mikrofonu v poli pro zprávu na tomto zařízení.",
     "dictationLearnedDelete": "Smazat, co se aplikace stella naučila",
+    "dictationLearnedDeleteMessage": "Smažou se všechny opravy naučené z vašich úprav, i ty, které se teprve učí. Tuto akci nelze vrátit zpět.",
     "dictationLearnedEmpty": "Zatím žádné naučené opravy.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Když pravopis nadiktovaného slova nebo jména dvakrát opravíte stejně, stella ho v dalších diktátech už napíše opravené. Synchronizuje se s vašimi dalšími zařízeními; vidíte to jen vy.",
@@ -1250,24 +1251,31 @@
     "continueWithEmail": "Pokračovat e-mailem",
     "continueWithGoogle": "Pokračovat přes Google",
     "continueWithMicrosoft": "Pokračovat přes Microsoft",
-    "continueWithSso": "Jednotné přihlášení (SSO)",
+    "continueWithSso": "Pokračovat přes SSO",
     "done": "Hotovo",
+    "email": "E-mail",
     "errors": {
       "address": "Zadejte adresu https, například stella.example.com.",
       "denied": "Přihlášení nebylo schváleno.",
       "failed": "Přihlášení se nedokončilo. Zkuste to znovu.",
       "unreachable": "Na této adrese neodpověděl žádný server stella."
     },
-    "headline": "Jasno v každém případě.",
     "options": "Možnosti přihlášení",
+    "reason": "Dokumenty přečtete, naskenujete a na cokoli z nich se zeptáte.",
+    "scene": {
+      "matter": "Prodloužení nájmu Riverside",
+      "saved": "Uloženo do spisu",
+      "scan": "Podepsaná nájemní smlouva",
+      "scanDetail": "Sken, 4 strany"
+    },
     "serverDescription": "Aplikace se přihlašuje ke službě stella. Jiný server zadejte, jen pokud vaše organizace provozuje vlastní.",
     "serverLabel": "Adresa serveru",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "Vaše relace skončila. Přihlaste se znovu.",
     "submit": "Přihlásit se",
-    "subtitle": "Dokumenty, judikatura i revize pod kontrolou. S pomocí AI.",
     "terms": "Pokračováním souhlasíte s našimi <terms>smluvními podmínkami</terms>.",
+    "title": "Vaše spisy vždy po ruce",
     "useStella": "Použít stella"
   },
   "signedFile": {
@@ -1388,6 +1396,8 @@
     "changeFailed": "Časovač se nepodařilo změnit. Zkuste to znovu.",
     "description": "Na čem pracujete?",
     "discard": "Zahodit",
+    "discardMessage": "Tím odstraníte časovač i zaznamenaný čas bez uložení časového záznamu.",
+    "discardTitle": "Zahodit tento časovač?",
     "emptyDescription": "Spusťte časovač tlačítkem + a po dokončení ho uložte jako výkaz času.",
     "emptyTitle": "Žádné časovače",
     "loadFailed": "Vaše časovače se nepodařilo načíst.",

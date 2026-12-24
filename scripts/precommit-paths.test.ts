@@ -1,8 +1,18 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { authorWrittenPaths, mergeParents } from "./precommit-paths";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -193,6 +203,102 @@ describe("staged paths of a merge commit", () => {
   });
 });
 
+/** What the hooks under test load; every other path is in the index only. */
+const HOOK_SOURCES = [
+  "lefthook.yml",
+  "package.json",
+  ":(glob)scripts/*",
+  "packages/scripts/src",
+  "packages/ui/package.json",
+  "packages/ui/src",
+];
+
+const gitWithPaths = (
+  cwd: string,
+  args: readonly string[],
+  paths: readonly string[],
+) => {
+  const result = Bun.spawnSync(["git", ...args, "-z", "--stdin"], {
+    cwd,
+    env: GIT_ENV,
+    stdin: Buffer.from(paths.map((file) => `${file}\0`).join("")),
+    stderr: "pipe",
+  });
+  expect(result.stderr.toString()).toBe("");
+};
+
+/** This checkout's staged tree, committed in a repository of its own. */
+const withHookTree = (check: (repo: string) => void) => {
+  const sources = trackedPaths(ROOT, { pathspecs: HOOK_SOURCES });
+  const loaded = new Set(sources);
+  const objects = git(
+    ROOT,
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "objects",
+  );
+  const tree = git(ROOT, "write-tree", "--missing-ok").trim();
+  withRepo((repo) => {
+    write(repo, ".git/objects/info/alternates", objects);
+    write(repo, ".git/info/exclude", "node_modules\n");
+    symlinkSync(
+      path.join(ROOT, "node_modules"),
+      path.join(repo, "node_modules"),
+    );
+    git(repo, "read-tree", tree);
+    gitWithPaths(repo, ["checkout-index"], sources);
+    gitWithPaths(
+      repo,
+      ["update-index", "--skip-worktree"],
+      trackedPaths(ROOT).filter((file) => !loaded.has(file)),
+    );
+    git(repo, "commit", "-q", "-m", "base");
+    check(repo);
+  });
+};
+
+const runHook = (repo: string, name: string) => {
+  const result = Bun.spawnSync(
+    [
+      path.join(ROOT, "node_modules/.bin/lefthook"),
+      "run",
+      "pre-commit",
+      "--command",
+      name,
+    ],
+    { cwd: repo, env: GIT_ENV, stdout: "pipe", stderr: "pipe" },
+  );
+  return {
+    exitCode: result.exitCode,
+    output: `${result.stdout.toString()}${result.stderr.toString()}`,
+  };
+};
+
+test("a commit that leaves a list behind its source is refused", () => {
+  withHookTree((repo) => {
+    const source = "packages/ui/src/lib/utils.ts";
+    const before = readFileSync(path.join(repo, source), "utf-8");
+    write(repo, source, `${before}\n// A comment changes no list.\n`);
+    git(repo, "add", source);
+    expect(runHook(repo, "ui-api")).toMatchObject({ exitCode: 0 });
+    expect(runHook(repo, "result-boundary")).toMatchObject({ exitCode: 0 });
+
+    write(repo, source, `${before}\nexport const sampleExport = 1;\n`);
+    git(repo, "add", source);
+    const stale = runHook(repo, "ui-api");
+    expect(stale.output).toContain("sampleExport");
+    expect(stale.exitCode).toBe(1);
+
+    mkdirSync(path.join(repo, "packages/sample/src"), { recursive: true });
+    write(repo, "packages/sample/src/index.ts", "export const one = 1;\n");
+    git(repo, "add", "packages/sample/src/index.ts");
+    const missing = runHook(repo, "result-boundary");
+    expect(missing.output).toContain("packages/sample/src: 1 of 1 source");
+    expect(missing.exitCode).toBe(1);
+  });
+});
+
 describe("lefthook.yml", () => {
   const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
@@ -220,6 +326,8 @@ describe("lefthook.yml", () => {
       "format",
       "i18n",
       "lint",
+      "result-boundary",
+      "ui-api",
       "workflows",
     ]);
     for (const [name, command] of staged) {
@@ -243,5 +351,84 @@ describe("lefthook.yml", () => {
         glob: command?.["glob"],
       }).toEqual({ name, files: undefined, glob: undefined });
     }
+  });
+
+  test("lefthook matches every alternative of every glob", () => {
+    const tracked = trackedPaths(ROOT);
+    const hooks = Object.entries(isRecord(config) ? config : {}).flatMap(
+      ([hook, value]) =>
+        isRecord(value) && isRecord(value["commands"])
+          ? Object.entries(value["commands"]).flatMap(([name, command]) =>
+              isRecord(command) && command["glob"] !== undefined
+                ? [{ name: `${hook}-${name}`, glob: command["glob"] }]
+                : [],
+            )
+          : [],
+    );
+    expect(hooks.length).toBeGreaterThan(0);
+
+    withRepo((repo) => {
+      const samples = hooks.map(({ name, glob }) => {
+        const paths = [glob]
+          .flat()
+          .flatMap((pattern) =>
+            typeof pattern === "string"
+              ? Bun.$.braces(pattern)
+              : panic(`${name}: a glob is not a string`),
+          )
+          .map((alternative) => {
+            const matcher = new Bun.Glob(alternative);
+            const file = tracked.find((candidate) => matcher.match(candidate));
+            if (file !== undefined) {
+              return file;
+            }
+            // A path without a wildcard names one file, which has to exist.
+            expect(alternative).toContain("*");
+            return alternative
+              .replaceAll("**/", "sample/")
+              .replaceAll("**", "sample/sample")
+              .replaceAll("*", "sample");
+          });
+        for (const file of paths) {
+          mkdirSync(path.join(repo, path.dirname(file)), { recursive: true });
+          write(repo, file, "");
+        }
+        write(repo, `${name}.in`, `${paths.join("\n")}\n`);
+        return { name, glob, paths };
+      });
+      write(
+        repo,
+        "lefthook.yml",
+        JSON.stringify({
+          globs: {
+            commands: Object.fromEntries(
+              samples.map(({ name, glob }) => [
+                name,
+                {
+                  glob,
+                  files: `cat ${name}.in`,
+                  run: `printf '%s\\n' {files} > ${name}.out`,
+                },
+              ]),
+            ),
+          },
+        }),
+      );
+      const result = Bun.spawnSync(
+        [path.join(ROOT, "node_modules/.bin/lefthook"), "run", "globs"],
+        { cwd: repo, env: GIT_ENV, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(result.exitCode).toBe(0);
+      for (const { name, paths } of samples) {
+        const out = path.join(repo, `${name}.out`);
+        const matched = existsSync(out)
+          ? readFileSync(out, "utf-8").trimEnd().split("\n")
+          : [];
+        expect({ name, matched: [...new Set(matched)].toSorted() }).toEqual({
+          name,
+          matched: [...new Set(paths)].toSorted(),
+        });
+      }
+    });
   });
 });

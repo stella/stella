@@ -14,6 +14,7 @@ import {
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { load } from "@stll/html";
 import type { Inline } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import {
   assertProperty,
   propertyConfig,
@@ -78,8 +79,20 @@ const markFragment = fc
     inline: mark.inline,
   }));
 
+const pictureFragment = word.map((name): Fragment => ({
+  xml: `<binary nr="1"><src>/Dokumente/Bvwg/X/${name}.png</src></binary>`,
+  printed: IMAGE_PLACEHOLDER.text,
+  inline: undefined,
+}));
+
 const fragments = fc.array(
-  fc.oneof(wordFragment, entityFragment, characterFragment, markFragment),
+  fc.oneof(
+    wordFragment,
+    entityFragment,
+    characterFragment,
+    markFragment,
+    pictureFragment,
+  ),
   { minLength: 1, maxLength: 12 },
 );
 
@@ -115,6 +128,10 @@ describe("RIS fragments", () => {
         const [block] = parsed.documentAst.blocks;
         expect(parsed.documentAst.blocks).toHaveLength(1);
         expect(parsed.unknownElements).toEqual([]);
+        expect(parsed.textFidelity).toBeUndefined();
+        expect(parsed.embeddedFiles).toHaveLength(
+          parts.filter(({ xml: part }) => part.startsWith("<binary")).length,
+        );
         expect(nonSpace(block?.plainText ?? "")).toBe(
           nonSpace(parts.map(({ printed }) => printed).join("")),
         );
@@ -123,6 +140,83 @@ describe("RIS fragments", () => {
         for (const { inline } of parts) {
           if (inline !== undefined) {
             expect(types).toContain(inline);
+          }
+        }
+      }),
+      config(300),
+    );
+  });
+});
+
+/** Children of a picture in any order: an address, text, any known element, unknown ones. */
+const pictureChild = fc.oneof(
+  fc.constant((name: string) => `<src>/${name}.png</src>`),
+  fc.constant((name: string) => name),
+  fc
+    .constantFrom(...Object.keys(RIS_ELEMENTS), "beschreibung", "src")
+    .map((element) => (name: string) => `<${element}>${name}</${element}>`),
+  fc.constant(
+    (name: string) => `<src>/x.png<beschreibung>${name}</beschreibung></src>`,
+  ),
+  fc.constant(() => "\n  "),
+);
+
+/** What the page header and footer print is no part of a decision. */
+const FURNITURE = new Set(["kzinhalt", "fzinhalt"]);
+
+/** Every element that sets its text as a block, derived from the table. */
+const BLOCKS = new Set(
+  Object.entries(RIS_ELEMENTS).flatMap(([name, { type }]) =>
+    type === "container" || type === "heading" || type === "paragraph"
+      ? [name]
+      : [],
+  ),
+);
+
+describe("RIS pictures", () => {
+  test("nothing a picture holds goes missing without a finding", () => {
+    assertProperty(
+      "nothing a picture holds goes missing without a finding",
+      fc.property(fc.array(pictureChild, { maxLength: 6 }), (children) => {
+        const parts = children.map((print, index) => print(`wort${index}x`));
+        const parsed = parseRisDecisionXml({
+          sourceDocumentId: "doc",
+          caseNumber: "1",
+          ecli: undefined,
+          court: "court",
+          decisionDate: undefined,
+          decisionType: undefined,
+          sourceUrl: undefined,
+          xml: `<risdok><nutzdaten><abschnitt><absatz ct="text">vor <binary>${parts.join("")}</binary> nach</absatz></abschnitt></nutzdaten></risdok>`,
+        }).unwrap();
+        // One entry for each marker in the text, and the picture has one.
+        const markers =
+          parsed.fulltext.split(IMAGE_PLACEHOLDER.text).length - 1;
+        expect(markers).toBeGreaterThan(0);
+        expect(parsed.embeddedFiles).toHaveLength(markers);
+        const address = parsed.embeddedFiles.at(0)?.src ?? "";
+        for (const [index, part] of parts.entries()) {
+          const name = `wort${index}x`;
+          const element = /^<(?<element>[a-z]+)>/u.exec(part)?.groups?.[
+            "element"
+          ];
+          if (
+            !part.includes(name) ||
+            address.includes(name) ||
+            FURNITURE.has(element ?? "")
+          ) {
+            continue;
+          }
+          expect(
+            parsed.fulltext.includes(name) || parsed.textFidelity !== undefined,
+          ).toBe(true);
+          if (part.includes("<beschreibung>")) {
+            expect(parsed.unknownElements).toContain("beschreibung");
+          }
+          if (BLOCKS.has(element ?? "")) {
+            expect(` ${parsed.fulltext} `).toMatch(
+              new RegExp(`\\s${name}\\s`, "u"),
+            );
           }
         }
       }),

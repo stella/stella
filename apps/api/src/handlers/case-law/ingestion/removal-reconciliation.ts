@@ -59,6 +59,7 @@ import {
   REMOVAL_SUPERSEDED_REASON,
   supersededRemovalEvidence,
 } from "@/api/lib/legal-search/removal-evidence";
+import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
 import {
   isClaimedErasureRetry,
   pauseRemovalCheckpoint,
@@ -73,12 +74,17 @@ import type {
   UnprobeableRemovalRead,
 } from "@/api/lib/legal-search/removal-reconciliation-state";
 import {
+  moveBackInvalidRetriesTx,
   nextRemovalRetryAt,
   persistRemovalOutcomeTx,
   selectDueRemovalRetries,
+  startRemovalRetryTx,
 } from "@/api/lib/legal-search/removal-reconciliation-store";
 import type { RemovalRetryItem } from "@/api/lib/legal-search/removal-reconciliation-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { commitReplaySafeIngestionBatch } from "@/api/lib/replay-safe-ingestion";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
@@ -375,16 +381,36 @@ type ProcessRemovalDecisionOptions = {
   mode: { type: "discovery" } | { type: "retry"; item: RemovalRetryItem };
   now: () => Date;
 };
+const retryPayloadInvalid = failureSink({
+  event: "case_law.removal_retry_invalid",
+  expected: [],
+});
+
+/** The retry was settled, or taken by another worker, after it was read. */
+const RETRY_NOT_DUE = { type: "retry-not-due" } as const;
+
+/**
+ * The decision as an attempt starts. A retry's own time moves on in the same
+ * transaction, so it has moved before the attempt does anything.
+ */
 const readRemovalDecision = async ({
   scopedDb,
   sourceId,
   decisionId,
+  mode,
+  now,
 }: Pick<
   ProcessRemovalDecisionOptions,
-  "scopedDb" | "sourceId" | "decisionId"
+  "scopedDb" | "sourceId" | "decisionId" | "mode" | "now"
 >) => {
-  const decision = await scopedDb(async (tx) =>
-    (
+  const read = await scopedDb(async (tx) => {
+    if (
+      mode.type === "retry" &&
+      !(await startRemovalRetryTx(tx, { item: mode.item, now: now() }))
+    ) {
+      return RETRY_NOT_DUE;
+    }
+    const decision = (
       await tx
         .select({
           id: caseLawDecisions.id,
@@ -402,20 +428,26 @@ const readRemovalDecision = async ({
           ),
         )
         .limit(1)
-    ).at(0),
-  );
-  return decision === undefined
-    ? undefined
-    : {
-        ...decision,
-        evidenceRevision: {
-          decisionId: decision.id,
-          sourceId: decision.sourceId,
-          sourceObservationOrder:
-            decision.sourceObservationOrder?.toString() ?? null,
-          sourceObservedAt: decision.sourceObservedAt?.toISOString() ?? null,
-        },
-      };
+    ).at(0);
+    return { type: "read", decision } as const;
+  });
+  if (read.type === "retry-not-due") {
+    return read;
+  }
+  const { decision } = read;
+  return {
+    type: "read",
+    decision: decision && {
+      ...decision,
+      evidenceRevision: {
+        decisionId: decision.id,
+        sourceId: decision.sourceId,
+        sourceObservationOrder:
+          decision.sourceObservationOrder?.toString() ?? null,
+        sourceObservedAt: decision.sourceObservedAt?.toISOString() ?? null,
+      },
+    },
+  } as const;
 };
 
 /** Each listed decision's redaction state, read in one statement. */
@@ -447,6 +479,26 @@ const readRemovalRedactions = async ({
   return new Map(rows.map(({ id, redactedAt }) => [id, redactedAt]));
 };
 
+/** An attempt that failed keeps the evidence it had. */
+const failedAttempt = (
+  evidence: RemovalEvidence | undefined,
+): RemovalStepOutcome =>
+  evidence === undefined
+    ? {
+        type: "pending",
+        operation: "probe",
+        reason: REMOVAL_PENDING_REASON.OPERATION_FAILED,
+      }
+    : {
+        type: "pending",
+        operation: "erase",
+        evidence,
+        reason: REMOVAL_PENDING_REASON.OPERATION_FAILED,
+      };
+
+type RemovalAttemptOutcome =
+  RemovalStepOutcome | SourceRefusedOutcome | typeof RETRY_NOT_DUE;
+
 /** Every item-local failure is an explicit durable disposition, never an enumeration stop. */
 const processRemovalDecision = async ({
   scopedDb,
@@ -457,9 +509,7 @@ const processRemovalDecision = async ({
   signal,
   mode,
   now,
-}: ProcessRemovalDecisionOptions): Promise<
-  RemovalStepOutcome | SourceRefusedOutcome
-> => {
+}: ProcessRemovalDecisionOptions): Promise<RemovalAttemptOutcome> => {
   let evidence =
     mode.type === "retry" &&
     mode.item.payload.type === "pending" &&
@@ -467,12 +517,18 @@ const processRemovalDecision = async ({
       ? mode.item.payload.evidence
       : undefined;
   const result = await Result.tryPromise({
-    try: async (): Promise<RemovalStepOutcome | SourceRefusedOutcome> => {
-      const decision = await readRemovalDecision({
+    try: async (): Promise<RemovalAttemptOutcome> => {
+      const read = await readRemovalDecision({
         scopedDb,
         sourceId,
         decisionId,
+        mode,
+        now,
       });
+      if (read.type === "retry-not-due") {
+        return read;
+      }
+      const { decision } = read;
       if (decision === undefined) {
         return { type: "settled" };
       }
@@ -636,18 +692,7 @@ const processRemovalDecision = async ({
     result.error,
     handlerErrorContext("caseLaw.removal.operation_failed", { decisionId }),
   );
-  return evidence !== undefined
-    ? {
-        type: "pending",
-        operation: "erase",
-        evidence,
-        reason: REMOVAL_PENDING_REASON.OPERATION_FAILED,
-      }
-    : {
-        type: "pending",
-        operation: "probe",
-        reason: REMOVAL_PENDING_REASON.OPERATION_FAILED,
-      };
+  return failedAttempt(evidence);
 };
 
 const decisionOutcomeServed = (outcome: RemovalStepOutcome): boolean =>
@@ -972,6 +1017,9 @@ const discoverPublisherRemovals = async ({
         mode: { type: "discovery" },
         now,
       });
+      if (outcome.type === "retry-not-due") {
+        return panic("Removal discovery attempts no retry");
+      }
       const next = {
         status: "running",
         cursor: decision.id,
@@ -1026,7 +1074,7 @@ const retryPublisherRemovals = async ({
   clock,
   mode,
 }: RetryOptions): Promise<{ retried: number; pauseUntil: Date | null }> => {
-  const items = await selectDueRemovalRetries({
+  const { items, invalid } = await selectDueRemovalRetries({
     scopedDb,
     sourceId,
     now: now(),
@@ -1036,6 +1084,27 @@ const retryPublisherRemovals = async ({
       : {}),
     acceptedOnly: mode === "claimed-erasures",
   });
+  if (invalid.length > 0) {
+    const movedBack = await scopedDb(
+      async (tx) =>
+        await moveBackInvalidRetriesTx(tx, {
+          items: invalid,
+          now: now(),
+        }),
+    );
+    logger.warn("case_law.removal_retries_invalid", {
+      sourceId,
+      "removalRetries.movedBack": movedBack,
+    });
+    for (const { decisionId } of invalid) {
+      observeFailure(
+        new DatabaseError({
+          message: "A publisher-removal retry has an invalid payload",
+        }),
+        { sink: retryPayloadInvalid, ctx: { decisionId } },
+      );
+    }
+  }
   // A paused publisher still settles accepted erasures; their redaction
   // state is read once for the whole due set.
   const redactions = await readRemovalRedactions({
@@ -1049,6 +1118,7 @@ const retryPublisherRemovals = async ({
       .map(({ decisionId }) => decisionId),
   });
   let retried = 0;
+  const counts = { tried: 0, settled: 0 };
   const served = createRemovalServedTracker(scopedDb, sourceId);
   try {
     for (const item of items) {
@@ -1092,6 +1162,10 @@ const retryPublisherRemovals = async ({
         mode: { type: "retry", item },
         now,
       });
+      if (outcome.type === "retry-not-due") {
+        continue;
+      }
+      counts.tried += 1;
       if (outcome.type === "source-refused") {
         // db-await-in-loop: a refusal ends the lane after this write.
         const pauseUntil = await pauseRefusedSource({
@@ -1133,11 +1207,21 @@ const retryPublisherRemovals = async ({
       if (!committed) {
         break;
       }
-      served.record(decisionOutcomeServed(outcome), source);
+      const settled = decisionOutcomeServed(outcome);
+      counts.settled += settled ? 1 : 0;
+      served.record(settled, source);
       retried++;
     }
     return { retried, pauseUntil: null };
   } finally {
+    if (items.length > 0) {
+      logger.info("case_law.removal_retries", {
+        sourceId,
+        "removalRetries.settled": counts.settled,
+        "removalRetries.movedBack": counts.tried - counts.settled,
+        "removalRetries.notTried": items.length - counts.tried,
+      });
+    }
     await served.settle();
   }
 };

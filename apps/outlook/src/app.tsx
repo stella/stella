@@ -1,5 +1,10 @@
+import { useState } from "react";
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
+import { BRAND_CLAIM } from "@stll/brand/claim";
+import { BrandOpening } from "@stll/ui/brand-opening";
 import { Skeleton } from "@stll/ui/components/skeleton";
 
 import { AppHeader } from "@/components/app-header";
@@ -15,15 +20,33 @@ import { useMailSnapshot } from "@/hooks/use-mail-snapshot";
 import { useOutlookAuth } from "@/hooks/use-outlook-auth";
 import { useWorkspaceSelection } from "@/hooks/use-workspace-selection";
 import { useWorkspaces } from "@/hooks/use-workspaces";
+import type { PaneStart } from "@/lib/first-start";
 import type { MailSnapshot } from "@/types";
 
-export const App = () => {
+/** `leaving` once the sign-in screen is on view, for as long as the pane is
+ *  open: signing out later is not a first start. */
+type PaneOpening = "leaving" | "none" | "shown";
+
+export const App = ({ start }: { start: PaneStart }) => {
   const t = useTranslations("outlook");
   const { signIn, signInState, signInUnsupported, signOut, status } =
     useOutlookAuth();
 
-  if (status === "signed-out") {
-    return (
+  // Someone signed in has seen stella, and what this Outlook cannot do is said
+  // at once.
+  const [opening, setOpening] = useState<PaneOpening>(() =>
+    start === "first" && status === "signed-out" && !signInUnsupported
+      ? "shown"
+      : "none",
+  );
+
+  let pane: ReactNode;
+  if (opening === "shown") {
+    // Nobody can reach a screen they cannot see: it comes as the opening
+    // leaves.
+    pane = null;
+  } else if (status === "signed-out") {
+    pane = (
       <SignInPanel
         onSignIn={signIn}
         signInState={signInState}
@@ -31,9 +54,25 @@ export const App = () => {
         t={t}
       />
     );
+  } else {
+    pane = <AuthedApp onSignOut={signOut} t={t} />;
   }
 
-  return <AuthedApp onSignOut={signOut} t={t} />;
+  return (
+    <>
+      {pane}
+      {opening === "none" ? null : (
+        // What the person sees, not the page, which can be taller.
+        <div className="pointer-events-none fixed inset-0 overflow-hidden">
+          <BrandOpening
+            claim={BRAND_CLAIM.en}
+            leaving={opening === "leaving"}
+            onOpened={() => setOpening("leaving")}
+          />
+        </div>
+      )}
+    </>
+  );
 };
 
 const AuthedApp = ({

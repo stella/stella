@@ -11,25 +11,25 @@ import {
   LIBRARY_ISBN_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
   LIBRARY_LANGUAGE_MAX_LENGTH,
+  LIBRARY_PUBLICATION_PLACE_MAX_LENGTH,
   LIBRARY_PUBLICATION_YEAR_MAX,
   LIBRARY_PUBLICATION_YEAR_MIN,
   LIBRARY_PUBLISHER_MAX_LENGTH,
   LIBRARY_SOURCE_EMPTY_CODE,
-  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
-  LIBRARY_WORK_AUTHORS_MAX_COUNT,
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_NOT_FOUND_CODE,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
+import {
+  libraryAuthorNamesSchema,
+  libraryContributorsSchema,
+} from "@stll/api-contract/library-contributors";
 import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { libraryEditions, libraryWorks } from "@/api/db/schema";
-import {
-  extractCitations,
-  normalizeDecisionIdentifierValueIn,
-} from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { libraryCaseLawExtractor } from "@/api/handlers/library/case-law-citations";
 import {
   editorialCutoffDateSchema,
   type ScannedLibraryImportInput,
@@ -41,8 +41,6 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { retirePublishedObjectCleanupIntentsInTransaction } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { storedKeyForOrganization } from "@/api/lib/file-key";
-import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import { normalizeLibraryEli } from "@/api/lib/library/act-address";
 import {
   assembleMultiPartLibraryRevision,
@@ -50,11 +48,17 @@ import {
   type MultiPartRevisionInput,
 } from "@/api/lib/library/assemble-revision";
 import {
+  libraryPeopleColumns,
+  namesPeopleOnce,
+  PEOPLE_GIVEN_TWICE_MESSAGE,
+} from "@/api/lib/library/contributors";
+import {
   cutoffOfNewEdition,
   type DerivedLibraryFileMetadata,
   statedActOfFiles,
   toDerivedMetadataSnapshot,
 } from "@/api/lib/library/derive-metadata";
+import { loadListedFiles } from "@/api/lib/library/listed-files";
 import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import {
@@ -91,45 +95,51 @@ const importPartManifestSchema = v.strictObject({
   volumeLabel: v.optional(v.nullable(trimmedString(128))),
 });
 
-export const importCommitManifestSchema = v.strictObject({
-  mode: v.picklist(["new_work", "new_edition", "append_parts"]),
-  workId: v.optional(resourceIdSchema("libraryWork")),
-  editionId: v.optional(resourceIdSchema("libraryEdition")),
-  title: v.optional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
-  authors: v.optional(
-    v.pipe(
-      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
-      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
-    ),
-  ),
-  workKind: v.optional(v.picklist(LIBRARY_WORK_KINDS)),
-  editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
-  publicationYear: v.optional(
-    v.nullable(
-      v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(LIBRARY_PUBLICATION_YEAR_MIN),
-        v.maxValue(LIBRARY_PUBLICATION_YEAR_MAX),
+export const importCommitManifestSchema = v.pipe(
+  v.strictObject({
+    mode: v.picklist(["new_work", "new_edition", "append_parts"]),
+    workId: v.optional(resourceIdSchema("libraryWork")),
+    editionId: v.optional(resourceIdSchema("libraryEdition")),
+    title: v.optional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
+    authors: v.optional(libraryAuthorNamesSchema),
+    contributors: v.optional(libraryContributorsSchema),
+    workKind: v.optional(v.picklist(LIBRARY_WORK_KINDS)),
+    editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
+    publicationYear: v.optional(
+      v.nullable(
+        v.pipe(
+          v.number(),
+          v.integer(),
+          v.minValue(LIBRARY_PUBLICATION_YEAR_MIN),
+          v.maxValue(LIBRARY_PUBLICATION_YEAR_MAX),
+        ),
       ),
     ),
-  ),
-  publisher: v.optional(
-    v.nullable(trimmedString(LIBRARY_PUBLISHER_MAX_LENGTH)),
-  ),
-  isbn: v.optional(v.nullable(trimmedString(LIBRARY_ISBN_MAX_LENGTH))),
-  language: v.optional(v.nullable(trimmedString(LIBRARY_LANGUAGE_MAX_LENGTH))),
-  jurisdiction: v.optional(
-    v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
-  ),
-  primaryActEli: v.optional(v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH))),
-  editorialCutoffDate: v.optional(editorialCutoffDateSchema),
-  parts: v.pipe(
-    v.array(importPartManifestSchema),
-    v.minLength(1),
-    v.maxLength(LIBRARY_IMPORT_MAX_FILES),
-  ),
-});
+    publisher: v.optional(
+      v.nullable(trimmedString(LIBRARY_PUBLISHER_MAX_LENGTH)),
+    ),
+    publicationPlace: v.optional(
+      v.nullable(trimmedString(LIBRARY_PUBLICATION_PLACE_MAX_LENGTH)),
+    ),
+    isbn: v.optional(v.nullable(trimmedString(LIBRARY_ISBN_MAX_LENGTH))),
+    language: v.optional(
+      v.nullable(trimmedString(LIBRARY_LANGUAGE_MAX_LENGTH)),
+    ),
+    jurisdiction: v.optional(
+      v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
+    ),
+    primaryActEli: v.optional(
+      v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH)),
+    ),
+    editorialCutoffDate: v.optional(editorialCutoffDateSchema),
+    parts: v.pipe(
+      v.array(importPartManifestSchema),
+      v.minLength(1),
+      v.maxLength(LIBRARY_IMPORT_MAX_FILES),
+    ),
+  }),
+  v.check((book) => namesPeopleOnce(book), PEOPLE_GIVEN_TWICE_MESSAGE),
+);
 
 type ImportCommitManifest = v.InferOutput<typeof importCommitManifestSchema>;
 
@@ -223,56 +233,6 @@ type ResolvedImportTarget = {
   /** The revision readers see, and the files a new one has to keep. */
   activeRevisionId: SafeId<"libraryRevision"> | null;
   existingParts: ListedRevisionFile[];
-};
-
-const loadListedRevisionFileInputs = async ({
-  organizationId,
-  existingParts,
-}: {
-  organizationId: SafeId<"organization">;
-  existingParts: readonly ListedRevisionFile[];
-}): Promise<Result<MultiPartRevisionInput[], HandlerError>> => {
-  if (existingParts.length === 0) {
-    return Result.ok([]);
-  }
-  const loaded = await Result.tryPromise({
-    try: async () =>
-      await Promise.all(
-        existingParts.map(async (part, idx) => {
-          const scopedKey = storedKeyForOrganization(
-            part.objectKey,
-            organizationId,
-          );
-          if (!scopedKey) {
-            return panic("Library source file key outside organization scope");
-          }
-          const file = await readTenantStoredFile({
-            key: scopedKey,
-            mimeType: part.mime,
-            fileName: sanitizeFilename(part.filename),
-            scope: { organizationId },
-            signal: AbortSignal.timeout(30_000),
-          });
-          return {
-            sourceFileId: part.sourceFileId,
-            logicalPartId: part.logicalPartId,
-            ordinal: idx,
-            partLabel: part.partLabel,
-            volumeLabel: part.volumeLabel,
-            sha256Hex: part.sha256Hex,
-            file,
-          } satisfies MultiPartRevisionInput;
-        }),
-      ),
-    catch: (cause) =>
-      new HandlerError({
-        status: 500,
-        code: "upstream_unavailable",
-        message: "Failed to load previously imported parts for append.",
-        cause,
-      }),
-  });
-  return loaded;
 };
 
 const resolveImportTarget = async ({
@@ -598,9 +558,9 @@ export const executeCommitLibraryImport = async ({
     existingCutoffDate,
   } = targetResult.value;
 
-  const existingAssemblyResult = await loadListedRevisionFileInputs({
+  const existingAssemblyResult = await loadListedFiles({
     organizationId,
-    existingParts,
+    files: existingParts,
   });
   if (Result.isError(existingAssemblyResult)) {
     return Result.err(existingAssemblyResult.error);
@@ -686,10 +646,7 @@ export const executeCommitLibraryImport = async ({
     parts: assemblyInputs,
     processingMode: persisted.value,
     lawReaders,
-    caseLawExtractor: {
-      extractCitations,
-      normalizeDecisionIdentifierValueIn,
-    },
+    caseLawExtractor: libraryCaseLawExtractor,
     recordAuditEvent,
   });
   if (
@@ -772,7 +729,7 @@ const persistLibraryImportRows = async ({
         id: targetWorkId,
         organizationId,
         title: manifest.title ?? firstPart.safeFilename,
-        authors: manifest.authors ? [...manifest.authors] : [],
+        ...libraryPeopleColumns(manifest),
         workKind: manifest.workKind ?? "commentary",
         language: manifest.language ?? null,
         jurisdiction: manifest.jurisdiction ?? null,
@@ -790,6 +747,7 @@ const persistLibraryImportRows = async ({
         editionLabel: manifest.editionLabel ?? null,
         publicationYear: manifest.publicationYear ?? null,
         publisher: manifest.publisher ?? null,
+        publicationPlace: manifest.publicationPlace ?? null,
         isbn: manifest.isbn ?? null,
         primaryActEliOverride:
           manifest.mode === "new_edition"

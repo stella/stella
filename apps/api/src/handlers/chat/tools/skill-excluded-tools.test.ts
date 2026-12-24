@@ -11,7 +11,6 @@ import {
   buildGlobalPrompt,
   SUBAGENT_DELEGATION_SECTION,
 } from "@/api/handlers/chat/chat-prompt";
-import { areSubagentToolsAvailableForTurn } from "@/api/handlers/chat/send-message";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import {
   areSubagentToolsRegistered,
@@ -24,6 +23,7 @@ import {
 } from "@/api/handlers/chat/tools/excluded-chat-tools";
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
+import { areSubagentToolsAvailableForTurn } from "@/api/handlers/chat/turn-tool-availability";
 import { toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -187,17 +187,20 @@ describe("skill-declared chat tool exclusions", () => {
     const promptFor = (activeSkillContext: ActiveChatSkillContext | null) =>
       buildGlobalPrompt({
         skillMetadata: [],
-        toolAvailability: {
-          docxEditMode: null,
-          templateAuthoring: false,
-          documentReview: false,
-          webResearch: false,
-          folioAgentDocTools: false,
-          library: false,
-          subagents: areSubagentToolsAvailableForTurn({
-            activeSkillContext,
-            toolScope: undefined,
-          }),
+        promptTarget: {
+          type: "cloud",
+          tools: {
+            docxEditMode: null,
+            templateAuthoring: false,
+            documentReview: false,
+            webResearch: false,
+            folioAgentDocTools: false,
+            library: false,
+            subagents: areSubagentToolsAvailableForTurn({
+              activeSkillContext,
+              toolScope: undefined,
+            }),
+          },
         },
         userContext: null,
       });

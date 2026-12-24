@@ -16,6 +16,7 @@ import {
   type ChatMessageRewriteKind,
 } from "@stll/api-contract/chat-thread-shares";
 import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner-stored";
+import { MEMORY_KINDS } from "@stll/api-contract/memory-remember";
 
 import { chatContentJsonb } from "@/api/db/columns";
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
@@ -1772,13 +1773,7 @@ export const AI_MEMORY_SCOPES = ["organization", "user", "workspace"] as const;
 export type AiMemoryScope = (typeof AI_MEMORY_SCOPES)[number];
 
 /** What a memory asserts; drives which scopes may hold it. */
-export const AI_MEMORY_KINDS = [
-  "preference",
-  "instruction",
-  "fact",
-  "decision",
-  "relationship",
-] as const;
+export const AI_MEMORY_KINDS = MEMORY_KINDS;
 
 export type AiMemoryKind = (typeof AI_MEMORY_KINDS)[number];
 

@@ -67,6 +67,28 @@ true satisfies MissingDefaultChatAnonEntityLabel extends never ? true : never;
 export const DEFAULT_CHAT_ANON_ENTITY_LABELS =
   DEFAULT_CHAT_ANON_ENTITY_LABEL_VALUES;
 
+export type ChatAnonEntityLabel =
+  (typeof DEFAULT_CHAT_ANON_ENTITY_LABELS)[number];
+
+/** The kind of a listed term that names no more specific one. */
+export const GENERIC_CHAT_ANON_ENTITY_LABEL =
+  "misc" satisfies ChatAnonEntityLabel;
+
+/**
+ * The entity label a free-form label stands for: the same label in any case,
+ * otherwise the generic one.
+ *
+ * The engine keeps only entities whose label its configuration names, so
+ * every label a caller supplies must pass through here to be detected.
+ */
+export const toChatAnonEntityLabel = (label: string): ChatAnonEntityLabel => {
+  const key = label.trim().toLowerCase();
+  return (
+    DEFAULT_CHAT_ANON_ENTITY_LABELS.find((known) => known === key) ??
+    GENERIC_CHAT_ANON_ENTITY_LABEL
+  );
+};
+
 /** Input exceeds a bound this package enforces before running the pipeline. */
 export class ChatAnonInputLimitError extends TaggedError(
   "ChatAnonInputLimitError",
@@ -78,7 +100,7 @@ export const FORCED_SENSITIVE_VALUES_MAX = 256;
 /** Maximum UTF-16 length of one forced sensitive value. */
 export const FORCED_SENSITIVE_VALUE_MAX_LENGTH = 4096;
 
-const FORCED_SENSITIVE_DEFAULT_LABEL = "misc" satisfies DefaultEntityLabel;
+const FORCED_SENSITIVE_DEFAULT_LABEL = GENERIC_CHAT_ANON_ENTITY_LABEL;
 const FORCED_SENSITIVE_PLACEHOLDER_ESCAPE_LABEL =
   "case number" satisfies DefaultEntityLabel;
 
@@ -839,7 +861,14 @@ export const runChatAnonPipeline = async <
     text,
     workspaceId,
   });
-  const effectiveGazetteerEntries = [...gazetteerEntries, ...forcedEntries];
+  // A listed term is an instruction to redact it, whatever its label says.
+  const effectiveGazetteerEntries = [
+    ...gazetteerEntries.map((entry) => ({
+      ...entry,
+      label: toChatAnonEntityLabel(entry.label),
+    })),
+    ...forcedEntries,
+  ];
 
   const context = providedContext ?? runtime.createPipelineContext();
   const config: PipelineConfig = {
@@ -853,6 +882,16 @@ export const runChatAnonPipeline = async <
     }),
     dictionaries,
   };
+
+  // The engine discards entities under labels its configuration does not name.
+  const configuredLabels = new Set(config.labels);
+  if (
+    effectiveGazetteerEntries.some(({ label }) => !configuredLabels.has(label))
+  ) {
+    return panic(
+      "A listed term has a label the pipeline is not configured for",
+    );
+  }
 
   const binding = await runtime.getBinding();
   const pipeline = await runtime.createNativePipelineFromConfig({

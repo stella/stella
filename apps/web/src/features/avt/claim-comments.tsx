@@ -52,8 +52,9 @@ export const ClaimComments = ({
     id: comment.id,
     kind: "comment",
     mine: comment.mine,
-    onDelete: () => {
-      detached(remove(comment.id), "avt.claim-comment-remove");
+    deletion: {
+      type: "permanent",
+      run: async () => await remove(comment.id),
     },
     onEdit: async (edit) =>
       saveCommentEdit({

@@ -526,6 +526,7 @@
       "blackoutHint": "Šajās lapās ir attēli vai zīmējumi, kuros nevar pārbaudīt, vai ir sensitīvs teksts. Varat lejupielādēt kopiju, kurā visas norādītās lapas būs pilnībā aizkrāsotas melnā krāsā.",
       "contextMenuAddAction": "Anonimizēt atlasi",
       "deleteAction": "Dzēst terminu",
+      "deleteConsequence": "Šajā lietā tas vairs netiks anonimizēts, ja vien nepievienosiet to vēlreiz.",
       "detectedHeading": "Atrasts šajā dokumentā ({count})",
       "detectingMatches": "Šajā dokumentā tiek meklētas atbilstības…",
       "downloadAction": "Lejupielādēt anonimizētu PDF",

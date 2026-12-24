@@ -27,23 +27,24 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import type { TranslationKey } from "@/i18n/types";
+import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
 
 /** Each permission mode's name and what it lets a run do on its own. */
 export const LOCAL_RUN_PERMISSION_KEYS = {
   plan: {
-    label: "chat.localRun.permissionPlan",
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.plan,
     description: "chat.localRun.permissionPlanDescription",
   },
   ask: {
-    label: "common.ask",
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.ask,
     description: "chat.localRun.permissionAskDescription",
   },
   auto: {
-    label: "chat.modelSelector.autoLabel",
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.auto,
     description: "chat.localRun.permissionAutoDescription",
   },
   full_auto: {
-    label: "chat.localRun.permissionFullAuto",
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.full_auto,
     description: "chat.localRun.permissionFullAutoDescription",
   },
 } as const satisfies Record<
@@ -57,19 +58,19 @@ export const LOCAL_RUN_PERMISSION_KEYS = {
  */
 export const CLOUD_PERMISSION_KEYS = {
   plan: {
-    label: "chat.localRun.permissionPlan",
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.plan,
     description: "chat.runOn.cloudPermissionPlanDescription",
   },
   ask: {
-    label: "common.ask",
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.ask,
     description: "chat.runOn.cloudPermissionAskDescription",
   },
   auto: {
-    label: "chat.modelSelector.autoLabel",
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.auto,
     description: "chat.runOn.cloudPermissionAutoDescription",
   },
   full_auto: {
-    label: "chat.localRun.permissionFullAuto",
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.full_auto,
     description: "chat.runOn.cloudPermissionFullAutoDescription",
   },
 } as const satisfies Record<

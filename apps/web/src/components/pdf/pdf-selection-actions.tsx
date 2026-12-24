@@ -13,6 +13,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { PdfSignPlacementBar } from "@/components/inspector/pdf-sign-placement-viewer";
+import { isPageEscape } from "@/components/page-escape";
 import { SELECTION_REFUSAL } from "@/components/pdf/annotations/document-mark-anchor.logic";
 import type { SelectionRefusal } from "@/components/pdf/annotations/document-mark-anchor.logic";
 import {
@@ -357,7 +358,7 @@ export const PdfSelectionActions = ({
       setHoveredId(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event, root)) {
         setActiveId(null);
       }
     };

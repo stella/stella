@@ -15,10 +15,6 @@ import { SOURCE_ARRIVALS_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/source-a
 import type { AggregateIdentities } from "@/api/lib/db/aggregate-lock-entries/identities.gen";
 import type { ScheduledJobReads } from "@/api/lib/db/read-budgets";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
-import {
-  elevenLabsKeepsTranscripts,
-  readElevenLabsDeployment,
-} from "@/api/lib/dictation/elevenlabs-deployment";
 import { resolveEmailEvents } from "@/api/lib/email/deliverability-config";
 import { resolveInboundMailReceiving } from "@/api/lib/email/inbound/receiving-config";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
@@ -79,6 +75,7 @@ import { PURGE_CHAT_SECRETS_TASK } from "@/api/lib/scheduler/tasks/chat-secret-r
 import { SWEEP_CHAT_SUBAGENT_RUNS_TASK } from "@/api/lib/scheduler/tasks/chat-subagent-run-retention";
 import { CHAT_THREAD_COMPACTOR_TASK } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
+import { SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK } from "@/api/lib/scheduler/tasks/contact-extraction-upload-sweep";
 import { PRUNE_CORPUS_CHANGE_LOG_TASK } from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
 import { BACKFILL_CORPUS_INDEX_JOB_DETAIL_TASK } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
 import { RETAIN_CORPUS_PROJECTION_INTENTS_TASK } from "@/api/lib/scheduler/tasks/corpus-projection-intent-retention";
@@ -472,9 +469,19 @@ export const DECLARED_SCHEDULER_JOBS = [
     reads: "unmeasured",
   },
   {
+    description: "Delete expired contact extraction uploads and their rows",
+    id: "contacts.sweepExtractionUploads.hourly",
+    mode: "recurring",
+    payloadUpdate: "preserve",
+    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    task: SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK,
+    reads: { budget: "scheduled.contacts.sweepExtractionUploads" },
+  },
+  {
     description: "Delete expired comparison staging objects and their rows",
     id: "fileComparisons.sweepExpired.fiveMinute",
     mode: "recurring",
+    payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: SWEEP_FILE_COMPARISON_UPLOADS_TASK,
     reads: "unmeasured",
@@ -690,7 +697,6 @@ export const DECLARED_SCHEDULER_JOBS = [
     id: SCHEDULER_BACKFILL_IDS.claimedErasures,
     mode: "recurring",
     payloadUpdate: "preserve",
-    payload: { cursor: null },
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: RECONCILE_CLAIMED_ERASURES_TASK,
     reads: "load-governed",
@@ -700,7 +706,6 @@ export const DECLARED_SCHEDULER_JOBS = [
     id: SCHEDULER_BACKFILL_IDS.absorptionHolds,
     mode: "recurring",
     payloadUpdate: "preserve",
-    payload: { cursor: null },
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: RECONCILE_ABSORPTION_HOLDS_TASK,
     reads: "load-governed",
@@ -899,6 +904,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     description: "End chat turns whose owner stopped renewing its lease",
     id: "chat.reapOwnerlessTurns.minute",
     mode: "recurring",
+    payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: REAP_OWNERLESS_CHAT_TURNS_TASK,
     reads: "unmeasured",
@@ -957,6 +963,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     enabled: usagePolicySeedsConfigured(env.STELLA_USAGE_POLICY_SEEDS),
   },
   {
+    // On every deployment: the queue outlives the settings that filled it.
     description:
       "Delete transcripts ElevenLabs kept for dictation without zero retention",
     id: "dictation.deleteKeptTranscripts.minute",
@@ -964,7 +971,6 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: DELETE_KEPT_TRANSCRIPTS_TASK,
     reads: { budget: "scheduled.dictation.deleteKeptTranscripts" },
-    enabled: elevenLabsKeepsTranscripts(readElevenLabsDeployment()),
   },
   {
     description:
@@ -1077,6 +1083,7 @@ export const DECLARED_SCHEDULER_JOBS = [
       "Re-drive report exports no queued job owns anymore, and fail the ones that outlived it",
     id: "reportExports.reconcileQueued.fiveMinute",
     mode: "recurring",
+    payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: RECONCILE_REPORT_EXPORTS_TASK,
     reads: "unmeasured",
@@ -1086,6 +1093,7 @@ export const DECLARED_SCHEDULER_JOBS = [
       "Delete expired data export files, fail stalled export runs, and requeue lost export jobs",
     id: "dataExports.maintain.fiveMinute",
     mode: "recurring",
+    payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: MAINTAIN_DATA_EXPORTS_TASK,
     reads: { budget: "scheduled.dataExports.maintain" },

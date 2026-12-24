@@ -16,7 +16,6 @@ import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { dbClock } from "@stll/test-kit/db";
 
 import { organization } from "@/api/db/auth-schema";
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   bufferObjectCleanupIntents,
@@ -45,6 +44,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -962,16 +962,19 @@ describe("duplicate entity", () => {
     const { safeDb: committedSafeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
     });
-    const safeDb: SafeDb = async (callback, retry) => {
-      const result = await committedSafeDb(callback, retry);
-      if (commitState === "written" && !Result.isError(result)) {
-        commitState = "acknowledgement-lost";
-        return Result.err(
-          new DatabaseError({ message: "commit acknowledgement lost" }),
-        );
-      }
-      return result;
-    };
+    const safeDb = interceptSafeDb(
+      committedSafeDb,
+      (run) => async (callback, retry) => {
+        const result = await run(callback, retry);
+        if (commitState === "written" && !Result.isError(result)) {
+          commitState = "acknowledgement-lost";
+          return Result.err(
+            new DatabaseError({ message: "commit acknowledgement lost" }),
+          );
+        }
+        return result;
+      },
+    );
 
     const result = await duplicateEntity.handler(
       createContext({

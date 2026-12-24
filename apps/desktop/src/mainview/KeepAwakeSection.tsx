@@ -41,10 +41,12 @@ const KeepAwakeRows = ({
     change,
     failed,
     values: settings,
-  } = useSettingChanges<KeepAwakeSettings, keyof KeepAwakeSettings>(stored);
+  } = useSettingChanges<KeepAwakeSettings, keyof KeepAwakeSettings>(stored, {
+    queueOf: () => "keep-awake",
+  });
 
-  // Each save sends both choices as shown when it is sent, so it carries
-  // the other switch's latest change too.
+  // Each save writes both choices, as shown when it is sent, so the two
+  // switches share one queue: a write never lands after a newer one.
   const save = async (shown: KeepAwakeSettings) => {
     const result = await Result.tryPromise(async () =>
       invoke("keep_awake_set_settings", { settings: shown }),

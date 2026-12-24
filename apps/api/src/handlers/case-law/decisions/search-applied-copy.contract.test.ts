@@ -296,6 +296,7 @@ describe.skipIf(!runEngineTests)(
               redacted: false,
               listingOnly: false,
               retired: false,
+              courtSentences: [],
               provisionKeys: [],
               rankingSignals:
                 signals.get(fixture.id) ?? panic("No signals for a fixture"),

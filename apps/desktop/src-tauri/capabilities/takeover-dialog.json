@@ -1,6 +1,10 @@
 {
   "identifier": "takeover-dialog",
-  "description": "Edit-session takeover response command",
+  "description": "Scoped response, error report and content-size permissions for this native prompt",
   "windows": ["takeover-dialog"],
-  "permissions": ["allow-takeover-dialog-respond"]
+  "permissions": [
+    "allow-takeover-dialog-respond",
+    "allow-desktop-report-error",
+    "allow-fit-static-dialog"
+  ]
 }

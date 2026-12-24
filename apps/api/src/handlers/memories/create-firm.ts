@@ -70,6 +70,7 @@ const createFirmMemory = createSafeRootHandler(
               content: sanitized.value,
               language: body.language ?? null,
               sourceDataWorkspaceIds: [],
+              sourceMessageId: null,
               source: "user",
               pinned: body.pinned ?? false,
             },

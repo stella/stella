@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 9,
+  "reason": "packages/spreadsheet declares the ZIP, date and result libraries its writer uses, and the workbook reader, number formatter, fast-check and bun-types its tests use; packages/pdf-engine declares fast-check and bun-types for the image tests that moved into it. Every version is one other packages already declare, so nothing new is installed."
+}

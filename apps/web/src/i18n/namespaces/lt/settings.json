@@ -216,7 +216,6 @@
       "endpointDescription": "Naudokite Azure OpenAI arba Azure Foundry /openai/v1 galinį tašką. stella išsaugo normalizuotą galinį tašką.",
       "googleApiNotEnabled": "Įjunkite Generative Language API Google Cloud projekte, kuriam priklauso šis raktas, ir bandykite dar kartą.",
       "googleKeyRestricted": "Patikrinkite šio rakto API, IP adresų ir nukreipiančių svetainių apribojimus Google Cloud. Leiskite reikiamą API ir savo serverio užklausas, tada bandykite dar kartą.",
-      "keepSavedKey": "Palikti išsaugotą raktą",
       "keyFormatHint": "Šio rakto formatas neįprastas teikėjui {provider}. Išsaugokite, kad teikėjas jį patikrintų.",
       "keyNeed": {
         "builtIn": "Neprivaloma. Be savo rakto šios organizacijos DI naudoja stella teikiamus modelius.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Kiekvienai DI kategorijai pasirinkite teikėją ir vieną siūlomą multimodalinį modelį.",
       "modelsPanel": "Režimai",
       "newApiKey": "Naujas API raktas",
-      "newApiKeyDescription": "Išsaugojus pakeitimus jis pakeis išsaugotą raktą.",
       "noModelResults": "Nėra atitinkančių siūlomų modelių",
       "noProviders": "Teikėjų raktų dar nepridėta.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Pašalinti teikėją",
       "removeProviderConfirm": "Pašalinti {provider} ir išsaugotus prisijungimo duomenis?",
       "replaceKey": "Pakeisti raktą",
-      "requireProvider": "Palikite bent vieną sukonfigūruotą paslaugų teikėją.",
       "resolveErrorsBeforeSaving": "Prieš išsaugodami ištaisykite pažymėtas nustatymų klaidas.",
       "roleUnavailable": "{provider} nepalaiko šio vaidmens.",
       "roles": {
@@ -610,6 +607,9 @@
       "browserSiteDeleteNote": "Ištrinti žingsnio {step} pastabą",
       "browserSiteDeleteNotes": "Ištrinti pastabas",
       "browserSiteDeleteNotesFor": "Ištrinti svetainės {site} pastabas",
+      "browserSiteDeleteNotesTitle": "Ištrinti svetainės {site} pastabas?",
+      "browserSiteNoteDelete": "Ištrinti pastabą",
+      "browserSiteNoteDeleteTitle": "Ištrinti žingsnio {step} pastabą?",
       "browserSiteNoteKinds": {
         "fixed": "Pataisyta",
         "works": "Veikia"
@@ -618,6 +618,7 @@
       "browserSiteRemove": "Pašalinti {site}",
       "browserSiteRemoveApproval": "Pašalinti leidimą",
       "browserSiteRemoveApprovalAndNotes": "Pašalinti leidimą ir pastabas",
+      "browserSiteRemoveApprovalAndNotesTitle": "Pašalinti svetainės {site} leidimą ir pastabas?",
       "browserSitesDescription": "Svetainės, kuriose dirba pokalbio naršyklė. Leistinoje svetainėje jos veiksmai vykdomi neklausiant; tyrimo pastabos aprašo, kaip svetainė veikia, kad pokalbiui nereikėtų jos mokytis kaskart iš naujo.",
       "browserSitesTitle": "Svetainės",
       "cliDescription": "Įdiekite stella komandinės eilutės klientą ir prisijunkite, kad iš terminalo galėtumėte scenarijais valdyti bylas, dokumentus ir šablonus.",
@@ -635,6 +636,7 @@
       "disconnectSuccess": "{clientName} atjungta",
       "integrationsDescription": "Išorinės paslaugos, kurias DI gali naudoti jūsų vardu, pvz., dokumentų saugykla.",
       "integrationsEmpty": "Pridėkite pirmą paslaugą",
+      "integrationsOverLimit": "Prijungta per daug paslaugų. DI naudoja tik pirmųjų {max} įrankius; atjunkite nereikalingą paslaugą, kad atsirastų vietos kitai.",
       "integrationsTitle": "Prijungtos paslaugos",
       "mcpAnonymizedLabel": "Anonimizuotas galutinis taškas",
       "mcpAnonymizedShortNote": "Tie patys įrankiai, asmens duomenys užmaskuoti.",
@@ -750,7 +752,7 @@
       "auditLogsUnknownResource": "nežinomas elementas",
       "auditResourceKinds": {
         "agent_skill": "įgūdis",
-        "agent_skill_comment": "įgūdžio komentaras",
+        "agent_skill_comment": "įgūdžio pastaba",
         "agent_skill_proposal": "įgūdžio pasiūlymas",
         "ai_memory": "DI atmintis",
         "announcement": "pranešimas",
@@ -860,6 +862,17 @@
         "firm": "Kontoros gairės",
         "ledes": "Elektroninis sąskaitų išrašymas (LEDES)",
         "title": "DI atsiskaitymo juodraščiai"
+      },
+      "citationStyle": {
+        "description": "Stilius, kuriuo kopijuojamos citatos.",
+        "example": "Pavyzdys:",
+        "styles": {
+          "cz": "Čekiškas stilius (ISO 690)",
+          "eu": "ES institucijų stilius",
+          "national": "Nacionalinis stilius",
+          "oscola": "Britiškas stilius (OSCOLA)"
+        },
+        "title": "Citavimo stilius"
       },
       "connections": {
         "noneOffered": "SharePoint ir OneDrive šiame diegime nesukonfigūruoti. Paprašykite diegimą prižiūrinčio asmens juos sukonfigūruoti."
@@ -1005,6 +1018,9 @@
           "scimDescription": "Jūsų tapatybės teikėjas gali pridėti ir šalinti narius pagal savo grupes. Tai neprivaloma.",
           "scimGenerateToken": "Generuoti raktą",
           "scimRevokeToken": "Atšaukti",
+          "scimRevokeTokenConsequence": "Jūsų tapatybės teikėjas nebegalės juo sinchronizuoti narių. Šio veiksmo negalima atšaukti.",
+          "scimRevokeTokenNamed": "Atšaukti raktą",
+          "scimRevokeTokenTitle": "Atšaukti SCIM raktą {token}?",
           "scimSetUp": "Nustatyti SCIM",
           "scimTitle": "Automatinis narių valdymas (SCIM)",
           "scimTokenCreated": "SCIM raktas sukurtas",

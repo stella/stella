@@ -79,32 +79,36 @@ export const ADAPTER_KEYS = {
   UK_FCL: "uk-fcl",
 } as const;
 export const IMPORT_SOURCE_KEYS = {
+  SK_NSS_INDEX: "sk-nss-index",
+
+  SK_NSS_SENTENCES: "sk-nss-sentences",
+
   COURTLISTENER: "us-courtlistener",
 } as const;
 export const PARSER_VERSIONS = {
-  [ADAPTER_KEYS.AT_ASYLGH]: 15,
+  [ADAPTER_KEYS.AT_ASYLGH]: 16,
 
-  [ADAPTER_KEYS.AT_BKS]: 15,
+  [ADAPTER_KEYS.AT_BKS]: 16,
 
-  [ADAPTER_KEYS.AT_BVWG]: 15,
+  [ADAPTER_KEYS.AT_BVWG]: 16,
 
-  [ADAPTER_KEYS.AT_COURTS]: 15,
+  [ADAPTER_KEYS.AT_COURTS]: 16,
 
   [ADAPTER_KEYS.AT_FINDOK]: 18,
 
-  [ADAPTER_KEYS.AT_LVWG]: 15,
+  [ADAPTER_KEYS.AT_LVWG]: 16,
 
-  [ADAPTER_KEYS.AT_UBAS]: 15,
+  [ADAPTER_KEYS.AT_UBAS]: 16,
 
-  [ADAPTER_KEYS.AT_UMSE]: 15,
+  [ADAPTER_KEYS.AT_UMSE]: 16,
 
-  [ADAPTER_KEYS.AT_UVS]: 15,
+  [ADAPTER_KEYS.AT_UVS]: 16,
 
-  [ADAPTER_KEYS.AT_VERG]: 15,
+  [ADAPTER_KEYS.AT_VERG]: 16,
 
-  [ADAPTER_KEYS.AT_VFGH]: 15,
+  [ADAPTER_KEYS.AT_VFGH]: 16,
 
-  [ADAPTER_KEYS.AT_VWGH]: 15,
+  [ADAPTER_KEYS.AT_VWGH]: 16,
 
   [ADAPTER_KEYS.BR_TJDFT]: 3,
 
@@ -231,6 +235,10 @@ export const SOURCE_FINGERPRINT_VERSIONS = {
 
   [ADAPTER_KEYS.SK_COURTS]: 0,
 
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: 0,
+
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: 0,
+
   [ADAPTER_KEYS.SK_US]: 0,
 
   [ADAPTER_KEYS.UK_FCL]: 0,
@@ -238,29 +246,29 @@ export const SOURCE_FINGERPRINT_VERSIONS = {
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: 0,
 } as const satisfies Record<AdapterKey | ImportSourceKey, number>;
 export const PARSER_VERSION_SCOPES = {
-  [ADAPTER_KEYS.AT_ASYLGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_ASYLGH], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_ASYLGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_ASYLGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_BKS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BKS], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_BKS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BKS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_BVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BVWG], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_BVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BVWG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
   [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Read subjects and references separately from fiscal decision and headnote XML, retaining publisher text, absence states and provision resolution status. Only a new fetch can recover previously missing XML."} },
 
-  [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_UBAS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UBAS], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_UBAS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UBAS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_UMSE]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UMSE], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_UMSE]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UMSE], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_UVS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UVS], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_UVS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UVS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_VERG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VERG], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_VERG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VERG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_VFGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VFGH], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_VFGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VFGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_VWGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VWGH], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
+  [ADAPTER_KEYS.AT_VWGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VWGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
   [ADAPTER_KEYS.BR_TJDFT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.BR_TJDFT], scope: {"type":"all","reason":"Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. The court's plain full text and record fields, HTML-encoded once without markup, are decoded once, so the text reads as printed; the AST has no separate feature storage."} },
 
@@ -268,7 +276,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.COE_ECHR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.COE_ECHR], scope: {"type":"all","reason":"Derive the complete decision from HUDOC listing metadata and the publisher's Word document."} },
 
-  [ADAPTER_KEYS.CZ_ISIR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_ISIR], scope: {"type":"all","reason":"A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin; only block boundaries in block text change and they have no feature storage of their own."} },
+  [ADAPTER_KEYS.CZ_ISIR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_ISIR], scope: {"type":"all","reason":"A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin. This adapter stores its paragraphs already split, so a replay rebuilds from those paragraphs and does not recompute the boundaries; only a new fetch applies the change. No row is stored yet."} },
 
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA], scope: {"type":"all","reason":"Read the collection page's tabs, source line breaks and space runs as one space, as a browser shows them, so no paragraph or heading keeps the page's raw indentation."} },
 

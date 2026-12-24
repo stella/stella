@@ -19,7 +19,6 @@ import { hasCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-a
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { defineLifecycle, transitionLifecycle } from "@/api/lib/db/transitions";
 import {
-  ChatToolError,
   ConcurrentModificationError,
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
@@ -231,7 +230,8 @@ export const memoryWriteRefusalHandlerError = ({
   });
 };
 
-const memoryWriteRefusalChatMessage = ({
+/** What the assistant is told; its tools carry it in their own error shape. */
+export const memoryWriteRefusalChatMessage = ({
   code,
   kind,
 }: MemoryWriteRefusedError): string => {
@@ -255,20 +255,13 @@ const memoryWriteRefusalChatMessage = ({
   }
 };
 
-export const memoryWriteRefusalChatToolError = (
-  error: MemoryWriteRefusedError,
-): ChatToolError =>
-  new ChatToolError({
-    kind: "invalid-input",
-    message: memoryWriteRefusalChatMessage(error),
-    cause: error,
-  });
-
 type ExplicitMemoryContent = Pick<
   typeof aiMemories.$inferInsert,
   "content" | "language" | "pinned" | "source"
 > & {
   sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
+  /** The member's message a chat's assistant saved it from, where known. */
+  sourceMessageId: SafeId<"chatMessage"> | null;
 };
 
 type PersistExplicitMemoryOptions = {
@@ -630,6 +623,7 @@ export const persistExplicitMemory = async ({
     language: memory.language,
     sourceDataWorkspaceIds: identity.sourceDataWorkspaceIds,
     source: memory.source,
+    sourceMessageId: memory.sourceMessageId,
     status: "active",
     pinned: memory.pinned,
     createdBy: target.createdBy,

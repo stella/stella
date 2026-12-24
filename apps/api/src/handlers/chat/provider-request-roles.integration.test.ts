@@ -35,6 +35,7 @@ import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-bo
 import { generateThreadRecapText } from "@/api/handlers/chat/thread-recap";
 import { createBrowserControlTool } from "@/api/handlers/chat/tools/browser-control-tool";
 import { applyChatToolPolicy } from "@/api/handlers/chat/tools/tool-policy";
+import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import createSkillComment from "@/api/handlers/skills/comments/create";
 import generateSkillDraft from "@/api/handlers/skills/drafts/generate";
@@ -70,6 +71,7 @@ import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import {
   createTestHandlerContext,
+  createTestOrgAISettingsGetter,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import {
@@ -340,11 +342,18 @@ const TASK_REQUESTS = {
         initialTitle: "New chat",
         messages: [user, assistant],
         organizationId: ids.orgA,
-        orgAIConfig: run.orgAIConfig,
-        managedAIResidency: "eu" as const,
-        promptCachingEnabled: run.caching,
         recordAuditEvent: noAudit,
         safeDb: safeDbOf(),
+        sideModels: await admitChatSideModels({
+          organizationId: ids.orgA,
+          safeDb: safeDbOf(),
+          settings: await createTestOrgAISettingsGetter({
+            orgAIConfig: run.orgAIConfig,
+            promptCachingEnabled: run.caching,
+          })(),
+          thread: { chatModel: null, chatReasoningEffort: null },
+          userId: ids.userA1,
+        }),
         organizationStateDb: testOrganizationStateDb,
         threadId,
         threadWorkspaceId: null,
@@ -783,6 +792,8 @@ const OUTSIDE_THE_CHAT_SURFACE: Readonly<Record<string, string>> = {
   "handlers/time-entries/polish-narrative.ts": "time entries",
   "lib/agent-skills/law-proposal-draft.ts": "scheduled skill proposals",
   "lib/ai-change-summary.ts": "document change summaries",
+  "lib/ai-execution/customer-completion.ts":
+    "structured customer answers, for the actions its callers name",
   "lib/case-law/research-answer-runner.ts": "case-law research",
   "lib/document-review/parties.ts": "document review",
   "lib/document-translation/ai.ts": "document translation",

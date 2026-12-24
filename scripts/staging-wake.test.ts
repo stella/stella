@@ -18,7 +18,7 @@ const DEPLOY_SHA = "e".repeat(40);
 const INFRA_REPO = "example/infra";
 const RUNS_ENDPOINT = `GET /repos/${INFRA_REPO}/actions/workflows/staging-power.yml/runs`;
 const DISPATCH_ENDPOINT = `POST /repos/${INFRA_REPO}/actions/workflows/staging-power.yml/dispatches`;
-const RUN_ENDPOINT = `GET /repos/${INFRA_REPO}/actions/runs/77`;
+const JOBS_ENDPOINT = `GET /repos/${INFRA_REPO}/actions/runs/77/jobs`;
 const OWNERSHIP_ENDPOINTS = [
   "GET repos/stella/stella/actions/workflows/deploy-staging.yml/runs",
   `GET repos/stella/stella/commits/${DEPLOY_SHA}/statuses`,
@@ -98,8 +98,27 @@ const FAKE_SLEEP = '#!/usr/bin/env bash\necho "$1" >> "$FAKE_ROOT/sleeps"\n';
 type Response = { body?: unknown; exit?: number };
 type Fixture = Record<string, readonly Response[]>;
 
-const run = (status: string, conclusion: string | null): Response => ({
-  body: { status, conclusion },
+type JobState = { status: string; conclusion: string | null };
+
+const QUEUED: JobState = { status: "queued", conclusion: null };
+
+/** The jobs of a start run: the power job, and the one reporting after it. */
+const run = (
+  status: string,
+  conclusion: string | null,
+  report: JobState = QUEUED,
+): Response => ({
+  body: {
+    jobs: [
+      {
+        name: "Staging power reconcile",
+        status: "completed",
+        conclusion: "skipped",
+      },
+      { name: "Staging power on", status, conclusion },
+      { name: "Store staging power state handoff", ...report },
+    ],
+  },
 });
 
 const powerRun = (id: number, createdAt: string, title: string) => ({
@@ -122,7 +141,7 @@ const RUNS_AFTER_DISPATCH: Response = {
 const baseFixture = (overrides: Fixture = {}): Fixture => ({
   [DISPATCH_ENDPOINT]: [{}],
   [RUNS_ENDPOINT]: [{ body: { workflow_runs: [] } }, RUNS_AFTER_DISPATCH],
-  [RUN_ENDPOINT]: [run("queued", null), run("completed", "success")],
+  [JOBS_ENDPOINT]: [run("queued", null), run("completed", "success")],
   [STATUS_ENDPOINT]: [{}],
   "GET repos/stella/stella/actions/workflows/deploy-staging.yml/runs": [
     {
@@ -302,8 +321,8 @@ describe("staging wake for a release candidate", () => {
       DISPATCH_ENDPOINT,
       RUNS_ENDPOINT,
       RUNS_ENDPOINT,
-      RUN_ENDPOINT,
-      RUN_ENDPOINT,
+      JOBS_ENDPOINT,
+      JOBS_ENDPOINT,
     ]);
     expect(result.probes).toBe(3);
   });
@@ -311,7 +330,7 @@ describe("staging wake for a release candidate", () => {
   test("refuses when the start run concludes failure, without probing", async () => {
     const result = await wake({
       fixture: baseFixture({
-        [RUN_ENDPOINT]: [run("completed", "failure")],
+        [JOBS_ENDPOINT]: [run("completed", "failure")],
       }),
     });
 
@@ -321,6 +340,40 @@ describe("staging wake for a release candidate", () => {
     );
     expect(result.summary).toContain("Staging did not start");
     expect(result.probes).toBe(0);
+  });
+
+  test.each([
+    { status: "queued", conclusion: null },
+    { status: "in_progress", conclusion: null },
+    { status: "completed", conclusion: "cancelled" },
+    { status: "completed", conclusion: "failure" },
+  ])(
+    "takes the lease from the power job while the report after it is $status ($conclusion)",
+    async (report) => {
+      const result = await wake({
+        fixture: baseFixture({
+          [JOBS_ENDPOINT]: [
+            run("queued", null, report),
+            run("completed", "success", report),
+          ],
+        }),
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toBe("deploy=true\n");
+      expect(
+        result.log.filter(({ key }) => key === JOBS_ENDPOINT),
+      ).toHaveLength(2);
+    },
+  );
+
+  test("keeps waiting for a run that lists no power job yet", async () => {
+    const result = await wake({
+      env: { STAGING_WAKE_START_MINUTES: "0" },
+      fixture: baseFixture({ [JOBS_ENDPOINT]: [{ body: { jobs: [] } }] }),
+    });
+
+    expectRefusal(result, "staging start timed out");
   });
 
   test("refuses when /ready never answers within the bound", async () => {
@@ -339,14 +392,14 @@ describe("staging wake for a release candidate", () => {
   test("refuses a start run that does not finish within its bound", async () => {
     const result = await wake({
       env: { STAGING_WAKE_START_MINUTES: "0" },
-      fixture: baseFixture({ [RUN_ENDPOINT]: [run("in_progress", null)] }),
+      fixture: baseFixture({ [JOBS_ENDPOINT]: [run("in_progress", null)] }),
     });
 
     expectRefusal(result, "staging start timed out");
     expect(result.stdout).toContain(
       "did not finish within 0 minutes: https://github.com/example/infra/actions/runs/77",
     );
-    expect(result.log.filter(({ key }) => key === RUN_ENDPOINT)).toHaveLength(
+    expect(result.log.filter(({ key }) => key === JOBS_ENDPOINT)).toHaveLength(
       1,
     );
   });
@@ -383,7 +436,7 @@ describe("staging wake for a release candidate", () => {
     });
 
     expectRefusal(result, "staging start ambiguous");
-    expect(result.log.some(({ key }) => key === RUN_ENDPOINT)).toBe(false);
+    expect(result.log.some(({ key }) => key === JOBS_ENDPOINT)).toBe(false);
   });
 
   test("refuses without dispatching when no token or target is available", async () => {
@@ -517,13 +570,25 @@ describe("the wake in deploy-staging.yml", () => {
       "github.ref == 'refs/heads/main' && inputs.release_candidate == true && inputs.sha != '' && needs.staging-health.outputs.wake == 'true'",
     );
     expect(job?.["environment"]).toBe("release-app");
-    expect(job?.["timeout-minutes"]).toBe(70);
     const rawSteps: unknown = job?.["steps"];
     const steps = Array.isArray(rawSteps) ? rawSteps.filter(record) : [];
     const wakeStep = steps.find((step) => step["id"] === "wake");
     expect(wakeStep?.["run"]).toBe("bash .gh-retry/scripts/staging-wake.sh");
-    // The step bound covers the script's: 15 + 45 minutes of waiting.
-    expect(wakeStep?.["timeout-minutes"]).toBe(65);
+    // The step outlasts the script's two waits, so its refusal is recorded,
+    // and the job outlasts the step.
+    const source = await readFile(SCRIPT, "utf-8");
+    const waits = ["START", "READY"].map((name) =>
+      Number(
+        new RegExp(`STAGING_WAKE_${name}_MINUTES:-(\\d+)\\}`, "u").exec(
+          source,
+        )?.[1],
+      ),
+    );
+    const stepMinutes = Number(wakeStep?.["timeout-minutes"]);
+    expect(stepMinutes).toBeGreaterThan(
+      waits.reduce((total, minutes) => total + minutes, 0),
+    );
+    expect(Number(job?.["timeout-minutes"])).toBeGreaterThan(stepMinutes);
   });
 
   test("only the wake and promote jobs hold the App key", async () => {

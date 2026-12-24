@@ -14,6 +14,7 @@ import {
   holdCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 
@@ -142,7 +143,9 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     test("the read-only door refuses a write with 25006", async () => {
-      const { rootDb, ingestionDb } = await openCaseLawReadOnlySession();
+      const { rootDb, ingestionDb } = await openCaseLawReadOnlySession({
+        reads: "paged",
+      });
       const codes: (string | undefined)[] = [];
       for (const run of [
         async () =>
@@ -165,6 +168,64 @@ if (!databaseUrl || !runPostgresTests) {
         PG_ERROR.READ_ONLY_SQL_TRANSACTION,
         PG_ERROR.READ_ONLY_SQL_TRANSACTION,
       ]);
+    });
+
+    test("the way a script reads decides when its statement is cut off", async () => {
+      const budget = {
+        laneWaitMs: 5000,
+        transactionTimeoutMs: 10 * 60_000,
+        idleInTransactionTimeoutMs: 5000,
+        lockTimeoutMs: 1000,
+      };
+      const limitMs = async (
+        options: Parameters<typeof openCaseLawReadOnlySession>[0],
+      ) => {
+        const { rootDb, ingestionDb } =
+          await openCaseLawReadOnlySession(options);
+        const setting = sql`SELECT setting::int AS ms FROM pg_settings WHERE name = 'statement_timeout'`;
+        const root = await rootDb.execute<{ ms: number }>(setting);
+        const ingestion = executedRows(
+          await ingestionDb(async (tx) => await tx.execute(setting)),
+        );
+        expect(ingestion).toEqual(root);
+        return root.at(0)?.ms;
+      };
+      expect(await limitMs({ reads: "paged" })).toBe(60_000);
+      expect(
+        await limitMs({
+          reads: { listedFor: "src/scripts/replay-case-law-source.ts" },
+        }),
+      ).toBe(60_000);
+      expect(await limitMs({ reads: "interactive" })).toBe(30_000);
+      expect(
+        await limitMs({
+          reads: { listedFor: "src/scripts/adapter-health.ts" },
+        }),
+      ).toBe(240_000);
+      // A script's own limit tightens its kind's and never widens it.
+      for (const [statementTimeoutMs, expected] of [
+        [2000, 2000],
+        [120_000, 30_000],
+      ] as const) {
+        expect(
+          await limitMs({
+            reads: "interactive",
+            boundedRead: { ...budget, statementTimeoutMs },
+          }),
+        ).toBe(expected);
+      }
+
+      const { rootDb } = await openCaseLawReadOnlySession({
+        reads: "interactive",
+        boundedRead: { ...budget, statementTimeoutMs: 200 },
+      });
+      const cut = await Result.tryPromise({
+        try: async () => await rootDb.execute(sql`SELECT pg_sleep(10)`),
+        catch: (cause) => getPgErrorCode(cause),
+      });
+      expect(cut.isErr() ? cut.error : "finished").toBe(
+        PG_ERROR.QUERY_CANCELED,
+      );
     });
   });
 }

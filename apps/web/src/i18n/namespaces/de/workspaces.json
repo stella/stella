@@ -3,6 +3,7 @@
     "addressNotConfigured": "Richten Sie den Posteingang ein, bevor Sie eine Adresse erstellen.",
     "addressTitle": "E-Mail-Adresse der Akte",
     "assertedOriginal": "Ursprüngliche Kopfzeilen (laut Weiterleitung)",
+    "attachmentCountMismatch": "Anhänge in der Originalnachricht: {expected, number}. Hier abgelegt: {linked, number}. Prüfen Sie die Originalnachricht.",
     "authResults": {
       "fail": "Fehlgeschlagen",
       "pass": "Bestanden",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Ursprüngliche Signatur verifiziert (<identifier>d={domain}</identifier>)",
     "receivedAt": "Empfangen",
     "revokeAddress": "Adresse widerrufen",
+    "revokeConsequence": "An diese Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
+    "revokeTitle": "{address} widerrufen?",
     "rotateAddress": "Adresse erneuern",
+    "rotateConsequence": "Die Akte erhält eine neue Adresse. An die alte Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
+    "rotateTitle": "{address} erneuern?",
     "sentAt": "Gesendet am",
     "sharedMailboxFiler": "Geteiltes Postfach {address}, genehmigt von {approver}",
     "statedInFile": "Kopfzeilen (laut Datei)",
@@ -279,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Betrifft {count, plural, one {# Passage} other {# Passagen}} im Skill „<bdi>{skillName}</bdi>“",
-      "openProposal": "Vorschlag öffnen",
       "openSkill": "Skill öffnen",
       "transitional": "Übergangsbestimmungen"
     },
@@ -1217,6 +1221,8 @@
       "recentClients": "Zuletzt verwendete Klienten",
       "removeClient": "Klient entfernen",
       "removeParty": "Partei entfernen",
+      "removePartyConsequence": "Der Kontakt bleibt in Ihren Kontakten.",
+      "removePartyTitle": "{name} aus den Beteiligten der Akte entfernen?",
       "searchContacts": "Kontakte suchen…"
     },
     "pdf": {
@@ -1340,7 +1346,6 @@
       "placeSignatureFirst": "Platzieren Sie zuerst die Unterschrift auf der Seite.",
       "previousPage": "Vorherige Seite",
       "selection": {
-        "explainPassagePrompt": "Erkläre diese Passage aus {citation}:\n\n„{quote}“",
         "pageLocator": "S. {page}",
         "pageRangeLocator": "S. {start}–{end}"
       },

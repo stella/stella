@@ -39,6 +39,7 @@ const { viewsOptions } = await import("@/lib/workspaces/queries/views");
 const { api } = await import("@/lib/api");
 const { invoiceSendsOptions } =
   await import("@/lib/workspaces/queries/invoices");
+const { Dialog, DialogPopup } = await import("@stll/ui/dialog");
 const { SendInvoiceForm } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-sends");
 const { useCallerFeatureAdmission } =
@@ -359,6 +360,8 @@ test("the real invoice send form sends its capability request without an idempot
       matterNumberPadding: 3,
       matterNumberingEnabled: false,
       notificationDetailsHidden: false,
+      citationStyle: null,
+      myCitationStyle: null,
       practiceJurisdictions: [],
       promptCachingEnabled: true,
       aiInstructions: "",
@@ -383,7 +386,11 @@ test("the real invoice send form sends its capability request without an idempot
   ) => {
     const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
     return admission === undefined ? null : (
-      <SendInvoiceForm {...props} admission={admission} />
+      <Dialog open>
+        <DialogPopup>
+          <SendInvoiceForm {...props} admission={admission} />
+        </DialogPopup>
+      </Dialog>
     );
   };
   let closed = false;

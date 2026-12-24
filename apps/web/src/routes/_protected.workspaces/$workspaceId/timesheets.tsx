@@ -7,6 +7,7 @@ import { Temporal } from "@stll/time";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { routeLoadMode } from "@/lib/query-view.logic";
 import {
   ensureRouteInfiniteQueryData,
@@ -25,7 +26,7 @@ import {
   draftMatterExpensesOptions,
   submittedMatterTimeOptions,
 } from "./-components/billing/matter-approval-queries";
-import { ensureReviewsMatterExpenses } from "./-components/billing/matter-expense-review-access";
+import { ensureMatterExpensesReviewGrant } from "./-components/billing/matter-expense-review-access";
 import { TimesheetsPage } from "./-timesheets.page";
 import { MatterTimesheetsPending } from "./-timesheets.pending";
 
@@ -82,14 +83,15 @@ export const Route = createFileRoute(
     const { workspaceId } = params;
     const opensApprovals =
       deps.view === "approvals" && context.canApproveMatterTime;
-    const opensLeadExpenses =
-      deps.view === "approvals" &&
-      !context.canApproveMatterTime &&
-      (await ensureReviewsMatterExpenses({
-        queryClient,
-        userId: user.id,
-        workspaceId,
-      }));
+    const expensesGrant =
+      deps.view === "approvals"
+        ? await ensureMatterExpensesReviewGrant({
+            queryClient,
+            userId: user.id,
+            workspaceId,
+          })
+        : null;
+    const opensLeadExpenses = !opensApprovals && expensesGrant !== null;
     const today = Temporal.Now.instant()
       .toZonedDateTimeISO(Temporal.Now.timeZoneId())
       .toPlainDate()
@@ -101,8 +103,6 @@ export const Route = createFileRoute(
     });
     const submitted = submittedMatterTimeOptions(workspaceId, user.id);
     const approved = approvedMatterTimeOptions(workspaceId, user.id);
-    const draftExpenses = draftMatterExpensesOptions(workspaceId);
-    const approvedExpenses = approvedMatterExpensesOptions(workspaceId);
     const summary = timeEntrySummaryOptions(workspaceId, user.id, today, today);
     const suggestions = timeEntrySuggestionsOptions(
       workspaceId,
@@ -110,7 +110,16 @@ export const Route = createFileRoute(
       today,
       Temporal.Now.timeZoneId(),
     );
-    const expenseQueries = [draftExpenses, approvedExpenses];
+    const expenseQueries =
+      expensesGrant === null
+        ? []
+        : [
+            draftMatterExpensesOptions({ grant: expensesGrant, workspaceId }),
+            approvedMatterExpensesOptions({
+              grant: expensesGrant,
+              workspaceId,
+            }),
+          ];
     const personalOrExpenseQueries = opensLeadExpenses
       ? expenseQueries
       : [entries, summary, suggestions];
@@ -128,22 +137,28 @@ export const Route = createFileRoute(
     if (hasCachedPages && mode === "background") {
       return;
     }
-    const loadExpenses = async () =>
+    const loadExpenses = async (grant: BillingReadGrant) =>
       await Promise.all([
-        ensureRouteQueryData(queryClient, draftExpenses),
-        ensureRouteQueryData(queryClient, approvedExpenses),
+        ensureRouteQueryData(
+          queryClient,
+          draftMatterExpensesOptions({ grant, workspaceId }),
+        ),
+        ensureRouteQueryData(
+          queryClient,
+          approvedMatterExpensesOptions({ grant, workspaceId }),
+        ),
       ]);
     const load = async () => {
       if (opensApprovals) {
         await Promise.all([
           ensureRouteQueryData(queryClient, submitted),
           ensureRouteQueryData(queryClient, approved),
-          loadExpenses(),
+          expensesGrant === null ? undefined : loadExpenses(expensesGrant),
         ]);
         return;
       }
       if (opensLeadExpenses) {
-        await loadExpenses();
+        await loadExpenses(expensesGrant);
         return;
       }
       await Promise.all([

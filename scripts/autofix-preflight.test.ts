@@ -57,7 +57,7 @@ test("a lint path runs the fixers", () => {
   expect(decide({ lintPaths: ["./source.ts"] })).toBe("run");
 });
 
-test("a selected Czech or Slovak catalog runs the fixers without a lint path", () => {
+test("a selected catalog runs the fixers without a lint path", () => {
   expect(
     decide({ stellaCatalogPaths: ["./apps/mobile/src/i18n/langs/sk.json"] }),
   ).toBe("run");
@@ -100,6 +100,11 @@ test.each([
     "apps/web/src/i18n/langs/sk.json",
     "apps/web/src/i18n/langs/sk.json",
     "false",
+  ],
+  [
+    "apps/desktop/src/i18n/langs/de.json",
+    "apps/desktop/src/i18n/langs/de.json",
+    "true",
   ],
   ["apps/mobile/src/i18n/langs/sk.json", "README.md", "false"],
 ])(

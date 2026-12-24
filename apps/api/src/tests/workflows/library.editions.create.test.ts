@@ -189,6 +189,7 @@ testRlsWriteWorkflow(
                 editionLabel,
                 publicationYear: null,
                 publisher: null,
+                publicationPlace: null,
                 isbn: null,
                 primaryActEliOverride: null,
                 editorialCutoffDate: lawAsOf,
@@ -204,12 +205,8 @@ testRlsWriteWorkflow(
                 organizationId,
                 editionId: id,
                 revisionNumber: 1,
-                processorVersion: 1,
-                extractorVersion: null,
                 parseStatus: "ready",
-                citationStatus: "pending",
-                completenessManifest: null,
-                toc: [],
+                citationStatus: "ready",
                 errorCode: null,
                 errorMessage: null,
               },
@@ -218,7 +215,7 @@ testRlsWriteWorkflow(
                 editionId: id,
                 stage: "parse",
                 status: "completed",
-                attemptCount: 0,
+                attemptCount: 1,
                 leaseToken: null,
                 leaseExpiresAt: null,
                 nextAttemptAt: null,
@@ -233,16 +230,31 @@ testRlsWriteWorkflow(
                 notFound: 0,
               },
             }),
-            // The rows are answered as they were inserted.
+            // The rows are answered as the reading has left them.
             readStoredRows: async (id) => {
               const [stored] = await testDb
                 .select({
-                  sourceObjectKey: libraryEditions.sourceObjectKey,
-                  editionCreatedAt: libraryEditions.createdAt,
-                  revisionId: libraryRevisions.id,
-                  revisionCreatedAt: libraryRevisions.createdAt,
-                  jobId: libraryIngestionJobs.id,
-                  jobCreatedAt: libraryIngestionJobs.createdAt,
+                  edition: {
+                    activeRevisionId: libraryEditions.activeRevisionId,
+                    sourceObjectKey: libraryEditions.sourceObjectKey,
+                    createdAt: libraryEditions.createdAt,
+                    updatedAt: libraryEditions.updatedAt,
+                  },
+                  revision: {
+                    id: libraryRevisions.id,
+                    processorVersion: libraryRevisions.processorVersion,
+                    extractorVersion: libraryRevisions.extractorVersion,
+                    completenessManifest: libraryRevisions.completenessManifest,
+                    toc: libraryRevisions.toc,
+                    createdAt: libraryRevisions.createdAt,
+                    updatedAt: libraryRevisions.updatedAt,
+                  },
+                  job: {
+                    id: libraryIngestionJobs.id,
+                    revisionId: libraryIngestionJobs.revisionId,
+                    createdAt: libraryIngestionJobs.createdAt,
+                    updatedAt: libraryIngestionJobs.updatedAt,
+                  },
                 })
                 .from(libraryEditions)
                 .innerJoin(
@@ -254,27 +266,7 @@ testRlsWriteWorkflow(
                   eq(libraryIngestionJobs.revisionId, libraryRevisions.id),
                 )
                 .where(eq(libraryEditions.id, toSafeId<"libraryEdition">(id)));
-              const { revisionId, jobId, sourceObjectKey, ...at } =
-                stored ?? panic("The edition was not stored");
-              return {
-                edition: {
-                  activeRevisionId: revisionId,
-                  sourceObjectKey,
-                  createdAt: at.editionCreatedAt,
-                  updatedAt: at.editionCreatedAt,
-                },
-                revision: {
-                  id: revisionId,
-                  createdAt: at.revisionCreatedAt,
-                  updatedAt: at.revisionCreatedAt,
-                },
-                job: {
-                  id: jobId,
-                  revisionId,
-                  createdAt: at.jobCreatedAt,
-                  updatedAt: at.jobCreatedAt,
-                },
-              };
+              return stored ?? panic("The edition was not stored");
             },
           },
           created: (id) => ({

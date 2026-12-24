@@ -216,7 +216,6 @@
       "endpointDescription": "Použijte Azure OpenAI nebo Azure Foundry endpoint /openai/v1. stella uloží normalizovaný endpoint.",
       "googleApiNotEnabled": "V projektu Google Cloud, kterému tento klíč patří, povolte Generative Language API a zkuste to znovu.",
       "googleKeyRestricted": "V Google Cloud zkontrolujte omezení klíče podle API, IP adres a odkazujících webů. Povolte potřebné API a požadavky svého serveru a zkuste to znovu.",
-      "keepSavedKey": "Ponechat uložený klíč",
       "keyFormatHint": "Tento klíč má pro {provider} neobvyklý formát. Uložením jej ověříte u poskytovatele.",
       "keyNeed": {
         "builtIn": "Nepovinné. Bez vlastního klíče běží AI v této organizaci na modelech, které poskytuje stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Pro každou kategorii AI vyberte poskytovatele a jeden nabízený multimodální model.",
       "modelsPanel": "Módy",
       "newApiKey": "Nový API klíč",
-      "newApiKeyDescription": "Po uložení změn nahradí uložený klíč.",
       "noModelResults": "Žádné odpovídající nabízené modely",
       "noProviders": "Zatím nejsou přidané žádné klíče poskytovatelů.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Odebrat poskytovatele",
       "removeProviderConfirm": "Odebrat {provider} i uložené přihlašovací údaje?",
       "replaceKey": "Nahradit klíč",
-      "requireProvider": "Ponechte nastaveného alespoň jednoho poskytovatele.",
       "resolveErrorsBeforeSaving": "Před uložením opravte zvýrazněné chyby v nastavení.",
       "roleUnavailable": "{provider} tuto roli nepodporuje.",
       "roles": {
@@ -610,6 +607,9 @@
       "browserSiteDeleteNote": "Smazat poznámku ke kroku {step}",
       "browserSiteDeleteNotes": "Smazat poznámky",
       "browserSiteDeleteNotesFor": "Smazat poznámky k webu {site}",
+      "browserSiteDeleteNotesTitle": "Smazat poznámky k webu {site}?",
+      "browserSiteNoteDelete": "Smazat poznámku",
+      "browserSiteNoteDeleteTitle": "Smazat poznámku ke kroku {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Opraveno",
         "works": "Funguje"
@@ -618,6 +618,7 @@
       "browserSiteRemove": "Odebrat {site}",
       "browserSiteRemoveApproval": "Odebrat povolení",
       "browserSiteRemoveApprovalAndNotes": "Odebrat povolení i poznámky",
+      "browserSiteRemoveApprovalAndNotesTitle": "Odebrat povolení i poznámky k webu {site}?",
       "browserSitesDescription": "Weby, se kterými pracuje prohlížeč chatu. Na povoleném webu jeho akce probíhají bez ptaní; výzkumné poznámky zachycují, jak web funguje, aby se ho chat nemusel pokaždé učit znovu.",
       "browserSitesTitle": "Weby",
       "cliDescription": "Nainstalujte si příkazový řádek stella a přihlaste se, abyste mohli z terminálu skriptovat spisy, dokumenty a vzory.",
@@ -635,6 +636,7 @@
       "disconnectSuccess": "Aplikace {clientName} byla odpojena",
       "integrationsDescription": "Externí služby, které za vás AI může používat, například úložiště dokumentů.",
       "integrationsEmpty": "Přidejte první službu",
+      "integrationsOverLimit": "Je připojeno příliš mnoho služeb. AI používá nástroje jen prvních {max}; odpojte službu, kterou nepotřebujete, a uvolněte místo jiné.",
       "integrationsTitle": "Připojené služby",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
       "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté.",
@@ -750,7 +752,7 @@
       "auditLogsUnknownResource": "neznámá položka",
       "auditResourceKinds": {
         "agent_skill": "dovednost",
-        "agent_skill_comment": "komentář k dovednosti",
+        "agent_skill_comment": "poznámka k dovednosti",
         "agent_skill_proposal": "návrh dovednosti",
         "ai_memory": "paměť AI",
         "announcement": "oznámení",
@@ -860,6 +862,17 @@
         "firm": "Pravidla kanceláře",
         "ledes": "Elektronická fakturace (LEDES)",
         "title": "AI návrhy výkazů práce"
+      },
+      "citationStyle": {
+        "description": "Styl, ve kterém se kopírují citace.",
+        "example": "Ukázka:",
+        "styles": {
+          "cz": "Český styl (ISO 690)",
+          "eu": "Styl institucí EU",
+          "national": "Národní styl",
+          "oscola": "Britský styl (OSCOLA)"
+        },
+        "title": "Citační styl"
       },
       "connections": {
         "noneOffered": "SharePoint a OneDrive nejsou pro tuto instalaci nastaveny. Požádejte toho, kdo ji spravuje, aby je nastavil."
@@ -1005,6 +1018,9 @@
           "scimDescription": "Poskytovatel identity může členy přidávat a odebírat podle svých skupin. Nastavení je volitelné.",
           "scimGenerateToken": "Vygenerovat token",
           "scimRevokeToken": "Zneplatnit",
+          "scimRevokeTokenConsequence": "Poskytovatel identity s ním už nebude moci synchronizovat členy. Tuto akci nelze vrátit zpět.",
+          "scimRevokeTokenNamed": "Zneplatnit token",
+          "scimRevokeTokenTitle": "Zneplatnit token SCIM {token}?",
           "scimSetUp": "Nastavit SCIM",
           "scimTitle": "Automatická správa členů (SCIM)",
           "scimTokenCreated": "Token SCIM byl vytvořen",

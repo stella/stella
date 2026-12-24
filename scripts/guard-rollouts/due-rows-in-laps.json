@@ -1,0 +1,19 @@
+{
+  "id": "due-rows-in-laps",
+  "rules": ["due-rows-in-laps/due-rows-in-laps"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "due-rows-in-laps/due-rows-in-laps",
+    "apps/api/src/lib"
+  ]
+}

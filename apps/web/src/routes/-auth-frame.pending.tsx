@@ -1,13 +1,19 @@
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
 import { publicSiteUrl } from "@stll/api-contract/public-site";
+import { BRAND_CLAIM } from "@stll/brand/claim";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { GlobeIcon, MonitorIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 
-import { PendingText } from "@/components/pending-text";
+import {
+  PendingText,
+  PendingTextBar,
+  useIntlMounted,
+} from "@/components/pending-text";
 import { PickerTriggerPending } from "@/components/picker-trigger.pending";
+import { useMessageLocale } from "@/i18n/message-locale";
 
 export const AuthPickersPending = () => (
   <>
@@ -15,6 +21,12 @@ export const AuthPickersPending = () => (
     <PickerTriggerPending icon={GlobeIcon} />
   </>
 );
+
+const Claim = () => BRAND_CLAIM[useMessageLocale()];
+
+/** The claim in the reader's language, and a bar until that is known. */
+const ClaimText = () =>
+  useIntlMounted() ? <Claim /> : <PendingTextBar className="w-72" />;
 
 /**
  * The sign-in frame. From the `lg` breakpoint it is two columns that fill the
@@ -55,7 +67,7 @@ export const AuthFrameShell = ({
     <div className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16">
       <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
         <h1 className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
-          <PendingText barClassName="w-72" id="auth.headline" />
+          <ClaimText />
         </h1>
         <p className="text-muted-foreground mt-5 max-w-md text-base">
           <PendingText barClassName="w-64" id="auth.subtitle" />

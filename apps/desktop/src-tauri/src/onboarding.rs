@@ -4,7 +4,10 @@
 //! logic is a pure function over a small context; this module also owns the
 //! device-level progress and the window.
 
-use std::sync::{LazyLock, Mutex};
+use std::sync::{
+  LazyLock, Mutex,
+  atomic::{AtomicBool, Ordering},
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, webview::PageLoadEvent};
@@ -26,16 +29,14 @@ const HISTORY_FILE_NAME: &str = "onboarding-history-v1.json";
 /// The setup window's size. The browser harness reads these lines and
 /// renders every step at this size (`tests/desktop-window-sizes.ts`); the
 /// activity step, with its permission row, sets the height.
-const WINDOW_WIDTH: f64 = 620.0;
-const WINDOW_HEIGHT: f64 = 720.0;
+const WINDOW_WIDTH: f64 = 960.0;
+const WINDOW_HEIGHT: f64 = 640.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Step {
   Welcome,
   Connect,
-  HowItWorks,
-  Permissions,
   TryIt,
   Dictation,
   Activity,
@@ -46,11 +47,9 @@ impl Step {
   /// Every step. The tour shows them in this order, except that the steps
   /// that set one feature up take the one order every surface lists the
   /// features in (`tour`).
-  pub const ALL: [Self; 8] = [
+  pub const ALL: [Self; 6] = [
     Self::Welcome,
     Self::Connect,
-    Self::HowItWorks,
-    Self::Permissions,
     Self::TryIt,
     Self::Dictation,
     Self::Activity,
@@ -63,19 +62,15 @@ impl Step {
       Self::TryIt => Some(Feature::Clipboard),
       Self::Dictation => Some(Feature::Dictation),
       Self::Activity => Some(Feature::Activity),
-      Self::Welcome
-      | Self::Connect
-      | Self::HowItWorks
-      | Self::Permissions
-      | Self::Done => None,
+      Self::Welcome | Self::Connect | Self::Done => None,
     }
   }
 }
 
 /// The tour's steps in order: `Step::ALL`, with the feature steps in the
 /// shared feature order (`crate::desktop_features`).
-fn tour() -> &'static [Step; 8] {
-  static TOUR: LazyLock<[Step; 8]> =
+fn tour() -> &'static [Step; 6] {
+  static TOUR: LazyLock<[Step; 6]> =
     LazyLock::new(|| in_feature_order(Step::ALL, Step::feature));
   &TOUR
 }
@@ -88,9 +83,6 @@ pub struct FlowContext {
   /// Dictation is on for the account and this build carries the speech
   /// engine.
   pub dictation_available: bool,
-  /// Rows left for the Permissions step once Activity and Dictation asked
-  /// for their own.
-  pub has_permission_rows: bool,
   /// Clipboard history exists; managed policy can turn it off, and then
   /// there is no shortcut to try.
   pub clipboard: bool,
@@ -108,10 +100,9 @@ pub fn visible_steps(context: FlowContext, current: Step) -> Vec<Step> {
         || match step {
           Step::Connect => !context.linked,
           Step::Activity => context.activity_available,
-          Step::Permissions => context.has_permission_rows,
           Step::TryIt => context.clipboard,
           Step::Dictation => context.dictation_available,
-          Step::Welcome | Step::HowItWorks | Step::Done => true,
+          Step::Welcome | Step::Done => true,
         }
     })
     .collect()
@@ -373,14 +364,6 @@ impl Onboarding {
   }
 }
 
-/// The installed app that opens Word documents here, so the tour can name it.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DocumentApp {
-  pub name: String,
-  pub icon_data_url: Option<String>,
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OnboardingSnapshot {
@@ -388,15 +371,23 @@ pub struct OnboardingSnapshot {
   pub step: Step,
   pub steps: Vec<Step>,
   pub linked: bool,
+  /// Off where the organization turned the clipboard history off.
+  pub clipboard_available: bool,
   pub activity_available: bool,
   /// Asked on the Activity step, beside what they enable.
   pub activity_permissions: Vec<Permission>,
   pub dictation_available: bool,
   /// Asked on the Dictation step, once dictation is turned on.
   pub dictation_permissions: Vec<Permission>,
-  pub document_app: Option<DocumentApp>,
   /// Read for the last step, which points at the icon.
   pub tray_location: Option<TrayLocation>,
+  /// The icon's menu, group by group; read for the last step only.
+  pub tray_menu: Vec<Vec<crate::tray::TrayMenuEntry>>,
+  /// The symbols beside the icon; read for the last step only.
+  pub menu_bar_icons: crate::menu_bar_icons::MenuBarIcons,
+  /// Today as the clock beside the icon writes it on Windows; read for the
+  /// last step only.
+  pub taskbar_date: Option<String>,
 }
 
 async fn permission_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, String> {
@@ -410,8 +401,8 @@ async fn permission_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, String> 
   ))
 }
 
-/// The permissions the Activity step asks for; the Permissions step shows
-/// every other row.
+/// The permissions the Activity step asks for; the last step shows every
+/// row neither Activity nor Dictation asks for.
 pub fn activity_step_permissions(activity_available: bool) -> &'static [Permission] {
   if activity_available {
     required_permissions(DesktopSurface::ActivityDetails)
@@ -430,21 +421,6 @@ pub fn dictation_step_permissions(dictation_available: bool) -> &'static [Permis
   }
 }
 
-/// Whether the Permissions step has rows that neither the Activity step nor
-/// the Dictation step asks for.
-pub fn has_permission_step_rows(
-  activity_available: bool,
-  dictation_available: bool,
-  rows: &[PermissionRow],
-) -> bool {
-  let asked_by_activity = activity_step_permissions(activity_available);
-  let asked_by_dictation = dictation_step_permissions(dictation_available);
-  rows.iter().any(|row| {
-    !asked_by_activity.contains(&row.permission)
-      && !asked_by_dictation.contains(&row.permission)
-  })
-}
-
 /// Dictation needs both the account's access and a build with the speech
 /// engine.
 fn dictation_available(app: &AppHandle) -> bool {
@@ -460,18 +436,10 @@ async fn flow_context(app: &AppHandle) -> FlowContext {
     .state::<FeatureGates>()
     .is_enabled(DesktopFeature::ActivityTimeline);
   let dictation_available = dictation_available(app);
-  // An unreadable snapshot is logged by `permission_rows`; setup then skips
-  // the Permissions step rather than failing.
-  let rows = permission_rows(app).await.unwrap_or_default();
   FlowContext {
     linked,
     activity_available,
     dictation_available,
-    has_permission_rows: has_permission_step_rows(
-      activity_available,
-      dictation_available,
-      &rows,
-    ),
     clipboard: !crate::managed_policy::current().clipboard_disabled,
   }
 }
@@ -491,27 +459,36 @@ async fn snapshot(app: &AppHandle) -> Result<OnboardingSnapshot, String> {
     onboarding.shown = Some(step);
     step
   };
-  #[cfg(target_os = "macos")]
-  let document_app = tauri::async_runtime::spawn_blocking(document_app)
-    .await
-    .unwrap_or(None);
-  #[cfg(not(target_os = "macos"))]
-  let document_app = None;
   let mode = locked(&state)?.mode.clone();
   Ok(OnboardingSnapshot {
     mode,
     step,
     steps: visible_steps(context, step),
     linked: context.linked,
+    clipboard_available: context.clipboard,
     activity_available: context.activity_available,
     activity_permissions: activity_step_permissions(context.activity_available)
       .to_vec(),
     dictation_available: context.dictation_available,
     dictation_permissions: dictation_step_permissions(context.dictation_available)
       .to_vec(),
-    document_app,
     tray_location: if step == Step::Done {
       read_tray_location(app)
+    } else {
+      None
+    },
+    tray_menu: if step == Step::Done {
+      crate::tray::menu_entries(app)
+    } else {
+      Vec::new()
+    },
+    menu_bar_icons: if step == Step::Done {
+      crate::menu_bar_icons::read()
+    } else {
+      crate::menu_bar_icons::MenuBarIcons::default()
+    },
+    taskbar_date: if step == Step::Done {
+      read_taskbar_date()
     } else {
       None
     },
@@ -526,46 +503,53 @@ fn locked<'a>(
   ))
 }
 
-/// Opens the setup window at launch until setup is finished. A login launch
-/// stays in the background: setup waits for a launch the user started.
-pub fn show_if_pending(app: &AppHandle, background_launch: bool) {
-  if background_launch {
-    return;
-  }
+/// Whether the tour a new install starts with is behind the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirstRun {
+  Pending,
+  Finished,
+}
+
+pub fn first_run(app: &AppHandle) -> FirstRun {
   let state = app.state::<OnboardingState>();
   let pending = state
     .lock()
     .is_ok_and(|onboarding| !onboarding.progress.first_run_finished());
   if pending {
-    show(app);
+    FirstRun::Pending
   } else {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-      let rows = match permission_rows(&app).await {
-        Ok(rows) => rows,
-        Err(error) => {
-          tracing::warn!(error = %error, "onboarding permissions could not be read");
-          return;
-        }
-      };
-      let mode = {
-        let state = app.state::<OnboardingState>();
-        let Ok(mut onboarding) = state.lock() else {
-          return;
-        };
-        let mode = launch_mode(onboarding.progress, &onboarding.history, &rows);
-        onboarding
-          .update_history(|history| remember_granted(&mut history.granted, &rows));
-        if let Some(mode) = &mode {
-          onboarding.mode = mode.clone();
-        }
-        mode
-      };
-      if mode.is_some() {
-        show(&app);
-      }
-    });
+    FirstRun::Finished
   }
+}
+
+/// Opens setup after its first run for a permission turned off since.
+pub fn show_if_permission_lost(app: &AppHandle) {
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    let rows = match permission_rows(&app).await {
+      Ok(rows) => rows,
+      Err(error) => {
+        tracing::warn!(error = %error, "onboarding permissions could not be read");
+        return;
+      }
+    };
+    let mode = {
+      let state = app.state::<OnboardingState>();
+      let Ok(mut onboarding) = state.lock() else {
+        return;
+      };
+      let mode = launch_mode(onboarding.progress, &onboarding.history, &rows);
+      onboarding
+        .update_history(|history| remember_granted(&mut history.granted, &rows));
+      if let Some(mode) = &mode {
+        onboarding.mode = mode.clone();
+      }
+      mode
+    };
+    if mode.is_some() {
+      show(&app);
+    }
+  });
 }
 
 /// Introduces a feature the server turned on after the tour, once.
@@ -578,7 +562,7 @@ pub fn feature_enabled(app: &AppHandle, feature: DesktopFeature) {
     | DesktopFeature::DictationRetainingModels
     | DesktopFeature::LocalAgents => return,
   };
-  if app.get_webview_window(ONBOARDING_WINDOW_LABEL).is_some() {
+  if window_state() == SetupWindow::Open {
     return;
   }
   let introduce = {
@@ -600,15 +584,75 @@ pub fn feature_enabled(app: &AppHandle, feature: DesktopFeature) {
   }
 }
 
-pub fn show(app: &AppHandle) {
-  #[cfg(target_os = "macos")]
-  crate::logging::best_effort(app.show(), "show onboarding application");
-  if let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) {
-    if window.show().and_then(|()| window.set_focus()).is_err() {
-      tracing::warn!("onboarding window could not be focused");
-    }
+/// Whether the setup window is open, minimized or behind another included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupWindow {
+  Open,
+  Closed,
+}
+
+/// The window itself is one per process, and so is this: the clipboard asks
+/// where no app handle is at hand.
+static WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
+
+pub fn window_state() -> SetupWindow {
+  if WINDOW_OPEN.load(Ordering::Acquire) {
+    SetupWindow::Open
+  } else {
+    SetupWindow::Closed
+  }
+}
+
+fn set_window_state(app: &AppHandle, state: SetupWindow) {
+  let open = state == SetupWindow::Open;
+  if WINDOW_OPEN.swap(open, Ordering::AcqRel) == open {
     return;
   }
+  // The clipboard's welcome waits while setup is open, so its page reads
+  // again. Only that page: nothing in the history changed.
+  crate::logging::best_effort(
+    app.emit_to(
+      crate::clipboard_window::CLIPBOARD_WINDOW_LABEL,
+      crate::clipboard::HISTORY_EVENT,
+      (),
+    ),
+    "clipboard was not told about setup",
+  );
+}
+
+/// What bringing setup forward found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Raised {
+  Setup,
+  /// Setup is not open, and nothing opened.
+  NotOpen,
+}
+
+/// Brings an open setup window in front of whatever the person used
+/// meanwhile, such as the browser they signed in with.
+pub fn raise_if_open(app: &AppHandle) -> Raised {
+  let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) else {
+    return Raised::NotOpen;
+  };
+  #[cfg(target_os = "macos")]
+  crate::logging::best_effort(app.show(), "show onboarding application");
+  if window
+    .unminimize()
+    .and_then(|()| window.show())
+    .and_then(|()| window.set_focus())
+    .is_err()
+  {
+    tracing::warn!("onboarding window could not be focused");
+  }
+  Raised::Setup
+}
+
+pub fn show(app: &AppHandle) {
+  if raise_if_open(app) == Raised::Setup {
+    return;
+  }
+  #[cfg(target_os = "macos")]
+  crate::logging::best_effort(app.show(), "show onboarding application");
   let builder = crate::app_window::builder(
     app,
     ONBOARDING_WINDOW_LABEL,
@@ -618,8 +662,8 @@ pub fn show(app: &AppHandle) {
   .title("stella desktop")
   .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
   .resizable(false)
-  .maximizable(false)
-  .visible(false);
+  .maximizable(false);
+  let builder = crate::app_window::hidden(builder);
   let builder = crate::window_placement::centered_on_target_screen(
     app,
     builder,
@@ -637,17 +681,21 @@ pub fn show(app: &AppHandle) {
   let builder = builder
     .title_bar_style(tauri::TitleBarStyle::Overlay)
     .hidden_title(true);
+  // Before the window exists, so nothing comes up over it meanwhile.
+  set_window_state(app, SetupWindow::Open);
   match builder.build() {
     Ok(window) => {
       // The shortcut may have been paused by the recorder on Try it.
       let handle = app.clone();
       window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
+          set_window_state(&handle, SetupWindow::Closed);
           crate::clipboard_shortcut::resume_after_window_closed(&handle);
         }
       });
     }
     Err(error) => {
+      set_window_state(app, SetupWindow::Closed);
       tracing::error!(error = %error, "onboarding window could not be created")
     }
   }
@@ -664,7 +712,7 @@ fn close_window(app: &AppHandle) {
 /// Called by the shortcut handler. Only an open setup window on Try it takes
 /// the press; with setup closed the shortcut is ordinary use, not the tour.
 pub fn shortcut_pressed(app: &AppHandle) {
-  if app.get_webview_window(ONBOARDING_WINDOW_LABEL).is_none() {
+  if window_state() == SetupWindow::Closed {
     return;
   }
   let app = app.clone();
@@ -709,6 +757,57 @@ pub async fn onboarding_get_snapshot(
   app: AppHandle,
 ) -> Result<OnboardingSnapshot, String> {
   snapshot(&app).await
+}
+
+/// Who this computer is connected as, for the Connect step. The setup window
+/// reads nothing else about the account.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectedAccount {
+  /// The member's name, or their email when they have none.
+  name: String,
+  organization: String,
+}
+
+pub(crate) fn account_allowed(label: &str) -> bool {
+  label == ONBOARDING_WINDOW_LABEL
+}
+
+fn connected_account(config: &serde_json::Value) -> Result<ConnectedAccount, String> {
+  let account = crate::account::server_account(config)?;
+  let organization = config
+    .get("organizationName")
+    .and_then(serde_json::Value::as_str)
+    .ok_or("Invalid registry organization")?;
+  Ok(ConnectedAccount {
+    name: crate::account::display_name(account.name, account.email),
+    organization: organization.trim().to_owned(),
+  })
+}
+
+/// Asks the server, which is the one place that knows the organization's
+/// current name.
+#[tauri::command]
+pub async fn onboarding_get_account(
+  app: AppHandle,
+  window: tauri::WebviewWindow,
+  state: State<'_, crate::account::AccountState>,
+) -> Result<ConnectedAccount, String> {
+  if !account_allowed(window.label()) {
+    return Err("the connected account is not available in this window".into());
+  }
+  let saved = crate::account::request_account(&state)
+    .await?
+    .ok_or_else(crate::registry::not_connected)?;
+  let config = crate::registry::request_current(
+    &app,
+    &state,
+    &saved,
+    serde_json::json!({"type":"config"}),
+  )
+  .await?;
+  drop(saved);
+  connected_account(&config)
 }
 
 /// `from` is the step the window showed when the user acted.
@@ -817,17 +916,6 @@ pub async fn onboarding_open_settings(app: AppHandle) -> Result<(), String> {
   Ok(())
 }
 
-/// Where the document-app probe is created. Private files open only under the
-/// app's own roots in production; the temp directory is approved in tests alone.
-#[cfg(target_os = "macos")]
-fn document_app_probe_dir() -> Option<std::path::PathBuf> {
-  dirs::cache_dir().map(|root| {
-    root
-      .join(crate::config::APP_DATA_DIR_NAME)
-      .join("document-app-probe")
-  })
-}
-
 /// The screen edge the app's status icon sits on: the menu bar on macOS,
 /// usually the taskbar's notification area on Windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -891,79 +979,73 @@ fn read_tray_location(app: &AppHandle) -> Option<TrayLocation> {
   tray_location(placement.frame, placement.screen)
 }
 
-/// The default app for `.docx`, read from the OS. macOS answers for a file,
-/// so a short-lived empty probe file in the app cache carries the type.
-#[cfg(target_os = "macos")]
-fn document_app() -> Option<DocumentApp> {
-  use objc2_app_kit::NSWorkspace;
-  use objc2_foundation::{NSString, NSURL};
+#[cfg(target_os = "windows")]
+fn read_taskbar_date() -> Option<String> {
+  let date = stella_desktop_macos::taskbar_date();
+  if date.is_none() {
+    tracing::warn!("Windows did not write today's date");
+  }
+  date
+}
 
-  let directory = document_app_probe_dir()?;
-  crate::local_store::create_private_dir(&directory).ok()?;
-  let probe =
-    directory.join(format!("stella-document-app-{}.docx", uuid::Uuid::new_v4()));
-  crate::local_store::open_private(crate::local_store::OpenMode::CreateNew, &probe)
-    .ok()?;
-  let url = NSURL::fileURLWithPath(&NSString::from_str(probe.to_str()?));
-  let app_path = NSWorkspace::sharedWorkspace()
-    .URLForApplicationToOpenURL(&url)
-    .and_then(|app| app.path())
-    .map(|path| std::path::PathBuf::from(path.to_string()));
-  crate::logging::best_effort(
-    std::fs::remove_file(&probe),
-    "remove document application probe",
-  );
-  let app_path = app_path?;
-  let info = plist::Value::from_file(app_path.join("Contents/Info.plist")).ok()?;
-  let info = info.as_dictionary()?;
-  let name = ["CFBundleDisplayName", "CFBundleName"]
-    .iter()
-    .find_map(|key| info.get(key).and_then(plist::Value::as_string))
-    .map(str::to_string)
-    .or_else(|| app_path.file_stem()?.to_str().map(str::to_string))?;
-  Some(DocumentApp {
-    name,
-    icon_data_url: crate::foreground_app_visual::bundle_icon_data_url(&app_path),
-  })
+/// The Mac's menu bar has one format per language, which the window knows.
+#[cfg(not(target_os = "windows"))]
+const fn read_taskbar_date() -> Option<String> {
+  None
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
 
-  /// The probe must sit under a root the production private-file policy
-  /// approves: the temp directory is approved only in test builds, so a probe
-  /// there passes every test while detection fails in the shipped app.
-  #[cfg(target_os = "macos")]
   #[test]
-  fn document_app_probe_uses_an_approved_production_root() {
-    let directory = document_app_probe_dir().unwrap();
-    assert!(
-      directory.starts_with(
-        dirs::cache_dir()
-          .unwrap()
-          .join(crate::config::APP_DATA_DIR_NAME)
-      )
+  fn the_connect_step_names_the_member_and_the_organization_and_nothing_else() {
+    let config = |name: serde_json::Value| {
+      serde_json::json!({
+        "account": {
+          "email": "member@example.test",
+          "name": name,
+          "verifiedAt": "2026-10-01T00:00:00Z",
+        },
+        "identity": { "organizationId": "org_fixture", "userId": "user_fixture" },
+        "organizationName": "Horáková & Vrba",
+        "registries": [],
+      })
+    };
+    let shown = |config: &serde_json::Value| {
+      serde_json::to_value(connected_account(config).unwrap()).unwrap()
+    };
+    assert_eq!(
+      shown(&config("Tereza Horáková".into())),
+      serde_json::json!({
+        "name": "Tereza Horáková",
+        "organization": "Horáková & Vrba",
+      })
     );
-    assert!(!directory.starts_with(std::env::temp_dir()));
+    assert_eq!(
+      shown(&config(serde_json::Value::Null))["name"],
+      "member@example.test"
+    );
+    let mut unnamed = config("Tereza Horáková".into());
+    unnamed.as_object_mut().unwrap().remove("organizationName");
+    assert!(connected_account(&unnamed).is_err());
+    assert!(connected_account(&serde_json::json!({})).is_err());
   }
 
   /// Every combination with clipboard history; its absence has its own test.
-  const CONTEXTS: [FlowContext; 16] = {
+  const CONTEXTS: [FlowContext; 8] = {
     let mut contexts = [FlowContext {
       linked: false,
       activity_available: false,
       dictation_available: false,
-      has_permission_rows: false,
       clipboard: true,
-    }; 16];
+    }; 8];
     let mut index = 0;
-    while index < 16 {
+    while index < 8 {
       contexts[index] = FlowContext {
         linked: index & 1 != 0,
         activity_available: index & 2 != 0,
-        has_permission_rows: index & 4 != 0,
-        dictation_available: index & 8 != 0,
+        dictation_available: index & 4 != 0,
         clipboard: true,
       };
       index += 1;
@@ -1042,9 +1124,6 @@ mod tests {
           if context.linked {
             assert_ne!(step, Step::Connect);
           }
-          if !context.has_permission_rows {
-            assert_ne!(step, Step::Permissions);
-          }
           if !context.activity_available {
             assert_ne!(step, Step::Activity);
           }
@@ -1091,7 +1170,6 @@ mod tests {
       linked: true,
       activity_available: true,
       dictation_available: true,
-      has_permission_rows: true,
       clipboard: true,
     };
     assert!(visible_steps(linked, Step::Connect).contains(&Step::Connect));
@@ -1099,10 +1177,10 @@ mod tests {
     assert_eq!(current, Step::Connect);
     assert_eq!(
       resolve(current, Step::Connect, Input::Continue, linked),
-      Step::HowItWorks
+      Step::TryIt
     );
     // A resume point no window has shown in this run still settles past it.
-    assert_eq!(on_screen(Step::Connect, None, linked), Step::HowItWorks);
+    assert_eq!(on_screen(Step::Connect, None, linked), Step::TryIt);
   }
 
   #[test]
@@ -1153,10 +1231,10 @@ mod tests {
         Step::Activity
       } else if context.dictation_available {
         Step::Dictation
-      } else if context.has_permission_rows {
-        Step::Permissions
+      } else if context.linked {
+        Step::Welcome
       } else {
-        Step::HowItWorks
+        Step::Connect
       };
       assert_eq!(last_before_done(context), before_done);
       assert_eq!(next_step(before_done, Input::Continue, context), Step::Done);
@@ -1171,7 +1249,7 @@ mod tests {
     for progress in [
       Progress::Completed,
       Progress::FirstRun {
-        resume: Step::Permissions,
+        resume: Step::Connect,
       },
       Progress::Replaying {
         resume: Step::Activity,
@@ -1213,6 +1291,7 @@ mod tests {
     statuses
       .iter()
       .map(|(permission, status)| PermissionRow {
+        icon: None,
         permission: *permission,
         status: *status,
       })
@@ -1303,39 +1382,12 @@ mod tests {
   }
 
   #[test]
-  fn the_activity_step_owns_its_permissions_and_the_permissions_step_the_rest() {
-    let accessibility_only =
-      rows(&[(Permission::Accessibility, PermissionStatus::NotDetermined)]);
-    assert!(!has_permission_step_rows(true, false, &accessibility_only));
-    assert!(has_permission_step_rows(false, false, &accessibility_only));
-    let mixed = rows(&[
-      (Permission::Notifications, PermissionStatus::NotDetermined),
-      (Permission::Accessibility, PermissionStatus::NotDetermined),
-    ]);
-    assert!(has_permission_step_rows(true, false, &mixed));
-    assert!(!has_permission_step_rows(true, false, &[]));
+  fn a_feature_step_asks_for_its_own_permissions_only_when_shown() {
     assert_eq!(
       activity_step_permissions(true),
       required_permissions(DesktopSurface::ActivityDetails)
     );
     assert!(activity_step_permissions(false).is_empty());
-  }
-
-  #[test]
-  fn the_dictation_step_owns_its_permissions_and_the_permissions_step_the_rest() {
-    let dictation_only = rows(&[
-      (Permission::Microphone, PermissionStatus::NotDetermined),
-      (Permission::Accessibility, PermissionStatus::NotDetermined),
-    ]);
-    for activity in [false, true] {
-      assert!(!has_permission_step_rows(activity, true, &dictation_only));
-    }
-    assert!(has_permission_step_rows(false, false, &dictation_only));
-    let mixed = rows(&[
-      (Permission::Notifications, PermissionStatus::NotDetermined),
-      (Permission::Microphone, PermissionStatus::NotDetermined),
-    ]);
-    assert!(has_permission_step_rows(false, true, &mixed));
     assert_eq!(
       dictation_step_permissions(true),
       required_permissions(DesktopSurface::Dictation)

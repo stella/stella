@@ -21,6 +21,7 @@ import {
   reportUserVisibleError,
 } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -139,15 +140,23 @@ const settleInvoiceReads = async (
   unsubscribe();
 };
 
+type ReadCurrentInvoiceOptions = {
+  queryClient: QueryClient;
+  grant: BillingReadGrant;
+  workspaceId: string;
+  invoiceId: string;
+};
+
 /** Reads the invoice as it is now, past the cache and any earlier read. */
-export const readCurrentInvoice = async (
-  queryClient: QueryClient,
-  workspaceId: string,
-  invoiceId: string,
-): Promise<InvoiceDetail> => {
+export const readCurrentInvoice = async ({
+  queryClient,
+  grant,
+  workspaceId,
+  invoiceId,
+}: ReadCurrentInvoiceOptions): Promise<InvoiceDetail> => {
   await settleInvoiceReads(queryClient, workspaceId, invoiceId);
   return await queryClient.query({
-    ...invoiceByIdOptions(workspaceId, invoiceId),
+    ...invoiceByIdOptions(grant, { workspaceId, invoiceId }),
     staleTime: 0,
   });
 };
@@ -163,6 +172,7 @@ export const invoiceLastReadAt = (
 
 type ReportWhenUndoneOptions = {
   queryClient: QueryClient;
+  grant: BillingReadGrant;
   target: InvoiceTransitionTarget;
   report: () => void;
 };
@@ -174,10 +184,11 @@ type ReportWhenUndoneOptions = {
  */
 const reportWhenUndone = ({
   queryClient,
+  grant,
   target: { workspaceId, invoiceId, action },
   report,
 }: ReportWhenUndoneOptions) => {
-  const { queryKey } = invoiceByIdOptions(workspaceId, invoiceId);
+  const { queryKey } = invoiceByIdOptions(grant, { workspaceId, invoiceId });
   const queryHash = hashKey(queryKey);
   const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
     if (
@@ -197,6 +208,8 @@ const reportWhenUndone = ({
 
 type TransitionInvoiceOptions = InvoiceTransitionTarget & {
   queryClient: QueryClient;
+  /** An unclear reply is answered by reading the invoice. */
+  grant: BillingReadGrant;
   /** Tells the person when an unconfirmed transition turns out not to have
    *  happened, which can be long after this call. */
   onFoundUndone: (error: APIError) => void;
@@ -210,6 +223,7 @@ type TransitionInvoiceOptions = InvoiceTransitionTarget & {
  */
 export const transitionInvoice = async ({
   queryClient,
+  grant,
   onFoundUndone,
   ...target
 }: TransitionInvoiceOptions): Promise<InvoiceTransitionOutcome> => {
@@ -238,13 +252,19 @@ export const transitionInvoice = async ({
   const { error } = reply;
   const read = await Result.tryPromise({
     try: async () =>
-      await readCurrentInvoice(queryClient, workspaceId, invoiceId),
+      await readCurrentInvoice({
+        queryClient,
+        grant,
+        workspaceId,
+        invoiceId,
+      }),
     catch: (cause) => cause,
   });
   if (Result.isError(read)) {
     reportUserVisibleError(read.error, undefined, undefined);
     reportWhenUndone({
       queryClient,
+      grant,
       target,
       report: () => onFoundUndone(error),
     });
@@ -307,13 +327,30 @@ type InvoiceTransitionState =
   | { type: "running"; action: InvoiceTransitionAction | null }
   | UnreadTransitionState;
 
+type InvoiceTransitionResult =
+  | InvoiceTransitionOutcome
+  /** The API named why it refused. */
+  | { type: "refused"; error: unknown }
+  /** Another change is running or the last one was not read yet. */
+  | { type: "not_started" };
+
+type InvoiceTransitionRunOptions = {
+  /** Who says why a change did not happen: a toast, or the open dialog. */
+  errorOwner: "toast" | "dialog";
+};
+
 export type InvoiceTransition = {
   state: InvoiceTransitionState;
-  run: (action: InvoiceTransitionAction) => void;
+  /** Never rejects: the result names a failure. */
+  run: (
+    action: InvoiceTransitionAction,
+    options: InvoiceTransitionRunOptions,
+  ) => Promise<InvoiceTransitionResult>;
   check: { pending: boolean; run: () => void };
 };
 
 type UseInvoiceTransitionOptions = {
+  grant: BillingReadGrant;
   workspaceId: string;
   invoiceId: string;
   read: InvoiceRead;
@@ -325,6 +362,7 @@ type UseInvoiceTransitionOptions = {
  * render through `InvoiceTransitionButton`, which shows this state.
  */
 export const useInvoiceTransition = ({
+  grant,
   workspaceId,
   invoiceId,
   read,
@@ -342,10 +380,14 @@ export const useInvoiceTransition = ({
   const changeStatus = resourceMutation({
     mutation: "transitionInvoice",
     queryClient,
-    mutationFn: async (target: InvoiceTransitionTarget) =>
+    mutationFn: async ({
+      errorOwner: _errorOwner,
+      ...target
+    }: InvoiceTransitionTarget & InvoiceTransitionRunOptions) =>
       await transitionInvoice({
         ...target,
         queryClient,
+        grant,
         onFoundUndone: notifyFailed,
       }),
   });
@@ -366,11 +408,15 @@ export const useInvoiceTransition = ({
           "invoices.invalidate",
         );
       }
-      if (outcome.type === "not_applied") {
+      if (outcome.type === "not_applied" && target.errorOwner === "toast") {
         notifyFailed(outcome.error);
       }
     },
-    onError: notifyFailed,
+    onError: (error, { errorOwner }) => {
+      if (errorOwner === "toast") {
+        notifyFailed(error);
+      }
+    },
   });
   // Read from the cache, so every view of the invoice sees the last outcome.
   const lastOutcome = useObservedMutationState({
@@ -391,12 +437,24 @@ export const useInvoiceTransition = ({
 
   return {
     state,
-    run: (action) => {
+    run: async (action, { errorOwner }) => {
       // The rendered state trails a second press; the cache does not.
       if (unread !== null || queryClient.isMutating({ mutationKey }) > 0) {
-        return;
+        return { type: "not_started" };
       }
-      mutation.mutate({ workspaceId, invoiceId, action });
+      const settled = await Result.tryPromise({
+        try: async () =>
+          await mutation.mutateAsync({
+            workspaceId,
+            invoiceId,
+            action,
+            errorOwner,
+          }),
+        catch: (cause) => cause,
+      });
+      return Result.isOk(settled)
+        ? settled.value
+        : { type: "refused", error: settled.error };
     },
     check: {
       pending: read.isFetching,

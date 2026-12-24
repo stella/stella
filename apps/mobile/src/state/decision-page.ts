@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
 import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 
@@ -5,6 +7,26 @@ import type { Decision } from "@/state/case-law";
 import { plainTextBlocks, readerBlocks } from "@/state/decision-document";
 import type { ReaderBlock } from "@/state/decision-document";
 import { isWebUrl } from "@/state/links";
+
+type DecisionPageCourtSentences =
+  | { readonly type: "none" }
+  | {
+      readonly type: "records";
+      readonly records: readonly {
+        readonly label: string;
+        readonly paragraphs: readonly string[];
+        readonly keywords: string;
+        readonly source: {
+          readonly label: string;
+          readonly href: string | null;
+        };
+      }[];
+    }
+  | {
+      readonly type: "unreadable";
+      readonly label: string;
+      readonly message: string;
+    };
 
 /**
  * A decision as the reader's web view draws it, all of it plain data: what
@@ -18,6 +40,8 @@ export type DecisionPage = {
   readonly details: readonly string[];
   readonly ecli: string | null;
   readonly headnote: { readonly label: string; readonly text: string } | null;
+  /** A court's own legal sentences about the decision, each with its source. */
+  readonly courtSentences: DecisionPageCourtSentences;
   readonly blocks: readonly ReaderBlock[];
   /** What the reader says when it has no text to show. */
   readonly unavailable: string;
@@ -30,12 +54,48 @@ export type DecisionPage = {
 /** The app's words the page shows, in the person's language. */
 type DecisionPageLabels = {
   readonly headnote: string;
+  readonly courtSentencesReadFailed: string;
   readonly textUnavailable: string;
   readonly textPending?: string | undefined;
   readonly textReadFailed?: string | undefined;
   readonly textWithheld?: string | undefined;
   readonly textLeftCorpus?: string | undefined;
   readonly openSource: string;
+};
+
+const courtSentencesOf = (
+  read: Decision["courtLegalSentences"],
+  labels: DecisionPageLabels,
+): DecisionPageCourtSentences => {
+  switch (read.type) {
+    case "none":
+      return { type: "none" };
+    case "unreadable":
+      return {
+        type: "unreadable",
+        label: labels.headnote,
+        message: labels.courtSentencesReadFailed,
+      };
+    case "records":
+      return {
+        type: "records",
+        records: read.records.map(({ source, sentences, keywords }) => ({
+          label: labels.headnote,
+          paragraphs: sentences.map(({ text }) => text),
+          keywords: keywords.join(" · "),
+          source: {
+            label: source.name,
+            href:
+              source.url === null || !isWebUrl(source.url)
+                ? null
+                : source.url.trim(),
+          },
+        })),
+      };
+    default:
+      read satisfies never;
+      return panic("Unhandled court sentence read");
+  }
 };
 
 export const decisionPage = ({
@@ -68,6 +128,7 @@ export const decisionPage = ({
       decision.headnote === null
         ? null
         : { label: labels.headnote, text: displayText(decision.headnote) },
+    courtSentences: courtSentencesOf(decision.courtLegalSentences, labels),
     blocks:
       decision.blocks === null
         ? plainTextBlocks(displayText(decision.fulltext ?? ""))

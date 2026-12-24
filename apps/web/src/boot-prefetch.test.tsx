@@ -33,7 +33,7 @@ const { fetchSession } = await import("@/lib/auth-queries");
 const { browserAuthBaseUrl } = await import("@/lib/api-origins");
 const { installSessionChangeListener } =
   await import("@/lib/account/session-change-listener");
-const { SESSION_CHANNEL_NAME, SESSION_SIGNAL_KEY } =
+const { SESSION_CHANGE, SESSION_CHANNEL_NAME, SESSION_SIGNAL_KEY } =
   await import("@/lib/account/session-signal");
 
 /**
@@ -501,7 +501,9 @@ describe("boot session read", () => {
     };
     installSessionChangeListener(new QueryClient(), {
       listen: (onSignal) => {
-        signalChange = onSignal;
+        signalChange = () => {
+          onSignal(SESSION_CHANGE.updated);
+        };
         return () => {};
       },
       onRestore: () => () => {},

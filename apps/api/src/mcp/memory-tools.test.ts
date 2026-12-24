@@ -65,7 +65,12 @@ const searchMemory = async (
 ) => {
   const matters = [{ id: MATTER_ID, status: "active" as const }];
   const tools = buildChatDirectReadTools({
-    chatTurn: { type: "chat", contextMode: "private", matterIds: [MATTER_ID] },
+    chatTurn: {
+      type: "chat",
+      contextMode: "private",
+      matterIds: [MATTER_ID],
+      memoryOrigin: null,
+    },
     featureAccessSnapshot: snapshot,
     memberRole: sessionMemberRole("member"),
     organizationId: ORGANIZATION_ID,

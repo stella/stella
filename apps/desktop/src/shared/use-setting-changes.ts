@@ -12,10 +12,30 @@ type Save<Values> = (values: Values) => Promise<boolean>;
 /** Runs a one-off action and says whether the native side took it. */
 type Action = () => Promise<boolean>;
 
-type Change<Values> = {
-  /** The values with this change on top; applying it twice changes nothing. */
-  show: (values: Values) => Values;
-  save: Save<Values>;
+/** One write in a queue; the first of the queue is in flight. */
+type Write<Values, Control> =
+  | {
+      type: "change";
+      control: Control;
+      /** The values with this change on top; applying it twice changes
+       *  nothing. */
+      show: (values: Values) => Values;
+      save: Save<Values>;
+    }
+  | {
+      type: "action";
+      control: Control;
+      action: Action;
+      answer: (taken: boolean) => void;
+    };
+
+type SettingChangesOptions<Control> = {
+  /** The native answer `stored` was read from, where `stored` is derived anew
+   *  on each render. */
+  version?: unknown;
+  /** Names the queue a control's writes go through: its own unless given.
+   *  Controls that write the same stored thing name the same one. */
+  queueOf?: (control: Control) => string;
 };
 
 type ShownChange<Values> = {
@@ -24,6 +44,28 @@ type ShownChange<Values> = {
   base: unknown;
   inFlight: boolean;
 };
+
+type ValuesShownOptions<Values, Control> = {
+  shown: ReadonlyMap<Control, ShownChange<Values>>;
+  stored: Values;
+  version: unknown;
+};
+
+const valuesShown = <Values, Control>({
+  shown,
+  stored,
+  version,
+}: ValuesShownOptions<Values, Control>) => {
+  let values = stored;
+  for (const { base, inFlight, show } of shown.values()) {
+    if (inFlight || base === version) {
+      values = show(values);
+    }
+  }
+  return values;
+};
+
+const ownQueue = (control: string) => control;
 
 /**
  * The one owner of saving settings controls to the native side.
@@ -45,62 +87,111 @@ type ShownChange<Values> = {
  * render. A taken change stays shown until a newer version arrives, so a
  * control never flips back between the answer and the read that confirms it.
  *
- * `act` runs a one-off action, such as removing a list entry or opening a
- * folder: a second press while the same action runs is ignored, and nothing
- * is disabled meanwhile.
+ * `act` runs a one-off action, such as removing a list entry or a choice the
+ * person confirmed first, and answers with its result. It takes its place in
+ * the queue behind the changes made before it, so what the person did last is
+ * what stays. A second press while the same action waits or runs is ignored,
+ * and nothing is disabled meanwhile.
+ *
+ * Writes keep their order within a queue only: a save that never answers holds
+ * up what touches the same stored thing and nothing else.
  */
 export const useSettingChanges = <Values, Control extends string>(
   stored: Values,
-  version: unknown = stored,
+  { queueOf = ownQueue, version = stored }: SettingChangesOptions<Control> = {},
 ) => {
   const [shown, setShown] = useState<ReadonlyMap<Control, ShownChange<Values>>>(
     () => new Map(),
   );
   const [failed, setFailed] = useState<Control | null>(null);
-  // The newest change waiting behind each control's save in flight.
-  const waiting = useRef(new Map<Control, Change<Values> | null>());
-  const acting = useRef(new Set<Control>());
+  const queues = useRef(new Map<string, Write<Values, Control>[]>());
 
-  let values = stored;
-  for (const { base, inFlight, show } of shown.values()) {
-    if (inFlight || base === version) {
-      values = show(values);
-    }
-  }
-  // Read by saves sent after this render, never during one.
-  const latest = useLatest({ values, version });
+  // The newest shown changes, ahead of the render that shows them: the next
+  // write of a queue goes out before it.
+  const newest = useRef(shown);
+  const showChanges = (next: ReadonlyMap<Control, ShownChange<Values>>) => {
+    newest.current = next;
+    setShown(next);
+  };
+  const values = valuesShown({ shown, stored, version });
+  const latest = useLatest({ stored, version });
 
-  const settle = (control: Control, taken: boolean) =>
-    setShown((previous) => {
-      const change = previous.get(control);
-      if (change === undefined) {
-        return previous;
-      }
-      const next = new Map(previous);
-      if (taken) {
-        // Shown over what is stored now, until a newer read replaces it.
-        const base = latest.current.version;
-        next.set(control, { ...change, base, inFlight: false });
-      } else {
-        next.delete(control);
-      }
-      return next;
-    });
-
-  const run = async (control: Control, { save, show }: Change<Values>) => {
-    waiting.current.set(control, null);
-    const taken = await save(show(latest.current.values)).catch(() => false);
-    const next = waiting.current.get(control) ?? null;
-    if (next !== null) {
-      await run(control, next);
+  const settle = (control: Control, taken: boolean) => {
+    const settled = newest.current.get(control);
+    if (settled === undefined) {
       return;
     }
-    waiting.current.delete(control);
-    settle(control, taken);
-    if (!taken) {
-      setFailed(control);
+    const next = new Map(newest.current);
+    if (taken) {
+      // Shown over what is stored now, until a newer read replaces it.
+      const base = latest.current.version;
+      next.set(control, { ...settled, base, inFlight: false });
+    } else {
+      next.delete(control);
     }
+    showChanges(next);
   };
+
+  /** Sends a queue's writes one at a time until none is left. */
+  const drain = async (name: string, queue: Write<Values, Control>[]) => {
+    for (let write = queue.at(0); write !== undefined; write = queue.at(0)) {
+      const { control } = write;
+      const sent =
+        write.type === "change"
+          ? write.save(
+              write.show(
+                valuesShown({ ...latest.current, shown: newest.current }),
+              ),
+            )
+          : write.action();
+      // The next write goes out after this one is answered.
+      const taken = await sent.catch(() => false);
+      queue.shift();
+      const later = queue.filter((next) => next.control === control);
+      // A taken action's answer replaces what the control showed before it.
+      if (
+        (write.type === "change" || taken) &&
+        !later.some(({ type }) => type === "change")
+      ) {
+        settle(control, write.type === "change" && taken);
+      }
+      if (!taken && later.length === 0) {
+        setFailed(control);
+      }
+      if (write.type === "action") {
+        write.answer(taken);
+      }
+    }
+    queues.current.delete(name);
+  };
+
+  const enqueue = (write: Write<Values, Control>) => {
+    const name = queueOf(write.control);
+    const queue = queues.current.get(name);
+    if (queue === undefined) {
+      const started = [write];
+      queues.current.set(name, started);
+      void drain(name, started);
+      return;
+    }
+    // A newer change overtakes one of its control that was not sent yet.
+    const overtaken =
+      write.type === "change"
+        ? queue.findIndex(
+            ({ control, type }, index) =>
+              index > 0 && type === "change" && control === write.control,
+          )
+        : -1;
+    if (overtaken !== -1) {
+      queue.splice(overtaken, 1);
+    }
+    queue.push(write);
+  };
+
+  const queued = (control: Control) =>
+    (queues.current.get(queueOf(control)) ?? []).filter(
+      (write) => write.control === control,
+    );
 
   /** Shows `show` on `control` at once and saves the change with `save`. */
   const change = (
@@ -109,36 +200,26 @@ export const useSettingChanges = <Values, Control extends string>(
     save: Save<Values>,
   ) => {
     setFailed(null);
-    setShown((previous) => {
-      // Last in the order, so it shows over every earlier change.
-      const next = new Map(previous);
-      next.delete(control);
-      return next.set(control, { base: version, inFlight: true, show });
-    });
-    if (waiting.current.has(control)) {
-      waiting.current.set(control, { save, show });
-      return;
-    }
-    void run(control, { save, show });
+    // Last in the order, so it shows over every earlier change.
+    const next = new Map(newest.current);
+    next.delete(control);
+    showChanges(next.set(control, { base: version, inFlight: true, show }));
+    enqueue({ type: "change", control, save, show });
   };
 
-  /** Runs `action` unless the same one is still running. */
+  /** Runs `action` unless the same one is still waiting or running. */
   const act = async (control: Control, action: Action) => {
-    if (acting.current.has(control)) {
+    if (queued(control).some(({ type }) => type === "action")) {
       return false;
     }
-    acting.current.add(control);
     setFailed(null);
-    const taken = await action().catch(() => false);
-    acting.current.delete(control);
-    if (!taken) {
-      setFailed(control);
-    }
-    return taken;
+    return await new Promise<boolean>((resolve) => {
+      enqueue({ type: "action", action, answer: resolve, control });
+    });
   };
 
-  /** Whether `control` has a change still being saved. */
-  const saving = (control: Control) => waiting.current.has(control);
+  /** Whether `control` has a change or an action still being saved. */
+  const saving = (control: Control) => queued(control).length > 0;
 
   return {
     act,

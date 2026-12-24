@@ -1,0 +1,129 @@
+import { useState } from "react";
+
+import { useQueries } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
+
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
+import { useLatestCallback } from "@stll/ui/effects";
+
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
+import { usePermissions } from "@/hooks/use-permissions";
+import { queryView } from "@/lib/query-view.logic";
+import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
+import type { ResolvedRateOptions } from "@/lib/workspaces/queries/rates";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
+
+/** The rate's read, or undefined where none is needed or allowed. */
+export const useResolvedRate = (lookup: ResolvedRateOptions | null) =>
+  useQueries({
+    queries: (lookup === null ? [] : [lookup]).map((item) =>
+      resolvedRateOptions(item.grant, item),
+    ),
+  }).at(0);
+
+/** What a person without a rate can do, by whether they may add one. */
+export const useMissingRateMessage = () => {
+  const t = useTranslations("billing");
+  const canManageRates = usePermissions({ rate: ["create"] });
+  return t(canManageRates ? "rates.effectiveRateRequired" : "rates.askForRate");
+};
+
+type TimeEntryRateOptions = {
+  /** Null until a matter is chosen. */
+  workspaceId: string | null;
+  userId: string;
+  activityCode: string | null;
+  date: string;
+  billable: boolean;
+};
+
+export type TimeEntryRateStatus = "ready" | "loading" | "failed" | "missing";
+
+/** How a form tells the person that saving failed: always one of the two. */
+export type TimeEntrySaveFailure<TError> =
+  /** The form's status is now "missing", which shows the notice. */
+  { type: "missing-rate" } | { type: "error"; error: TError };
+
+/**
+ * Whether time can be saved as billable. Members who may read rates see a
+ * missing one before saving; for everyone else the server prices the entry,
+ * and its refusal, passed to `saveFailure`, is what says that none applies.
+ */
+export const useTimeEntryRate = ({
+  workspaceId,
+  userId,
+  activityCode,
+  date,
+  billable,
+}: TimeEntryRateOptions) => {
+  const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
+  const [refusal, setRefusal] = useState<TimeEntryRateOptions | null>(null);
+  const needed = billable && workspaceId !== null;
+  const query = useResolvedRate(
+    needed && date.length > 0 && access.type === "granted"
+      ? {
+          grant: access.grant,
+          workspaceId,
+          userId,
+          date,
+          activityCode: activityCode ?? "",
+        }
+      : null,
+  );
+  // A rate read before, during or just after the refused save says nothing
+  // about it, so only the person ends a refusal: with a retry, or by changing
+  // what the entry says.
+  const refused =
+    refusal !== null &&
+    refusal.workspaceId === workspaceId &&
+    refusal.userId === userId &&
+    refusal.date === date &&
+    refusal.activityCode === activityCode &&
+    refusal.billable === billable;
+  // The refusal may arrive renders after the save began. Recorded for what the
+  // form holds then, it is always shown.
+  const recordRefusal = useLatestCallback(() =>
+    setRefusal({ workspaceId, userId, activityCode, date, billable }),
+  );
+
+  const status = ((): TimeEntryRateStatus => {
+    if (refused) {
+      return "missing";
+    }
+    if (!needed) {
+      return "ready";
+    }
+    if (query?.data?.hourlyRate === null) {
+      return "missing";
+    }
+    if (access.type === "denied" || query?.isSuccess === true) {
+      return "ready";
+    }
+    return query?.isError === true ? "failed" : "loading";
+  })();
+
+  return {
+    status,
+    resolvedRate:
+      query?.data !== undefined && query.data.hourlyRate !== null
+        ? { hourlyRate: query.data.hourlyRate, currency: query.data.currency }
+        : null,
+    view: query === undefined ? null : queryView(query),
+    /** Takes a failed save: either the missing rate is shown from here on, or
+     * the error is the form's to show. */
+    saveFailure: <TError>(error: TError): TimeEntrySaveFailure<TError> => {
+      if (!isTimeEntryRateRequired(error)) {
+        return { type: "error", error };
+      }
+      recordRefusal();
+      return { type: "missing-rate" };
+    },
+    /** Reads the rate again; without a read, lets the server decide again. */
+    retry: async () => {
+      if (query !== undefined && !(await query.refetch()).isSuccess) {
+        return;
+      }
+      setRefusal(null);
+    },
+  };
+};

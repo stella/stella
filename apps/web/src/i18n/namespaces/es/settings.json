@@ -216,7 +216,6 @@
       "endpointDescription": "Usa el punto de conexión /openai/v1 de Azure OpenAI o Azure Foundry. stella guarda el punto de conexión normalizado.",
       "googleApiNotEnabled": "Habilita la Generative Language API en el proyecto de Google Cloud al que pertenece esta clave y vuelve a intentarlo.",
       "googleKeyRestricted": "Revisa las restricciones de API, direcciones IP y sitios de referencia de esta clave en Google Cloud. Permite la API necesaria y las solicitudes de tu servidor y vuelve a intentarlo.",
-      "keepSavedKey": "Conservar clave guardada",
       "keyFormatHint": "Esta clave tiene un formato inusual para {provider}. Guárdala para comprobarla con el proveedor.",
       "keyNeed": {
         "builtIn": "Opcional. Sin una clave propia, la IA de esta organización usa modelos proporcionados por stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Elige un proveedor y un modelo multimodal ofrecido para cada categoría de IA.",
       "modelsPanel": "Modos",
       "newApiKey": "Nueva clave API",
-      "newApiKeyDescription": "Sustituirá la clave guardada al guardar los cambios.",
       "noModelResults": "No hay modelos ofrecidos que coincidan",
       "noProviders": "Aún no hay claves de proveedores.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Quitar proveedor",
       "removeProviderConfirm": "¿Eliminar {provider} y sus credenciales guardadas?",
       "replaceKey": "Sustituir clave",
-      "requireProvider": "Mantenga configurado al menos un proveedor.",
       "resolveErrorsBeforeSaving": "Corrija los errores de configuración resaltados antes de guardar.",
       "roleUnavailable": "{provider} no admite esta función.",
       "roles": {
@@ -610,6 +607,9 @@
       "browserSiteDeleteNote": "Eliminar la nota sobre {step}",
       "browserSiteDeleteNotes": "Eliminar notas",
       "browserSiteDeleteNotesFor": "Eliminar las notas de {site}",
+      "browserSiteDeleteNotesTitle": "¿Eliminar las notas de {site}?",
+      "browserSiteNoteDelete": "Eliminar nota",
+      "browserSiteNoteDeleteTitle": "¿Eliminar la nota sobre {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Corregido",
         "works": "Funciona"
@@ -618,6 +618,7 @@
       "browserSiteRemove": "Quitar {site}",
       "browserSiteRemoveApproval": "Quitar aprobación",
       "browserSiteRemoveApprovalAndNotes": "Quitar aprobación y notas",
+      "browserSiteRemoveApprovalAndNotesTitle": "¿Quitar la aprobación y las notas de {site}?",
       "browserSitesDescription": "Sitios web en los que trabaja el navegador del chat. En un sitio permitido, sus acciones se ejecutan sin preguntar; las notas de investigación recogen cómo funciona un sitio para que el chat no tenga que volver a aprenderlo cada vez.",
       "browserSitesTitle": "Sitios web",
       "cliDescription": "Instale el cliente de línea de comandos de stella e inicie sesión para automatizar asuntos, documentos y plantillas desde una terminal.",
@@ -635,6 +636,7 @@
       "disconnectSuccess": "Se desconectó {clientName}",
       "integrationsDescription": "Servicios externos que la IA puede usar por ti, como tu almacén de documentos.",
       "integrationsEmpty": "Añade tu primer servicio",
+      "integrationsOverLimit": "Hay demasiados servicios conectados. La IA solo usa las herramientas de los {max} primeros; desconecta uno que no necesites para dejar sitio a otro.",
       "integrationsTitle": "Servicios conectados",
       "mcpAnonymizedLabel": "Endpoint anonimizado",
       "mcpAnonymizedShortNote": "Las mismas herramientas, con los datos personales enmascarados.",
@@ -750,7 +752,7 @@
       "auditLogsUnknownResource": "elemento desconocido",
       "auditResourceKinds": {
         "agent_skill": "habilidad",
-        "agent_skill_comment": "comentario de habilidad",
+        "agent_skill_comment": "nota de habilidad",
         "agent_skill_proposal": "propuesta de habilidad",
         "ai_memory": "memoria de IA",
         "announcement": "anuncio",
@@ -860,6 +862,17 @@
         "firm": "Directrices del despacho",
         "ledes": "Facturación electrónica (LEDES)",
         "title": "Borradores de facturación con IA"
+      },
+      "citationStyle": {
+        "description": "El estilo en el que se copian las citas.",
+        "example": "Ejemplo:",
+        "styles": {
+          "cz": "Estilo checo (ISO 690)",
+          "eu": "Estilo de las instituciones de la UE",
+          "national": "Estilo nacional",
+          "oscola": "Estilo británico (OSCOLA)"
+        },
+        "title": "Estilo de cita"
       },
       "connections": {
         "noneOffered": "SharePoint y OneDrive no están configurados en esta instalación. Pide a quien la gestiona que los configure."
@@ -1005,6 +1018,9 @@
           "scimDescription": "Tu proveedor de identidad puede añadir y quitar miembros según sus grupos. Es opcional.",
           "scimGenerateToken": "Generar token",
           "scimRevokeToken": "Revocar",
+          "scimRevokeTokenConsequence": "Su proveedor de identidad ya no podrá sincronizar miembros con él. Esta acción no se puede deshacer.",
+          "scimRevokeTokenNamed": "Revocar token",
+          "scimRevokeTokenTitle": "¿Revocar el token de SCIM {token}?",
           "scimSetUp": "Configurar SCIM",
           "scimTitle": "Gestión automática de miembros (SCIM)",
           "scimTokenCreated": "Token de SCIM creado",

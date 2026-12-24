@@ -3,6 +3,7 @@
     "addressNotConfigured": "Seadistage enne aadressi loomist sissetulev kirjavahetus.",
     "addressTitle": "Toimiku e-posti aadress",
     "assertedOriginal": "Algsed päised (edasi saatja esitatud)",
+    "attachmentCountMismatch": "Algse sõnumi manuseid: {expected, number}. Siin salvestatud: {linked, number}. Kontrollige algset sõnumit.",
     "authResults": {
       "fail": "Ebaõnnestunud",
       "pass": "Läbitud",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Algne allkiri kontrollitud (<identifier>d={domain}</identifier>)",
     "receivedAt": "Saabunud",
     "revokeAddress": "Tühista aadress",
+    "revokeConsequence": "Sellele aadressile saadetud e-kirjad ei jõua enam toimikusse. Seda toimingut ei saa tagasi võtta.",
+    "revokeTitle": "Kas tühistada {address}?",
     "rotateAddress": "Vaheta aadress",
+    "rotateConsequence": "Toimik saab uue aadressi. Vanale aadressile saadetud e-kirjad ei jõua enam toimikusse. Seda toimingut ei saa tagasi võtta.",
+    "rotateTitle": "Kas vahetada {address}?",
     "sentAt": "Saadetud",
     "sharedMailboxFiler": "Jagatud postkast {address}, kinnitas {approver}",
     "statedInFile": "Päised (failis esitatud)",
@@ -279,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Muudatus puudutab oskuse „<bdi>{skillName}</bdi>“ {count, plural, one {# tekstilõiku} other {# tekstilõiku}}",
-      "openProposal": "Ava ettepanek",
       "openSkill": "Ava oskus",
       "transitional": "Üleminekusätted"
     },
@@ -1217,6 +1221,8 @@
       "recentClients": "Hiljutised kliendid",
       "removeClient": "Eemalda klient",
       "removeParty": "Eemalda osapool",
+      "removePartyConsequence": "Kontakt jääb teie kontaktidesse.",
+      "removePartyTitle": "Kas eemaldada {name} toimiku osapoolte hulgast?",
       "searchContacts": "Otsi kontakte…"
     },
     "pdf": {
@@ -1340,7 +1346,6 @@
       "placeSignatureFirst": "Paigutage esmalt allkiri lehele.",
       "previousPage": "Eelmine leht",
       "selection": {
-        "explainPassagePrompt": "Selgita seda {citation} lõiku:\n\n„{quote}“",
         "pageLocator": "lk {page}",
         "pageRangeLocator": "lk {start}–{end}"
       },

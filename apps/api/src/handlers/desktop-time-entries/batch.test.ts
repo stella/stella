@@ -9,6 +9,10 @@ import {
   type DesktopTimeEntryBatch,
   desktopTimeEntryBatchResponseSchema,
 } from "@stll/api-contract/desktop-time-entries";
+import {
+  TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
+  TIME_ENTRY_RATE_REQUIRED_CODE,
+} from "@stll/api-contract/refusal-constants";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -163,6 +167,7 @@ const matterRow = (billing: ClientBilling) => ({
 const createBatchHarness = (
   existingEntries = 0,
   clientBilling: ClientBilling = "none",
+  role: "member" | "owner" = "member",
 ) => {
   let receipt: v.InferOutput<typeof receiptSchema> | undefined;
   let missingMatter = false;
@@ -271,7 +276,7 @@ const createBatchHarness = (
       organizationId: toSafeId<"organization">("org_test"),
       userId: toSafeId<"user">("user_test"),
       keyId: "desktop-key",
-      memberRole: sessionMemberRole("member"),
+      memberRole: sessionMemberRole(role),
     });
   };
   const endpoint = createDesktopTimeEntryBatchEndpoint(authorizeAccount);
@@ -516,6 +521,23 @@ test("missing bulk rates reject billable entries without individual rate reads o
   expect(writes).toHaveLength(0);
   expect(rateReads()).toBe(1);
 });
+
+test.each([
+  { role: "member", code: TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE },
+  { role: "owner", code: TIME_ENTRY_RATE_REQUIRED_CODE },
+] as const)(
+  "a missing rate is refused by whether the $role may add one",
+  async ({ role, code }) => {
+    await using harness = createBatchHarness(0, "none", role);
+    const response = await harness.send({
+      ...BODY,
+      entries: BODY.entries.map((entry) => ({ ...entry, billable: true })),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code });
+    expect(harness.writes).toEqual([]);
+  },
+);
 
 test("UTBMS codes reach the entry only on a matter whose client bills in LEDES", async () => {
   await using ledes = createBatchHarness(0, "ledes");

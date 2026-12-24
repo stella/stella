@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A restore records its outcome on the bulk load shard rows it replaces. The table holds load progress for public case-law data, no tenant data, and its other writes carry the same directive."
+}

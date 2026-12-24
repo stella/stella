@@ -28,12 +28,13 @@ import { UserIdentity } from "@/components/user-avatar";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
+import { describeUserError } from "@/lib/errors/user-toast";
 import type { useManageOrganizationGroups } from "@/lib/organization/groups";
 import type { OrganizationGroup } from "@/lib/organization/queries";
 
 type Management = Pick<
   ReturnType<typeof useManageOrganizationGroups>,
-  "mutate" | "isPending"
+  "mutate" | "mutateAsync" | "isPending"
 >;
 type Member = {
   userId: string;
@@ -366,14 +367,17 @@ export const KnowhowGroups = ({
                       cancelLabel={t("common.cancel")}
                       confirmLabel={t("common.delete")}
                       confirmation={name}
+                      describeFailure={(error) =>
+                        describeUserError(error, t("errors.actionFailed"))
+                      }
                       inputLabel={t("common.typeNameToConfirm")}
                       loading={management.isPending}
-                      onConfirm={() => {
-                        management.mutate(
-                          { type: "delete", groupId: id },
-                          { onSuccess: close },
-                        );
-                        return "keep-open";
+                      onConfirm={async () => {
+                        await management.mutateAsync({
+                          type: "delete",
+                          groupId: id,
+                        });
+                        return "done";
                       }}
                     />
                   )}

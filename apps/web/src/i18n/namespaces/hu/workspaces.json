@@ -3,6 +3,7 @@
     "addressNotConfigured": "Cím létrehozása előtt állítsa be a bejövő levelezést.",
     "addressTitle": "Ügy e-mail-címe",
     "assertedOriginal": "Eredeti fejlécek (a továbbító közlése szerint)",
+    "attachmentCountMismatch": "Mellékletek az eredeti üzenetben: {expected, number}. Itt mentve: {linked, number}. Ellenőrizze az eredeti üzenetet.",
     "authResults": {
       "fail": "Sikertelen",
       "pass": "Sikeres",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Eredeti aláírás ellenőrizve (<identifier>d={domain}</identifier>)",
     "receivedAt": "Érkezett",
     "revokeAddress": "Cím visszavonása",
+    "revokeConsequence": "Az erre a címre küldött e-mailek többé nem érkeznek meg az ügybe. Ez a művelet nem vonható vissza.",
+    "revokeTitle": "Visszavonja a következő címet: {address}?",
     "rotateAddress": "Cím cseréje",
+    "rotateConsequence": "Az ügy új címet kap. A régi címre küldött e-mailek többé nem érkeznek meg az ügybe. Ez a művelet nem vonható vissza.",
+    "rotateTitle": "Lecseréli a következő címet: {address}?",
     "sentAt": "Elküldve",
     "sharedMailboxFiler": "Megosztott postaláda: {address}, jóváhagyta: {approver}",
     "statedInFile": "Fejlécek (a fájl szerint)",
@@ -279,7 +284,6 @@
     },
     "lawChange": {
       "affected": "A(z) „<bdi>{skillName}</bdi>” készség {count, plural, one {# szövegrészét} other {# szövegrészét}} érinti",
-      "openProposal": "Javaslat megnyitása",
       "openSkill": "Készség megnyitása",
       "transitional": "Átmeneti rendelkezések"
     },
@@ -1217,6 +1221,8 @@
       "recentClients": "Legutóbbi ügyfelek",
       "removeClient": "Ügyfél eltávolítása",
       "removeParty": "Fél eltávolítása",
+      "removePartyConsequence": "A kapcsolat megmarad a kapcsolatai között.",
+      "removePartyTitle": "Eltávolítja {name} felet az ügy felei közül?",
       "searchContacts": "Kontaktok keresése…"
     },
     "pdf": {
@@ -1340,7 +1346,6 @@
       "placeSignatureFirst": "Először helyezze el az aláírást az oldalon.",
       "previousPage": "Előző oldal",
       "selection": {
-        "explainPassagePrompt": "Magyarázd el a(z) {citation} alábbi részletét:\n\n„{quote}”",
         "pageLocator": "{page}. o.",
         "pageRangeLocator": "{start}–{end}. o."
       },

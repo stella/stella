@@ -9,7 +9,9 @@ that never touched the guarded line. Healing probes request full scope and
 restore `type: "full"` only after the owning check passes.
 
 `scripts/dated-waivers.ts` derives the dated inventory from each owning registry
-and is the only check that compares an expiry with the clock. Owning checks
+and is the only check that compares an expiry with the clock, but for the gaps in
+`apps/web/e2e/local-run/scenarios.ts`: the nightly core journeys verdict judges
+those together with the suite they belong to. Owning checks
 validate the shape of their dates, never their expiry. CI validates dates for
 every merge candidate, including changes that do not select package checks. An
 expired entry fails a pull request or merge group only when the change touches
@@ -132,6 +134,11 @@ exclusion only annotates; `quarantine-prune.yml` proposes its removal, and the
 lockfile release-age guard stops exempting new pins of its package. Healing
 grants no grace period after expiry, and renews only a documentation waiver it
 confirmed.
+
+A journey exception (`apps/web/e2e/core/exceptions/<id>.json`) lets a screen,
+a saved resource or a queue go without a core journey until its date. A new or
+renewed one lasts at most 30 days. Its probe passes once journeys cover
+everything it excuses; the exception is then removed by hand.
 
 An adjacent `test-quarantine-expires: <exact UTC timestamp>` comment owns a
 literal `test.skip` or `it.skip` declaration. Its probe unmasks that declaration

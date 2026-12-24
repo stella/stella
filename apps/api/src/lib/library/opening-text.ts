@@ -154,6 +154,8 @@ const readOpeningText = async (
 
 export type ScannedLibraryDescription = {
   derived: DerivedLibraryFileMetadata;
+  /** The first pages; empty for a file whose pages cannot be read. */
+  openingText: string;
   /** For Markdown, the whole book: its front matter is read with its text. */
   markdown: Result<MarkdownBook, IngestMarkdownError> | null;
 };
@@ -192,6 +194,7 @@ export const readScannedMetadata = async (
                 }
               : { ...identity, openingText: "" },
           ),
+          openingText: markdown.map((book) => book.openingText).unwrapOr(""),
           markdown,
         };
       }
@@ -204,6 +207,7 @@ export const readScannedMetadata = async (
           ...identity,
           openingText: opening.unwrapOr(""),
         }),
+        openingText: opening.unwrapOr(""),
         markdown: null,
       };
     },

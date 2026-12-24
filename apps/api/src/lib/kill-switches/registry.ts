@@ -169,6 +169,12 @@ export const KILL_SWITCHES = {
     offHint:
       "Placement suggestions are turned off. Do not retry until they are turned back on.",
   },
+  "library-title-page": {
+    default: KILL_SWITCH_STATE.on,
+    owner: "apps/api/src/handlers/library/title-pages",
+    offHint:
+      "Reading a title page is turned off. Do not retry until it is turned back on.",
+  },
   "contact-extraction": {
     default: KILL_SWITCH_STATE.on,
     owner: "apps/api/src/handlers/contacts",
@@ -228,6 +234,7 @@ export const ACTION_KIND_KILL_SWITCH = {
   "flow.background": "flows",
   "editor.autocomplete": "editor-autocomplete",
   "contacts.extract-power-of-attorney": "contact-extraction",
+  "library.read-title-page": "library-title-page",
   "clauses.rewrite": "clause-rewrite",
   "templates.prefill": "templates",
   "templates.suggest-fields": "templates",

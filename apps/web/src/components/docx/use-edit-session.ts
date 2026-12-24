@@ -11,8 +11,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  checkpointNeverStored,
+  mayHaveReachedServer,
+} from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
-import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
+import { useMountEffect } from "@stll/ui/effects";
 
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
@@ -27,6 +31,7 @@ import { filesKeys } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
+import { createDocumentRecord } from "./editor-snapshot";
 import {
   resolveCheckpointFailure,
   resolveEditSessionFailure,
@@ -78,6 +83,19 @@ const finishSession = async (
     : ({ data, error: null } as const);
 };
 
+/** A finish names one session and is answered again, so a lost reply is asked for once more. */
+const finishSessionReliably = async (
+  ...request: Parameters<typeof finishSession>
+) => {
+  const first = await Result.tryPromise(
+    async () => await finishSession(...request),
+  );
+  return Result.isError(first) ||
+    (first.value.error && mayHaveReachedServer(first.value.error.status))
+    ? await finishSession(...request)
+    : first.value;
+};
+
 const finishDetachedSession = async (session: SessionCredentials) => {
   const response = await finishSession(session);
   if (response.error) {
@@ -105,20 +123,29 @@ export const useEditSession = ({
   const hasDraft = useRef(false);
   const latestDraft = useRef<ArrayBuffer | null>(null);
   const localOnly = useRef<File | null>(null);
+  // An upload the server may have stored without its reply reaching us. Its
+  // token then only answers the same bytes, so they are sent again first.
+  const unanswered = useRef<File | null>(null);
   const [conflict, setConflict] = useState<{
     file: File;
     resolve: (discard: boolean) => void;
   } | null>(null);
   const pendingDecision = useRef<((discard: boolean) => void) | null>(null);
   const pendingWrites = useRef(0);
-  const unsaved = useRef(false);
   const finishing = useRef(false);
   const checkpointQueueRef = useRef<Promise<void> | null>(null);
   checkpointQueueRef.current ??= Promise.resolve();
   const isMountedRef = useRef(true);
   const isMounted = () => isMountedRef.current;
 
-  useUnsavedWork({ surface: "docx-edit-session", guard: "unload", isDirty });
+  const [record] = useState(() => createDocumentRecord(setIsDirty));
+
+  useUnsavedWork({
+    surface: "docx-edit-session",
+    guard: "unload",
+    isDirty,
+    ...(state.status === "editing" && { isDirtyNow: record.holdsUnsavedWork }),
+  });
 
   const open = async (force?: boolean) => {
     if (localOnly.current) {
@@ -159,7 +186,7 @@ export const useEditSession = ({
       resumedFromCheckpoint,
     } = response.data;
     hasDraft.current = resumedFromCheckpoint;
-    unsaved.current = false;
+    unanswered.current = null;
     finishing.current = false;
     const releaseEmptySession = async () => {
       if (!resumedFromCheckpoint) {
@@ -204,7 +231,7 @@ export const useEditSession = ({
     // preview bytes while the authoritative draft is still downloading.
     sessionRef.current = { fileName, sessionId, sessionToken };
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
-    setIsDirty(false);
+    record.begin();
     setState({
       status: "editing",
       sessionId,
@@ -240,8 +267,7 @@ export const useEditSession = ({
     // Continue serializing the live editor. An edit made during the refused
     // request may be newer than these bytes, so prompt only on locked leave.
     localOnly.current = file;
-    unsaved.current = true;
-    setIsDirty(true);
+    record.markUnsaved();
     return {
       type: "recover",
       recover: async () => {
@@ -253,14 +279,61 @@ export const useEditSession = ({
           return false;
         }
         localOnly.current = null;
+        unanswered.current = null;
         sessionRef.current = null;
-        unsaved.current = false;
-        setIsDirty(false);
+        record.end();
         setState({ status: "idle" });
         onFinalized?.({ outcome: "no_changes" });
         return true;
       },
     };
+  };
+
+  const sendCheckpoint = async (
+    file: File,
+    session: SessionCredentials & { fileName: string },
+  ) => {
+    // A request that never gets an answer still has a cause to report.
+    const sent = await Result.tryPromise(async () => {
+      const answered = await api["desktop-edit-sessions"]({
+        sessionId: session.sessionId,
+      }).checkpoint.post({
+        file,
+        sessionToken: session.sessionToken,
+      });
+      return answered.error
+        ? ({ error: answered.error, data: null } as const)
+        : ({ error: null, data: answered.data } as const);
+    });
+    if (Result.isError(sent)) {
+      unanswered.current = file;
+      return { type: "unreachable", error: sent.error } as const;
+    }
+    const response = sent.value;
+    if (response.error) {
+      const { status } = response.error;
+      const resent = unanswered.current === file;
+      unanswered.current = (
+        resent ? !checkpointNeverStored(status) : mayHaveReachedServer(status)
+      )
+        ? file
+        : null;
+      return resolveCheckpointFailure(toAPIError(response.error));
+    }
+
+    unanswered.current = null;
+    const sessionToken = response.data.rotatedSessionToken;
+    setState((current) =>
+      current.status === "editing" && current.sessionId === session.sessionId
+        ? { ...current, sessionToken }
+        : current,
+    );
+    sessionRef.current = {
+      fileName: session.fileName,
+      sessionId: session.sessionId,
+      sessionToken,
+    };
+    return { type: "stored" } as const;
   };
 
   const saveCheckpointNow = async (
@@ -278,45 +351,32 @@ export const useEditSession = ({
     if (localOnly.current) {
       return keepLocalDraft(file);
     }
-    // A request that never gets an answer still has a cause to report.
-    const sent = await Result.tryPromise(async () => {
-      const answered = await api["desktop-edit-sessions"]({
-        sessionId: session.sessionId,
-      }).checkpoint.post({
-        file,
-        sessionToken: session.sessionToken,
-      });
-      return answered.error
-        ? ({ error: answered.error, data: null } as const)
-        : ({ error: null, data: answered.data } as const);
-    });
-    if (Result.isError(sent)) {
-      return { type: "unreachable", error: sent.error };
+    const earlier = unanswered.current;
+    if (earlier) {
+      const settled = await sendCheckpoint(earlier, session);
+      if (settled.type === "recover") {
+        return keepLocalDraft(file);
+      }
+      if (settled.type !== "stored" && unanswered.current === earlier) {
+        return settled;
+      }
     }
-    const response = sent.value;
-
-    if (response.error) {
-      const failure = resolveCheckpointFailure(toAPIError(response.error));
-      return failure.type === "recover" ? keepLocalDraft(file) : failure;
+    const current = sessionRef.current ?? session;
+    const first = await sendCheckpoint(file, current);
+    // Asked again at once: the lease ends while an answer is outstanding,
+    // because only the token it carries can renew it.
+    const outcome =
+      first.type === "unreachable"
+        ? await sendCheckpoint(file, current)
+        : first;
+    if (outcome.type === "recover") {
+      return keepLocalDraft(file);
     }
-
-    if (response.data.rotatedSessionToken) {
-      const sessionToken = response.data.rotatedSessionToken;
-      setState((current) =>
-        current.status === "editing" && current.sessionId === session.sessionId
-          ? { ...current, sessionToken }
-          : current,
-      );
-      sessionRef.current = {
-        fileName: session.fileName,
-        sessionId: session.sessionId,
-        sessionToken: response.data.rotatedSessionToken,
-      };
+    if (outcome.type !== "stored") {
+      return outcome;
     }
     latestDraft.current = docxBuffer;
     hasDraft.current = true;
-    unsaved.current = false;
-    setIsDirty(false);
     return { type: "saved" };
   };
 
@@ -343,7 +403,7 @@ export const useEditSession = ({
         event.persisted ||
         !session ||
         finishing.current ||
-        unsaved.current ||
+        record.holdsUnsavedWork() ||
         pendingWrites.current > 0
       ) {
         return;
@@ -363,7 +423,7 @@ export const useEditSession = ({
         hasDraft.current ||
         finishing.current ||
         pendingWrites.current > 0 ||
-        unsaved.current
+        record.holdsUnsavedWork()
       ) {
         return;
       }
@@ -376,15 +436,10 @@ export const useEditSession = ({
     };
   });
 
-  const markDirty = useLatestCallback(() => {
-    unsaved.current = true;
-    setIsDirty(true);
-  });
-
   const finishWithConflictDecision = async (
     session: SessionCredentials & { fileName: string },
   ) => {
-    const response = await finishSession(session);
+    const response = await finishSessionReliably(session);
     if (
       !response.error ||
       toAPIError(response.error).code !== DIVERGED_DRAFT ||
@@ -453,7 +508,7 @@ export const useEditSession = ({
       return false;
     }
     sessionRef.current = null;
-    setIsDirty(false);
+    record.end();
 
     const finalizedFieldId =
       response.data.outcome === "finalized" ? response.data.fieldId : fieldId;
@@ -520,9 +575,9 @@ export const useEditSession = ({
     isDirty,
     /** Acquire lock and load the DOCX. */
     open,
-    /** Mark the document dirty without serializing a checkpoint yet. */
-    markDirty,
-    /** Save the current document immediately. */
+    /** Whether the server has the document the editor shows. */
+    record,
+    /** Upload these bytes; `record` learns what that means for the document. */
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
     finalize,

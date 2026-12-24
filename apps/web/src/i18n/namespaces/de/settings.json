@@ -216,7 +216,6 @@
       "endpointDescription": "Verwenden Sie den Azure OpenAI- oder Azure Foundry-Endpunkt /openai/v1. stella speichert den normalisierten Endpunkt.",
       "googleApiNotEnabled": "Aktivieren Sie die Generative Language API im Google-Cloud-Projekt, zu dem dieser Schlüssel gehört, und versuchen Sie es erneut.",
       "googleKeyRestricted": "Prüfen Sie die API-, IP-Adress- und Referrer-Einschränkungen dieses Schlüssels in Google Cloud. Lassen Sie die benötigte API und Anfragen Ihres Servers zu und versuchen Sie es erneut.",
-      "keepSavedKey": "Gespeicherten Schlüssel behalten",
       "keyFormatHint": "Dieser Schlüssel hat ein ungewöhnliches Format für {provider}. Speichern Sie ihn, um ihn beim Anbieter zu prüfen.",
       "keyNeed": {
         "builtIn": "Optional. Ohne eigenen Schlüssel nutzt die KI in dieser Organisation von stella bereitgestellte Modelle.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Wählen Sie für jede KI-Kategorie einen Anbieter und ein angebotenes multimodales Modell.",
       "modelsPanel": "Modi",
       "newApiKey": "Neuer API-Schlüssel",
-      "newApiKeyDescription": "Er ersetzt den gespeicherten Schlüssel beim Speichern.",
       "noModelResults": "Keine passenden angebotenen Modelle",
       "noProviders": "Noch keine Anbieter-Schlüssel hinzugefügt.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Provider entfernen",
       "removeProviderConfirm": "{provider} und die gespeicherten Zugangsdaten entfernen?",
       "replaceKey": "Schlüssel ersetzen",
-      "requireProvider": "Mindestens ein Anbieter muss konfiguriert bleiben.",
       "resolveErrorsBeforeSaving": "Beheben Sie vor dem Speichern die markierten Fehler in den Einstellungen.",
       "roleUnavailable": "{provider} unterstützt diese Rolle nicht.",
       "roles": {
@@ -610,6 +607,9 @@
       "browserSiteDeleteNote": "Notiz zu {step} löschen",
       "browserSiteDeleteNotes": "Notizen löschen",
       "browserSiteDeleteNotesFor": "Notizen zu {site} löschen",
+      "browserSiteDeleteNotesTitle": "Notizen zu {site} löschen?",
+      "browserSiteNoteDelete": "Notiz löschen",
+      "browserSiteNoteDeleteTitle": "Notiz zu {step} löschen?",
       "browserSiteNoteKinds": {
         "fixed": "Behoben",
         "works": "Funktioniert"
@@ -618,6 +618,7 @@
       "browserSiteRemove": "{site} entfernen",
       "browserSiteRemoveApproval": "Freigabe entfernen",
       "browserSiteRemoveApprovalAndNotes": "Freigabe und Notizen entfernen",
+      "browserSiteRemoveApprovalAndNotesTitle": "Freigabe und Notizen zu {site} entfernen?",
       "browserSitesDescription": "Websites, auf denen der Browser des Chats arbeitet. Auf einer freigegebenen Website laufen seine Aktionen ohne Rückfrage; Recherchenotizen halten fest, wie eine Website funktioniert, damit der Chat sie nicht jedes Mal neu lernen muss.",
       "browserSitesTitle": "Webseiten",
       "cliDescription": "Installieren Sie den stella-Kommandozeilen-Client und melden Sie sich an, um Akten, Dokumente und Vorlagen per Terminal zu automatisieren.",
@@ -635,6 +636,7 @@
       "disconnectSuccess": "{clientName} wurde getrennt",
       "integrationsDescription": "Externe Dienste, die die KI für Sie nutzen kann, etwa Ihre Dokumentenablage.",
       "integrationsEmpty": "Fügen Sie Ihren ersten Dienst hinzu",
+      "integrationsOverLimit": "Es sind zu viele Dienste verbunden. Die KI nutzt nur die Werkzeuge der ersten {max}; trennen Sie einen Dienst, den Sie nicht benötigen, um Platz für einen anderen zu schaffen.",
       "integrationsTitle": "Verbundene Dienste",
       "mcpAnonymizedLabel": "Anonymisierter Endpunkt",
       "mcpAnonymizedShortNote": "Dieselben Tools, personenbezogene Daten maskiert.",
@@ -750,7 +752,7 @@
       "auditLogsUnknownResource": "unbekanntes Element",
       "auditResourceKinds": {
         "agent_skill": "Agenten-Skill",
-        "agent_skill_comment": "Fähigkeitskommentar",
+        "agent_skill_comment": "Fähigkeitsnotiz",
         "agent_skill_proposal": "Fähigkeitsvorschlag",
         "ai_memory": "KI-Gedächtnis",
         "announcement": "Ankündigung",
@@ -860,6 +862,17 @@
         "firm": "Kanzleirichtlinien",
         "ledes": "Elektronische Abrechnung (LEDES)",
         "title": "KI-Abrechnungsentwürfe"
+      },
+      "citationStyle": {
+        "description": "Der Stil, in dem Zitate kopiert werden.",
+        "example": "Beispiel:",
+        "styles": {
+          "cz": "Tschechischer Stil (ISO 690)",
+          "eu": "Stil der EU-Institutionen",
+          "national": "Nationaler Stil",
+          "oscola": "Britischer Stil (OSCOLA)"
+        },
+        "title": "Zitierstil"
       },
       "connections": {
         "noneOffered": "SharePoint und OneDrive sind für diese Installation nicht eingerichtet. Bitten Sie die Person, die sie betreibt, sie einzurichten."
@@ -1005,6 +1018,9 @@
           "scimDescription": "Ihr Identitätsanbieter kann Mitglieder anhand seiner Gruppen hinzufügen und entfernen. Dies ist optional.",
           "scimGenerateToken": "Token erstellen",
           "scimRevokeToken": "Widerrufen",
+          "scimRevokeTokenConsequence": "Ihr Identitätsanbieter kann damit keine Mitglieder mehr synchronisieren. Diese Aktion kann nicht rückgängig gemacht werden.",
+          "scimRevokeTokenNamed": "Token widerrufen",
+          "scimRevokeTokenTitle": "SCIM-Token {token} widerrufen?",
           "scimSetUp": "SCIM einrichten",
           "scimTitle": "Automatische Mitgliederverwaltung (SCIM)",
           "scimTokenCreated": "SCIM-Token erstellt",

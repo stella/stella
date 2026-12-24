@@ -10,6 +10,7 @@ import { useTranslations } from "use-intl";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { PencilIcon, PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
@@ -36,7 +37,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { INBOX_VIEWS, inboxKeys } from "@/lib/inbox/queries";
 import type { InboxView } from "@/lib/inbox/queries";
@@ -124,6 +125,9 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   const [selectedId, setSelectedId] = useState<string>(DEFAULT_ENTITY_VIEW_ID);
   const [proposalView, setProposalView] = useState<InboxView>("open");
   const [draft, setDraft] = useState<WorkspaceView | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(
+    null,
+  );
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(
     null,
   );
@@ -158,11 +162,14 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
       rememberLastView();
     }
   }, [lastViewKey, rememberLastView]);
-  const reportError = (error: unknown) => {
+  const captureError = (error: unknown) => {
     analytics.captureError(error, {
       fingerprintKey: "EntityViews.reportError:failure",
       scope: { type: "handler", handlerId: "EntityViews.reportError:failure" },
     });
+  };
+  const reportError = (error: unknown) => {
+    captureError(error);
     notifyUserError(error, t("common.unexpectedError"));
   };
   const save = useMutation({
@@ -231,7 +238,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
       );
       setSelectedId(DEFAULT_ENTITY_VIEW_ID);
     },
-    onError: reportError,
+    onError: captureError,
   });
   const reorder = useMutation({
     mutationFn: async (viewIds: string[]) =>
@@ -351,204 +358,239 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   return (
     <EntityViewsFrame
       chrome={
-        <EntityViewsChromeFieldset disabled={remove.isPending}>
-          <ViewChromeBar>
-            <WorkspaceViewSwitcher
-              activeViewId={activeView.id}
-              ariaLabel={t("workspaces.views.viewSettings")}
-              direction={direction}
-              overflowLabel={t("common.showMore")}
-              views={views.map((view) => ({
-                ...view,
-                namePlaceholder: getNamePlaceholder(view),
-              }))}
-              reorder={
-                canUpdateView &&
-                views.every((view) => !view.id.startsWith("default:"))
-                  ? {
-                      onReorder: (ids) => reorder.mutate(ids),
-                      isBlocked: reorder.isPending,
-                    }
-                  : null
-              }
-              onViewChange={(id) => {
-                setSelectedId(id);
-                setDraft(null);
-              }}
-              onViewDoubleClick={(view) => {
-                if (isUnsavedViewId(view.id) ? canCreateView : canUpdateView) {
-                  beginRename(view.id);
+        <>
+          <EntityViewsChromeFieldset disabled={remove.isPending}>
+            <ViewChromeBar>
+              <WorkspaceViewSwitcher
+                activeViewId={activeView.id}
+                ariaLabel={t("workspaces.views.viewSettings")}
+                direction={direction}
+                overflowLabel={t("common.showMore")}
+                views={views.map((view) => ({
+                  ...view,
+                  namePlaceholder: getNamePlaceholder(view),
+                }))}
+                reorder={
+                  canUpdateView &&
+                  views.every((view) => !view.id.startsWith("default:"))
+                    ? {
+                        onReorder: (ids) => reorder.mutate(ids),
+                        isBlocked: reorder.isPending,
+                      }
+                    : null
                 }
-              }}
-              renderIcon={(view) => <EntityViewTabIcon view={view} />}
-              editing={
-                editing
-                  ? {
-                      viewId: editing.id,
-                      renderLabel: (view) => (
-                        <InlineEdit
-                          placeholder={getNamePlaceholder({
-                            name: "",
-                            layout: view.layout,
-                          })}
-                          value={editing.name}
-                          onChange={(name) => setEditing({ id: view.id, name })}
-                          onCancel={() => setEditing(null)}
-                          onCommit={() => {
-                            const name = editing.name.trim();
-                            if (name !== view.name) {
-                              persist({ ...view, name });
-                            }
-                            setEditing(null);
-                          }}
-                        />
-                      ),
-                    }
-                  : null
-              }
-              actionMenu={{
-                label: t("common.actions"),
-                renderItems: (view) => (
-                  <>
-                    <MenuItem
-                      disabled={
-                        isUnsavedViewId(view.id)
-                          ? !canCreateView
-                          : !canUpdateView
-                      }
-                      onClick={() => beginRename(view.id)}
-                    >
-                      <PencilIcon className="size-3.5" />
-                      {t("common.rename")}
-                    </MenuItem>
-                    {canDeleteView && !isUnsavedViewId(view.id) && (
-                      <MenuItem onClick={() => remove.mutate(view.id)}>
-                        <Trash2Icon className="size-3.5" />
-                        {t("workspaces.views.deleteView")}
-                      </MenuItem>
-                    )}
-                  </>
-                ),
-              }}
-              addControl={
-                canCreateView ? (
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label={t("workspaces.views.addView")}
-                        />
-                      }
-                    >
-                      <PlusIcon className="size-3.5" />
-                    </MenuTrigger>
-                    <MenuPopup>
-                      {defaults.map((view) => (
-                        <MenuItem
-                          key={view.id}
-                          onClick={() =>
-                            persist(
-                              { ...view, id: `draft:${createUuid()}` },
-                              (savedView) => {
-                                if (canUpdateView) {
-                                  setEditing(
-                                    (current) =>
-                                      current ?? {
-                                        id: savedView.id,
-                                        name: savedView.name,
-                                      },
-                                  );
-                                }
-                              },
-                            )
-                          }
-                        >
-                          {t("workspaces.views.newView", {
-                            layoutType: view.layout.type,
-                            layout: getNamePlaceholder(view) ?? view.name,
-                          })}
-                        </MenuItem>
-                      ))}
-                    </MenuPopup>
-                  </Menu>
-                ) : null
-              }
-            />
-            <EntityViewToolbarChrome>
-              <Select
-                onValueChange={(view) => {
-                  if (view) {
-                    setProposalView(view);
+                onViewChange={(id) => {
+                  setSelectedId(id);
+                  setDraft(null);
+                }}
+                onViewDoubleClick={(view) => {
+                  if (
+                    isUnsavedViewId(view.id) ? canCreateView : canUpdateView
+                  ) {
+                    beginRename(view.id);
                   }
                 }}
-                value={proposalView}
-              >
-                <ViewToolbarSelectTrigger
-                  aria-label={t("inbox.proposalView", {
-                    view: t(
-                      proposalView === "open"
-                        ? "inbox.view.new"
-                        : `inbox.view.${proposalView}`,
-                    ),
-                  })}
+                renderIcon={(view) => <EntityViewTabIcon view={view} />}
+                editing={
+                  editing
+                    ? {
+                        viewId: editing.id,
+                        renderLabel: (view) => (
+                          <InlineEdit
+                            inputAriaLabel={t("common.name")}
+                            placeholder={getNamePlaceholder({
+                              name: "",
+                              layout: view.layout,
+                            })}
+                            value={editing.name}
+                            onChange={(name) =>
+                              setEditing({ id: view.id, name })
+                            }
+                            onCancel={() => setEditing(null)}
+                            onCommit={() => {
+                              const name = editing.name.trim();
+                              if (name !== view.name) {
+                                persist({ ...view, name });
+                              }
+                              setEditing(null);
+                            }}
+                          />
+                        ),
+                      }
+                    : null
+                }
+                actionMenu={{
+                  label: t("common.actions"),
+                  renderItems: (view) => (
+                    <>
+                      <MenuItem
+                        disabled={
+                          isUnsavedViewId(view.id)
+                            ? !canCreateView
+                            : !canUpdateView
+                        }
+                        onClick={() => beginRename(view.id)}
+                      >
+                        <PencilIcon className="size-3.5" />
+                        {t("common.rename")}
+                      </MenuItem>
+                      {canDeleteView && !isUnsavedViewId(view.id) && (
+                        <MenuItem
+                          onClick={() =>
+                            setDeleting({
+                              id: view.id,
+                              name: getNamePlaceholder(view) ?? view.name,
+                            })
+                          }
+                        >
+                          <Trash2Icon className="size-3.5" />
+                          {t("workspaces.views.deleteView")}
+                        </MenuItem>
+                      )}
+                    </>
+                  ),
+                }}
+                addControl={
+                  canCreateView ? (
+                    <Menu>
+                      <MenuTrigger
+                        render={
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label={t("workspaces.views.addView")}
+                          />
+                        }
+                      >
+                        <PlusIcon className="size-3.5" />
+                      </MenuTrigger>
+                      <MenuPopup>
+                        {defaults.map((view) => (
+                          <MenuItem
+                            key={view.id}
+                            onClick={() =>
+                              persist(
+                                { ...view, id: `draft:${createUuid()}` },
+                                (savedView) => {
+                                  if (canUpdateView) {
+                                    setEditing(
+                                      (current) =>
+                                        current ?? {
+                                          id: savedView.id,
+                                          name: savedView.name,
+                                        },
+                                    );
+                                  }
+                                },
+                              )
+                            }
+                          >
+                            {t("workspaces.views.newView", {
+                              layoutType: view.layout.type,
+                              layout: getNamePlaceholder(view) ?? view.name,
+                            })}
+                          </MenuItem>
+                        ))}
+                      </MenuPopup>
+                    </Menu>
+                  ) : null
+                }
+              />
+              <EntityViewToolbarChrome>
+                <Select
+                  onValueChange={(view) => {
+                    if (view) {
+                      setProposalView(view);
+                    }
+                  }}
+                  value={proposalView}
                 >
-                  <SelectValue className="max-w-36 sm:max-w-none">
-                    {t("inbox.proposalView", {
+                  <ViewToolbarSelectTrigger
+                    aria-label={t("inbox.proposalView", {
                       view: t(
                         proposalView === "open"
                           ? "inbox.view.new"
                           : `inbox.view.${proposalView}`,
                       ),
                     })}
-                  </SelectValue>
-                </ViewToolbarSelectTrigger>
-                <SelectPopup>
-                  {INBOX_VIEWS.map((view) => (
-                    <SelectItem key={view} value={view}>
-                      {t(
-                        view === "open"
-                          ? "inbox.view.new"
-                          : `inbox.view.${view}`,
-                      )}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-              {compact ? (
-                canEditView && (
-                  <EntityViewToolbarOverflow
-                    key={activeView.id}
-                    layout={layout}
-                    filters={filterControls}
-                    sorts={sortControls}
-                    settings={
-                      boardSettings ? (
-                        <KanbanGroupingSettingsFields {...boardSettings} />
-                      ) : (
-                        tableSettings
-                      )
-                    }
-                  />
-                )
-              ) : (
-                <fieldset
-                  disabled={!canEditView}
-                  className={ENTITY_VIEW_INLINE_CONTROLS_CLASS}
-                >
-                  {filterControls}
-                  {sortControls}
-                  {boardSettings ? (
-                    <KanbanGroupingSettings {...boardSettings} />
-                  ) : (
-                    tableSettings
-                  )}
-                </fieldset>
-              )}
-            </EntityViewToolbarChrome>
-          </ViewChromeBar>
-        </EntityViewsChromeFieldset>
+                  >
+                    <SelectValue className="max-w-36 sm:max-w-none">
+                      {t("inbox.proposalView", {
+                        view: t(
+                          proposalView === "open"
+                            ? "inbox.view.new"
+                            : `inbox.view.${proposalView}`,
+                        ),
+                      })}
+                    </SelectValue>
+                  </ViewToolbarSelectTrigger>
+                  <SelectPopup>
+                    {INBOX_VIEWS.map((view) => (
+                      <SelectItem key={view} value={view}>
+                        {t(
+                          view === "open"
+                            ? "inbox.view.new"
+                            : `inbox.view.${view}`,
+                        )}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+                {compact ? (
+                  canEditView && (
+                    <EntityViewToolbarOverflow
+                      key={activeView.id}
+                      layout={layout}
+                      filters={filterControls}
+                      sorts={sortControls}
+                      settings={
+                        boardSettings ? (
+                          <KanbanGroupingSettingsFields {...boardSettings} />
+                        ) : (
+                          tableSettings
+                        )
+                      }
+                    />
+                  )
+                ) : (
+                  <fieldset
+                    disabled={!canEditView}
+                    className={ENTITY_VIEW_INLINE_CONTROLS_CLASS}
+                  >
+                    {filterControls}
+                    {sortControls}
+                    {boardSettings ? (
+                      <KanbanGroupingSettings {...boardSettings} />
+                    ) : (
+                      tableSettings
+                    )}
+                  </fieldset>
+                )}
+              </EntityViewToolbarChrome>
+            </ViewChromeBar>
+          </EntityViewsChromeFieldset>
+          {deleting && (
+            <DestructiveConfirm
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("workspaces.views.deleteView")}
+              description={t("common.cannotBeUndone")}
+              describeFailure={(error) =>
+                describeUserError(error, t("common.unexpectedError"))
+              }
+              onConfirm={async () => {
+                await remove.mutateAsync(deleting.id);
+                return "done";
+              }}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setDeleting(null);
+                }
+              }}
+              open
+              title={t("common.deleteNamedTitle", { name: deleting.name })}
+            />
+          )}
+        </>
       }
     >
       <EntityViewContent

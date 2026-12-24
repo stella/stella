@@ -5,6 +5,7 @@ import {
   normalizeKeepingRaised,
   PROVISION_NUMBER_SOURCE,
   provisionNumberText,
+  withoutFootnoteCalls,
 } from "@stll/legal-ast/provision-numbering";
 import {
   foldToAscii,
@@ -555,7 +556,7 @@ const withTitles = (
 
 /** The one reading of Polish act references search and identifiers share. */
 export const readPolishActs = (raw: string): PolishActReading => {
-  const text = oneSpaced(normalizeUnicode(raw, "NFKC"));
+  const text = oneSpaced(normalizeUnicode(withoutFootnoteCalls(raw), "NFKC"));
   const folded = foldInPlace(text);
   const located = [
     ...withTitles(folded, gazetteMentions(folded)),

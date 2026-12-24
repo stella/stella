@@ -136,12 +136,29 @@ const exportedExpression = (statement: Node): Node | undefined => {
 };
 
 // `defineConfig({...})` or a bare object literal.
+// `{ ...base }` over an imported configuration that passed the whole policy
+// counts as passing it, the same as `defineConfig(base, …)`. Any other spread
+// stays as written, for the readers below to resolve or refuse.
+const withVerifiedBases = (
+  object: ObjectExpression,
+  source: Source,
+): ObjectExpression => ({
+  ...object,
+  properties: object.properties.flatMap((member) =>
+    member.type === "SpreadElement"
+      ? (verifiedImportedConfig(member.argument, source)?.properties ?? [
+          member,
+        ])
+      : [member],
+  ),
+});
+
 const configObjectOf = (
   expression: Node,
   source: Source,
 ): ObjectExpression | undefined => {
   if (isObjectExpression(expression)) {
-    return expression;
+    return withVerifiedBases(expression, source);
   }
   if (expression.type !== "CallExpression") {
     return undefined;
@@ -154,7 +171,7 @@ const configObjectOf = (
     if (object === undefined) {
       return undefined;
     }
-    objects.push(object);
+    objects.push(withVerifiedBases(object, source));
   }
   const first = objects.at(0);
   return first === undefined
@@ -995,20 +1012,47 @@ const importedRepositoryModule = (source: Source, specifier: string) => {
     : undefined;
 };
 
+// What a configuration is composed from: factory arguments and `{ ...base }`
+// spreads, followed through local names.
+const composedExpressions = (
+  expression: Node,
+  source: Source,
+  visited = new Set<Node>(),
+): readonly Node[] => {
+  const value = unwrap(expression, [
+    "ParenthesizedExpression",
+    "TSAsExpression",
+    "TSSatisfiesExpression",
+  ]);
+  if (value.type === "CallExpression") {
+    return value.arguments.flatMap((argument) =>
+      composedExpressions(argument, source, visited),
+    );
+  }
+  const object = resolveObject(value, source);
+  if (object === undefined) {
+    return [value];
+  }
+  if (visited.has(object)) {
+    return [];
+  }
+  visited.add(object);
+  return object.properties.flatMap((member) =>
+    member.type === "SpreadElement"
+      ? composedExpressions(member.argument, source, visited)
+      : [],
+  );
+};
+
 const composedConfigurationSources = (source: Source) => {
   const configs = new Map([[source.file, source]]);
   for (const config of configs.values()) {
     for (const statement of config.program.body) {
       const expression = exportedExpression(statement);
-      if (expression?.type !== "CallExpression") {
+      if (expression === undefined) {
         continue;
       }
-      for (const argument of expression.arguments) {
-        const value = unwrap(argument, [
-          "ParenthesizedExpression",
-          "TSAsExpression",
-          "TSSatisfiesExpression",
-        ]);
+      for (const value of composedExpressions(expression, config)) {
         const binding =
           value.type === "Identifier"
             ? importedBinding(config, value.name)

@@ -300,6 +300,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-library-shared-act-names-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-library-stated-citations-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -617,6 +622,19 @@
         "tableName": "audit_logs",
         "isUnique": false,
         "definitionBody": "ON public.audit_logs USING btree (organization_id, created_at, id) WHERE (performer_type <> 'service'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-audit-logs-org-workspace-uncategorized-created-id-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "audit_logs_org_workspace_uncategorized_created_id_idx",
+        "tableName": "audit_logs",
+        "isUnique": false,
+        "definitionBody": "ON public.audit_logs USING btree (organization_id, workspace_id, created_at, id) WHERE (activity_category IS NULL)"
       }
     ]
   },
@@ -1554,6 +1572,19 @@
         "tableName": "invoices",
         "isUnique": true,
         "definitionBody": "ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE (workspace_id IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-contact-extraction-uploads-expiry-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "contact_extraction_uploads_expiry_idx",
+        "tableName": "contact_extraction_uploads",
+        "isUnique": false,
+        "definitionBody": "ON public.contact_extraction_uploads USING btree (expires_at, id)"
       }
     ]
   },
@@ -3310,6 +3341,11 @@
   },
   {
     "id": "repairs-library-last-editor-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-shared-act-names-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

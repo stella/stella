@@ -8,7 +8,7 @@ import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const { act } = await import("react");
-const { cleanup, fireEvent, render, screen, waitFor } =
+const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -271,6 +271,26 @@ test.each(["client", "personal"])(
       throw new Error("expected a first contact link fixture");
     }
     fireEvent.click(button);
+    const title = messages.workspaces.parties.removePartyTitle.replace(
+      "{name}",
+      "Witness 1",
+    );
+    const cancelled = await view.findByRole("alertdialog", { name: title });
+    fireEvent.click(
+      within(cancelled).getByRole("button", { name: messages.common.cancel }),
+    );
+    await waitFor(() =>
+      expect(view.queryByRole("alertdialog") === null).toBe(true),
+    );
+    expect(deletions).toEqual([]);
+
+    fireEvent.click(button);
+    const dialog = await view.findByRole("alertdialog", { name: title });
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: messages.workspaces.parties.removeParty,
+      }),
+    );
     await waitFor(() =>
       expect(deletions).toEqual([
         `/v1/workspaces/${WORKSPACE_ID}/contacts/${removedLink.id}`,

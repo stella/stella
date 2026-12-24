@@ -202,6 +202,16 @@
       "storedInputIdentity": "a3fa94f4c30c220b0c9f8d4940a3fb7c34b2a52a5d0991d6051d2577eefca62f",
       "version": 0
     },
+    "sk-nss-index::decision": {
+      "fingerprint": "a32c0cb456d99e01852b0af2a6c17a2230ffd5a3864f636f3d1a06ad594510ac",
+      "storedInputIdentity": "2d7e40f7f30d521fdc2539a9c014b6b11471eff2ddf52a38c9ea23af18d522a3",
+      "version": 0
+    },
+    "sk-nss-sentences::decision": {
+      "fingerprint": "3507ea40a3e44be6453b5f346669ba8540f7cec08a9e72f6af4c6258812c0561",
+      "storedInputIdentity": "e8aa9f74da7099c462693aa46d3d9db3ee5d36c0cb329793833adb8579ca4283",
+      "version": 0
+    },
     "sk-us::decision": {
       "fingerprint": "e495b6710fe9bf0fd4fad5115fd68b1b2a1514c9dff848f986ae846f1196d4cc",
       "storedInputIdentity": "1357474df35f10d8a31e82b28328f4bd8d6cbb9adb46c96c98d6d3ae41c7e235",

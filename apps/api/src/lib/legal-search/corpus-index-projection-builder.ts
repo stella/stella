@@ -21,12 +21,7 @@ import { stemCorpusText } from "@stll/legal-morphology/stem-text";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { PROVISION_KEYS_MAX_COUNT } from "@/api/lib/case-law/provision-keys";
-import {
-  publisherHeadnoteOf,
-  publisherKeywordsOf,
-  type PublisherSummaryInput,
-  publisherSummaryOf,
-} from "@/api/lib/case-law/publisher-summary";
+import { publisherKeywordsOf } from "@/api/lib/case-law/publisher-summary";
 import {
   type UsProvisionKeys,
   usProvisionKeysOfTexts,
@@ -87,6 +82,11 @@ import {
   legislationIndexEffectiveDate,
   legislationIndexWindow,
 } from "@/api/lib/legal-search/legislation-index-window";
+import {
+  projectedHeadnoteOf,
+  type ProjectedPublisherTextInput,
+  projectedSummaryOf,
+} from "@/api/lib/legal-search/projected-publisher-text";
 import { LIMITS } from "@/api/lib/limits";
 
 type ProjectionRevision = SafeId<"corpusIndexProjectionIntent">;
@@ -220,7 +220,7 @@ const publisherField = (
  */
 const publisherProjection = (
   publisher: CorpusIndexPublisherFields,
-  input: PublisherSummaryInput,
+  input: ProjectedPublisherTextInput,
 ): PublisherProjection => {
   switch (publisher.kind) {
     case "none":
@@ -229,7 +229,7 @@ const publisherProjection = (
       return {
         summary: publisherField(
           publisher.summaryField,
-          publisherSummaryOf(input),
+          projectedSummaryOf(input),
         ),
         keywords: null,
       };
@@ -237,7 +237,7 @@ const publisherProjection = (
       return {
         summary: publisherField(
           publisher.summaryField,
-          publisherHeadnoteOf(input),
+          projectedHeadnoteOf(input),
         ),
         keywords: publisherField(
           publisher.keywordsField,
@@ -648,6 +648,7 @@ export const buildCaseLawProjection = (
   const publisher = publisherProjection(corpusIndexPublisherFields(manifest), {
     documentAst: ast,
     metadata: input.metadata,
+    courtSentences: input.courtSentences,
   });
   const stemmed = caseLawProjectionStemming(manifest, input);
   const summaryStem =

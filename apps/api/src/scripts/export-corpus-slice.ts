@@ -21,7 +21,10 @@ await runScriptWithErrorOutput(async () => {
     );
     return;
   }
-  const session = await openCaseLawReadOnlySession();
+  const session = await openCaseLawReadOnlySession({
+    reads: { listedFor: "src/scripts/export-corpus-slice.ts" },
+    isolationLevel: "repeatable read",
+  });
   const { manifestKey } = await exportCorpusSliceFromDatabase({
     database: session.rootDb,
     prefix: options.value.prefix,

@@ -139,6 +139,8 @@ const PURE_AUTOFIX = {
 const EXCLUDED_AUTOFIX = {
   "request-replay-routes":
     "Mounted handler discovery runs API module initialization under its test preload",
+  "granted-read-routes":
+    "Mounted route discovery runs API module initialization under its test preload",
   "playwright-devices":
     "Device descriptors are refreshed explicitly from the installed SDK",
   "ci-job-classification-decisions":

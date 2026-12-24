@@ -56,6 +56,7 @@ import {
 } from "@stll/ui/icons";
 import { IdentityText } from "@stll/ui/identity-text";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
+import { Kbd } from "@stll/ui/kbd";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -63,6 +64,7 @@ import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { AppSidebarHeader } from "@/components/app-sidebar-header";
 import { appSidebarSurfaceProps } from "@/components/app-sidebar-surface";
 import type { AppSidebarSurface } from "@/components/app-sidebar-surface";
 import {
@@ -90,7 +92,6 @@ import {
   MatterRunMarks,
   useRunCounts,
 } from "@/components/matter-run-marks";
-import { MemberSidebarHeader } from "@/components/member-sidebar-header";
 import { NotificationBell } from "@/components/notification-bell";
 import { PendingApprovalsNavBadge } from "@/components/pending-approvals-nav-badge";
 import {
@@ -118,7 +119,8 @@ import { SidebarUserMenu } from "@/components/sidebar-user-menu";
 import Tooltip from "@/components/tooltip";
 import {
   getWorkspacePrimaryNavItems,
-  layoutMemberSidebar,
+  primaryNavLayout,
+  SIDEBAR_GROUPS_CLASS,
   type WorkspacePrimaryNavId,
 } from "@/components/workspace-primary-nav";
 import { CopyToMatterDialog } from "@/components/workspaces/copy-to-matter-dialog";
@@ -653,10 +655,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     },
   } satisfies Record<WorkspacePrimaryNavId, FixedNavTarget>;
 
-  const { headerSearch, rows } = layoutMemberSidebar(
-    primaryNavItems,
-    isCollapsed,
-  );
+  const { groups, hasBell } = primaryNavLayout(primaryNavItems);
   const searchTooltip = (
     <>
       {t("navigation.search")} <kbd>{formatHotkey(searchHotkey)}</kbd>
@@ -717,115 +716,95 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
 
   return (
     <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
-      <MemberSidebarHeader
-        bell={inboxPreviewEnabled ? <NotificationBell /> : null}
-        isCollapsed={isCollapsed}
-      >
-        {headerSearch && (
-          <SidebarMenu className="w-auto">
-            <NavContextMenu
-              config={fixedNavTargetsById[headerSearch.id].contextMenu}
-            >
-              <Button
-                aria-label={t(headerSearch.labelKey)}
-                onClick={fixedNavTargetsById[headerSearch.id].action}
-                size="icon"
-                tooltip={searchTooltip}
-                variant="ghost"
-              >
-                <headerSearch.icon className="size-4" />
-              </Button>
-              {showNavBadges && (
-                <NavBadge className="top-1.5" digit={headerSearch.digit} />
-              )}
-            </NavContextMenu>
-          </SidebarMenu>
-        )}
-      </MemberSidebarHeader>
+      <AppSidebarHeader />
 
       <SidebarContent>
         {/* Top navigation */}
-        <SidebarGroup>
-          <SidebarMenu>
-            {isCollapsed && inboxPreviewEnabled && (
-              <SidebarMenuItem className="grid size-8 place-items-center">
-                <NotificationBell />
-              </SidebarMenuItem>
-            )}
-            {rows.map((item) => {
-              const Icon = item.icon;
-              const label = t(item.labelKey);
-              const navTarget = fixedNavTargetsById[item.id];
-              const control = () => {
-                if (item.kind === "action") {
+        <SidebarGroup className={SIDEBAR_GROUPS_CLASS}>
+          {groups.map(({ id, rows }) => (
+            <SidebarMenu key={id}>
+              {rows.map((item) => {
+                const Icon = item.icon;
+                const label = t(item.labelKey);
+                const navTarget = fixedNavTargetsById[item.id];
+                const control = () => {
+                  if (item.kind === "action") {
+                    return (
+                      <SidebarMenuButton
+                        aria-label={label}
+                        onClick={navTarget.action}
+                        tooltip={{ children: searchTooltip }}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                    );
+                  }
+                  if (item.id === "chat") {
+                    return (
+                      <SidebarMenuButton
+                        asChild
+                        tooltip={label}
+                        variant="outline"
+                      >
+                        <Link activeOptions={{ exact: true }} to={item.to}>
+                          <Icon />
+                          <span>{label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    );
+                  }
                   return (
-                    <SidebarMenuButton
-                      aria-label={label}
-                      onClick={navTarget.action}
-                      tooltip={{ children: searchTooltip }}
-                    >
-                      <Icon />
-                      <span>{label}</span>
+                    <SidebarMenuButton asChild tooltip={label}>
+                      <Link activeProps={{ "data-active": true }} to={item.to}>
+                        <Icon />
+                        <span>{label}</span>
+                      </Link>
                     </SidebarMenuButton>
                   );
-                }
-                if (item.id === "chat") {
-                  return (
-                    <Button
-                      aria-label={label}
-                      render={
-                        <Link activeOptions={{ exact: true }} to={item.to} />
-                      }
-                      size={item.button.size}
-                      tooltip={isCollapsed ? label : undefined}
-                      variant={item.button.variant}
-                    >
-                      <Icon className="size-4" />
-                      {!isCollapsed && <span>{label}</span>}
-                    </Button>
-                  );
-                }
+                };
                 return (
-                  <SidebarMenuButton asChild tooltip={label}>
-                    <Link activeProps={{ "data-active": true }} to={item.to}>
-                      <Icon />
-                      <span>{label}</span>
-                    </Link>
-                  </SidebarMenuButton>
+                  <NavContextMenu key={item.id} config={navTarget.contextMenu}>
+                    {control()}
+                    {(() => {
+                      if (showNavBadges) {
+                        return (
+                          <NavBadge className="top-1.5" digit={item.digit} />
+                        );
+                      }
+                      if (item.kind === "action") {
+                        return (
+                          <SidebarMenuBadge>
+                            <Kbd variant="plain">
+                              {formatHotkey(searchHotkey)}
+                            </Kbd>
+                          </SidebarMenuBadge>
+                        );
+                      }
+                      if (item.id === "timesheets") {
+                        return (
+                          <PendingApprovalsNavBadge
+                            organizationId={user.activeOrganizationId}
+                            userId={user.id}
+                          />
+                        );
+                      }
+                      if (item.id === "inbox" && openInboxCount > 0) {
+                        return (
+                          <SidebarMenuBadge>
+                            <span className="text-muted-foreground text-3xs tabular-nums">
+                              {format.number(openInboxCount)}
+                            </span>
+                          </SidebarMenuBadge>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </NavContextMenu>
                 );
-              };
-              return (
-                <NavContextMenu key={item.id} config={navTarget.contextMenu}>
-                  {control()}
-                  {(() => {
-                    if (showNavBadges) {
-                      return (
-                        <NavBadge className="top-1.5" digit={item.digit} />
-                      );
-                    }
-                    if (item.id === "timesheets") {
-                      return (
-                        <PendingApprovalsNavBadge
-                          organizationId={user.activeOrganizationId}
-                          userId={user.id}
-                        />
-                      );
-                    }
-                    if (item.id === "inbox" && openInboxCount > 0) {
-                      return (
-                        <SidebarMenuBadge>
-                          <span className="text-muted-foreground text-3xs tabular-nums">
-                            {format.number(openInboxCount)}
-                          </span>
-                        </SidebarMenuBadge>
-                      );
-                    }
-                    return null;
-                  })()}
-                </NavContextMenu>
-              );
-            })}
-          </SidebarMenu>
+              })}
+            </SidebarMenu>
+          ))}
         </SidebarGroup>
 
         <SidebarSeparator />
@@ -884,6 +863,12 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
       {/* User avatar at bottom */}
       <SidebarFooter>
         <SidebarMenu>
+          {/* On compact layouts the page's own bar carries the bell. */}
+          {hasBell && !isMobile && (
+            <SidebarMenuItem>
+              <NotificationBell placement="sidebar" />
+            </SidebarMenuItem>
+          )}
           <SidebarMenuItem>
             <SidebarMenuButton
               aria-expanded={guideDrawerState === GUIDE_DRAWER_STATES.open}
@@ -1083,6 +1068,12 @@ type MatterItemProps = {
 };
 
 const MATTER_DRAG_TYPE = "stella/pinned-matter-id";
+/**
+ * What stands at a row's end starts out over the row's icon while the sidebar
+ * is still narrow, so it waits as long as the names do.
+ */
+const ROW_END_ARRIVAL_CLASS =
+  "animate-in fade-in-0 fill-mode-backwards animation-delay-75 animation-duration-150 motion-reduce:animate-none";
 
 // The entity drag payload shape produced by row-cells.tsx `getInitialData`.
 // Matched structurally off the untrusted drop data before mapping into the
@@ -1136,6 +1127,28 @@ const toCopyToMatterEntities = (raw: unknown): CopyToMatterEntity[] => {
     });
   }
   return result;
+};
+
+/**
+ * The room a matter's row keeps at its end. The pin and menu buttons show on
+ * hover, on focus and under a finger, so only then does the name give way to
+ * them; the chevron is always there.
+ */
+const matterRowInsetClass = ({
+  actionsStayVisible,
+  hasExpandableContent,
+}: {
+  actionsStayVisible: boolean;
+  hasExpandableContent: boolean;
+}) => {
+  if (hasExpandableContent) {
+    return actionsStayVisible
+      ? "pe-20"
+      : "pe-7 group-focus-within/menu-item:pe-20 group-hover/menu-item:pe-20 pointer-coarse:pe-20";
+  }
+  return actionsStayVisible
+    ? "pe-12"
+    : "pe-2 group-focus-within/menu-item:pe-12 group-hover/menu-item:pe-12 pointer-coarse:pe-12";
 };
 
 export const MatterItem = ({
@@ -1397,6 +1410,7 @@ export const MatterItem = ({
         <div className="flex h-8 w-full items-center gap-2 rounded-md px-2">
           <MatterIcon className="size-4 shrink-0" matter={ws} />
           <InlineRenameInput
+            aria-label={t("workspaces.create.matterName")}
             className="text-sm"
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
             onCommit={() => {
@@ -1453,6 +1467,7 @@ export const MatterItem = ({
               className={cn(
                 "size-3.5 transition-transform duration-150",
                 isExpanded && "rotate-90",
+                ROW_END_ARRIVAL_CLASS,
               )}
               flip={!isExpanded}
               icon={ChevronRightIcon}
@@ -1471,8 +1486,11 @@ export const MatterItem = ({
         <SidebarMenuButton
           asChild
           className={cn(
-            "relative py-0 ps-8 group-data-[collapsible=icon]:justify-center",
-            hasExpandableContent ? "pe-20" : "pe-12",
+            "relative py-0 ps-8",
+            matterRowInsetClass({
+              actionsStayVisible: isPinned || navBadge !== undefined,
+              hasExpandableContent,
+            }),
           )}
           tooltip={[
             ws.name,
@@ -1496,17 +1514,20 @@ export const MatterItem = ({
             )}
             {/* Collapsed rail: the icon is the whole item, so it stays
                 inside the link (left click navigates) and only right
-                click opens the colour picker. */}
+                click opens the colour picker. It stands where the open
+                row's icon does. */}
             {isCollapsed && (
               <MatterColorContextPicker
-                className="relative size-5"
+                className="absolute start-2 top-2 size-4"
                 matter={ws}
                 trigger="contextmenu"
               >
-                <MatterIcon className="size-5 shrink-0" matter={ws} />
+                <MatterIcon className="size-4 shrink-0" matter={ws} />
               </MatterColorContextPicker>
             )}
-            <span className="relative flex min-w-0 flex-col group-data-[collapsible=icon]:sr-only">
+            {/* In the rail the faded name lies over the icon and must not take
+                its clicks. */}
+            <span className="relative flex min-w-0 flex-col group-data-[collapsible=icon]:pointer-events-none">
               <IdentityText className="whitespace-pre">{ws.name}</IdentityText>
               <span className="flex min-w-0 items-center gap-1.5">
                 <Tooltip
@@ -1544,6 +1565,7 @@ export const MatterItem = ({
             className={cn(
               "absolute top-1.5 flex items-center gap-0.5 opacity-0 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 group-data-[collapsible=icon]:hidden data-[pinned]:opacity-100 pointer-coarse:opacity-100",
               hasExpandableContent ? "end-7" : "end-1",
+              ROW_END_ARRIVAL_CLASS,
             )}
             data-pinned={isPinned || undefined}
           >

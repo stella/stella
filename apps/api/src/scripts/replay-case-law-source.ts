@@ -67,7 +67,10 @@ import {
   UNVISITED_NAMED_REASON,
 } from "@/api/handlers/case-law/ingestion/replay";
 import { parseReplayArguments } from "@/api/handlers/case-law/ingestion/replay-arguments";
-import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import {
+  enterCaseLawMaintenanceLane,
+  openCaseLawReadOnlySession,
+} from "@/api/lib/case-law/maintenance-lane";
 import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
@@ -196,14 +199,12 @@ const unknownBoundaryMessage = (
   `--after ${boundary} is outside the selected ${scope.type} scope for ${adapterKey}. ` +
   "Resume from an id this scope's own run reported.";
 
-// Hold the maintenance lane before the first statement: operator passes over
-// the case-law tables serialize here instead of deadlocking on row locks.
-const runCaseLawSourceReplay = async (): Promise<void> => {
-  const { ingestionDb } = await enterCaseLawMaintenanceLane();
-
+export const runCaseLawSourceReplay = async (
+  argv: readonly string[],
+): Promise<void> => {
   const MINUTE_MS = 60_000;
 
-  const parsed = parseReplayArguments(process.argv.slice(2));
+  const parsed = parseReplayArguments(argv);
   if (Result.isError(parsed)) {
     printError(parsed.error);
     process.exit(1);
@@ -242,6 +243,13 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     console.error(UNSUPPORTED_ADAPTER_MESSAGE(capability.adapterKey));
     process.exit(1);
   }
+
+  // A writing run holds the maintenance lane before its first statement:
+  // operator passes over the case-law tables serialize there instead of
+  // deadlocking on row locks. A dry run only reads, so it keeps nobody waiting.
+  const { ingestionDb } = apply
+    ? await enterCaseLawMaintenanceLane()
+    : await openCaseLawReadOnlySession({ reads: "paged" });
 
   const source = (
     await ingestionDb((tx) =>
@@ -354,7 +362,11 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
           adapter,
           scopedDb: ingestionDb,
           sourceId: source.id,
-          readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload),
+          readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload, {
+            reads: apply
+              ? { listedFor: "src/scripts/replay-case-law-source.ts" }
+              : "paged",
+          }),
           sourceLease,
           // An operator's dry run says what each write would change, in
           // the results file; with none, there is nowhere to say it.
@@ -429,6 +441,9 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   process.exit(replayLeftWork(report) ? 1 : 0);
 };
 
-registerSharedPublisherGate();
-
-await runScriptWithErrorOutput(runCaseLawSourceReplay);
+if (import.meta.main) {
+  registerSharedPublisherGate();
+  await runScriptWithErrorOutput(
+    async () => await runCaseLawSourceReplay(process.argv.slice(2)),
+  );
+}

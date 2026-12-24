@@ -152,14 +152,15 @@ test("frame replacement completes cleanup after a delayed route update", async (
       queryClient.setQueryData(rootKeys.session, session("frame-two"));
       await settleAuthTransition(queryClient);
     });
-    // The mounted observer still uses the matched route's first context.
+    // The frame leaves with its session, before the route has another member,
+    // and reads nothing more.
     await testing.waitFor(() => {
-      expect(queryClient.getQueryState(frameKey("frame-one"))?.data).toEqual(
-        session("frame-two"),
-      );
+      expect(view.queryByTestId("frame-frame-one") === null).toBe(true);
     });
-    expect(view.queryByTestId("frame-frame-one")).not.toBeNull();
-    expect(removalsAfterHiding).toContain(false);
+    expect(removalsAfterHiding).toEqual([false]);
+    expect(queryClient.getQueryState(frameKey("frame-one"))).toBeUndefined();
+    // An answer that arrives late for it goes before the next frame shows.
+    queryClient.setQueryData(frameKey("frame-one"), session("frame-one"));
 
     routeMember = member("frame-two");
     delayContext = true;
@@ -168,14 +169,18 @@ test("frame replacement completes cleanup after a delayed route update", async (
       invalidation.pending = appRouter.invalidate();
     });
     await contextStarted.promise;
-    expect(view.queryByTestId("frame-frame-one")).not.toBeNull();
+    expect(observations).toEqual(["mounted:frame-one", "unmounted:frame-one"]);
     await testing.act(async () => {
       contextReleased.resolve(undefined);
       await invalidation.pending;
     });
     await testing.waitFor(() => view.getByTestId("frame-frame-two"));
-    expect(observations).toContain("unmounted:frame-one");
-    expect(removalsAfterHiding).toContain(true);
+    expect(observations).toEqual([
+      "mounted:frame-one",
+      "unmounted:frame-one",
+      "mounted:frame-two",
+    ]);
+    expect(removalsAfterHiding).toEqual([false, true]);
     expect(queryClient.getQueryState(frameKey("frame-one"))).toBeUndefined();
   } finally {
     contextReleased.resolve(undefined);

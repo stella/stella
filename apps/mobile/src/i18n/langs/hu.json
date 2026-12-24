@@ -127,7 +127,6 @@
     "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
     "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a beszélgetést, vagy nyissa meg a böngészőben.",
-    "emptyDescription": "Az új beszélgetések és a legutóbbi szálak itt jelennek meg.",
     "emptyTitle": "Még nincsenek beszélgetések",
     "failure": {
       "aiDeadlineExceeded": "Az AI nem válaszolt időben. Próbálja újra egy pillanat múlva.",
@@ -837,6 +836,7 @@
     "warmTitle": "Mikrofon készenlétben tartása"
   },
   "law": {
+    "courtSentencesReadFailed": "A bíróság jogi tételeit nem sikerült betölteni",
     "headnote": "Jogi tétel",
     "loadFailed": "Az ítélkezési gyakorlatot nem sikerült betölteni.",
     "newest": "Legújabb határozatok",
@@ -1196,6 +1196,7 @@
     "dictationEnabled": "Diktálás ezen az eszközön",
     "dictationEnabledHint": "Megjeleníti a mikrofon gombot az üzenetmezőben ezen az eszközön.",
     "dictationLearnedDelete": "A stella által tanultak törlése",
+    "dictationLearnedDeleteMessage": "A javításaiból tanult összes javítás törlődik, a még tanulás alatt lévők is. Ez nem vonható vissza.",
     "dictationLearnedEmpty": "Még nincs tanult javítás.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Ha egy diktált szó vagy név írásmódját kétszer ugyanúgy javítja, a stella a későbbi diktálásokban úgy írja. Szinkronizálódik a többi eszközével; csak Ön láthatja.",
@@ -1246,28 +1247,35 @@
     "toggleList": "Lista megjelenítése vagy elrejtése"
   },
   "signIn": {
-    "continueWithApple": "Folytatás Apple-fiókkal",
+    "continueWithApple": "Folytatás Apple-lel",
     "continueWithEmail": "Folytatás e-mail-címmel",
-    "continueWithGoogle": "Folytatás Google-fiókkal",
-    "continueWithMicrosoft": "Folytatás Microsoft-fiókkal",
-    "continueWithSso": "Egyszeri bejelentkezés (SSO)",
+    "continueWithGoogle": "Folytatás Google-lel",
+    "continueWithMicrosoft": "Folytatás Microsofttal",
+    "continueWithSso": "Folytatás SSO-val",
     "done": "Kész",
+    "email": "E-mail",
     "errors": {
       "address": "Adjon meg egy https-címet, például: stella.example.com.",
       "denied": "A bejelentkezést nem hagyták jóvá.",
       "failed": "A bejelentkezés nem fejeződött be. Próbálja újra.",
       "unreachable": "Ezen a címen nem válaszolt stella szerver."
     },
-    "headline": "Tisztán látás minden ügyben.",
     "options": "Bejelentkezési beállítások",
+    "reason": "Olvassa és szkennelje a dokumentumokat, és kérdezzen róluk.",
+    "scene": {
+      "matter": "A Riverside bérleti szerződésének meghosszabbítása",
+      "saved": "Mentve az ügybe",
+      "scan": "Aláírt bérleti szerződés",
+      "scanDetail": "Szkennelve, 4 oldal"
+    },
     "serverDescription": "Az alkalmazás a stella szolgáltatásba jelentkezik be. Másik szervert csak akkor adjon meg, ha a szervezete sajátot üzemeltet.",
     "serverLabel": "Szervercím",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Szerver",
     "sessionEnded": "A munkamenete lejárt. Jelentkezzen be újra.",
     "submit": "Bejelentkezés",
-    "subtitle": "Dokumentumok, ítélkezési gyakorlat és felülvizsgálat kézben tartva. AI segítségével.",
     "terms": "A folytatással elfogadja a <terms>felhasználási feltételeket</terms>.",
+    "title": "Az ügyei mindig kéznél vannak",
     "useStella": "A stella használata"
   },
   "signedFile": {
@@ -1388,6 +1396,8 @@
     "changeFailed": "Az időzítőt nem sikerült módosítani. Próbálja újra.",
     "description": "Min dolgozik?",
     "discard": "Elvetés",
+    "discardMessage": "Ez eltávolítja az időzítőt és a rögzített időt időbejegyzés mentése nélkül.",
+    "discardTitle": "Elveti ezt az időzítőt?",
     "emptyDescription": "Indítson időzítőt a + gombbal, és a végén mentse időbejegyzésként.",
     "emptyTitle": "Nincsenek időzítők",
     "loadFailed": "Az időzítőit nem sikerült betölteni.",

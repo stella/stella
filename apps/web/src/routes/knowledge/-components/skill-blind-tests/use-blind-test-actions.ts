@@ -74,7 +74,6 @@ export const useBlindTestActions = ({
         await invokeAppOnlyWrite("skill-blind-tests.delete", async () =>
           unwrapApiResponse(await endpoint.delete()),
         ),
-      onError: settled.onError,
       // The deleted test itself is not read again.
       onSuccess: async () =>
         await queryClient.invalidateQueries({

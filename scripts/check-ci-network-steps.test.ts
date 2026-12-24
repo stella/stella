@@ -1576,3 +1576,132 @@ describe("allowlist", () => {
     ).toThrow("duplicate entry");
   });
 });
+
+describe("docker container pull policy", () => {
+  test.each([
+    [
+      "docker run without --pull",
+      'docker run --detach --name fixture "$IMAGE"',
+      "docker run",
+    ],
+    [
+      "docker container run without --pull",
+      'docker container run --rm "$IMAGE" true',
+      "docker run",
+    ],
+    [
+      "docker create without --pull",
+      'docker create --name fixture "$IMAGE"',
+      "docker create",
+    ],
+    [
+      "docker container create without --pull",
+      'docker container create "$IMAGE"',
+      "docker create",
+    ],
+    [
+      "docker compose up without --pull",
+      "docker compose --profile dev up -d postgres",
+      "docker compose up",
+    ],
+    [
+      "docker compose run without --pull",
+      "docker compose run --rm rustfs-setup",
+      "docker compose run",
+    ],
+    [
+      "docker compose create without --pull",
+      "docker compose create postgres",
+      "docker compose create",
+    ],
+    [
+      "docker-compose up without --pull",
+      "docker-compose up -d postgres",
+      "docker compose up",
+    ],
+    [
+      "multi-line docker run without --pull",
+      'docker run --rm \\\n          --name fixture "$IMAGE" 2>&1',
+      "docker run",
+    ],
+  ])("refuses %s", (_label, command, kind) => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start fixture
+        run: |
+          ${command}
+`),
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Start fixture: ${kind} (${WORKFLOW}) must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
+    ]);
+  });
+
+  test("refuses docker run without --pull inside an invoked script", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start fixture
+        run: bash scripts/start-fixture.sh
+`),
+      "scripts/start-fixture.sh":
+        '#!/usr/bin/env bash\ndocker run --rm "$IMAGE" true\n',
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Start fixture: docker run (scripts/start-fixture.sh) must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
+      "scripts/start-fixture.sh: docker run (scripts/start-fixture.sh) must pass --pull=never; pull the image first with scripts/ci-service-images.ts",
+    ]);
+  });
+
+  test("refuses docker run without --pull in a tracked .sh file", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Check
+        run: true
+`),
+      "scripts/uninvoked-fixture.sh":
+        '#!/usr/bin/env bash\ndocker run --rm "$IMAGE" true\n',
+    });
+
+    expect(report.errors).toEqual([
+      "scripts/uninvoked-fixture.sh: docker run (scripts/uninvoked-fixture.sh) must pass --pull=never; pull the image first with scripts/ci-service-images.ts",
+    ]);
+  });
+
+  test("refuses docker run without --pull inside a package.json script", () => {
+    const report = check({
+      "package.json": JSON.stringify({
+        scripts: { fixture: "docker run --rm alpine true" },
+      }),
+      [WORKFLOW]: workflow(`      - name: Start fixture
+        run: bun run fixture
+`),
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Start fixture: docker run (package.json#fixture) must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
+    ]);
+  });
+
+  test("accepts every command form with --pull, continuations, 2>&1, arrays, and comments", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start fixture
+        run: |
+          # docker run alpine
+          docker run --pull=never --detach --name a "$IMAGE" 2>&1
+          docker container run --pull never --rm "$IMAGE" true
+          docker create --pull=never --name c "$IMAGE"
+          docker container create --pull=never "$IMAGE"
+          docker compose --profile dev up --pull never -d --wait postgres 2>&1
+          docker compose --profile dev run --pull never --rm --no-deps rustfs-setup
+          docker compose create --pull never postgres
+          docker-compose up --pull never -d postgres
+          docker compose "\${compose_files[@]}" -p "$proj" up --pull never -d postgres
+          docker run \\
+            --pull=never \\
+            --rm "$IMAGE" true 2>&1
+          docker compose --profile dev down --volumes --remove-orphans
+`),
+    });
+
+    expect(report.errors).toEqual([]);
+  });
+});

@@ -37,6 +37,7 @@ import {
 } from "@/api/handlers/chat/stream-chat";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
+import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
 import {
   type CompletedTurnFollowUps,
   loadStoredTurnSettlement,
@@ -44,10 +45,8 @@ import {
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
-import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selection";
 import { answerChatTurnAdopterDoorbell } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import { createContextNoticeStamp } from "@/api/lib/chat/context-notice";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -146,12 +145,6 @@ const runAdoptedTurnFollowUps = async ({
   if (context.turn.sendMode === CHAT_SEND_MODE.anonymized) {
     return;
   }
-  const settings = await caller.getOrgAISettings();
-  // A send refuses outright while the organization's AI settings cannot be
-  // read; the follow-ups' model choices depend on them the same way.
-  if (settings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-    return;
-  }
   const read = await caller.safeDb(async (tx) =>
     (
       await tx
@@ -177,19 +170,22 @@ const runAdoptedTurnFollowUps = async ({
   if (thread === undefined) {
     return;
   }
+  // The turn's answer is stored: settings that name no model, or a budget
+  // that is spent, leave out only what stella's models would have done.
+  const sideModels = await admitChatSideModels({
+    organizationId: caller.session.activeOrganizationId,
+    safeDb: caller.safeDb,
+    settings: await caller.getOrgAISettings(),
+    thread,
+    userId,
+  });
   if (messagesAfterAssistantPersist !== null) {
     await steps.markCompactionDue({
-      chatModelOverride: resolveEffectiveChatModelSelection({
-        devModelId: undefined,
-        threadChatModel: thread.chatModel,
-        threadReasoningEffort: thread.chatReasoningEffort,
-        orgAIConfig: settings.orgAIConfig,
-      }).modelId,
       messages: messagesAfterAssistantPersist,
       modelTier,
       organizationId: caller.session.activeOrganizationId,
-      orgAIConfig: settings.orgAIConfig,
       safeDb: caller.safeDb,
+      sideModels,
       threadId,
     });
   }
@@ -210,16 +206,16 @@ const runAdoptedTurnFollowUps = async ({
       initialTitle: extractTitle(opening.parts),
       messages: [opening, resolvedResponseMessage],
       organizationId: caller.session.activeOrganizationId,
-      orgAIConfig: settings.orgAIConfig,
-      managedAIResidency: settings.managedAIResidency,
-      promptCachingEnabled: settings.promptCachingEnabled,
       recordAuditEvent: caller.recordAuditEvent,
       safeDb: caller.safeDb,
       organizationStateDb: caller.scopedDb,
+      sideModels,
       threadId,
       threadWorkspaceId: workspaceId,
       userId,
     });
+  // loss-ok: the chat keeps its opening words as its title, and the member can
+  // rename it
   detached(
     async () => run.followUpAfterSettlement(title),
     "chat-turn-adopter.generate-thread-title",
@@ -691,6 +687,7 @@ export const startChatTurnAdopter = (): (() => void) => {
       return;
     }
     sweeping = true;
+    // loss-ok: the next sweep, on any API task, looks for the same turns
     detached(async () => {
       const swept = await Result.tryPromise(async () => await adopter.sweep());
       sweeping = false;
@@ -700,6 +697,7 @@ export const startChatTurnAdopter = (): (() => void) => {
     }, "chat-turn-adopter.sweep");
   }, CHAT_TURN_ADOPTION_SWEEP_INTERVAL_MS);
   const stopAnswering = answerChatTurnAdopterDoorbell((turn) => {
+    // loss-ok: the sweep above also finds a turn nobody rang for
     detached(async () => await adopter.adopt(turn), "chat-turn-adopter.ring");
   });
   return () => {

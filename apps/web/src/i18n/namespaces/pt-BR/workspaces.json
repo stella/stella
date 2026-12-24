@@ -3,6 +3,7 @@
     "addressNotConfigured": "Configure a correspondência recebida antes de criar um endereço.",
     "addressTitle": "Endereço de e-mail do caso",
     "assertedOriginal": "Cabeçalhos originais (conforme informado por quem encaminhou)",
+    "attachmentCountMismatch": "Anexos na mensagem original: {expected, number}. Arquivados aqui: {linked, number}. Confira a mensagem original.",
     "authResults": {
       "fail": "Falhou",
       "pass": "Aprovada",
@@ -70,7 +71,11 @@
     "originalSignatureVerified": "Assinatura original verificada (<identifier>d={domain}</identifier>)",
     "receivedAt": "Recebido",
     "revokeAddress": "Revogar endereço",
+    "revokeConsequence": "Os e-mails enviados a este endereço não chegarão mais ao caso. Esta ação não pode ser desfeita.",
+    "revokeTitle": "Revogar {address}?",
     "rotateAddress": "Trocar endereço",
+    "rotateConsequence": "O caso recebe um novo endereço. Os e-mails enviados ao endereço antigo não chegarão mais ao caso. Esta ação não pode ser desfeita.",
+    "rotateTitle": "Trocar {address}?",
     "sentAt": "Enviado em",
     "sharedMailboxFiler": "Caixa compartilhada {address}, aprovada por {approver}",
     "statedInFile": "Cabeçalhos (conforme o arquivo)",
@@ -279,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Afeta {count, plural, one {# trecho} many {# trechos} other {# trechos}} de “<bdi>{skillName}</bdi>”",
-      "openProposal": "Abrir proposta",
       "openSkill": "Abrir habilidade",
       "transitional": "Disposições transitórias"
     },
@@ -1217,6 +1221,8 @@
       "recentClients": "Clientes recentes",
       "removeClient": "Remover cliente",
       "removeParty": "Remover parte",
+      "removePartyConsequence": "O contato continua nos seus contatos.",
+      "removePartyTitle": "Remover {name} das partes do caso?",
       "searchContacts": "Pesquisar contatos…"
     },
     "pdf": {
@@ -1340,7 +1346,6 @@
       "placeSignatureFirst": "Primeiro, posicione a assinatura na página.",
       "previousPage": "Página anterior",
       "selection": {
-        "explainPassagePrompt": "Explique esta passagem de {citation}:\n\n“{quote}”",
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}-{end}"
       },

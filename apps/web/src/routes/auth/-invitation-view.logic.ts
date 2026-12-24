@@ -11,11 +11,11 @@ const INVITATION_NOT_FOUND_CODE = "INVITATION_NOT_FOUND";
 /** The two answers where the next step is signing in differently. */
 export const INVITATION_REFUSALS = {
   EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION: {
-    reason: "errors.apiCodes.invitationEmailUnverified",
+    title: "auth.invitation.unverifiedTitle",
     nextStep: "auth.invitation.verifyEmailHint",
   },
   YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION: {
-    reason: "errors.apiCodes.invitationOtherRecipient",
+    title: "auth.invitation.otherAddressTitle",
     nextStep: "auth.invitation.wrongAccountHint",
   },
 } as const;
@@ -59,4 +59,15 @@ export const loadInvitationView = async (invitationId: string) => {
   }
 
   return { type: "invitation", invitation: data } as const;
+};
+
+/** Whether the account is in no organization yet, so joining this one is also
+ *  its first look at stella. */
+export const isInNoOrganization = async (): Promise<boolean> => {
+  const { authClient } = await import("@/lib/auth-client");
+  const { data, error } = await authClient.organization.list();
+  if (error) {
+    readQueryResult(Result.err(toAuthClientError(error)));
+  }
+  return (data ?? panic("A successful list carries its rows")).length === 0;
 };

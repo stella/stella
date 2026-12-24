@@ -1,10 +1,19 @@
-import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+
+import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 
 import { InvitationPage } from "./-accept-invitation.page";
 import { InvitationPending } from "./-accept-invitation.pending";
-import { loadInvitationView } from "./-invitation-view.logic";
+import {
+  isInNoOrganization,
+  loadInvitationView,
+} from "./-invitation-view.logic";
 
 export const Route = createFileRoute("/auth/accept-invitation/$invitationId")({
+  staticData: {
+    appFrame: APP_FRAME_SCOPE.none,
+    pendingText: "request-locale",
+  },
   beforeLoad: ({ context, location }) => {
     if (!context.session || !context.user) {
       throw redirect({
@@ -13,16 +22,17 @@ export const Route = createFileRoute("/auth/accept-invitation/$invitationId")({
         replace: true,
       });
     }
-    return { signedInEmail: context.user.email };
+    return {
+      signedInEmail: context.user.email,
+      signedInName: context.user.name,
+    };
   },
   loader: async ({ params }) => {
-    const view = await loadInvitationView(params.invitationId);
-
-    if (view.type === "missing") {
-      throw notFound();
-    }
-
-    return view;
+    const [view, isFirstOrganization] = await Promise.all([
+      loadInvitationView(params.invitationId),
+      isInNoOrganization(),
+    ]);
+    return { ...view, isFirstOrganization };
   },
   component: InvitationPage,
   pendingComponent: InvitationPending,

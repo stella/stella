@@ -18,7 +18,7 @@ jq -e -n --slurpfile contract "$contract" --slurpfile staging "$work/staging.jso
   (($staging[0] | keys) + ($production[0] | keys) | unique) as $keys |
   all($keys[]; . as $key | ($staging[0][$key] == $production[0][$key]) or ($allowed | index($key) != null))
 ' >/dev/null
-container="$(docker run -d -p 127.0.0.1::3002 "$image")"
+container="$(docker run --pull=never -d -p 127.0.0.1::3002 "$image")"
 trap 'docker rm -f "$container" >/dev/null' EXIT
 port="$(docker port "$container" 3002/tcp | cut -d: -f2)"
 trap 'docker rm -f "$container" >/dev/null; rm -rf "$work"' EXIT

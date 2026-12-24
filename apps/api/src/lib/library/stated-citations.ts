@@ -6,6 +6,7 @@ import type {
   LibraryCitationResolutionReason,
   LibraryCitationResolutionStatus,
   LibraryCitationTargetKind,
+  LibraryStoredResolutionReason,
   LibraryTemporalBasis,
 } from "@stll/api-contract/library";
 import type { StatuteRouteParams } from "@stll/api-contract/statute-route";
@@ -420,7 +421,7 @@ export type StatedLinkCounts = {
 
 /** How many links became what, from why each is unconfirmed. */
 export const countStatedLinks = (
-  reasons: readonly (LibraryCitationResolutionReason | null)[],
+  reasons: readonly (LibraryStoredResolutionReason | null)[],
 ): StatedLinkCounts => {
   const found = reasons.filter((reason) => reason === null).length;
   const notChecked = reasons.filter(

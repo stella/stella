@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { BellIcon, CheckCheckIcon } from "../icons";
 import { Button } from "./button";
@@ -13,35 +13,74 @@ import type {
 import { PopoverPopup, PopoverTitle, PopoverTrigger } from "./popover";
 import { ScrollArea } from "./scroll-area";
 import { Separator } from "./separator";
+import { SidebarMenuButton } from "./sidebar";
 import { Tabs, TabsList, TabsTab } from "./tabs";
 
+/** Where the bell stands: an icon in a toolbar, or a named row at the
+ *  sidebar's foot, in its rail and its open form alike. */
+type NotificationBellPlacement = "sidebar" | "toolbar";
+
+const PANEL_POSITION = {
+  sidebar: { align: "end", side: "inline-end" },
+  toolbar: { align: "end", side: "bottom" },
+} as const satisfies Record<
+  NotificationBellPlacement,
+  Pick<ComponentProps<typeof PopoverPopup>, "align" | "side">
+>;
+
 const NotificationBellTrigger = ({
+  placement,
   title,
   unreadLabel,
 }: {
+  placement: NotificationBellPlacement;
   title: string;
   unreadLabel: string | null;
-}) => (
-  <PopoverTrigger
-    render={
-      <Button
-        aria-label={unreadLabel ?? title}
-        className="relative"
-        size="icon-sm"
-        title={title}
-        variant="ghost"
-      />
-    }
-  >
-    <BellIcon className="size-4" />
-    {unreadLabel !== null && (
-      <span
-        aria-hidden
-        className="bg-primary absolute end-1 top-1 size-1.5 rounded-full"
-      />
-    )}
-  </PopoverTrigger>
-);
+}) => {
+  const name = unreadLabel ?? title;
+  const bell = (
+    <span className="relative shrink-0">
+      <BellIcon className="size-4" />
+      {unreadLabel !== null && (
+        <span
+          aria-hidden
+          className="bg-primary absolute -end-0.5 -top-0.5 size-1.5 rounded-full"
+        />
+      )}
+    </span>
+  );
+  if (placement === "toolbar") {
+    return (
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={name}
+            size="icon-sm"
+            title={title}
+            variant="ghost"
+          />
+        }
+      >
+        {bell}
+      </PopoverTrigger>
+    );
+  }
+  return (
+    <PopoverTrigger
+      render={
+        <SidebarMenuButton
+          aria-label={name}
+          className="data-popup-open:bg-sidebar-accent"
+          size="sm"
+          tooltip={title}
+        />
+      }
+    >
+      {bell}
+      <span>{title}</span>
+    </PopoverTrigger>
+  );
+};
 
 type NotificationPanelLabels = {
   all: string;
@@ -70,6 +109,7 @@ type NotificationPanelProps<T extends HistoryItem> = HistoryProps<T> & {
   isFetchingOlder: boolean;
   onLoadOlder: () => void;
   onMarkAllRead: () => void;
+  placement: NotificationBellPlacement;
   /** Localized total across all pages, or null when nothing is unread. */
   unreadBadgeText: string | null;
 };
@@ -84,11 +124,16 @@ const NotificationPanel = <T extends HistoryItem>({
   onMarkAllRead,
   renderRow,
   onRetry,
+  placement,
   unreadBadgeText,
 }: NotificationPanelProps<T>) => {
   const [filter, setFilter] = useState<NotificationFilter>("all");
   return (
-    <PopoverPopup align="end" className="w-96" padding="none" side="bottom">
+    <PopoverPopup
+      {...PANEL_POSITION[placement]}
+      className="w-96"
+      padding="none"
+    >
       <div className="flex flex-col gap-3 px-4 pt-3.5 pb-3">
         <div className="flex items-center justify-between gap-2">
           <PopoverTitle className="text-base leading-(--text-base--line-height)">
@@ -217,4 +262,8 @@ const NotificationPanelBody = <T extends HistoryItem>({
   );
 };
 export { NotificationBellTrigger, NotificationPanel };
-export type { NotificationPanelLabels, NotificationPanelProps };
+export type {
+  NotificationBellPlacement,
+  NotificationPanelLabels,
+  NotificationPanelProps,
+};

@@ -97,6 +97,10 @@ import {
   type RunOwner,
   type StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
+import {
+  admitRunCall,
+  recordAskedCall,
+} from "@/api/lib/desktop-runner/tool-grants";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { ChatMessageMarkdown } from "@/api/lib/markdown/chat-message";
 import { logger } from "@/api/lib/observability/logger";
@@ -155,6 +159,13 @@ export type LocalRunAttachment = {
   fileName: string;
   s3Key: string;
 };
+
+/**
+ * A file the member attached to a message. A run is also handed the document
+ * open beside the chat, which is no file of its messages: the mark keeps that
+ * one out of what only reads the conversation, such as a consult's models.
+ */
+export type MessageFileAttachment = LocalRunAttachment & { source: "message" };
 
 export type StartLocalRunInput = {
   owner: RunOwner;
@@ -369,6 +380,19 @@ const invalid = (
     message: `${kind} is invalid: ${issues.map(({ message }) => message).join("; ")}`,
   });
 
+/** The parts of a run whose length the caller's content decides. */
+const RUN_CONTENT_FIELDS: ReadonlySet<unknown> = new Set([
+  "instructions",
+  "messages",
+]);
+
+/** The run is well formed and only holds more than one may. */
+const refusedForLength = (issues: readonly v.BaseIssue<unknown>[]): boolean =>
+  issues.every(
+    ({ path, type }) =>
+      type === "max_length" && RUN_CONTENT_FIELDS.has(path?.at(0)?.key),
+  );
+
 /** Runners seen this recently may take a run. */
 const seenSince = ({ now, timing }: ControlDeps) =>
   new Date(now().getTime() - timing.runnerFreshnessMs);
@@ -542,6 +566,9 @@ const checkRunStartWireFrame = (
     },
   });
   if (!checked.success) {
+    if (refusedForLength(checked.issues)) {
+      return { status: "too_large" as const };
+    }
     return {
       status: "invalid" as const,
       kind: plain.type,
@@ -659,7 +686,9 @@ const startCompletionRun = async (
         }),
   });
   if (!checked.success) {
-    return Result.err(invalid(message.type, checked.issues));
+    return refusedForLength(checked.issues)
+      ? Result.ok({ type: "too_large" })
+      : Result.err(invalid(message.type, checked.issues));
   }
   if (!fitsOneFrame(checked.output)) {
     return Result.ok({ type: "too_large" });
@@ -744,6 +773,7 @@ const commandKeyOf = (
         commandKey: message.requestId,
         answers: {
           requestId: message.requestId,
+          approvesCall: message.decision === "approve",
           askedBy: DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest,
         },
       };
@@ -752,6 +782,7 @@ const commandKeyOf = (
         commandKey: message.requestId,
         answers: {
           requestId: message.requestId,
+          approvesCall: false,
           askedBy: DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent,
         },
       };
@@ -1223,6 +1254,21 @@ const readFolderRestoreWithDiff = async (
   }
 };
 
+const toolGrantMethods = (db: DesktopRunnerDb) => ({
+  /** Record the stella call an approval card is about to ask about. */
+  recordAskedCall: async (options: Parameters<typeof recordAskedCall>[1]) =>
+    await Result.tryPromise({
+      try: async () => await recordAskedCall(db, options),
+      catch: toDatabaseError,
+    }),
+  /** Whether the run may make this call now; a grant for it is used up. */
+  admitRunCall: async (options: Parameters<typeof admitRunCall>[1]) =>
+    await Result.tryPromise({
+      try: async () => await admitRunCall(db, options),
+      catch: toDatabaseError,
+    }),
+});
+
 export const createDesktopRunnerControl = ({
   db,
   doorbell,
@@ -1383,6 +1429,7 @@ export const createDesktopRunnerControl = ({
         try: async () => await pairAppCall(db, options),
         catch: toDatabaseError,
       }),
+    ...toolGrantMethods(db),
     /** How many completion runs of the member are still open. */
     countOpenCompletionRuns: async ({
       owner,

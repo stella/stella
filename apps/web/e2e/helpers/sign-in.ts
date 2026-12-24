@@ -76,3 +76,14 @@ const signInWithEmailOtpState = async ({
   );
   expect(signInResponse.ok(), await signInResponse.text()).toBe(true);
 };
+
+/** Gives a new user the name colleagues see, which a sign-in by code leaves out. */
+export const nameSignedInUser = async (
+  api: APIRequestContext,
+  name: string,
+): Promise<void> => {
+  const updated = await api.post(`${E2E_API_ORIGIN}/api/auth/update-user`, {
+    data: { name },
+  });
+  expect(updated.ok(), await updated.text()).toBe(true);
+};

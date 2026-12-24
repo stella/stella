@@ -7,7 +7,6 @@ import { Result } from "better-result";
 
 import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
-import { memberHasPermissions } from "@stll/permissions";
 import type { PermissionInput } from "@stll/permissions";
 
 import {
@@ -19,6 +18,8 @@ import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { STALE_TIME } from "@/lib/consts";
 import type { toAuthClientError } from "@/lib/errors/auth";
 import { readQueryResult } from "@/lib/errors/query-result";
+import { permissionGrantFor } from "@/lib/organization/permissions/permission-grant";
+import type { PermissionGrant } from "@/lib/organization/permissions/permission-grant";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
@@ -175,34 +176,47 @@ export const activeMemberOptions = resourceQueryOptions(
   },
 );
 
-type EnsureMemberPermissionOptions = {
+type EnsureMemberPermissionOptions<P extends PermissionInput> = {
   queryClient: QueryClient;
-  permissions: PermissionInput;
+  permissions: P;
 };
-export const ensureMemberPermission = async ({
+
+/** The member's grant for a route to hand its reads, or null without it. */
+export const ensurePermissionGrant = async <const P extends PermissionInput>({
   queryClient,
   permissions,
-}: EnsureMemberPermissionOptions) => {
+}: EnsureMemberPermissionOptions<P>): Promise<PermissionGrant<P> | null> => {
   const role = await ensureRouteQueryData(queryClient, roleOptions);
-  if (memberHasPermissions({ role, billingAccess: false, permissions })) {
-    return true;
-  }
-  if (!permissions.billing?.includes("read")) {
-    return false;
+  const byRole = permissionGrantFor({
+    role,
+    billingAccess: false,
+    permissions,
+  });
+  if (byRole !== null || !permissions.billing?.includes("read")) {
+    return byRole;
   }
   const member = await ensureRouteQueryData(queryClient, activeMemberOptions);
-  return memberHasPermissions({
+  return permissionGrantFor({
     role: member.role,
     billingAccess: member.billingAccess,
     permissions,
   });
 };
 
-/** Refreshes authentication queries; the host finishes frame cleanup after unmount. */
+export const ensureMemberPermission = async (
+  options: EnsureMemberPermissionOptions<PermissionInput>,
+): Promise<boolean> => (await ensurePermissionGrant(options)) !== null;
+
+/**
+ * Loads the session again after a write that changed it, past the server's
+ * session cookie cache, which can still hold the session from before the
+ * write. The host finishes frame cleanup after unmount.
+ */
 export const refreshAuthQueries = async (queryClient: QueryClient) => {
   // Load the reset owner at the call boundary; it reads these query options.
   const { settleAuthTransition } = await import("@/lib/session-cache-guard");
-  const { signalSessionChange } = await import("@/lib/account/session-signal");
+  const { SESSION_CHANGE, signalSessionChange } =
+    await import("@/lib/account/session-signal");
   try {
     const previousSession = queryClient.getQueryData(sessionOptions.queryKey);
     const hadRole =
@@ -218,6 +232,7 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
       resourceQueryOptions(
         {
           ...sessionOptions,
+          queryFn: async () => await fetchSession({ bypassCookieCache: true }),
           staleTime: 0,
         },
         { type: "independent" },
@@ -233,7 +248,7 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
     }
   } finally {
     // The preceding auth mutation may have committed even if this read failed.
-    signalSessionChange();
+    signalSessionChange(SESSION_CHANGE.updated);
   }
 };
 

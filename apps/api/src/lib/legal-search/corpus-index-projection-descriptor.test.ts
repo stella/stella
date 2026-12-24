@@ -54,6 +54,7 @@ const CASE_LAW_INPUT = {
   redacted: false,
   listingOnly: false,
   retired: false,
+  courtSentences: [],
   provisionKeys: [],
   rankingSignals: {
     citationAuthorityBucket: 0,

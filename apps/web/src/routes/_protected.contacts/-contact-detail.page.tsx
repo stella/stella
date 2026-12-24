@@ -10,17 +10,20 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { stellaToast } from "@stll/ui/toast";
 
 import { MatterRef } from "@/components/matter-ref";
 import { usePendingTextLabel } from "@/components/pending-text";
 import { RouteDocumentTitle } from "@/components/route-document-title";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useDeleteContact } from "@/lib/contacts/mutations";
 import { contactOptions, contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { ContactCommunicationEditor } from "@/routes/_protected.contacts/-components/contact-communication-editor";
@@ -362,10 +365,8 @@ export function ContactDetailPage() {
   );
   const deleteContact = useDeleteContact();
   const [invoiceComposerOpen, setInvoiceComposerOpen] = useState(false);
-  const canCreateInvoice = usePermissions({
-    invoice: ["create"],
-    billing: ["read"],
-  });
+  const prefillAccess = usePermissionGrant(INVOICE_PREFILL_PERMISSION);
+  const canCreateInvoice = prefillAccess.type === "granted";
   // The client's rate card prices its matters' time, like a matter's rates.
   const canManageRateCard = usePermissions({
     billing: ["read"],
@@ -378,7 +379,7 @@ export function ContactDetailPage() {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const deleteBlockedDescription = t("contacts.deleteContactBlockedByMatters");
 
-  const handleDelete = async () => {
+  const handleDelete = async (): Promise<DestructiveConfirmOutcome> => {
     await deleteContact.mutateAsync(
       { contactId },
       {
@@ -397,11 +398,9 @@ export function ContactDetailPage() {
             "contacts.add",
           );
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
+    return "done";
   };
 
   const handleDeleteOpen = () => {
@@ -489,11 +488,12 @@ export function ContactDetailPage() {
         ))}
       </ContactDetailShell>
 
-      {canCreateInvoice && invoiceComposerOpen && (
+      {prefillAccess.type === "granted" && invoiceComposerOpen && (
         <Suspense fallback={null}>
           <ClientInvoiceComposer
             clientId={contactId}
             clientName={contact.displayName}
+            grant={prefillAccess.grant}
             open
             onOpenChange={setInvoiceComposerOpen}
           />
@@ -517,6 +517,9 @@ export function ContactDetailPage() {
         confirmLabel={t("common.delete")}
         confirmation={contact.displayName}
         description={t("contacts.deleteContactConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteContact.isPending}
         onConfirm={handleDelete}

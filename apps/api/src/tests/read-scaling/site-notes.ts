@@ -4,12 +4,13 @@ import { inArray } from "drizzle-orm";
 import { chatBrowserSiteNotes } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
-import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { isUnknownArray } from "@/api/lib/type-guards";
 import { SITE_NOTES_TOOL_SET } from "@/api/mcp/site-notes-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
+import { toolAnswer } from "@/api/tests/read-scaling/tool-answer";
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
@@ -53,7 +54,7 @@ export const measureReadSiteNotesTool = async ({
   await db.insert(chatBrowserSiteNotes).values(rows);
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
-      const response: unknown = await mcpToolHandler(
+      const response = await mcpToolHandler(
         SITE_NOTES_TOOL_SET,
         "read_site_notes",
       )({
@@ -64,12 +65,9 @@ export const measureReadSiteNotesTool = async ({
           userId,
         }),
       });
-      const payload: unknown =
-        isRecord(response) && response["status"] === "success"
-          ? response["data"]
-          : undefined;
-      if (!isRecord(payload) || !isUnknownArray(payload["notes"])) {
-        return panic("read_site_notes scaling requires a successful response");
+      const payload = toolAnswer(response, "read_site_notes");
+      if (!isUnknownArray(payload["notes"])) {
+        return panic("read_site_notes scaling requires a notes array");
       }
       return {
         statements: counter.count,

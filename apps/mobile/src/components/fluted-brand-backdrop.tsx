@@ -12,13 +12,12 @@ import {
 
 import { useMountEffect } from "@stll/ui/effects";
 
-import heroGradientDark from "../../modules/device-privacy/ios/Resources/hero-gradient-dark.png";
-import heroGradientLight from "../../modules/device-privacy/ios/Resources/hero-gradient-light.png";
+import flutedGlass from "../../modules/device-privacy/ios/Resources/fluted-glass.png";
 
 /**
  * Matches `apps/landing/src/lib/animated-gradient.ts` (`IOS_GRADIENT_DURATION_MS`
- * and `IOS_GRADIENT_TRANSFORMS`): slow 20 s breathing drift over the exact
- * homepage hero gradient (`apps/landing/public/images/gradients/hero-*.svg`).
+ * and `IOS_GRADIENT_TRANSFORMS`): slow 20 s breathing drift over the brand's
+ * glass, rendered from `@stll/ui/fluted-glass-artwork`.
  */
 const BREATH_DURATION_MS = 20_000;
 
@@ -93,12 +92,12 @@ export const FlutedBrandBackdrop = () => {
     >
       <Animated.Image
         resizeMode="cover"
-        source={isDark ? heroGradientDark : heroGradientLight}
+        source={flutedGlass}
         style={[
           StyleSheet.absoluteFill,
           {
             height: "100%",
-            opacity: isDark ? 0.85 : 0.72,
+            opacity: isDark ? 0.5 : 0.72,
             transform: [
               { translateX },
               { translateY },

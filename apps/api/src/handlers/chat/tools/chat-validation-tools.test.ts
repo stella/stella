@@ -37,7 +37,6 @@ import {
   SEARCH_ALL_PAST_CHATS_TOOL_NAME,
 } from "@/api/handlers/chat/tools/past-chat-tools";
 import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
-import { REMEMBER_TOOL_NAME } from "@/api/handlers/chat/tools/remember-tool";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
 import {
   FETCH_URL_TOOL_NAME,
@@ -60,6 +59,7 @@ import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
   GENERATED_VIEWS_FEATURE_ID,
+  REMEMBER_TOOL_NAME,
   SEARCH_MEMORY_TOOL_NAME,
 } from "@/api/lib/feature-access/registry";
 import {

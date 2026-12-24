@@ -33,7 +33,8 @@ afterAll(() => {
 
 const { InfiniteQueryObserver, QueryClient } =
   await import("@tanstack/react-query");
-const { clauseListOptions } = await import("@/lib/knowledge/queries");
+const { allClausesOptions, clauseListOptions } =
+  await import("@/lib/knowledge/queries");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");
@@ -106,4 +107,19 @@ describe("the clauses page's list", () => {
     unsubscribe();
     queryClient.clear();
   });
+});
+
+test("the whole clause library is read past one page", async () => {
+  seed(450);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+
+  const { items } = await queryClient.query(allClausesOptions(ORG));
+
+  expect(items.map((clause) => String(clause.id))).toEqual(
+    ordered().map((row) => row.id),
+  );
+  queryClient.clear();
 });

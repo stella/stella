@@ -94,14 +94,21 @@ export const backfillSkillCitationsStep = async ({
       cursor,
       Math.min(size, remaining, pageSize),
     );
-    return { cursor, done: value.rows.length === 0, value };
+    const pageSkills = value.type === "complete" ? value.rows : value.shown;
+    return {
+      cursor,
+      done: pageSkills.length === 0,
+      value: { skills: pageSkills, more: value.type === "partial" },
+    };
   });
   const counts = { scanned: 0, inserted: 0, unresolved: 0, pinned: 0 };
   if (page.done) {
     return { ...page, value: counts };
   }
   const prepared = await prepareSkillCitationBatch(
-    page.value.rows.filter((skill) => !skill.pinned).map((skill) => skill.body),
+    page.value.skills
+      .filter((skill) => !skill.pinned)
+      .map((skill) => skill.body),
     legislationDb,
   );
   return await runtime.step(async ({ tx, size, cursor }) => {
@@ -109,7 +116,7 @@ export const backfillSkillCitationsStep = async ({
       // An overlapping pass committed first. Resume at its checkpoint.
       return { cursor, done: false, value: counts };
     }
-    const batch = page.value.rows.slice(0, size);
+    const batch = page.value.skills.slice(0, size);
     const locked = await lockSkillsForCitationBackfill(
       tx,
       batch.map(({ id }) => id),
@@ -152,8 +159,8 @@ export const backfillSkillCitationsStep = async ({
       cursor: last,
       done:
         counts.scanned === batch.length &&
-        !page.value.truncated &&
-        batch.length === page.value.rows.length,
+        !page.value.more &&
+        batch.length === page.value.skills.length,
       value: counts,
     };
   });

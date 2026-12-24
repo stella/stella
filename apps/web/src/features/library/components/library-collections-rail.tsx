@@ -11,6 +11,7 @@ import {
 import { compareCodeUnit } from "@stll/collation";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -52,7 +53,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
@@ -432,49 +433,30 @@ const DeleteCollectionDialog = ({
       onClose();
       await onDeleted(deletedId);
     },
-    onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
-    },
   });
 
   return (
-    <Dialog
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("common.delete")}
+      describeFailure={(error) =>
+        describeUserError(error, t("common.unexpectedError"))
+      }
+      description={t("internalLibrary.deleteCollectionDescription")}
+      onConfirm={async () => {
+        if (collection !== null) {
+          await deleteMutation.mutateAsync(collection.id);
+        }
+        return "done";
+      }}
       onOpenChange={(open) => {
         if (!open) {
           onClose();
         }
       }}
       open={collection !== null}
-    >
-      <DialogPopup className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>
-            {t("internalLibrary.deleteCollectionTitle")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("internalLibrary.deleteCollectionDescription")}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={deleteMutation.isPending}
-            disabledReason={t("internalLibrary.deleteCollectionTitle")}
-            onClick={() => {
-              if (!collection || deleteMutation.isPending) {
-                return;
-              }
-              deleteMutation.mutate(collection.id);
-            }}
-            variant="destructive"
-          >
-            {t("common.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+      title={t("internalLibrary.deleteCollectionTitle")}
+    />
   );
 };
 

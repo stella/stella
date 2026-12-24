@@ -18,7 +18,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
-import { status } from "@/api/http/status";
+import { isHttpStatusResponse, status } from "@/api/http/status";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import {
   AUDIT_ACTION,
@@ -56,6 +56,7 @@ import {
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
   hashDesktopEditSessionToken,
+  readFinishedDesktopEditSession,
   resolveEditVersionConflict,
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
@@ -73,7 +74,10 @@ import {
   cloneFieldsForRevision,
   nextEntityVersionNumber,
 } from "@/api/lib/entity-versions/version-utils";
-import { enqueuePdfDerivativeOrMarkFailed } from "@/api/lib/file-derivative-queue";
+import {
+  enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
+} from "@/api/lib/file-derivative-queue";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import {
@@ -87,7 +91,6 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -144,8 +147,8 @@ export const finalizeDesktopEditSessionHandler = async ({
   sessionId,
   request,
   server,
-}: FinalizeDesktopEditSessionHandlerProps) =>
-  await finalizeSession({
+}: FinalizeDesktopEditSessionHandlerProps) => {
+  const answer = await finalizeSession({
     type: "client",
     onConflict,
     sessionId,
@@ -157,6 +160,23 @@ export const finalizeDesktopEditSessionHandler = async ({
       sessionToken,
     }),
   });
+  // A session that is no longer open, whether it closed before this request or
+  // while it waited for the lock, answers its own finish again. A discard is
+  // an explicit decision about one draft and is never answered twice.
+  if (
+    !isHttpStatusResponse(answer) ||
+    answer.code !== 404 ||
+    onConflict !== undefined
+  ) {
+    return answer;
+  }
+  const finished = await readFinishedDesktopEditSession({
+    sessionId,
+    sessionToken,
+    now: new Date(),
+  });
+  return finished ?? answer;
+};
 
 export const finalizeExpiredDocxDraft = async (
   draft: Parameters<typeof authorizeExpiredDocxDraft>[0] & {
@@ -1020,31 +1040,23 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         );
       });
 
-      afterCommit(() => {
-        detached(
-          async () =>
-            enqueuePdfDerivativeOrMarkFailed({
-              encrypted: officeFileEncryption(
-                desktopEditMimeTypeForFileType(result.fileType),
-              ).encrypted,
-              entityId: result.entityId,
-              fieldId: result.fieldId,
-              mimeType: desktopEditMimeTypeForFileType(result.fileType),
-              organizationId: authorizedSession.value.organizationId,
-              userId: brandPersistedUserId(authorizedSession.value.userId),
-              workspaceId: authorizedSession.value.workspaceId,
-            }).catch((error: unknown) => {
-              captureError(
-                error,
-                handlerErrorContext("desktopEdit.enqueuePdfDerivative", {
-                  entityId: result.entityId,
-                  fieldId: result.fieldId,
-                  mimeType: desktopEditMimeTypeForFileType(result.fileType),
-                }),
-              );
-            }),
-          "finalize-desktop-edit-session.enqueue-pdf-derivative-or-mark-failed",
-        );
+      const mimeType = desktopEditMimeTypeForFileType(result.fileType);
+      startFileDerivativeAfterCommit({
+        enqueue: enqueuePdfDerivativeOrMarkFailed,
+        file: {
+          encrypted: officeFileEncryption(mimeType).encrypted,
+          entityId: result.entityId,
+          fieldId: result.fieldId,
+          mimeType,
+          organizationId: authorizedSession.value.organizationId,
+          userId: brandPersistedUserId(authorizedSession.value.userId),
+          workspaceId: authorizedSession.value.workspaceId,
+        },
+        context: handlerErrorContext("desktopEdit.enqueuePdfDerivative", {
+          entityId: result.entityId,
+          fieldId: result.fieldId,
+          mimeType,
+        }),
       });
 
       if (result.fileType === "docx") {

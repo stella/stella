@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { headOf } from "@/api/lib/chat/text-head";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { searchWeb } from "@/api/lib/web-search/search";
 import type { WebSearchRequestObserver } from "@/api/lib/web-search/search";
@@ -209,7 +210,7 @@ const createWebSearchTool = (
       } catch (error) {
         throw new ChatToolError({
           kind: "transient",
-          message: `Web search failed for query "${query.slice(0, 80)}".`,
+          message: `Web search failed for query "${headOf(query, 80)}".`,
           cause: error,
         });
       }
@@ -262,7 +263,7 @@ const createFetchUrlTool = (
     } catch (error) {
       throw new ChatToolError({
         kind: "transient",
-        message: `Failed to fetch ${url.slice(0, 120)}.`,
+        message: `Failed to fetch ${headOf(url, 120)}.`,
         cause: error,
       });
     }

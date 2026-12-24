@@ -127,7 +127,6 @@
     "elsewhereReview": "Vaadake pakutud muudatused dokumendiredaktoris üle. Seejärel tulge siia tagasi ja värskendage vestlust.",
     "elsewhereSecret": "See samm vajab võtit. Turvalisuse huvides lisatakse võtmed arvutis rakenduses stella, mitte mobiilirakenduses.",
     "elsewhereUnreadable": "Rakendus ei saanud järgmist sammu laadida. Jätkamiseks värskendage vestlust või avage see veebis.",
-    "emptyDescription": "Uued vestlused ja hiljutised lõimed ilmuvad siia.",
     "emptyTitle": "Vestlusi pole veel",
     "failure": {
       "aiDeadlineExceeded": "AI ei vastanud õigeaegselt. Proovi hetke pärast uuesti.",
@@ -837,6 +836,7 @@
     "warmTitle": "Hoia mikrofon valmis"
   },
   "law": {
+    "courtSentencesReadFailed": "Kohtu lühikokkuvõtteid ei õnnestunud laadida",
     "headnote": "Lühikokkuvõte",
     "loadFailed": "Kohtupraktikat ei õnnestunud laadida.",
     "newest": "Uusimad lahendid",
@@ -1196,6 +1196,7 @@
     "dictationEnabled": "Dikteerimine selles seadmes",
     "dictationEnabledHint": "Näitab selles seadmes sõnumiväljal mikrofoni nuppu.",
     "dictationLearnedDelete": "Kustuta, mida stella õppis",
+    "dictationLearnedDeleteMessage": "Kustutatakse kõik teie parandustest õpitu, ka see, mida alles õpitakse. Seda ei saa tagasi võtta.",
     "dictationLearnedEmpty": "Veel pole midagi õpitud.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Kui parandate dikteeritud sõna või nime kirjapilti kaks korda ühtmoodi, kirjutab stella selle järgmistes dikteerimistes nii. Sünkroonitakse teie teiste seadmetega; seda näete ainult teie.",
@@ -1246,28 +1247,35 @@
     "toggleList": "Näita või peida loend"
   },
   "signIn": {
-    "continueWithApple": "Jätka Apple’iga",
+    "continueWithApple": "Jätka Apple'iga",
     "continueWithEmail": "Jätka e-postiga",
-    "continueWithGoogle": "Jätka Google’iga",
+    "continueWithGoogle": "Jätka Google'iga",
     "continueWithMicrosoft": "Jätka Microsoftiga",
-    "continueWithSso": "Ühekordne sisselogimine (SSO)",
+    "continueWithSso": "Jätka SSO-ga",
     "done": "Valmis",
+    "email": "E-post",
     "errors": {
       "address": "Sisestage https-aadress, näiteks stella.example.com.",
       "denied": "Sisselogimist ei kinnitatud.",
       "failed": "Sisselogimine jäi pooleli. Proovige uuesti.",
       "unreachable": "Sellel aadressil ei vastanud ükski stella server."
     },
-    "headline": "Selgus igas asjas.",
     "options": "Sisselogimise valikud",
+    "reason": "Lugege ja skannige dokumente ning küsige nende kohta rakenduselt stella.",
+    "scene": {
+      "matter": "Riverside’i üürilepingu pikendamine",
+      "saved": "Salvestatud toimikusse",
+      "scan": "Allkirjastatud üürileping",
+      "scanDetail": "Skannitud, 4 lk"
+    },
     "serverDescription": "Rakendus logib sisse stella teenusesse. Sisestage muu server ainult siis, kui teie organisatsioonil on oma.",
     "serverLabel": "Serveri aadress",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "Teie seanss lõppes. Logige uuesti sisse.",
     "submit": "Logi sisse",
-    "subtitle": "Dokumendid, kohtupraktika ja ülevaatus kontrolli all. Tehisintellekti abiga.",
     "terms": "Jätkates nõustud meie <terms>kasutustingimustega</terms>.",
+    "title": "Teie toimikud alati käepärast",
     "useStella": "Kasuta rakendust stella"
   },
   "signedFile": {
@@ -1388,6 +1396,8 @@
     "changeFailed": "Taimerit ei õnnestunud muuta. Proovige uuesti.",
     "description": "Mille kallal töötate?",
     "discard": "Loobu",
+    "discardMessage": "See eemaldab taimeri ja selle salvestatud aja ilma ajakannet loomata.",
+    "discardTitle": "Kas loobuda sellest taimerist?",
     "emptyDescription": "Käivitage taimer nupuga + ja salvestage see lõpus ajakandena.",
     "emptyTitle": "Taimereid pole",
     "loadFailed": "Teie taimereid ei õnnestunud laadida.",

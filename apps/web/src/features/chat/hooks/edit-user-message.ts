@@ -1,42 +1,67 @@
 import { panic } from "better-result";
 
+import type { ChatSendMode } from "@stll/anonymize-chat";
+import { partsUntilAnswered } from "@stll/api-contract/chat-answer-again";
+import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { isSharedChatRefusalCode } from "@stll/api-contract/chat-thread-seat";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
+import { projectCanonicalChatUIMessages } from "@/components/chat/chat-ui-tools";
 import type {
   ChatPart,
   PersistedChatMessage,
 } from "@/components/chat/chat-ui-tools-types";
 import { chatMessageEditRefusalCode } from "@/components/chat/chat-user-actions";
 import type { UserMessageEditFailure } from "@/components/chat/user-message-edit.logic";
+import { takeChatMessageRow } from "@/features/chat/chat-message-row-keys";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
+import { snapshotChatRequestOptions } from "@/features/chat/chat-queue.logic";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
 import { isChatMessageStartError } from "@/features/chat/chat-runtime";
-import type { ChatContinuationRequestBody } from "@/features/chat/chat-runtime";
+import type {
+  ChatContinuationRequestBody,
+  ChatRuntime,
+  ChatSendMessageOptions,
+} from "@/features/chat/chat-runtime";
+import {
+  showLocalChatMessages,
+  showStoredChatThread,
+} from "@/features/chat/chat-runtime-registry";
 import { chatRefusal } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import type { SafeId } from "@/lib/safe-id";
+import { createUuid } from "@/lib/uuid";
 
 /**
  * Where a replay rewinds the thread to. Both rewind the same way: the page
- * drops every later message at once, and the request names the same message
- * as `truncateAfterMessageId`, so the server drops the same persisted turns
- * before the model runs again.
+ * drops everything after the target at once, and the request names the target,
+ * so the server drops the same persisted turns before the model runs again.
  *
- * - `ask-user-answer`: an answered ask-user card is answered again; its
- *   assistant message stays, with the card reset to take the new answer.
+ * - `ask-user-answer`: an answered ask-user card is answered again. Its
+ *   message stays up to the step that asked, under the new id `messageId`,
+ *   with the card open to take the new answer.
  * - `user-message`: one of the user's own messages is replaced; it and every
  *   later message leave the page, and the edited message is sent in its
  *   place under the same id.
  */
 export type TruncatedReplayTarget =
-  | { type: "ask-user-answer"; toolCallId: string }
+  | {
+      type: "ask-user-answer";
+      messageId: SafeId<"chatMessage">;
+      output: AskUserOutput;
+      toolCallId: string;
+    }
   | { type: "user-message"; messageId: string };
 
 export type TruncatedReplay = {
   /** The page's messages once the replay rewound them. */
   messages: PersistedChatMessage[];
   /** What the replay request carries so the server rewinds the same way. */
-  body: Required<Pick<ChatContinuationRequestBody, "truncateAfterMessageId">> &
-    Pick<ChatContinuationRequestBody, "turnIntent">;
+  body: Pick<
+    ChatContinuationRequestBody,
+    "answerAgain" | "truncateAfterMessageId"
+  > &
+    Required<Pick<ChatContinuationRequestBody, "turnIntent">>;
 };
 
 type AskUserToolCallPart = Extract<
@@ -61,7 +86,11 @@ const resetAskUserToolCall = (
 
 const planAskUserReplay = (
   messages: readonly PersistedChatMessage[],
-  toolCallId: string,
+  {
+    messageId,
+    output,
+    toolCallId,
+  }: Extract<TruncatedReplayTarget, { type: "ask-user-answer" }>,
 ): TruncatedReplay | null => {
   const targetIndex = messages.findIndex(
     (message) =>
@@ -69,35 +98,32 @@ const planAskUserReplay = (
       message.parts.some((part) => isAskUserCall(part, toolCallId)),
   );
   const target = messages[targetIndex];
-  if (target === undefined) {
+  const kept =
+    target === undefined ? null : partsUntilAnswered(target.parts, toolCallId);
+  if (target === undefined || kept === null) {
     return null;
   }
-  // `slice` shares the message objects with the page's history; the spread
-  // builds a new message that owns the rewritten parts, so the history the
-  // SDK holds is never mutated in place.
-  const rewound = messages.slice(0, targetIndex + 1).map((message) => {
-    if (message.role !== "assistant") {
-      return message;
-    }
-    // The card's call goes back to awaiting an answer, and its old result
-    // leaves, so the new answer is written as a fresh result. The call keeps
-    // its input, so the card body does not flicker before the answer lands.
-    const parts: ChatPart[] = [];
-    for (const part of message.parts) {
-      if (part.type === "tool-result" && part.toolCallId === toolCallId) {
-        continue;
-      }
-      parts.push(
-        isAskUserCall(part, toolCallId) && part.state === "complete"
-          ? resetAskUserToolCall(part)
-          : part,
-      );
-    }
-    return { ...message, parts };
-  });
   return {
-    messages: rewound,
-    body: { truncateAfterMessageId: toSafeId<"chatMessage">(target.id) },
+    messages: [
+      ...messages.slice(0, targetIndex),
+      {
+        id: messageId,
+        // The call keeps its input, so the card's body does not flicker
+        // before the new answer lands.
+        parts: kept.map((part) =>
+          isAskUserCall(part, toolCallId) ? resetAskUserToolCall(part) : part,
+        ),
+        role: "assistant",
+      },
+    ],
+    body: {
+      answerAgain: {
+        messageId: toSafeId<"chatMessage">(target.id),
+        output,
+        toolCallId,
+      },
+      turnIntent: CHAT_TURN_INTENT.answerAgain,
+    },
   };
 };
 
@@ -163,11 +189,108 @@ export const planTruncatedReplay = (
 ): TruncatedReplay | null => {
   switch (target.type) {
     case "ask-user-answer":
-      return planAskUserReplay(messages, target.toolCallId);
+      return planAskUserReplay(messages, target);
     case "user-message":
       return planUserMessageReplay(messages, target.messageId);
     default:
       target satisfies never;
       return panic("Unhandled replay target");
   }
+};
+
+/**
+ * The one truncate-and-replay path. TanStack ChatClient has no rewind
+ * primitive, so the page drops what follows the target (`planTruncatedReplay`)
+ * and `replay` sends a request that names the same target. Null when the
+ * target is not on the page.
+ */
+export const replayFromTruncation = async <TReplayed>({
+  chat,
+  replay,
+  sendMode,
+  target,
+}: {
+  chat: ChatRuntime;
+  replay: (
+    options: ChatSendMessageOptions | undefined,
+    /** The page's messages before the replay rewound them. */
+    rewoundFrom: PersistedChatMessage[],
+  ) => Promise<TReplayed>;
+  sendMode: ChatSendMode | undefined;
+  target: TruncatedReplayTarget;
+}): Promise<TReplayed | null> => {
+  const rewoundFrom = projectCanonicalChatUIMessages(
+    chat.getSnapshot().messages,
+  );
+  const plan = planTruncatedReplay(rewoundFrom, target);
+  if (plan === null) {
+    return null;
+  }
+  if (plan.body.answerAgain !== undefined) {
+    takeChatMessageRow({
+      messageId: plan.messages.at(-1)?.id ?? panic("The plan keeps the card"),
+      replacedId: plan.body.answerAgain.messageId,
+      session: chat,
+    });
+  }
+  showLocalChatMessages(chat, () => plan.messages);
+  return await replay(
+    snapshotChatRequestOptions({
+      docxEditRepresentation: undefined,
+      editApplyMode: undefined,
+      options: { body: plan.body },
+      sendMode,
+    }),
+    rewoundFrom,
+  );
+};
+
+type AnswerAskUserAgainResult = {
+  delivery: ChatAnswerDelivery;
+  /** Why the server did not take the answer, when a request failed. */
+  error: Error | undefined;
+};
+
+/**
+ * Answer an answered ask-user card again: the page rewinds to the card, and
+ * the new answer drives the next turn. When the server did not take it, the
+ * page shows the thread as the server stores it.
+ */
+export const answerAskUserAgain = async ({
+  chat,
+  output,
+  sendMode,
+  toolCallId,
+}: {
+  chat: ChatRuntime;
+  output: AskUserOutput;
+  sendMode: ChatSendMode | undefined;
+  toolCallId: string;
+}): Promise<AnswerAskUserAgainResult> => {
+  const answered = await replayFromTruncation({
+    chat,
+    replay: async (options, rewoundFrom): Promise<AnswerAskUserAgainResult> => {
+      const delivery = await chat.answerAskUser(
+        { output, toolCallId },
+        options,
+      );
+      if (delivery === "sent") {
+        return { delivery, error: undefined };
+      }
+      // A closed answer was never posted: an error shown is not its own.
+      const error =
+        delivery === "closed" ? undefined : chat.getSnapshot().error;
+      await showStoredChatThread(chat, rewoundFrom);
+      return { delivery, error };
+    },
+    sendMode,
+    target: {
+      messageId: toSafeId<"chatMessage">(createUuid()),
+      output,
+      toolCallId,
+      type: "ask-user-answer",
+    },
+  });
+  // Nothing to replay from: the call left the transcript.
+  return answered ?? { delivery: "not_sent", error: undefined };
 };

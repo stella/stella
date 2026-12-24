@@ -897,6 +897,7 @@ const ClauseHeader = ({
     <div className="flex items-center gap-2">
       {editingTitle && canEdit ? (
         <InlineEdit
+          inputAriaLabel={t("common.name")}
           className="min-w-0 flex-1 text-lg font-semibold"
           maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
           onCancel={() => setEditingTitle(false)}
@@ -925,7 +926,10 @@ const ClauseHeader = ({
           }}
           value={category ?? ""}
         >
-          <SelectTrigger className="h-8 w-40 text-sm">
+          <SelectTrigger
+            aria-label={t("common.category")}
+            className="h-8 w-40 text-sm"
+          >
             <SelectValue placeholder={t("common.uncategorized")} />
           </SelectTrigger>
           <SelectPopup>

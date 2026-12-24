@@ -3,18 +3,42 @@ import { Result } from "better-result";
 import { deviceStorage } from "@/lib/account/browser-storage";
 import { createRandomValue } from "@/lib/uuid";
 
+/** What a tab tells the others about the session they share. */
+export const SESSION_CHANGE = {
+  /** A sign-in, another organization, a saved account field: read it again. */
+  updated: "updated",
+  /** The person signed out: whatever a tab last read, its member is gone. */
+  signedOut: "signed-out",
+} as const;
+
+export type SessionChange =
+  (typeof SESSION_CHANGE)[keyof typeof SESSION_CHANGE];
+
+/** A note about the session whose content this tab does not know. */
+export const UNKNOWN_SESSION_CHANGE = "unknown";
+
+/** What a tab hears: a change it knows, or one it has to read for itself. */
+export type HeardSessionChange = SessionChange | typeof UNKNOWN_SESSION_CHANGE;
+
 /**
- * A note between the tabs of one browser that the session may have changed:
- * after a sign-in, a change of organization, a saved account field or a
- * sign-out. Each tab that receives it reads its session again; the note
- * carries nothing else.
+ * A note between the tabs of one browser that their session changed. It says
+ * how, and carries nothing else: a session that ended by itself keeps the page
+ * a person was working on, a sign-out never does, and no tab could tell the
+ * two apart from its own reads.
  * It travels by `BroadcastChannel`, or through storage where a browser has
  * no channels.
  */
 export const SESSION_CHANNEL_NAME = "stella.session";
 export const SESSION_SIGNAL_KEY = "stella.session-signal";
 
-type SessionSignal = { type: "session-changed"; sender: string; nonce: string };
+const SESSION_SIGNAL_TYPE = "session-changed";
+
+type SessionSignal = {
+  type: typeof SESSION_SIGNAL_TYPE;
+  change: SessionChange;
+  sender: string;
+  nonce: string;
+};
 
 /**
  * This tab, so it can tell its own notes from the others'. Built from
@@ -24,13 +48,28 @@ const TAB_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
   byte.toString(16).padStart(2, "0"),
 ).join("");
 
-const isSessionSignal = (value: unknown): value is SessionSignal =>
-  typeof value === "object" &&
-  value !== null &&
-  "type" in value &&
-  value.type === "session-changed" &&
-  "sender" in value &&
-  typeof value.sender === "string";
+const isSentBy = (note: unknown, tabId: string): boolean =>
+  typeof note === "object" &&
+  note !== null &&
+  "sender" in note &&
+  note.sender === tabId;
+
+const isSessionChange = (value: unknown): value is SessionChange =>
+  Object.values(SESSION_CHANGE).some((change) => change === value);
+
+/**
+ * Tabs of one browser can run different versions of the app, and only session
+ * notes travel here: one this tab cannot read still says the session changed.
+ */
+const changeIn = (note: unknown): HeardSessionChange =>
+  typeof note === "object" &&
+  note !== null &&
+  "type" in note &&
+  note.type === SESSION_SIGNAL_TYPE &&
+  "change" in note &&
+  isSessionChange(note.change)
+    ? note.change
+    : UNKNOWN_SESSION_CHANGE;
 
 const openChannel = (): BroadcastChannel | null =>
   typeof BroadcastChannel === "undefined"
@@ -39,11 +78,15 @@ const openChannel = (): BroadcastChannel | null =>
         null,
       );
 
-/** Tells the browser's other tabs to read their session again. */
-export const signalSessionChange = (): void => {
+/** Tells the browser's other tabs what happened to their session. */
+export const signalSessionChange = (
+  change: SessionChange,
+  tabId = TAB_ID,
+): void => {
   const signal: SessionSignal = {
-    type: "session-changed",
-    sender: TAB_ID,
+    type: SESSION_SIGNAL_TYPE,
+    change,
+    sender: tabId,
     nonce: createRandomValue(),
   };
   const channel = openChannel();
@@ -64,21 +107,23 @@ export const signalSessionChange = (): void => {
   }).unwrapOr(undefined);
 };
 
-/** Whether `value` is another tab's note. */
-const fromAnotherTab = (value: unknown) =>
-  isSessionSignal(value) && value.sender !== TAB_ID;
-
 /**
- * Calls `onSignal` for each note another tab sends; a tab's own notes are
- * ignored. Returns the unsubscribe.
+ * Calls `onSignal` for each note another tab sends, readable or not; a tab's
+ * own notes are ignored. Returns the unsubscribe.
  */
-export const listenForSessionChange = (onSignal: () => void) => {
+export const listenForSessionChange = (
+  onSignal: (change: HeardSessionChange) => void,
+  tabId = TAB_ID,
+) => {
+  const receive = (note: unknown) => {
+    if (!isSentBy(note, tabId)) {
+      onSignal(changeIn(note));
+    }
+  };
   const channel = openChannel();
   if (channel !== null) {
     const onMessage = (event: MessageEvent<unknown>) => {
-      if (fromAnotherTab(event.data)) {
-        onSignal();
-      }
+      receive(event.data);
     };
     channel.addEventListener("message", onMessage);
     return () => {
@@ -94,12 +139,7 @@ export const listenForSessionChange = (onSignal: () => void) => {
       return;
     }
     const newValue = event.newValue;
-    const parsed = Result.try((): unknown => JSON.parse(newValue)).unwrapOr(
-      null,
-    );
-    if (fromAnotherTab(parsed)) {
-      onSignal();
-    }
+    receive(Result.try((): unknown => JSON.parse(newValue)).unwrapOr(null));
   };
   window.addEventListener("storage", onStorage);
   return () => {
