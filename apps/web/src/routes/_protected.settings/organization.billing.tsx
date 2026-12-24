@@ -18,15 +18,16 @@ import { routePresentation } from "@/routes/-route-presentation";
 import { BillingSettingsPage } from "./-organization.billing.page";
 import { BillingSettingsPending } from "./-organization.billing.pending";
 
-const captureReadFailure = (fingerprintKey: string) => (error: unknown) =>
-  getAnalytics().captureError(error, {
-    fingerprintKey,
-    scope: {
-      type: "request",
-      method: "GET",
-      routeTemplate: "/_protected/settings/organization/billing",
-    },
-  });
+const captureReadFailure =
+  (fingerprintKey: `${string}:${string}`) => (error: unknown) =>
+    getAnalytics().captureError(error, {
+      fingerprintKey,
+      scope: {
+        type: "request",
+        method: "GET",
+        routeTemplate: "/_protected/settings/organization/billing",
+      },
+    });
 
 export const Route = createFileRoute(
   "/_protected/settings/organization/billing",
