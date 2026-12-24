@@ -4,9 +4,13 @@ import { redirect } from "@tanstack/react-router";
 
 import { publicKnowledgeKeys } from "@/features/knowledge/public/public-knowledge-keys";
 import {
+  captureSessionQueryOwner,
+  endAuthQueryOwner,
   hasCurrentAuthQueryOwner,
   isAuthBootstrapQuery,
+  markAuthBootstrapQueryOwner,
   observeAuthQueryOwner,
+  SESSION_END,
 } from "@/lib/account/auth-query-owner";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
@@ -19,6 +23,11 @@ import { isAuthFlowPathname } from "@/lib/redirect";
  * cache starts over at once, keeping only the session just read, and the
  * page loads again as a new document: right away, or on leaving the sign-in
  * and onboarding pages. The same member signing in again keeps it.
+ *
+ * A session that ends by itself leaves the member's page on screen, with what
+ * the person typed there. What that page reads stays with it, or it would load
+ * again and lose the text, and goes in the step that takes the page away. A
+ * sign-out takes both at once.
  */
 
 type ReloadDocumentAt = (href: string) => void;
@@ -29,21 +38,30 @@ const freshDocumentPending = new WeakMap<QueryClient, ReloadDocumentAt>();
 const isSessionQuery = ({ queryHash }: Pick<Query, "queryHash">) =>
   queryHash === hashKey(rootKeys.session);
 
+const ANONYMOUS_VISITOR = "anonymous";
+const memberVisitor = (userId: string, organizationId: string) =>
+  `member:${userId}:${organizationId}`;
+
 type TransitionPolicy = "organization" | "identity";
 type TransitionState = {
   visitor: string;
   lastMember: string | undefined;
   pending: Promise<void>;
 } & (
-  { phase: "settled" } | { phase: "awaiting-frame"; policy: TransitionPolicy }
+  | { phase: "settled" }
+  | { phase: "awaiting-frame"; policy: TransitionPolicy }
+  // The session ended under a member's page that is still on screen.
+  | { phase: "kept"; keptFor: string }
 );
 const transitions = new WeakMap<QueryClient, TransitionState>();
+/** The visitor whose page stays on screen when their session ends. */
+const memberPages = new WeakMap<QueryClient, string>();
 const authFlowPages = new WeakMap<QueryClient, () => boolean>();
 
 const sessionVisitor = (session: unknown): string => {
   const userId = signedInUserId(session);
   if (userId === undefined) {
-    return "anonymous";
+    return ANONYMOUS_VISITOR;
   }
   const organizationId =
     typeof session === "object" &&
@@ -55,7 +73,7 @@ const sessionVisitor = (session: unknown): string => {
     typeof session.session.activeOrganizationId === "string"
       ? session.session.activeOrganizationId
       : "";
-  return `member:${userId}:${organizationId}`;
+  return memberVisitor(userId, organizationId);
 };
 
 const hasPrefix = (query: Query, prefix: QueryKey) =>
@@ -108,15 +126,92 @@ const removeUnownedAuthQueries = (queryClient: QueryClient) => {
   });
 };
 
+/** The member's page goes: nothing read for it stays, reads in flight included. */
+const discardKeptPage = async (
+  queryClient: QueryClient,
+  { visitor, lastMember }: TransitionState,
+) => {
+  const pending = cleanup(queryClient, removedBy(queryClient, "identity"));
+  transitions.set(queryClient, {
+    visitor,
+    lastMember,
+    phase: "settled",
+    pending,
+  });
+  await pending;
+};
+
+/**
+ * The member whose page stayed on screen signed in again. The page keeps what
+ * it shows until each of its reads has answered afresh; whatever no page
+ * reads now goes.
+ */
+const refreshKeptPage = async (queryClient: QueryClient) => {
+  const owner = captureSessionQueryOwner(queryClient);
+  const replaced = removedBy(queryClient, "identity");
+  const pending = cleanup(
+    queryClient,
+    (query) => replaced(query) && query.getObserversCount() === 0,
+  );
+  for (const query of queryClient.getQueryCache().findAll({
+    predicate: isAuthBootstrapQuery,
+  })) {
+    markAuthBootstrapQueryOwner({
+      queryClient,
+      queryKey: query.queryKey,
+      owner,
+    });
+  }
+  detached(
+    queryClient.invalidateQueries({ predicate: replaced }),
+    "session-cache.refresh-kept-page",
+  );
+  await pending;
+};
+
 const observeAuthTransition = async (
   queryClient: QueryClient,
   refreshKnowledge = false,
 ) => {
-  observeAuthQueryOwner(queryClient);
-  removeUnownedAuthQueries(queryClient);
+  const owner = observeAuthQueryOwner(queryClient);
   const session: unknown = queryClient.getQueryData(sessionOptions.queryKey);
+  const visitor = sessionVisitor(session);
+  const current = transitions.get(queryClient);
+  const signedOut =
+    owner?.userId === null && owner.end === SESSION_END.signedOut;
+  if (visitor === ANONYMOUS_VISITOR && current !== undefined) {
+    if (current.phase === "kept") {
+      if (signedOut) {
+        await discardKeptPage(queryClient, current);
+      }
+      return;
+    }
+    if (!signedOut && memberPages.get(queryClient) === current.visitor) {
+      transitions.set(queryClient, {
+        visitor,
+        lastMember: current.lastMember,
+        phase: "kept",
+        keptFor: current.visitor,
+        pending: current.pending,
+      });
+      return;
+    }
+  }
+  if (current?.phase === "kept" && current.keptFor === visitor) {
+    const pending = refreshKeptPage(queryClient);
+    transitions.set(queryClient, {
+      visitor,
+      lastMember: current.lastMember,
+      phase: "settled",
+      pending,
+    });
+    await pending;
+    return;
+  }
+  removeUnownedAuthQueries(queryClient);
   if (
-    signedInUserId(session) === undefined &&
+    visitor === ANONYMOUS_VISITOR &&
+    !signedOut &&
     authFlowPages.get(queryClient)?.()
   ) {
     // Auth steps retain the working cache for a returning member, but no
@@ -126,8 +221,6 @@ const observeAuthTransition = async (
     );
     return;
   }
-  const visitor = sessionVisitor(session);
-  const current = transitions.get(queryClient);
   if (current === undefined) {
     transitions.set(queryClient, {
       visitor,
@@ -166,6 +259,48 @@ const observeAuthTransition = async (
 /** Refresh cleanup; completion of a frame change also requires its unmount barrier. */
 export const settleAuthTransition = async (queryClient: QueryClient) => {
   await observeAuthTransition(queryClient, true);
+};
+
+/**
+ * A member's page that outlives its session is on screen. The returned
+ * function tells that it left; what an ended session let it keep goes then.
+ */
+export const showMemberPage = (
+  queryClient: QueryClient,
+  { userId, organizationId }: { userId: string; organizationId: string },
+): (() => void) => {
+  const visitor = memberVisitor(userId, organizationId);
+  memberPages.set(queryClient, visitor);
+  return () => {
+    if (memberPages.get(queryClient) === visitor) {
+      memberPages.delete(queryClient);
+    }
+    const current = transitions.get(queryClient);
+    if (current?.phase === "kept" && current.keptFor === visitor) {
+      detached(
+        discardKeptPage(queryClient, current),
+        "session-cache.page-left",
+      );
+    }
+  };
+};
+
+/** Whether a member's page is on screen although their session has ended. */
+export const hasKeptMemberPage = (queryClient: QueryClient): boolean =>
+  transitions.get(queryClient)?.phase === "kept";
+
+/**
+ * The person signed out in another tab. This one knows without a read that
+ * nobody is signed in, and lets go of the member's page and data.
+ */
+export const signOutOfTab = async (queryClient: QueryClient) => {
+  const sessionRead = queryClient.cancelQueries(
+    { queryKey: sessionOptions.queryKey, exact: true },
+    { silent: true },
+  );
+  endAuthQueryOwner(queryClient);
+  queryClient.setQueryData(sessionOptions.queryKey, null);
+  await Promise.all([sessionRead, transitions.get(queryClient)?.pending]);
 };
 
 /** Called after the host has replaced the previous frame with its skeleton. */

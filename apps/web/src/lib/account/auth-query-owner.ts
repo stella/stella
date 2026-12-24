@@ -7,10 +7,21 @@ import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 /** Stands in for the user id in a per-user query key while nobody is signed in. */
 export const SIGNED_OUT_QUERY_OWNER = "visitor";
 
-type AuthQueryOwner = {
-  readonly userId: string | null;
-  readonly organizationId: string | null;
-};
+/** How a tab learned that nobody is signed in. */
+export const SESSION_END = {
+  /** A read found no session: it expired, or ended elsewhere. */
+  observed: "observed",
+  /** The person signed out in this browser. */
+  signedOut: "signed-out",
+} as const;
+
+type AuthQueryOwner =
+  | { readonly userId: string; readonly organizationId: string | null }
+  | {
+      readonly userId: null;
+      readonly organizationId: null;
+      readonly end: (typeof SESSION_END)[keyof typeof SESSION_END];
+    };
 
 type AuthQueryBinding = {
   owner: AuthQueryOwner;
@@ -39,12 +50,24 @@ export const observeAuthQueryOwner = (
   ) {
     return previous;
   }
-  const owner = {
-    userId,
-    organizationId,
-  };
+  const owner: AuthQueryOwner =
+    userId === null
+      ? { userId, organizationId: null, end: SESSION_END.observed }
+      : { userId, organizationId };
   owners.set(queryClient, owner);
   return owner;
+};
+
+/**
+ * Nobody owns the client's reads any more, and by choice. It holds through
+ * every read that finds nobody, until one finds a member.
+ */
+export const endAuthQueryOwner = (queryClient: QueryClient) => {
+  owners.set(queryClient, {
+    userId: null,
+    organizationId: null,
+    end: SESSION_END.signedOut,
+  });
 };
 
 /** Capture before starting work. An absent or failed session cannot gain

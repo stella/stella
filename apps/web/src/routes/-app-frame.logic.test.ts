@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { SESSION_END } from "@/lib/account/auth-query-owner";
 import {
+  failedBeforeMember,
   frameVisitor,
   resolveLiveMemberUser,
   selectAppFrame,
@@ -264,7 +266,10 @@ describe("resolveLiveMemberUser", () => {
   test.each([
     { owner: undefined, why: "not read yet" },
     { owner: { userId: "user-1", organizationId: "org-a" }, why: "unchanged" },
-    { owner: { userId: null, organizationId: null }, why: "ended" },
+    {
+      owner: { userId: null, organizationId: null, end: SESSION_END.observed },
+      why: "found to have ended",
+    },
   ])("keeps the member while the session is $why", ({ owner }) => {
     expect(resolveLiveMemberUser(user, owner)).toBe(user);
   });
@@ -273,6 +278,9 @@ describe("resolveLiveMemberUser", () => {
     { owner: { userId: "user-1", organizationId: null } },
     { owner: { userId: "user-1", organizationId: "org-b" } },
     { owner: { userId: "user-2", organizationId: "org-a" } },
+    {
+      owner: { userId: null, organizationId: null, end: SESSION_END.signedOut },
+    },
   ])("shows nobody once the session belongs to $owner", ({ owner }) => {
     expect(resolveLiveMemberUser(user, owner)).toBeUndefined();
   });
@@ -284,5 +292,30 @@ describe("resolveLiveMemberUser", () => {
         organizationId: "org-a",
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("failedBeforeMember", () => {
+  const root = { status: "success" };
+  const member = { status: "success", context: "member" };
+  const failed = { status: "error" };
+  const hasMember = ({ context }: { context?: unknown }) =>
+    context === "member";
+
+  test.each([
+    { name: "no guard failed", matches: [root, member], expected: false },
+    { name: "a guard failed", matches: [root, failed], expected: true },
+    {
+      name: "the failed guard still holds its last member",
+      matches: [root, { ...member, status: "error" }],
+      expected: true,
+    },
+    {
+      name: "a page failed inside a member's route",
+      matches: [root, member, failed],
+      expected: false,
+    },
+  ])("$name: $expected", ({ matches, expected }) => {
+    expect(failedBeforeMember(matches, hasMember)).toBe(expected);
   });
 });

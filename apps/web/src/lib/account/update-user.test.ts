@@ -12,7 +12,10 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { installSessionChangeListener } from "@/lib/account/session-change-listener";
-import { SESSION_CHANNEL_NAME } from "@/lib/account/session-signal";
+import {
+  SESSION_CHANGE,
+  SESSION_CHANNEL_NAME,
+} from "@/lib/account/session-signal";
 import {
   createUserUpdateMutation,
   updateUserResource,
@@ -348,8 +351,11 @@ const openOtherTab = (session: unknown) => {
   const uninstall = installSessionChangeListener(client, {
     // This process is one tab to the signal, which ignores a tab's own notes.
     listen: (onSignal) => {
-      channel.addEventListener("message", onSignal);
-      return () => channel.removeEventListener("message", onSignal);
+      const onMessage = () => {
+        onSignal(SESSION_CHANGE.updated);
+      };
+      channel.addEventListener("message", onMessage);
+      return () => channel.removeEventListener("message", onMessage);
     },
     onRestore: () => () => undefined,
     isHidden: () => false,

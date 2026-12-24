@@ -1,8 +1,13 @@
-import { QueryClient } from "@tanstack/react-query";
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { isRedirect } from "@tanstack/react-router";
 import { afterAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
+import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
@@ -60,6 +65,8 @@ const {
   isCurrentDocumentSession,
   requireFreshDocument,
   resetAuthTransition,
+  showMemberPage,
+  signOutOfTab,
 } = await import("@/lib/session-cache-guard");
 
 afterAll(() => {
@@ -301,6 +308,128 @@ describe("sign-in and the client cache", () => {
     response.resolve("matters");
 
     expect(await loaderRead).toBe("matters");
+  });
+});
+
+describe("a member's page on screen when the session ends", () => {
+  const MEMBER_PAGE = { userId: "member-a", organizationId: "org-x" };
+
+  /** Member A's page, reading its threads and role; the matters list is
+   *  cached from a page before it. */
+  const clientWithOpenPage = async () => {
+    const client = await clientWithMemberA("/chat");
+    const { queryClient } = client;
+    queryClient.setQueryData(["matters"], ["Matter"]);
+    const reads = [
+      new InfiniteQueryObserver(queryClient, threadsOptions),
+      new QueryObserver(queryClient, roleOptions),
+    ];
+    const stops = reads.map((read) => read.subscribe(() => undefined));
+    const release = showMemberPage(queryClient, MEMBER_PAGE);
+    return {
+      ...client,
+      leave: () => {
+        for (const stop of stops) {
+          stop();
+        }
+        release();
+      },
+    };
+  };
+  const readSession = async (queryClient: QueryClient) => {
+    await queryClient.query({ ...sessionOptions, staleTime: 0 });
+  };
+  const settle = async () => {
+    for (let i = 0; i < 6; i += 1) {
+      await nextMacrotask();
+    }
+  };
+  const role = (queryClient: QueryClient) =>
+    queryClient.getQueryData(roleOptions.queryKey);
+
+  test("keeps what the page reads until the page leaves, and nothing after", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    const before = cachedKeys(queryClient);
+
+    signedIn = null;
+    await readSession(queryClient);
+    await readSession(queryClient);
+    expect(cachedKeys(queryClient)).toEqual(before);
+
+    leave();
+    expect(cachedKeys(queryClient)).toEqual(SESSION_ONLY);
+  });
+
+  test("reads everything afresh once the same member is back", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await readSession(queryClient);
+    threadListRequests.length = 0;
+    ROLE_OF["member-a"] = "admin";
+
+    signedIn = "member-a";
+    await readSession(queryClient);
+    // Shown until the new answers are in: the page never has to load again.
+    expect(role(queryClient)).toBe("owner");
+    expect(queryClient.getQueryData(["matters"])).toBeUndefined();
+    await settle();
+
+    expect(role(queryClient)).toBe("admin");
+    expect(threadListRequests).toEqual(["member-a"]);
+    // A later read of the same session keeps the fresh values.
+    await readSession(queryClient);
+    expect(role(queryClient)).toBe("admin");
+    ROLE_OF["member-a"] = "owner";
+    leave();
+  });
+
+  test("another member finds nothing of it, page still on screen or not", async () => {
+    const { queryClient, reloads, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await readSession(queryClient);
+
+    signedIn = "member-b";
+    await readSession(queryClient);
+
+    expect(cachedKeys(queryClient)).toEqual(SESSION_ONLY);
+    expect(reloads).toEqual(["/chat"]);
+    leave();
+  });
+
+  test("the same member in another organization finds nothing of it", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await readSession(queryClient);
+
+    queryClient.setQueryData(
+      sessionOptions.queryKey,
+      memberSessionFor({ userId: "member-a", locale: "en" }),
+    );
+
+    expect(cachedKeys(queryClient)).toEqual(SESSION_ONLY);
+    leave();
+  });
+
+  const signOutTakesPage = async (queryClient: QueryClient) => {
+    const signedOut = signOutOfTab(queryClient);
+    expect(cachedKeys(queryClient)).toEqual(SESSION_ONLY);
+    await signedOut;
+    expect(queryClient.getQueryData(sessionOptions.queryKey)).toBeNull();
+  };
+
+  test("a sign-out takes it at once", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await signOutTakesPage(queryClient);
+    leave();
+  });
+
+  test("a sign-out takes it at once after the session was read as ended", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await readSession(queryClient);
+    await signOutTakesPage(queryClient);
+    leave();
   });
 });
 

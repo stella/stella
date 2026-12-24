@@ -1,5 +1,8 @@
 import { panic } from "better-result";
 
+import { SESSION_END } from "@/lib/account/auth-query-owner";
+import type { observeAuthQueryOwner } from "@/lib/account/auth-query-owner";
+
 import { APP_FRAME_SCOPE } from "./-app-frame-scope";
 import type { AppFrameScope } from "./-app-frame-scope";
 
@@ -157,23 +160,17 @@ export const visitorChanged = ({
   shownVisitor !== null &&
   visitor !== shownVisitor;
 
-/** Whose session the browser last read; `null` parts are nobody and no
- *  organization, `undefined` a session not read yet. */
-type ObservedSessionOwner =
-  | {
-      readonly userId: string | null;
-      readonly organizationId: string | null;
-    }
-  | undefined;
+/** Whose session the browser last read; `undefined` before the first read. */
+type ObservedSessionOwner = ReturnType<typeof observeAuthQueryOwner>;
 
 /**
  * The member the frame may show: the matched routes' user, unless the session
- * has moved on to another member or organization, or to none. The routes learn
- * that only once their guards run again, and until then everything in the
- * frame would read for a member who is no longer here.
+ * has moved on to another member or organization, or the person signed out.
+ * The routes learn that only once their guards run again, and until then
+ * everything in the frame would read for a member who is no longer here.
  *
- * A session that ended keeps the frame: the person signs in from a new tab
- * and finds what they typed where they left it.
+ * A session that ended by itself keeps the frame: the person signs in from a
+ * new tab and finds what they typed where they left it.
  */
 export const resolveLiveMemberUser = <
   TUser extends { id: string; activeOrganizationId: string },
@@ -181,15 +178,29 @@ export const resolveLiveMemberUser = <
   routeMemberUser: TUser | undefined,
   owner: ObservedSessionOwner,
 ): TUser | undefined => {
-  if (
-    routeMemberUser === undefined ||
-    owner === undefined ||
-    owner.userId === null
-  ) {
+  if (routeMemberUser === undefined || owner === undefined) {
     return routeMemberUser;
+  }
+  if (owner.userId === null) {
+    return owner.end === SESSION_END.signedOut ? undefined : routeMemberUser;
   }
   return owner.userId === routeMemberUser.id &&
     owner.organizationId === routeMemberUser.activeOrganizationId
     ? routeMemberUser
     : undefined;
+};
+
+type GuardedMatch = { readonly status: string; readonly context?: unknown };
+
+/**
+ * Whether a route's guard failed before any route named a member. The matched
+ * routes then hold nothing but that failure, and its page has the retry that
+ * runs the guards again; a loading picture in its place would wait for ever.
+ */
+export const failedBeforeMember = (
+  matches: readonly GuardedMatch[],
+  hasMember: (match: GuardedMatch) => boolean,
+): boolean => {
+  const failed = matches.findIndex(({ status }) => status === "error");
+  return failed !== -1 && !matches.slice(0, failed).some(hasMember);
 };

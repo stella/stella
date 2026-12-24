@@ -206,7 +206,8 @@ export const ensureMemberPermission = async ({
 export const refreshAuthQueries = async (queryClient: QueryClient) => {
   // Load the reset owner at the call boundary; it reads these query options.
   const { settleAuthTransition } = await import("@/lib/session-cache-guard");
-  const { signalSessionChange } = await import("@/lib/account/session-signal");
+  const { SESSION_CHANGE, signalSessionChange } =
+    await import("@/lib/account/session-signal");
   try {
     const previousSession = queryClient.getQueryData(sessionOptions.queryKey);
     const hadRole =
@@ -238,7 +239,7 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
     }
   } finally {
     // The preceding auth mutation may have committed even if this read failed.
-    signalSessionChange();
+    signalSessionChange(SESSION_CHANGE.updated);
   }
 };
 

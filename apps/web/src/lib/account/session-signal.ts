@@ -3,18 +3,34 @@ import { Result } from "better-result";
 import { deviceStorage } from "@/lib/account/browser-storage";
 import { createRandomValue } from "@/lib/uuid";
 
+/** What a tab tells the others about the session they share. */
+export const SESSION_CHANGE = {
+  /** A sign-in, another organization, a saved account field: read it again. */
+  updated: "updated",
+  /** The person signed out: whatever a tab last read, its member is gone. */
+  signedOut: "signed-out",
+} as const;
+
+export type SessionChange =
+  (typeof SESSION_CHANGE)[keyof typeof SESSION_CHANGE];
+
 /**
- * A note between the tabs of one browser that the session may have changed:
- * after a sign-in, a change of organization, a saved account field or a
- * sign-out. Each tab that receives it reads its session again; the note
- * carries nothing else.
+ * A note between the tabs of one browser that their session changed. It says
+ * how, and carries nothing else: a session that ended by itself keeps the page
+ * a person was working on, a sign-out never does, and no tab could tell the
+ * two apart from its own reads.
  * It travels by `BroadcastChannel`, or through storage where a browser has
  * no channels.
  */
 export const SESSION_CHANNEL_NAME = "stella.session";
 export const SESSION_SIGNAL_KEY = "stella.session-signal";
 
-type SessionSignal = { type: "session-changed"; sender: string; nonce: string };
+type SessionSignal = {
+  type: "session-changed";
+  change: SessionChange;
+  sender: string;
+  nonce: string;
+};
 
 /**
  * This tab, so it can tell its own notes from the others'. Built from
@@ -29,6 +45,9 @@ const isSessionSignal = (value: unknown): value is SessionSignal =>
   value !== null &&
   "type" in value &&
   value.type === "session-changed" &&
+  "change" in value &&
+  (value.change === SESSION_CHANGE.updated ||
+    value.change === SESSION_CHANGE.signedOut) &&
   "sender" in value &&
   typeof value.sender === "string";
 
@@ -39,10 +58,11 @@ const openChannel = (): BroadcastChannel | null =>
         null,
       );
 
-/** Tells the browser's other tabs to read their session again. */
-export const signalSessionChange = (): void => {
+/** Tells the browser's other tabs what happened to their session. */
+export const signalSessionChange = (change: SessionChange): void => {
   const signal: SessionSignal = {
     type: "session-changed",
+    change,
     sender: TAB_ID,
     nonce: createRandomValue(),
   };
@@ -64,21 +84,22 @@ export const signalSessionChange = (): void => {
   }).unwrapOr(undefined);
 };
 
-/** Whether `value` is another tab's note. */
-const fromAnotherTab = (value: unknown) =>
-  isSessionSignal(value) && value.sender !== TAB_ID;
-
 /**
  * Calls `onSignal` for each note another tab sends; a tab's own notes are
  * ignored. Returns the unsubscribe.
  */
-export const listenForSessionChange = (onSignal: () => void) => {
+export const listenForSessionChange = (
+  onSignal: (change: SessionChange) => void,
+) => {
+  const receive = (value: unknown) => {
+    if (isSessionSignal(value) && value.sender !== TAB_ID) {
+      onSignal(value.change);
+    }
+  };
   const channel = openChannel();
   if (channel !== null) {
     const onMessage = (event: MessageEvent<unknown>) => {
-      if (fromAnotherTab(event.data)) {
-        onSignal();
-      }
+      receive(event.data);
     };
     channel.addEventListener("message", onMessage);
     return () => {
@@ -94,12 +115,7 @@ export const listenForSessionChange = (onSignal: () => void) => {
       return;
     }
     const newValue = event.newValue;
-    const parsed = Result.try((): unknown => JSON.parse(newValue)).unwrapOr(
-      null,
-    );
-    if (fromAnotherTab(parsed)) {
-      onSignal();
-    }
+    receive(Result.try((): unknown => JSON.parse(newValue)).unwrapOr(null));
   };
   window.addEventListener("storage", onStorage);
   return () => {

@@ -8,6 +8,9 @@ import {
 } from "@stll/api-contract/professional-use";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
+import { SESSION_CHANGE } from "@/lib/account/session-signal";
+import type { SessionChange } from "@/lib/account/session-signal";
+
 // The session the server reports; changed by "another tab".
 let signedIn: string | null = "user-a";
 let sessionReads = 0;
@@ -69,7 +72,7 @@ const createTab = async () => {
   const queryClient = new QueryClient();
   await queryClient.query(sessionOptions);
   let hidden = false;
-  let signal: () => void = () => undefined;
+  let signal: (change: SessionChange) => void = () => undefined;
   let restored: () => void = () => undefined;
   let visible: () => void = () => undefined;
   const reloads: number[] = [];
@@ -94,8 +97,8 @@ const createTab = async () => {
   return {
     queryClient,
     reloads,
-    receive: () => {
-      signal();
+    receive: (change: SessionChange = SESSION_CHANGE.updated) => {
+      signal(change);
     },
     restore: () => {
       restored();
@@ -122,11 +125,36 @@ describe("a tab told that the session changed elsewhere", () => {
     const tab = await createTab();
 
     signedIn = null;
-    tab.receive();
-    tab.receive();
+    tab.receive(SESSION_CHANGE.signedOut);
+    tab.receive(SESSION_CHANGE.signedOut);
     await settle();
 
     expect(tab.reloads).toHaveLength(1);
+  });
+
+  test("resets when its user signed out after their session was read as ended", async () => {
+    signedIn = "user-a";
+    const tab = await createTab();
+    signedIn = null;
+    tab.receive();
+    await settle();
+    expect(tab.queryClient.getQueryData(sessionOptions.queryKey)).toBeNull();
+
+    tab.receive(SESSION_CHANGE.signedOut);
+    await settle();
+
+    expect(tab.reloads).toHaveLength(1);
+  });
+
+  test("stays where it is when the session it reads has ended", async () => {
+    signedIn = "user-a";
+    const tab = await createTab();
+
+    signedIn = null;
+    tab.receive();
+    await settle();
+
+    expect(tab.reloads).toEqual([]);
   });
 
   test("reads its session again past the usual freshness window", async () => {
@@ -211,16 +239,24 @@ describe("a tab told that the session changed elsewhere", () => {
     expect(tab.reloads).toEqual([]);
   });
 
-  test("a tab out of view reads its session at once and reloads when it is back", async () => {
+  test("a tab out of view lets go of the user at once, without a read, and reloads when it is back", async () => {
     signedIn = "user-a";
     const tab = await createTab();
+    installSessionCacheGuard(tab.queryClient, {
+      isAuthFlowPage: () => false,
+      reloadDocument: () => undefined,
+      reloadDocumentAt: () => undefined,
+    });
+    tab.queryClient.setQueryData(["matters"], ["Matter of user-a"]);
     tab.hide();
     const readsBefore = sessionReads;
 
     signedIn = null;
-    tab.receive();
+    tab.receive(SESSION_CHANGE.signedOut);
     await settle();
-    expect(sessionReads).toBe(readsBefore + 1);
+    expect(sessionReads).toBe(readsBefore);
+    expect(tab.queryClient.getQueryData(sessionOptions.queryKey)).toBeNull();
+    expect(tab.queryClient.getQueryData(["matters"])).toBeUndefined();
     expect(tab.reloads).toEqual([]);
 
     tab.show();
@@ -258,7 +294,7 @@ describe("a tab told that the session changed elsewhere", () => {
     tab.hide();
 
     signedIn = null;
-    tab.receive();
+    tab.receive(SESSION_CHANGE.signedOut);
     await settle();
 
     expect([...local.keys()]).toEqual(["law_search_history:u:user-a"]);

@@ -4,8 +4,10 @@ import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import {
   listenForSessionChange,
+  SESSION_CHANGE,
   signalSessionChange,
 } from "@/lib/account/session-signal";
+import type { SessionChange } from "@/lib/account/session-signal";
 import { refreshAuthQueries } from "@/lib/auth-queries";
 
 const originalFetch = globalThis.fetch;
@@ -47,17 +49,24 @@ const otherTabInbox = () => {
 };
 
 describe("the note between tabs", () => {
-  test("another tab's note is heard", async () => {
-    let heard = 0;
-    const stop = listenForSessionChange(() => {
-      heard += 1;
+  test("another tab's note is heard, with what it says happened", async () => {
+    const heard: SessionChange[] = [];
+    const stop = listenForSessionChange((change) => {
+      heard.push(change);
     });
     const otherTab = otherTabInbox();
 
-    otherTab.post({ type: "session-changed", sender: "other-tab", nonce: "1" });
+    for (const change of Object.values(SESSION_CHANGE)) {
+      otherTab.post({
+        type: "session-changed",
+        change,
+        sender: "other-tab",
+        nonce: change,
+      });
+    }
     await settle();
 
-    expect(heard).toBe(1);
+    expect(heard).toEqual(Object.values(SESSION_CHANGE));
     stop();
     otherTab.close();
   });
@@ -69,14 +78,22 @@ describe("the note between tabs", () => {
     });
     const otherTab = otherTabInbox();
 
-    signalSessionChange();
+    signalSessionChange(SESSION_CHANGE.signedOut);
     otherTab.post({ type: "something-else", sender: "other-tab" });
+    otherTab.post({
+      type: "session-changed",
+      change: "something-else",
+      sender: "other-tab",
+    });
     await settle();
 
     expect(heard).toBe(0);
     // The other tab did get this tab's note.
     expect(otherTab.received).toContainEqual(
-      expect.objectContaining({ type: "session-changed" }),
+      expect.objectContaining({
+        type: "session-changed",
+        change: SESSION_CHANGE.signedOut,
+      }),
     );
     stop();
     otherTab.close();
@@ -114,7 +131,7 @@ describe("without channels", () => {
       heard += 1;
     });
 
-    signalSessionChange();
+    signalSessionChange(SESSION_CHANGE.updated);
     const ownNote = storage.get("stella.session-signal") ?? null;
     expect(ownNote).not.toBeNull();
     events.dispatchEvent(
@@ -128,6 +145,7 @@ describe("without channels", () => {
         key: "stella.session-signal",
         newValue: JSON.stringify({
           type: "session-changed",
+          change: SESSION_CHANGE.updated,
           sender: "other-tab",
           nonce: "2",
         }),
