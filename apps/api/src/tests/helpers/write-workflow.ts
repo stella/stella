@@ -76,8 +76,9 @@ type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
 type CreatedResponse = {
   /** The key of the created ID, or of its row for `readStoredRows`. */
   idKey: string;
-  /** The property holding the created record, or a list of just it. */
-  idIn?: string;
+  /** The property holding the created record, or a list of just it. A path
+   *  names a record nested deeper. */
+  idIn?: string | readonly string[];
   expected: (id: string) => unknown;
   /** The answer holds whole rows: their generated columns, by response key. */
   readStoredRows?: (
@@ -175,13 +176,14 @@ type Setup<Input> = (
 
 const createdRecordOf = (
   answer: unknown,
-  { idIn }: { idIn?: string | undefined } = {},
+  { idIn = [] }: { idIn?: CreatedResponse["idIn"] | undefined } = {},
 ) => {
-  if (idIn === undefined) {
-    return answer;
+  const path = typeof idIn === "string" ? [idIn] : idIn;
+  let held = answer;
+  for (const key of path) {
+    held = isRecord(held) ? held[key] : undefined;
   }
-  const held = isRecord(answer) ? answer[idIn] : undefined;
-  if (!Array.isArray(held)) {
+  if (path.length === 0 || !Array.isArray(held)) {
     return held;
   }
   const records: readonly unknown[] = held;

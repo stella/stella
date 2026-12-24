@@ -2,15 +2,16 @@ import { Result } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { MATTER_DEADLINES_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { workspaceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 import { confirmMatterDeadline } from "@/api/lib/workspaces/deadlines/operations";
 
@@ -56,16 +57,10 @@ const confirmMatterDeadlineRoute = createSafeHandler(
         taskFeatures: deployedTaskFeatures(),
       }),
     );
-    afterCommit(() => {
-      detached(
-        async () =>
-          flushEntitySearchRepairs([taskEntityId]).catch(
-            createErrorCapture(
-              handlerErrorContext("confirmMatterDeadline.searchRepair"),
-            ),
-          ),
-        "matter-deadline-confirm.flush-entity-search-repairs",
-      );
+    flushSearchRepairsAfterCommit({
+      flush: flushEntitySearchRepairs,
+      ids: [taskEntityId],
+      context: handlerErrorContext("confirmMatterDeadline.searchRepair"),
     });
     return Result.ok(deadline);
   },

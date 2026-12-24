@@ -2,17 +2,31 @@ import { useTranslations } from "use-intl";
 
 import { Temporal, todayFor } from "@stll/time";
 import { DatePickerPopover as UIDatePickerPopover } from "@stll/ui/date-picker-popover";
-import type { DatePickerPopoverProps } from "@stll/ui/date-picker-popover";
+import type { DatePickerPopoverProps as UIDatePickerPopoverProps } from "@stll/ui/date-picker-popover";
 
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import type { DayReading } from "@/lib/organization/day-reading";
+import { useOrganizationToday } from "@/lib/organization/organization-today";
+
+/**
+ * Whose calendar day the picker calls today: the organization's for a date the
+ * organization keeps, the person's own for a filter or a view, or the caller's
+ * reading in the time zone a record is sent with or a page is kept in. Bounds
+ * that follow today come from the same reading.
+ */
+type PickerDay = "organization" | "personal" | DayReading;
+
+type DatePickerPopoverProps = Omit<UIDatePickerPopoverProps, "getToday"> & {
+  day: PickerDay;
+};
 
 export const getPickerToday = () =>
   todayFor(Temporal.Now.timeZoneId()).toString();
 
-const DatePickerPopover = ({
+const LocalizedDatePicker = ({
   clearLabel,
   dialogLabel,
-  getToday = getPickerToday,
   locale,
   nextDecadeLabel,
   nextMonthLabel,
@@ -24,14 +38,13 @@ const DatePickerPopover = ({
   timeLabel,
   todayLabel,
   ...props
-}: DatePickerPopoverProps) => {
+}: UIDatePickerPopoverProps) => {
   const appLocale = useFormattingLocale();
   const t = useTranslations();
 
   return (
     <UIDatePickerPopover
       {...props}
-      getToday={getToday}
       outOfRangeLabel={t("common.datePicker.outOfRange")}
       clearLabel={clearLabel ?? t("common.clearDate")}
       dialogLabel={dialogLabel ?? t("common.datePicker.label")}
@@ -51,6 +64,47 @@ const DatePickerPopover = ({
       }
       timeLabel={timeLabel ?? t("common.datePicker.time")}
       todayLabel={todayLabel ?? t("common.today")}
+    />
+  );
+};
+
+const OrganizationDatePicker = (props: UIDatePickerPopoverProps) => {
+  const today = useOrganizationToday();
+  if (today.type === "items") {
+    const day = today.items;
+    return <LocalizedDatePicker key="known" {...props} getToday={() => day} />;
+  }
+  // Until the day is known nothing can be picked: another day would be
+  // offered as today. The key lets `defaultOpen` apply once it is.
+  const picker = (
+    <LocalizedDatePicker
+      key="unknown"
+      {...props}
+      defaultOpen={false}
+      disabled
+      open={false}
+    />
+  );
+  return today.type === "error" ? (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {picker}
+      <QueryViewFeedback view={today} />
+    </div>
+  ) : (
+    picker
+  );
+};
+
+const DatePickerPopover = ({ day, ...props }: DatePickerPopoverProps) => {
+  if (day === "organization") {
+    // The person's own day stands in only while the picker is closed for want
+    // of the organization's.
+    return <OrganizationDatePicker {...props} getToday={getPickerToday} />;
+  }
+  return (
+    <LocalizedDatePicker
+      {...props}
+      getToday={day === "personal" ? getPickerToday : () => day.today}
     />
   );
 };

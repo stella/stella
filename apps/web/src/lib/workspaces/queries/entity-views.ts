@@ -14,7 +14,6 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type { InboxView } from "@/lib/inbox/queries";
 import { stringCursorSeed } from "@/lib/infinite-query";
-import { localISODate } from "@/lib/local-iso-date";
 import { toSafeId } from "@/lib/safe-id";
 import type { ViewLayout } from "@/lib/types";
 import { toWorkspaceEntity } from "@/lib/workspaces/queries/entities";
@@ -47,9 +46,8 @@ export const entityViewRowsOptions = ({
   scope,
   layout,
   inboxView,
-}: EntityViewRowsOptions) => {
-  const asOf = localISODate();
-  return resourceQueryOptions(
+}: EntityViewRowsOptions) =>
+  resourceQueryOptions(
     infiniteQueryOptions({
       queryKey: [
         ...entityViewKeys.all(organizationId, userId),
@@ -57,7 +55,6 @@ export const entityViewRowsOptions = ({
         layout.filters,
         layout.sorts,
         inboxView,
-        asOf,
       ],
       initialPageParam: stringCursorSeed(),
       queryFn: async ({ signal, pageParam }) => {
@@ -76,7 +73,6 @@ export const entityViewRowsOptions = ({
               includeAssignees: true,
               fieldMode: "visible",
               inboxView,
-              asOf,
               ...(pageParam ? { cursor: pageParam } : {}),
             },
             { fetch: { signal } },
@@ -119,7 +115,6 @@ export const entityViewRowsOptions = ({
           : { type: "organization", organizationId, userId },
     },
   );
-};
 
 type WireProjection = {
   kind: string | null;

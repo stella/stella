@@ -27,7 +27,8 @@ const MCP_CODE_TO_CHAT_KIND = {
   [MODEL_RUN_CAP_CODES.active]: "transient",
   [MODEL_RUN_CAP_CODES.daily]: "limit",
   // A 409 needs a different action (refetch state, rename, regenerate), which
-  // is the model correcting its input, not a defect or a bare retry.
+  // is the model correcting its input, not a defect or a bare retry. One the
+  // tool marks retryable is `transient` (`classifyRegistryErrorKind`).
   conflict: "invalid-input",
   legal_hold_active: "invalid-input",
   rate_limited: "transient",
@@ -45,13 +46,21 @@ const MCP_CODE_TO_CHAT_KIND = {
  * Classify a typed registry error directly. Legacy code-less plain-text errors
  * default to `invalid-input`: the conservative non-blocking kind, since a
  * wrong `server-defect` would suppress legitimate corrected retries.
+ *
+ * A retryable `conflict` (content still being processed, a record that changed
+ * during the call) refuses arguments that were right: the same call can
+ * succeed later.
  */
 export const classifyRegistryErrorKind = (
   error: InternalToolError,
-): ChatToolErrorKind =>
-  error.type === "structured"
-    ? MCP_CODE_TO_CHAT_KIND[error.code]
-    : "invalid-input";
+): ChatToolErrorKind => {
+  if (error.type === "text") {
+    return "invalid-input";
+  }
+  return error.code === "conflict" && error.retryable === true
+    ? "transient"
+    : MCP_CODE_TO_CHAT_KIND[error.code];
+};
 
 /**
  * Project one canonical internal tool error to the chat model boundary.

@@ -1006,6 +1006,53 @@ describe("projectForChat", () => {
     ]);
   });
 
+  test("a list of content text is masked item by item, with no degrade report", () => {
+    const schema: ChatProjectionSchema = v.strictObject({
+      headings: v.array(contentText()),
+      notes: v.optional(v.array(v.nullable(contentText()))),
+    });
+
+    const projected = project({
+      payload: {
+        headings: ["Part one", `Annex ${ROGUE_UUID}`],
+        notes: [null, ROGUE_UUID],
+      },
+      schema,
+    }).unwrap();
+
+    expect(projected).toEqual({
+      headings: ["Part one", `Annex ${MASKED_CONTENT_ID}`],
+      notes: [null, MASKED_CONTENT_ID],
+    });
+    expect(degradeLogs()).toEqual([]);
+    expect(exceptionProperties()).toEqual([]);
+    expect(deriveRefMediationEntry(schema)).toEqual({
+      outputRefs: [],
+      passthroughIdPaths: [],
+      publicUrlPaths: [],
+      stripPaths: [],
+    });
+  });
+
+  test("a list item cannot carry an id annotation", () => {
+    for (const item of [
+      chatRef("matter"),
+      passthroughId(),
+      publicUrl(),
+      v.nullable(passthroughId()),
+    ]) {
+      const schema: ChatProjectionSchema = v.strictObject({
+        items: v.array(item),
+      });
+      expect(() => deriveRefMediationEntry(schema)).toThrow(
+        "cannot address annotated array items",
+      );
+      expect(() => project({ payload: { items: [WS_UUID] }, schema })).toThrow(
+        "cannot address annotated array items",
+      );
+    }
+  });
+
   test("a ref leaf with an embedded UUID is dropped, never masked into a fake handle", () => {
     const schema: ChatProjectionSchema = v.strictObject({
       matterId: chatRef("matter"),
@@ -1027,6 +1074,7 @@ describe("projectForChat", () => {
   test("masking keeps every non-id character of a data string and leaves no raw UUID", () => {
     const schema: ChatProjectionSchema = v.strictObject({
       content: unenumeratedJson(),
+      headings: v.array(contentText()),
       labels: v.array(v.string()),
       text: v.string(),
     });
@@ -1069,6 +1117,7 @@ describe("projectForChat", () => {
           const projected = project({
             payload: {
               content: { nested: [text.raw] },
+              headings: labels.map(({ raw }) => raw),
               labels: labels.map(({ raw }) => raw),
               text: text.raw,
             },
@@ -1077,6 +1126,7 @@ describe("projectForChat", () => {
 
           expect(projected).toEqual({
             content: { nested: [text.expected] },
+            headings: labels.map(({ expected }) => expected),
             labels: labels.map(({ expected }) => expected),
             text: text.expected,
           });

@@ -113,6 +113,23 @@ describe("rankOutlineMatches", () => {
     }
   });
 
+  test("a raised footnote call leaves an article the one it names", () => {
+    const articles: OutlineItem[] = [
+      { id: "arti_54", label: "Art. 54²⁾", level: 0 },
+      { id: "arti_54_2", label: "Art. 54²", level: 0 },
+    ];
+    for (const [query, id] of [
+      ["54", "arti_54"],
+      ["art. 54²⁾", "arti_54"],
+      ["54²", "arti_54_2"],
+    ] as const) {
+      expect({
+        query,
+        id: rankOutlineMatches(articles, query, "raised").exactId,
+      }).toEqual({ query, id });
+    }
+  });
+
   test("a footnote mark on a section leaves it the section it names", () => {
     const sections: OutlineItem[] = [
       { id: "p-10", label: "§ 10¹", level: 0 },

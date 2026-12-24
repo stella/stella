@@ -588,6 +588,7 @@ const InlineDateEditor = ({
 
   const picker = (
     <DatePickerPopover
+      day="organization"
       defaultOpen
       onOpenChange={(open) => {
         if (!open) {

@@ -600,6 +600,8 @@ describe("the chat read script policy", () => {
       "search_boe_legislation",
       "lookup_business_registry",
       "search_memory",
+      "search_library",
+      "read_library_section",
     ]);
     expect(new Set<string>(chatScriptReadToolNames())).toEqual(
       new Set(scriptReads),
@@ -623,6 +625,11 @@ describe("the chat read script policy", () => {
     ["search_boe_legislation", `{ title: "Synthetic Client Novák" }`],
     ["lookup_business_registry", `{ query: "Synthetic Client Novák" }`],
     ["search_memory", `{ query: "Synthetic Client Novák" }`],
+    ["search_library", `{ query: "Synthetic Client Novák" }`],
+    [
+      "read_library_section",
+      `{ section_id: "0197fb00-0000-7000-8000-000000000001" }`,
+    ],
   ])(
     "a script calling the direct-only read %s fails before any request",
     async (name, args) => {

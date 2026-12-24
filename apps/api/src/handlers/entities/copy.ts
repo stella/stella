@@ -39,12 +39,13 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
-import { handoffCommittedDocumentProcessingRuns } from "@/api/lib/document-processing-handoff";
+import { handoffDocumentProcessingRunsAfterCommit } from "@/api/lib/document-processing-handoff";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
@@ -69,7 +70,10 @@ import {
   requestNativeExtractionRuns,
   SEARCH_INDEX_OWNER,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
@@ -845,89 +849,47 @@ const copyToWorkspaceHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  afterCommit(() => {
-    detached(
-      async () =>
-        dependencies
-          .flushEntitySearchRepairs([
-            ...txResult.entityIdsBySearchIndexOwner[
-              SEARCH_INDEX_OWNER.searchMark
-            ],
-            ...txResult.entityIdsBySearchIndexOwner[
-              SEARCH_INDEX_OWNER.durableExtraction
-            ],
-          ])
-          .catch(
-            createErrorCapture(handlerErrorContext("entityCopy.flushSearch")),
-          ),
-      "entities-copy.flush-entity-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushEntitySearchRepairs,
+    ids: [
+      ...txResult.entityIdsBySearchIndexOwner[SEARCH_INDEX_OWNER.searchMark],
+      ...txResult.entityIdsBySearchIndexOwner[
+        SEARCH_INDEX_OWNER.durableExtraction
+      ],
+    ],
+    context: handlerErrorContext("entityCopy.flushSearch"),
   });
 
-  // Acceleration only: each run already committed with its copied source.
-  detached(
-    async () =>
-      handoffCommittedDocumentProcessingRuns({
-        enqueue: dependencies.enqueueDocumentProcessingRun,
-        runIds: txResult.nativeExtractionRunIds,
-      }).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "copyToWorkspaceHandler.handoffCommittedDocumentProcessingRuns",
-          ),
-        ),
-      ),
-    "entities-copy.handoff-committed-document-processing-runs",
-  );
+  handoffDocumentProcessingRunsAfterCommit({
+    enqueue: dependencies.enqueueDocumentProcessingRun,
+    runIds: txResult.nativeExtractionRunIds,
+    context: handlerErrorContext(
+      "copyToWorkspaceHandler.handoffCommittedDocumentProcessingRuns",
+    ),
+  });
 
-  // Enqueue PDF derivative generation for copied file fields
   for (const fileField of txResult.fileFields) {
-    afterCommit(() => {
-      detached(
-        async () =>
-          dependencies
-            .enqueuePdfDerivativeOrMarkFailed({
-              entityId: fileField.entityId,
-              fieldId: fileField.fieldId,
-              mimeType: fileField.mimeType,
-              encrypted: fileField.encrypted,
-              organizationId,
-              userId,
-              workspaceId: targetWorkspaceId,
-            })
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.enqueuePdfDerivative"),
-              ),
-            ),
-        "entities-copy.enqueue-pdf-derivative-or-mark-failed",
-      );
+    const file = {
+      ...fileField,
+      organizationId,
+      userId,
+      workspaceId: targetWorkspaceId,
+    };
+    startFileDerivativeAfterCommit({
+      enqueue: dependencies.enqueuePdfDerivativeOrMarkFailed,
+      file,
+      context: handlerErrorContext("entityCopy.enqueuePdfDerivative"),
     });
-    afterCommit(() => {
-      detached(
-        async () =>
-          dependencies
-            .enqueueImageThumbnailOrMarkFailed({
-              entityId: fileField.entityId,
-              fieldId: fileField.fieldId,
-              mimeType: fileField.mimeType,
-              encrypted: fileField.encrypted,
-              organizationId,
-              userId,
-              workspaceId: targetWorkspaceId,
-            })
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.enqueueThumbnail"),
-              ),
-            ),
-        "entities-copy.enqueue-image-thumbnail-or-mark-failed",
-      );
+    startFileDerivativeAfterCommit({
+      enqueue: dependencies.enqueueImageThumbnailOrMarkFailed,
+      file,
+      context: handlerErrorContext("entityCopy.enqueueThumbnail"),
     });
   }
 
   // Sync search indexes
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         dependencies

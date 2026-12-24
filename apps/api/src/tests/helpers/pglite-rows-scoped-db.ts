@@ -22,7 +22,7 @@ type PgliteNestedTransaction = (
   run: (nested: ExecuteOnlyTransaction) => Promise<unknown>,
 ) => Promise<unknown>;
 
-type PgliteDatabase = {
+type PgliteDatabase = Pick<ExecuteOnlyTransaction, "execute"> & {
   transaction: PgliteNestedTransaction;
 };
 
@@ -85,11 +85,16 @@ export const executeRowsSafeDb = (safeDb: unknown): SnapshotSafeDb => {
   return withSnapshotRunner(run, runInSnapshot);
 };
 
-/** Adapt only transaction callbacks while preserving the database's query API. */
+/** Adapt `execute` and transaction callbacks; the rest of the database's query
+ *  API passes through. */
 export const executeRowsDatabase = (database: PgliteDatabase): typeof rootDb =>
   asTestRaw<typeof rootDb>(
     new Proxy(database, {
       get: (target, property) => {
+        if (property === "execute") {
+          return async (query: SQL) =>
+            executedRows(await target.execute(query));
+        }
         const value: unknown = Reflect.get(target, property, target);
         if (property === "transaction" && isPgliteNestedTransaction(value)) {
           return async (

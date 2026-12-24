@@ -161,6 +161,20 @@ describe("registry tool error projection", () => {
     });
   });
 
+  test("a conflict is the model's to correct unless the same call can succeed later", () => {
+    const kindOf = (retryable: boolean | undefined) =>
+      classifyRegistryErrorKind(
+        structuredErrorResult({
+          code: "conflict",
+          message: "The content is not ready.",
+          retryable,
+        }).error,
+      );
+    expect(kindOf(true)).toBe("transient");
+    expect(kindOf(false)).toBe("invalid-input");
+    expect(kindOf(undefined)).toBe("invalid-input");
+  });
+
   test("keeps legacy text errors plain and conservatively correctable", () => {
     const error = {
       type: "text",

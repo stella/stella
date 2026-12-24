@@ -1,5 +1,7 @@
+import { SIDEBAR_STATE_VALUES } from "../../src/components/sidebar/sidebar-state-cookie";
 import { apiGet } from "../helpers/api";
 import type { ApiOk } from "../helpers/route-mock";
+import { seedSidebarState } from "../helpers/sidebar-state";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -69,5 +71,37 @@ test("sidebar color picker stays open when custom colors are expanded", async ({
     );
   } finally {
     await deleteTestWorkspace(request, workspace.id);
+  }
+});
+
+test("a matter's icon in the collapsed sidebar opens the color picker", async ({
+  baseURL,
+  page,
+  request,
+}, testInfo) => {
+  const workspace = await createTestWorkspace(request, "matter-color-rail");
+  try {
+    await seedSidebarState({
+      baseURL,
+      context: page.context(),
+      state: SIDEBAR_STATE_VALUES.collapsed,
+    });
+    await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
+      waitUntil: "commit",
+    });
+    const matterLink = page
+      .locator('[data-sidebar="sidebar"] [data-sidebar="menu-item"]')
+      .filter({ hasText: workspace.name })
+      .getByRole("link");
+    // The middle of the row is the middle of its icon.
+    await matterLink.click({
+      button: "right",
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await expect(page.locator('[data-slot="color-picker"]')).toBeVisible();
+  } finally {
+    await deleteTestWorkspace(request, workspace.id, {
+      leave: { page, testInfo },
+    });
   }
 });

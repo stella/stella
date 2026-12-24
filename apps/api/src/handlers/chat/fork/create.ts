@@ -48,11 +48,7 @@ import type {
   ChatPart,
   PersistableChatMessage,
 } from "@/api/handlers/chat/types";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -99,7 +95,8 @@ import {
   type S3PresignError,
 } from "@/api/lib/s3-presign";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { indexNewChatThreadAfterCommit } from "@/api/lib/search/index-chat";
+import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { parseUserFileId, toUserFileUrl } from "@/api/lib/user-files/types";
 
 const config = {
@@ -762,7 +759,7 @@ const rollbackCopiedS3Keys = async (
 export const createForkThread = ({
   control,
   fileUsageDb,
-  indexChatThread = upsertChatThreadSearchDocument,
+  indexChatThread,
 }: {
   /** The gateway control that copies stored step content; the process's own by default. */
   control?: () => Pick<DesktopRunnerControl, "copyStepContents">;
@@ -1408,18 +1405,11 @@ export const createForkThread = ({
         steps,
       });
 
-      // Fire-and-forget after the fork commits: indexing must never block or
-      // fail it. Rebuilds both the thread and message search documents for the
-      // new thread. Mirrors rename-thread.ts and send-message.ts.
-      detached(
-        async () =>
-          indexChatThread(newThreadId).catch(
-            createErrorCapture(
-              handlerErrorContext("createForkThread.indexChatThread"),
-            ),
-          ),
-        "fork-create.index-chat-thread",
-      );
+      indexNewChatThreadAfterCommit({
+        index: indexChatThread,
+        threadId: newThreadId,
+        context: handlerErrorContext("createForkThread.indexChatThread"),
+      });
 
       return Result.ok({
         stepContent,

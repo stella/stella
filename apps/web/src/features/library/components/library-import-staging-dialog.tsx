@@ -309,6 +309,7 @@ const StagingMetadataFields = ({
             {t("internalLibrary.legalStateLabel")}
           </Label>
           <DatePickerPopover
+            day="personal"
             labelledBy={lawAsOfLabelId}
             onChange={onLawAsOfChange}
             value={lawAsOf}

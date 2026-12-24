@@ -295,7 +295,7 @@ import type {
   LoadedExternalMcpConnector,
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
-import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tools";
+import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tool-availability";
 import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,
@@ -4224,6 +4224,8 @@ export const createSendMessage = (
                 threadWorkspaceId: workspaceId,
                 userId: user.id,
               });
+            // loss-ok: the chat keeps its opening words as its title, and the
+            // member can rename it
             detached(
               async () => run.followUpAfterSettlement(title),
               "send-message.generate-thread-title",

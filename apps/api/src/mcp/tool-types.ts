@@ -279,9 +279,9 @@ export type McpToolDefinition = McpToolAccessBranch &
      */
     additionalScopes?: readonly ToolScope[];
     /**
-     * The surface that serves the tool to an agent run although its scopes
-     * keep it off that surface for every other client. The run's credential
-     * still needs those scopes.
+     * The surface that serves the tool to an agent run and to no other
+     * client, whatever the tool's scope. The run's credential still needs its
+     * scopes.
      */
     agentRunSurface?: AgentRunSurface;
     anonymized: McpAnonymizedPolicy;

@@ -166,6 +166,12 @@ const TOOL_COVERAGE = {
   search_memory: excluded(
     "the default surface serves it to an agent run only; memory-recall.integration.test.ts runs it over the transport",
   ),
+  search_library: excluded(
+    "the default surface serves it to an agent run only; library-tools.db.test.ts runs it over the transport",
+  ),
+  read_library_section: excluded(
+    "the default surface serves it to an agent run only; library-tools.db.test.ts runs it over the transport",
+  ),
   read_file_delivery_text: excluded(
     "requires a live object in temporary storage; covered by the delivery read scaling test",
   ),

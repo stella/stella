@@ -12,13 +12,17 @@ import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspect
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { ClientAuthStatus } from "@/hooks/use-client-auth-status";
+import { useRouteGuardsFollowSession } from "@/hooks/use-invalidate-session";
+import { useObservedSessionQueryOwner } from "@/lib/account/use-observed-session-query-owner";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
-import { resetAuthTransition } from "@/lib/session-cache-guard";
+import { resetAuthTransition, showMemberPage } from "@/lib/session-cache-guard";
 import { matchedAppFrameScope } from "@/routes/-app-frame-scope";
 import {
+  failedBeforeMember,
   frameVisitor,
+  resolveLiveMemberUser,
   selectAppFrame,
   visitorChanged,
 } from "@/routes/-app-frame.logic";
@@ -67,22 +71,33 @@ const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser =>
 const audienceOf = (authStatus: ClientAuthStatus): AppFrameAudience =>
   authStatus.status === "authenticated" ? "member" : authStatus.status;
 
+type MatchWithContext = { context?: unknown };
+
 /** The signed-in user a matched route's guard put in its context, if any. */
+const matchUserOf = ({
+  context,
+}: MatchWithContext): AuthenticatedUser | undefined => {
+  const user: unknown =
+    typeof context === "object" && context !== null && "user" in context
+      ? context.user
+      : undefined;
+  return isAuthenticatedUser(user) ? user : undefined;
+};
+
 const routeUserOf = (
-  matches: readonly { context?: unknown }[],
+  matches: readonly MatchWithContext[],
 ): AuthenticatedUser | undefined => {
   for (const match of matches.toReversed()) {
-    const context = match.context;
-    const user: unknown =
-      typeof context === "object" && context !== null && "user" in context
-        ? context.user
-        : undefined;
-    if (isAuthenticatedUser(user)) {
+    const user = matchUserOf(match);
+    if (user !== undefined) {
       return user;
     }
   }
   return undefined;
 };
+
+const hasMatchUser = (match: MatchWithContext) =>
+  matchUserOf(match) !== undefined;
 
 /**
  * Renders the frame the matched routes call for around them. The frame lives
@@ -139,6 +154,9 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   const routeUser = useRouterState({
     select: (state) => routeUserOf(state.matches),
   });
+  const guardFailed = useRouterState({
+    select: (state) => failedBeforeMember(state.matches, hasMatchUser),
+  });
   const routeIds = routeIdKey.split(ROUTE_ID_SEPARATOR);
   const publicKnowledge = isPublicKnowledgeEnabled();
   const needsAudience =
@@ -161,17 +179,42 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
     audience,
     redirectScope,
   });
-  const memberUser =
+  const routeMemberUser =
     routeUser ??
     (audience === "member" && authStatus.status === "authenticated"
       ? authStatus.user
       : undefined);
+  // Told of a session in the same step that empties the cache behind the
+  // frame: a query's own observers hear of it a task later, and whatever
+  // renders in the frame before that reads its data again.
+  const queryClient = useQueryClient();
+  const sessionOwner = useObservedSessionQueryOwner(queryClient);
+  const memberUser = resolveLiveMemberUser(routeMemberUser, sessionOwner);
+  useRouteGuardsFollowSession({
+    routesAreBehind: routeMemberUser !== undefined && memberUser === undefined,
+    sessionOwner,
+  });
+  // Where the routes name the member, their page outlives the session it was
+  // opened with, and so does what it reads.
+  const pageMember =
+    frame === "member" && !needsAudience ? memberUser : undefined;
+  const pageUserId = pageMember?.id;
+  const pageOrganizationId = pageMember?.activeOrganizationId;
+  useLayoutSyncEffect(
+    () =>
+      pageUserId === undefined || pageOrganizationId === undefined
+        ? undefined
+        : showMemberPage(queryClient, {
+            userId: pageUserId,
+            organizationId: pageOrganizationId,
+          }),
+    [queryClient, pageUserId, pageOrganizationId],
+  );
 
   // When the page moves on to another visitor (sign-out, another
   // organization, an expired session), nothing read for the previous one may
   // render again: neither frame shows until the cache holds only what says who
   // is visiting, reads in flight included. The next frame then mounts clean.
-  const queryClient = useQueryClient();
   const visitor = frameVisitor(
     frame,
     memberUser === undefined
@@ -221,6 +264,10 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
     />
   );
 
+  // A guard that failed says so in the page, with the retry that runs it
+  // again; the skeleton is for a member who is still being looked up.
+  const pendingOrFailure = guardFailed && !needsAudience ? children : pending;
+
   if (resetting) {
     return pending;
   }
@@ -228,7 +275,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   switch (frame) {
     case "member":
       return memberUser === undefined ? (
-        pending
+        pendingOrFailure
       ) : (
         <ProtectedPendingInspectorScopeContext.Provider
           value={{
@@ -253,6 +300,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
         </Suspense>
       );
     case "checking":
+      return pendingOrFailure;
     case "unresolved":
       // Until the visitor is known, neither frame (nor anything it would
       // fetch) mounts.

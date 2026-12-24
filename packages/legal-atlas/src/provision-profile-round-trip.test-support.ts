@@ -33,11 +33,11 @@ type RoundTripFailure = {
 export type RoundTripReport = {
   /** Paths the profile's check passed and that were printed and read. */
   checked: number;
-  /** Units read back with an act alias of the profile's own. */
+  /** Units read back with an act name of the profile's own. */
   units: readonly SectionUnit[];
   /**
    * What the check could not cover: units the profile has terms for but no
-   * act alias reads a plain citation of, and enumerated paths the profile's
+   * act name reads a plain citation of, and enumerated paths the profile's
    * own check refused (a level its anchors do not nest that way, a value
    * outside its shape).
    */
@@ -56,6 +56,7 @@ const SECTION_NUMBERS = [1, 9, 10, 316, 9999, 99_999];
 const VALUES = {
   digits: ["1", "12", "1234"],
   "digits-suffix": ["2", "2a", "123"],
+  "digits-raised-letter-run": ["2", "1hba", "5ł", "2¹"],
   letters: ["a", "z", "ch"],
   "letters-or-digits": ["a", "ch", "26"],
   "digits-or-words": ["2"],
@@ -64,11 +65,18 @@ const VALUES = {
 /** The section's other designator parts the profile's shapes allow. */
 const designators = (profile: ReadableProfile) => {
   const shapes = new Set(profile.sectionNumberShapes);
+  const sectionSuffix = shapes.has("slash-capital") ? "A" : "a";
   return [
     {},
-    { sectionSuffix: shapes.has("slash-capital") ? "A" : "a" },
+    { sectionSuffix },
+    ...(shapes.has("letter-run") ? [{ sectionSuffix: "zfma" }] : []),
     ...(shapes.has("book-colon") ? [{ book: "6" }] : []),
-    ...(shapes.has("superscript") ? [{ sectionSuperscript: "1" }] : []),
+    ...(shapes.has("superscript")
+      ? [
+          { sectionSuperscript: "1" },
+          { sectionSuffix, sectionSuperscript: "1" },
+        ]
+      : []),
   ];
 };
 
@@ -121,10 +129,10 @@ const readOf = (profile: ReadableProfile, text: string, citedOn: string) => {
 };
 
 /**
- * An act alias of the profile's own that a plain citation of this unit
+ * An alias or a title of the profile's own that a plain citation of this unit
  * resolves with on `citedOn`, or null.
  */
-const aliasFor = (
+const actNameFor = (
   profile: ReadableProfile,
   unit: SectionUnit,
   citedOn: string,
@@ -143,7 +151,8 @@ const aliasFor = (
   const anchor = renderProvisionAnchor(profile, probe.value).unwrap(
     "the profile checked this path",
   );
-  for (const entry of profile.aliases) {
+  // A regulation is often named by its title alone.
+  for (const entry of [...profile.aliases, ...profile.titles]) {
     if ((entry.unit ?? "section") !== unit) {
       continue;
     }
@@ -174,8 +183,8 @@ export const roundTripReport = (
     if (!profile.sectionTerms.some((term) => term.unit === unit)) {
       continue;
     }
-    const alias = aliasFor(profile, unit, citedOn);
-    if (alias === null) {
+    const actName = actNameFor(profile, unit, citedOn);
+    if (actName === null) {
       skippedUnits.push(unit);
       continue;
     }
@@ -210,7 +219,7 @@ export const roundTripReport = (
             checkedPath.value,
           ).unwrap("the profile checked this path");
           const printed =
-            readAnchorCitation(profile, { anchor, workIdentifier: alias }) ??
+            readAnchorCitation(profile, { anchor, workIdentifier: actName }) ??
             "";
           for (const text of [printed, `(${printed})`, `${printed}.`]) {
             const read = readOf(profile, text, citedOn);

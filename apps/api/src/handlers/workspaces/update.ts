@@ -24,7 +24,6 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { workspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -56,7 +55,10 @@ import { PG_ERROR } from "@/api/lib/pg-error";
 import { pickDefined } from "@/api/lib/pick-defined";
 import { scheduleWorkspaceTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
 import type { TimerWorkspaceChange } from "@/api/lib/push/timer-activity-queue";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -362,18 +364,12 @@ export type UpdateWorkspaceHandlerProps = {
 
 /** Repairs the matter's search projection after the response, off the request. */
 const flushUpdatedWorkspaceSearch = (workspaceId: SafeId<"workspace">) => {
-  afterCommit(() => {
-    detached(
-      async () =>
-        flushWorkspaceSearchRepairs([workspaceId]).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "updateWorkspaceHandler.flushWorkspaceSearchRepairs",
-            ),
-          ),
-        ),
-      "workspaces-update.flush-workspace-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushWorkspaceSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext(
+      "updateWorkspaceHandler.flushWorkspaceSearchRepairs",
+    ),
   });
 };
 

@@ -4,6 +4,7 @@ import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { CZ_PROFILE } from "./cz-provision-citation-profile";
+import { PL_PROFILE } from "./pl-provision-citation-profile";
 import type {
   ActAliasSpec,
   ActTitleSpec,
@@ -17,6 +18,7 @@ type TableEntry =
 
 const PROFILES = [
   { name: "Czech", profile: CZ_PROFILE },
+  { name: "Polish", profile: PL_PROFILE },
   { name: "Slovak", profile: SK_PROFILE },
 ];
 
