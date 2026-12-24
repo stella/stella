@@ -21,9 +21,10 @@ body {
   display: none !important;
 }
 
-/* Out of sight while `static-dialog-fit.js` waits for its letters, for a
- * short fixed time: text drawn earlier would change shape. */
-.dialog[data-typeface="loading"] {
+/* Out of sight until `static-dialog-fit.js` has its words, has waited a short
+ * fixed time for their typeface and has given the window the size they need:
+ * a dialog drawn earlier is empty, changes shape or is cut off. */
+.dialog:not([data-fitted]) {
   opacity: 0;
 }
 

@@ -97,11 +97,15 @@ export const withholdTypefaces = async (
 /** Several frames, and well within the time a window waits for its letters. */
 const TYPEFACE_DELAY_MS = 200;
 
-/** Brings the typeface files some frames late, so a window that draws its text
- *  without waiting for them is seen doing it. Call before `page.goto`. */
-export const delayTypefaces = async (page: Page) => {
+/** Brings the typeface files some frames late, or once `until` is over, so a
+ *  window that draws its text without waiting for them is seen doing it. Call
+ *  before `page.goto`. */
+export const delayTypefaces = async (
+  page: Page,
+  until: () => Promise<unknown> = async () => await sleep(TYPEFACE_DELAY_MS),
+) => {
   await page.route(isTypeface, async (route) => {
-    await sleep(TYPEFACE_DELAY_MS);
+    await until();
     await route.continue();
   });
 };

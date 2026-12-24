@@ -25,7 +25,7 @@ export const fitStaticDialog = (resize) => {
   let frame = null;
   let previous = "";
   let disposed = false;
-  const fit = createCoalescedDrain(async () => {
+  const fitWindow = async () => {
     if (disposed) {
       return;
     }
@@ -49,9 +49,10 @@ export const fitStaticDialog = (resize) => {
     ) {
       limits.maxHeight = bounds.maxHeight;
       limits.maxWidth = bounds.maxWidth;
-      schedule();
+      await fitWindow();
     }
-  });
+  };
+  const fit = createCoalescedDrain(fitWindow);
   const schedule = () => {
     if (disposed) {
       return;
@@ -63,7 +64,6 @@ export const fitStaticDialog = (resize) => {
   };
   const observer = new ResizeObserver(schedule);
   observer.observe(dialog);
-  dialog.dataset["typeface"] = "loading";
   void loadTypefaces(dialog.textContent)
     .catch((/** @type {unknown} */ error) => {
       reportTypeface(
@@ -71,9 +71,11 @@ export const fitStaticDialog = (resize) => {
         error,
       );
     })
+    // The letters decide the height, so the dialog shows once the window has
+    // the size they need; shown earlier, its answers can be cut off.
+    .then(async () => await fit().completion)
     .finally(() => {
-      delete dialog.dataset["typeface"];
-      schedule();
+      dialog.dataset["fitted"] = "";
     });
   schedule();
   window.addEventListener(
