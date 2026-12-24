@@ -488,8 +488,15 @@ type VersionHistoryTextItem = {
   description: string | null;
 };
 
+type CitationTextItem = {
+  rawText: string;
+  decisionId: string | null;
+  eli: string | null;
+  readerPath: string | null;
+};
+
 type ReadDocumentDefaultPayload = {
-  citations?: readonly { rawText: string }[] | undefined;
+  citations?: readonly CitationTextItem[] | undefined;
   name: string;
   fields: readonly EntityFieldRow[];
   versions?: readonly VersionHistoryTextItem[];
@@ -525,7 +532,14 @@ export const readDocumentDefaultTextFieldSpecs = (
     scope: () => workspaceId,
     read: (item) => item.rawText,
     apply: (item, value) => {
+      if (value === item.rawText) {
+        return;
+      }
+      // The other fields name the same target as the words do.
       item.rawText = value;
+      item.decisionId = null;
+      item.eli = null;
+      item.readerPath = null;
     },
   }),
   textUnitTextFieldSpec({
