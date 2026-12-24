@@ -17,8 +17,11 @@ import {
 } from "@stll/api-contract/action-admission";
 import { isHarnessChatToolCall } from "@stll/api-contract/chat";
 import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
-import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
-import { hasLocalConsultTargets } from "@stll/api-contract/chat-consult";
+import {
+  hasLocalConsultTargets,
+  isLocallySynthesizedConsult,
+} from "@stll/api-contract/chat-consult";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
@@ -163,6 +166,7 @@ import { settleHistoryForRun } from "@/api/handlers/chat/chat-turn-settlement";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
 import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
+import { connectorPromptSections } from "@/api/handlers/chat/connector-prompt";
 import {
   extractIncomingMessageWorkspaceIds,
   threadDataScopeRevisionOf,
@@ -210,7 +214,6 @@ import {
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
-import { promptSection } from "@/api/handlers/chat/prompt-sections";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
@@ -219,11 +222,7 @@ import {
   requestedSkillNames,
 } from "@/api/handlers/chat/requested-skills-prompt";
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
-import {
-  systemPromptMaxChars,
-  systemPromptReaderOf,
-} from "@/api/handlers/chat/run-instructions";
-import type { SystemPromptReader } from "@/api/handlers/chat/run-instructions";
+import { systemPromptMaxChars } from "@/api/handlers/chat/run-instructions";
 import {
   compactMessagesForContext,
   historyForResponse,
@@ -289,8 +288,6 @@ import {
 } from "@/api/handlers/chat/tools/chat-tools";
 import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import {
-  buildConnectableMcpConnectorsSystemHint,
-  buildExternalMcpSystemHint,
   createLazyExternalMcpToolsLoader,
   loadExternalMcpToolsForUser,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
@@ -2506,11 +2503,8 @@ type AssembleTurnSystemPromptOptions = {
     systemSafe: ChatSafePromptLayers;
     systemUntrusted: ChatUntrustedPromptParts;
   };
-  /** The connectors the turn may call, after its source chips. */
-  externalMcpConnectors: readonly LoadedExternalMcpConnector[];
-  /** Offered only when the turn registers `connect_connector`. */
-  connectableConnectors: ConnectableMcpConnectorCatalog | undefined;
-  reader: SystemPromptReader;
+  connectorSections: readonly PromptSection[];
+  promptTarget: ChatPromptTarget;
   requestedSkillsPrompt: PromptSection;
   sendMode: ChatSendMode;
 };
@@ -2523,31 +2517,25 @@ type AssembleTurnSystemPromptOptions = {
 // in anonymized mode.
 const assembleTurnSystemPrompt = ({
   chatContext,
-  externalMcpConnectors,
-  connectableConnectors,
-  reader,
+  connectorSections,
+  promptTarget,
   requestedSkillsPrompt,
   sendMode,
 }: AssembleTurnSystemPromptOptions) => {
   const systemSafe =
     sendMode === CHAT_SEND_MODE.anonymized
-      ? appendAnonymizedModeHintToChatSafePrompt(chatContext.systemSafe)
+      ? appendAnonymizedModeHintToChatSafePrompt(
+          chatContext.systemSafe,
+          promptTarget,
+        )
       : chatContext.systemSafe;
   return {
     systemSafe,
     systemUntrusted: fitChatUntrustedPrompt({
-      maxChars: systemPromptMaxChars(reader),
+      maxChars: systemPromptMaxChars(promptTarget),
       parts: [
         ...chatContext.systemUntrusted,
-        promptSection("connectors", (maxChars) =>
-          buildExternalMcpSystemHint(externalMcpConnectors, maxChars),
-        ),
-        promptSection("connectableConnectors", (maxChars) =>
-          buildConnectableMcpConnectorsSystemHint(
-            connectableConnectors,
-            maxChars,
-          ),
-        ),
+        ...connectorSections,
         requestedSkillsPrompt,
       ],
       safeLayers: systemSafe,
@@ -2674,12 +2662,14 @@ type LoadTurnPromptTargetOptions = Parameters<
 >[0] & {
   /** The chat tools a turn on stella's models registers. */
   cloudTools: () => ChatToolAvailability;
+  consult: ChatConsultRequest | undefined;
   loadMcpTools: typeof loadLocalRunMcpTools;
   runTarget: ChatRunTarget | undefined;
 };
 
 /**
- * Where the turn runs and the tools that place has. A coding agent on the
+ * What reads the turn's prompt and the tools it has. The model that writes a
+ * consult's answer has none, and its turn offers none. A coding agent on the
  * member's computer answers with its own tools and the ones its own MCP
  * session will be served, read the way that session reads them, so its prompt
  * names none of stella's cloud tools or settings, and says how its web search
@@ -2688,12 +2678,19 @@ type LoadTurnPromptTargetOptions = Parameters<
  */
 const loadTurnPromptTarget = async ({
   cloudTools,
+  consult,
   loadMcpTools,
   runTarget,
   ...run
 }: LoadTurnPromptTargetOptions): Promise<
   Result<ChatPromptTarget, HandlerError<500>>
 > => {
+  if (consult !== undefined) {
+    return Result.ok({
+      type: "consult_answer",
+      writtenOn: isLocallySynthesizedConsult(consult) ? "computer" : "stella",
+    });
+  }
   if (
     runTarget === undefined ||
     runTarget.kind === CHAT_RUN_TARGET_KIND.cloud
@@ -3742,6 +3739,7 @@ export const createSendMessage = (
               context: { ...chatToolContext, toolScope: body.toolScope },
               offeredToolNames: offeredToolNamesForSkills,
             }),
+          consult: body.consult,
           loadMcpTools:
             dependencies.loadLocalRunMcpTools ?? loadLocalRunMcpTools,
           organizationId: session.activeOrganizationId,
@@ -3755,10 +3753,19 @@ export const createSendMessage = (
           return Result.err(promptTargetResult.error);
         }
         const promptTarget = promptTargetResult.value;
-        const promptReader = systemPromptReaderOf({
-          consult: body.consult,
-          runsOnComputer: promptTarget.type === "local_run",
-        });
+        const promptToolNames = (): ReadonlySet<string> => {
+          switch (promptTarget.type) {
+            case "cloud":
+              return offeredToolNamesForSkills();
+            case "local_run":
+              return promptTarget.stellaTools;
+            case "consult_answer":
+              return new Set();
+            default:
+              promptTarget satisfies never;
+              return panic("Unhandled chat prompt target");
+          }
+        };
         const chatContextResult = await prepareChatContext({
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
@@ -3767,16 +3774,15 @@ export const createSendMessage = (
             hasLocalConsultTargets(body.consult) &&
             body.sendMode !== CHAT_SEND_MODE.anonymized,
           promptTarget,
-          promptReader,
           recordAuditEvent,
           featureAccessSnapshot,
           activeDecision: body.activeDecision,
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
-          // The binding of an automatic edit is the cloud chat's: a run on the
-          // computer cannot edit the open file, so it reads the file as sent.
+          // The binding of an automatic edit is the cloud chat's: a reader
+          // that cannot edit the open file gets it as sent.
           activeFile:
-            promptTarget.type === "local_run" ? activeFile : boundActiveFile,
+            promptTarget.type === "cloud" ? boundActiveFile : activeFile,
           activeLibraryEdition: readableOpenLibraryEdition({
             activeLibraryEdition: body.activeLibraryEdition,
             memberRole,
@@ -3790,10 +3796,7 @@ export const createSendMessage = (
           hasReachableMatter: toolWorkspaceIds.length > 0,
           messageWindow: messagesForContext.messages,
           organizationId: session.activeOrganizationId,
-          offeredToolNamesForSkills: () =>
-            promptTarget.type === "local_run"
-              ? promptTarget.stellaTools
-              : offeredToolNamesForSkills(),
+          offeredToolNamesForSkills: promptToolNames,
           safeDb,
           sendMode: body.sendMode,
           sentMessageId:
@@ -4023,12 +4026,14 @@ export const createSendMessage = (
         }
         const { systemSafe, systemUntrusted } = assembleTurnSystemPrompt({
           chatContext,
-          connectableConnectors: promptSources.value.connectableConnectors,
-          externalMcpConnectors: scopedExternalConnectors(
-            sourceScopes,
-            externalConnectors,
-          ),
-          reader: promptReader,
+          connectorSections: connectorPromptSections(promptTarget, {
+            connectable: promptSources.value.connectableConnectors,
+            connected: scopedExternalConnectors(
+              sourceScopes,
+              externalConnectors,
+            ),
+          }),
+          promptTarget,
           requestedSkillsPrompt: promptSources.value.requestedSkills.section,
           sendMode: body.sendMode,
         });
@@ -4473,7 +4478,6 @@ type PrepareChatContextProps = {
   copiesFilesToComputer: boolean;
   readsLocalConsultAttachments?: boolean;
   promptTarget: ChatPromptTarget;
-  promptReader: SystemPromptReader;
   recordAuditEvent: AuditRecorder;
   featureAccessSnapshot: FeatureAccessSnapshot;
   activeDecision: IncomingActiveDecision | undefined;
@@ -4577,7 +4581,6 @@ const prepareChatContext = async ({
   copiesFilesToComputer,
   readsLocalConsultAttachments = false,
   promptTarget,
-  promptReader,
   recordAuditEvent,
   featureAccessSnapshot,
   activeDecision,
@@ -4681,7 +4684,6 @@ const prepareChatContext = async ({
           promptTarget.type === "local_run"
             ? { ...promptTarget, openFile }
             : promptTarget,
-        reader: promptReader,
         browserExtension,
         userContext,
         userId,

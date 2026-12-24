@@ -24,10 +24,7 @@ import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunStellaTools } from "@/api/handlers/chat/local-run-prompt";
 import { resolveChatDocumentClients } from "@/api/handlers/chat/tools/chat-document-clients";
-import { chatScriptReadToolNames } from "@/api/handlers/chat/tools/execute/chat-code-mode";
-import { SCRIPT_FUNCTION_PREFIX } from "@/api/handlers/chat/tools/execute/script-function-name";
 import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-availability";
-import type { ChatSkillToolContext } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -37,14 +34,14 @@ import {
 } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { listServedMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import { TOOL_CONTEXT_WORKSPACE_ID } from "@/api/tests/helpers/chat-skill-tool-context";
 import {
-  DEFAULT_MCP_TOOL_DEFINITIONS,
-  listServedMcpToolDefinitions,
-} from "@/api/mcp/static-tool-definitions";
-import {
-  chatSkillToolContext,
-  TOOL_CONTEXT_WORKSPACE_ID,
-} from "@/api/tests/helpers/chat-skill-tool-context";
+  cloudContext,
+  cloudOffered,
+  toolsNamedIn,
+  WEB_SEARCH,
+} from "@/api/tests/helpers/prompt-tool-names";
 
 /**
  * No assembled prompt names a tool that the place it is written for does not
@@ -61,7 +58,6 @@ const VERSION_ID = toSafeId<"entityVersion">(
   "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
 );
 const FIELD_ID = toSafeId<"field">("77777777-7777-4777-8777-777777777777");
-const SKILL_LOADERS = ["load-skill", "read-skill-resource"];
 
 const DOCX_SNAPSHOT = {
   blocks: [
@@ -340,8 +336,9 @@ const assemblePrompt = ({
   return sections.join("\n\n");
 };
 
-/** The ids the place that answers a chat of `scope` withholds. */
-const withheldMatterIds = (place: ChatPromptTarget["type"]) => {
+/** The ids the place that answers a chat of `scope` withholds. A consult's
+ *  answer is held to the cloud's, wherever it is written. */
+const withheldMatterIds = (place: "cloud" | "local_run") => {
   const byScope = new Map(
     Object.values(MATTER_SCOPES).map((scope) => [
       scope,
@@ -371,15 +368,6 @@ const guarded = (
   workspaceIds: readonly SafeId<"workspace">[],
 ): string => guardModelSystemPrompt({ system: prompt, workspaceIds });
 
-const cloudContext = (
-  overrides: Partial<ChatSkillToolContext>,
-): ChatSkillToolContext =>
-  chatSkillToolContext({
-    requestWorkspaceId: TOOL_CONTEXT_WORKSPACE_ID,
-    workspaceId: TOOL_CONTEXT_WORKSPACE_ID,
-    ...overrides,
-  });
-
 /** How the member lets chat edit, with what a turn binds the open file to. */
 const EDIT_MODES = {
   "suggests changes": {
@@ -403,17 +391,6 @@ const EDIT_MODES = {
   },
 } as const;
 
-const WEB_SEARCH = {
-  webSearchEnabled: true,
-  webSearchProviders: {
-    webSearchProvider: {
-      name: "tavily",
-      search: async () => await Promise.resolve({ results: [] }),
-    },
-    urlFetcher: null,
-  },
-} as const satisfies Partial<ChatSkillToolContext>;
-
 const servedToRun = listServedMcpToolDefinitions({
   mode: "default",
   session: { sessionCredentialType: "agent_run" },
@@ -430,64 +407,25 @@ const RUN_TOOL_SETS: Record<string, LocalRunStellaTools> = {
   "no tool": new Set(),
 };
 
-const cloudOffered = (
-  context: ChatSkillToolContext,
-  skills: "none" | "one",
-): ReadonlySet<string> =>
-  new Set<string>([
-    ...chatToolNamesForSkills(context),
-    ...chatScriptReadToolNames(context).map(
-      (name) => `${SCRIPT_FUNCTION_PREFIX}${name}`,
-    ),
-    ...(skills === "one" ? SKILL_LOADERS : []),
-  ]);
-
-const ALL_TOOL_NAMES = [
-  ...new Set([
-    ...cloudOffered(
-      cloudContext({
-        ...WEB_SEARCH,
-        editApplyMode: CHAT_EDIT_APPLY_MODE.manual,
-        hasActiveDocxEditClient: true,
-        hasActiveDocxFileClient: true,
-        libraryReadable: true,
-      }),
-      "one",
-    ),
-    ...DEFAULT_MCP_TOOL_DEFINITIONS.map(({ name }) => name),
-  ]),
-  // A one-word name ("search", "fetch") is also an ordinary word.
-].filter((name) => /[-_]/u.test(name));
-
-const TOOL_NAME = new RegExp(
-  `(?<![\\w-])(?:${ALL_TOOL_NAMES.join("|")})(?![\\w-])`,
-  "gu",
-);
-
 const unofferedIn = (
   prompt: string,
   offered: ReadonlySet<string>,
-): readonly string[] => [
-  ...new Set(
-    [...prompt.matchAll(TOOL_NAME)].flatMap(([name]) =>
-      offered.has(name) ? [] : [name],
-    ),
-  ),
-];
+): readonly string[] =>
+  toolsNamedIn(prompt).filter((name) => !offered.has(name));
 
 describe("a prompt names only the tools of its place", () => {
   test("the search finds every tool a prompt can name", () => {
-    expect(ALL_TOOL_NAMES).toContain("execute_typescript");
-    expect(ALL_TOOL_NAMES).toContain("suggest_changes");
-    expect(ALL_TOOL_NAMES).toContain("ask-user");
-    expect(ALL_TOOL_NAMES).toContain("create-document");
-    expect(ALL_TOOL_NAMES).toContain("spawn_subagents");
-    expect(ALL_TOOL_NAMES).toContain("external_list_matters");
-    expect(ALL_TOOL_NAMES).toContain("run_document_review");
-    expect(unofferedIn("call `ask-user` or list_matters", new Set())).toEqual([
+    const names = [
+      "execute_typescript",
+      "suggest_changes",
       "ask-user",
+      "create-document",
+      "spawn_subagents",
+      "external_list_matters",
+      "run_document_review",
       "list_matters",
-    ]);
+    ];
+    expect(toolsNamedIn(`call \`${names.join("` or ")}`)).toEqual(names);
   });
 
   for (const [openName, open] of Object.entries(OPEN_CONTEXTS)) {
@@ -602,6 +540,54 @@ describe("a prompt names only the tools of its place", () => {
       }
     });
   }
+
+  test.each(Object.entries(OPEN_CONTEXTS))(
+    "for the model that writes a consult's answer, with %s open",
+    (_, open) => {
+      for (const writtenOn of ["computer", "stella"] as const) {
+        for (const skills of ["none", "one"] as const) {
+          for (const [scopeName, scope] of Object.entries(MATTER_SCOPES)) {
+            const prompt = guarded(
+              assemblePrompt({
+                open,
+                promptTarget: { type: "consult_answer", writtenOn },
+                scope,
+                skills,
+              }),
+              WITHHELD_IN_CLOUD(scope),
+            );
+            expect({ scopeName, skills, named: toolsNamedIn(prompt) }).toEqual({
+              scopeName,
+              skills,
+              named: [],
+            });
+          }
+        }
+      }
+    },
+  );
+
+  test("the model that writes a consult's answer gets the text of what is open", () => {
+    for (const writtenOn of ["computer", "stella"] as const) {
+      const section = (openName: keyof typeof OPEN_CONTEXTS) =>
+        openFileSection(
+          OPEN_CONTEXTS[openName] ?? panic(`No open context ${openName}`),
+          { type: "consult_answer", writtenOn },
+          createChatRefRegistry(),
+        );
+      for (const openName of ["docx in the editor", "draft", "template"]) {
+        expect(section(openName)).toContain("The lease runs for five years.");
+      }
+      expect(section("email")).toContain("The keys are ready on Monday.");
+      expect(section("spreadsheet")).toContain("B4: Rent | C4: 1250");
+      for (const openName of ["docx before its editor is ready", "pdf"]) {
+        expect(section(openName)).toContain("You see only as much of the");
+      }
+      expect(section("template before its text is ready")).toContain(
+        "Its text did not come with this message",
+      );
+    }
+  });
 
   test("a matter outside the turn's scope is withheld everywhere, and one in it from the cloud", () => {
     for (const [scopeName, scope] of Object.entries(MATTER_SCOPES)) {

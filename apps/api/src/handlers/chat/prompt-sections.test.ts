@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
 import {
   CHAT_LOCAL_RUN_STELLA_WRITES,
   CHAT_LOCAL_RUN_WEB_SEARCH,
@@ -18,7 +17,6 @@ import {
   legislationDocuments,
 } from "@/api/db/schema";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
-import { AUTOMATIC_EDIT_BINDING } from "@/api/handlers/chat/bind-active-file";
 import {
   appendAnonymizedModeHintToChatSafePrompt,
   buildActiveDecisionPrompt,
@@ -32,10 +30,7 @@ import {
   buildWorkspacePromptParts,
   chatSafePromptText,
 } from "@/api/handlers/chat/chat-prompt";
-import type {
-  ChatPromptTarget,
-  ChatToolAvailability,
-} from "@/api/handlers/chat/chat-prompt";
+import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 import { CHAT_CONTEXT_MATTERS_MAX } from "@/api/handlers/chat/chat-schema";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunEditorText } from "@/api/handlers/chat/local-run-prompt";
@@ -46,7 +41,6 @@ import {
 } from "@/api/handlers/chat/prompt-sections";
 import type { PromptSectionName } from "@/api/handlers/chat/prompt-sections";
 import { systemPromptMaxChars } from "@/api/handlers/chat/run-instructions";
-import type { SystemPromptReader } from "@/api/handlers/chat/run-instructions";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import { REQUESTED_SKILLS_PRELOAD_MAX } from "@/api/lib/agent-skills/requested-skills";
 import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
@@ -166,50 +160,9 @@ const perServedSet = (
     (stellaTools) => build({ ...target, stellaTools }),
   );
 
-const EDIT_MODES = {
-  [CHAT_EDIT_APPLY_MODE.auto]: CHAT_EDIT_APPLY_MODE.auto,
-  [CHAT_EDIT_APPLY_MODE.manual]: CHAT_EDIT_APPLY_MODE.manual,
-  [AUTOMATIC_EDIT_BINDING.sessionOpen]: AUTOMATIC_EDIT_BINDING.sessionOpen,
-} as const satisfies {
-  [Mode in NonNullable<ChatToolAvailability["docxEditMode"]>]: Mode;
-};
-
-const CLOUD_TARGETS = [null, ...Object.values(EDIT_MODES)].flatMap(
-  (docxEditMode) =>
-    FLAGS.flatMap((templateAuthoring) =>
-      FLAGS.flatMap((documentReview) =>
-        FLAGS.flatMap((webResearch) =>
-          FLAGS.flatMap((folioAgentDocTools) =>
-            FLAGS.flatMap((library) =>
-              FLAGS.map((subagents) => ({
-                type: "cloud" as const,
-                tools: {
-                  docxEditMode,
-                  documentReview,
-                  folioAgentDocTools,
-                  library,
-                  subagents,
-                  templateAuthoring,
-                  webResearch,
-                },
-              })),
-            ),
-          ),
-        ),
-      ),
-    ),
-);
-const CLOUD_TARGET = {
-  type: "cloud",
-  tools: {
-    docxEditMode: CHAT_EDIT_APPLY_MODE.manual,
-    documentReview: true,
-    folioAgentDocTools: true,
-    library: true,
-    subagents: true,
-    templateAuthoring: true,
-    webResearch: true,
-  },
+const CONSULT_TARGET = {
+  type: "consult_answer",
+  writtenOn: "computer",
 } as const satisfies ChatPromptTarget;
 
 /** `build` for every place its wording is for. */
@@ -217,8 +170,8 @@ const perTarget = (
   wording: Wording,
   build: (target: ChatPromptTarget) => string,
 ): string[] =>
-  wording === "cloud"
-    ? CLOUD_TARGETS.map(build)
+  wording === "consult_answer"
+    ? [build(CONSULT_TARGET)]
     : perServedSet(LOCAL_TARGET, build);
 
 const BLOCK_COUNTS = [0, 1, 900] as const;
@@ -357,8 +310,8 @@ const activeSkillTexts = (
     .flatMap(activeSkillsOf)
     .flatMap((skill) =>
       MISSING_TOOLS.flatMap((missing) =>
-        wording === "cloud"
-          ? [buildActiveSkillSection(skill, missing, CLOUD_TARGET, NO_ROOM)]
+        wording === "consult_answer"
+          ? [buildActiveSkillSection(skill, missing, CONSULT_TARGET, NO_ROOM)]
           : SKILL_TOOLS.map((skillTools) =>
               buildActiveSkillSection(
                 skill,
@@ -438,8 +391,8 @@ const requestedSkillTexts = (
   wording: Wording,
   bodies: readonly string[],
 ): string[] =>
-  wording === "cloud"
-    ? requestedSkillsOf(CLOUD_TARGET, bodies)
+  wording === "consult_answer"
+    ? requestedSkillsOf(CONSULT_TARGET, bodies)
     : SKILL_TOOLS.flatMap((skillTools) =>
         requestedSkillsOf({ ...LOCAL_TARGET, skillTools }, bodies),
       );
@@ -579,8 +532,8 @@ const VARIANTS = {
     Object.values(FILE_TEXTS)
       .flat()
       .flatMap((text) =>
-        wording === "cloud"
-          ? CLOUD_TARGETS.map((target) => fileOf(text, target, NO_ROOM))
+        wording === "consult_answer"
+          ? [fileOf(text, CONSULT_TARGET, NO_ROOM)]
           : OPEN_FILES.flatMap((openFile) =>
               perServedSet({ ...LOCAL_TARGET, openFile }, (target) =>
                 fileOf(text, target, NO_ROOM),
@@ -624,18 +577,22 @@ const MEASURED_SECTIONS = Object.entries(VARIANTS).flatMap(
         ],
 );
 
-const WORDINGS = ["cloud", "local_run"] as const satisfies Wording[];
-const READERS = {
-  cloud: "local_consult_synthesizer",
-  local_run: "local_run",
-} as const satisfies Record<Wording, SystemPromptReader>;
+const WORDINGS = ["consult_answer", "local_run"] as const satisfies Wording[];
+const TARGETS = {
+  consult_answer: CONSULT_TARGET,
+  local_run: LOCAL_TARGET,
+} as const satisfies Record<Wording, ChatPromptTarget>;
 
 /** The rules and catalogs a turn opens with, for every place and setting. */
 const FIXED_RULES = {
-  cloud: () =>
-    CLOUD_TARGETS.map((target) =>
-      chatSafePromptText(matterParts(target).safeLayers),
+  consult_answer: () => [
+    chatSafePromptText(
+      appendAnonymizedModeHintToChatSafePrompt(
+        matterParts(CONSULT_TARGET).safeLayers,
+        CONSULT_TARGET,
+      ),
     ),
+  ],
   local_run: () =>
     SKILL_TOOLS.flatMap((skillTools) =>
       Object.values(CHAT_LOCAL_RUN_STELLA_WRITES).flatMap((stellaWrites) =>
@@ -648,6 +605,7 @@ const FIXED_RULES = {
                 stellaWrites,
                 webSearch,
               }).safeLayers,
+              LOCAL_TARGET,
             ),
           ),
         ),
@@ -692,7 +650,7 @@ describe.each(WORDINGS)("the stated lengths of the %s wording", (wording) => {
     for (const section of Object.values(PROMPT_SECTION_LEAST_CHARS)) {
       least += section[wording] + separator;
     }
-    expect(least).toBeLessThanOrEqual(systemPromptMaxChars(READERS[wording]));
+    expect(least).toBeLessThanOrEqual(systemPromptMaxChars(TARGETS[wording]));
   });
 });
 
@@ -739,13 +697,9 @@ describe.each(OPEN_TEXTS)("the text of an open $noun", ({ build, noun }) => {
   /** With room for all of it, in the wording of each reader on a computer. */
   const readings = (blocks: BlockCount): string[] => {
     const snapshot = snapshotOf(blocks);
-    // A consult's synthesizer reads the rules of the editing tools only while
-    // they fit; one character less gives it the text to read.
-    const withEditing = build(snapshot, CLOUD_TARGET, Number.POSITIVE_INFINITY);
-    return [
-      build(snapshot, LOCAL_TARGET, Number.POSITIVE_INFINITY),
-      build(snapshot, CLOUD_TARGET, withEditing.length - 1),
-    ];
+    return Object.values(TARGETS).map((target) =>
+      build(snapshot, target, Number.POSITIVE_INFINITY),
+    );
   };
 
   test("is one sentence when it has no paragraphs", () => {

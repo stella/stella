@@ -2497,10 +2497,6 @@ const runConsultChatAttempt = async function* ({
           ),
           workspaceIds: surfaces.tenantWorkspaceIds,
         }),
-        tools: guardModelToolSchemas({
-          tools: [],
-          workspaceIds: surfaces.tenantWorkspaceIds,
-        }),
       },
       thirdPartyBoundary,
       threadId,

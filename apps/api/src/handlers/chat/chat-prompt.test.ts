@@ -1330,6 +1330,7 @@ describe("chat prompt builders", () => {
     });
     const extended = appendAnonymizedModeHintToChatSafePrompt(
       prompt.safeLayers,
+      { type: "cloud" },
     );
 
     // The hint joins the organization layer; the static layer is untouched.
