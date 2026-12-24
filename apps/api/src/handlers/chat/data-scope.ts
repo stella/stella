@@ -8,6 +8,7 @@ import {
 
 import type { ChatMention, ChatMessage } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ThreadDataScopeRevision } from "@/api/lib/chat/data-scope";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
 const isWorkspaceIdCandidate = (value: unknown): value is string =>
@@ -85,6 +86,40 @@ export const extractThreadDataWorkspaceIds = (
     }
   }
   return Array.from(ids);
+};
+
+type ThreadDataScopeRevisionInput = {
+  /** The thread's messages once the rewrite is stored. */
+  after: readonly ChatMessage[];
+  /** The thread's messages as the rewrite found them. */
+  before: readonly ChatMessage[];
+  /** The matters the member can use now; only these are added. */
+  usableWorkspaceIds: ReadonlySet<string>;
+  /** The matter the thread is in; its list always keeps it. */
+  threadWorkspaceId: SafeId<"workspace"> | null;
+};
+
+/**
+ * What a rewrite of a thread's history changes in its list of matters. A
+ * matter leaves the list only when a message named it before the rewrite and
+ * none does after: whatever else put a matter there, it stays.
+ */
+export const threadDataScopeRevisionOf = ({
+  after,
+  before,
+  threadWorkspaceId,
+  usableWorkspaceIds,
+}: ThreadDataScopeRevisionInput): ThreadDataScopeRevision => {
+  const kept = new Set([
+    ...(threadWorkspaceId === null ? [] : [threadWorkspaceId]),
+    ...extractThreadDataWorkspaceIds(after),
+  ]);
+  return {
+    added: [...kept].filter((id) => usableWorkspaceIds.has(id)),
+    leaving: extractThreadDataWorkspaceIds(before).filter(
+      (id) => !kept.has(id),
+    ),
+  };
 };
 
 // Walks an assistant message's parts for workspace-scoped data

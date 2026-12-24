@@ -97,6 +97,31 @@ export type ChatRefContext =
   | (ChatRefContextFields & { version: 1 })
   | (ChatRefContextFields & { version: 2; refs: ChatRefBinding[] });
 
+/**
+ * The ref context of an answer two runs wrote. The answer draws on every
+ * matter either run read, so those join. Refs, entities and unresolved inputs
+ * say how to read the stored parts, so they are those of `ofParts`: the
+ * context that came with the parts. A run that stored none says nothing.
+ */
+export const joinChatRefContexts = ({
+  ofParts,
+  other,
+}: {
+  ofParts: ChatRefContext | undefined;
+  other: ChatRefContext | undefined;
+}): ChatRefContext | undefined => {
+  if (ofParts === undefined || other === undefined) {
+    return ofParts ?? other;
+  }
+  const matters = new Map(
+    [...ofParts.workspaceScope, ...other.workspaceScope].map((matter) => [
+      matter.id,
+      matter,
+    ]),
+  );
+  return { ...ofParts, workspaceScope: [...matters.values()] };
+};
+
 const isResourceRefOfType = <TType extends ResourceRef["type"]>(
   value: unknown,
   type: TType,

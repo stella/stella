@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { assertProperty } from "@stll/property-testing";
+
+import { toSafeId } from "@/api/lib/branded-types";
 import {
   CHAT_REF_ENCODING,
   CHAT_REF_INPUT_STATE,
   isChatRefContext,
   isChatRefEncoding,
+  joinChatRefContexts,
   resolveChatRefInputState,
 } from "@/api/lib/chat/ref-token";
+import type { ChatRefContext } from "@/api/lib/chat/ref-token";
 
 describe("chat ref encoding validation", () => {
   test("accepts every encoding declared by the source-of-truth map", () => {
@@ -86,5 +93,81 @@ describe("chat ref encoding validation", () => {
         refs: [{ kind: "source", ref: "src_1", href: "#stella-source=bogus" }],
       }),
     ).toBe(false);
+  });
+});
+
+describe("the ref context of an answer several runs wrote", () => {
+  const matters = [
+    "01a0df7d-c93a-7105-99f9-c66cf1b14d01",
+    "01a0df7d-c93a-7105-99f9-c66cf1b14d02",
+    "01a0df7d-c93a-7105-99f9-c66cf1b14d03",
+    "01a0df7d-c93a-7105-99f9-c66cf1b14d04",
+  ].map((id) =>
+    resourceRef({
+      type: RESOURCE_TYPE.WORKSPACE,
+      id: toSafeId<"workspace">(id),
+    }),
+  );
+
+  /** One run: the matters it read, and whether it wrote the stored parts. */
+  const run = fc.record({
+    producedParts: fc.boolean(),
+    read: fc.subarray(matters),
+  });
+
+  const contextOf = (
+    index: number,
+    workspaceScope: ChatRefContext["workspaceScope"],
+  ): ChatRefContext => ({
+    version: 2,
+    entities: [],
+    refs: matters
+      .slice(0, 1)
+      .map((workspace) => ({ kind: "matter", ref: `mat_${index}`, workspace })),
+    unresolvedInputs: [
+      {
+        kind: "matter",
+        param: "matter_id",
+        ref: `mat_${index}`,
+        toolCallId: `call-${index}`,
+      },
+    ],
+    workspaceScope,
+  });
+
+  test("a continued answer names each matter its runs read once", () => {
+    assertProperty(
+      "a continued answer names each matter its runs read once",
+      fc.property(
+        fc.subarray(matters),
+        fc.array(run, { maxLength: 5 }),
+        (first, later) => {
+          let ofParts = contextOf(0, first);
+          let stored: ChatRefContext | undefined = ofParts;
+          for (const [index, { producedParts, read }] of later.entries()) {
+            const own = contextOf(index + 1, read);
+            stored = producedParts
+              ? joinChatRefContexts({ ofParts: own, other: stored })
+              : joinChatRefContexts({ ofParts: stored, other: own });
+            ofParts = producedParts ? own : ofParts;
+          }
+
+          const read = new Set(
+            [first, ...later.map((entry) => entry.read)]
+              .flat()
+              .map(({ id }) => id),
+          );
+          expect(stored?.workspaceScope.map(({ id }) => id).toSorted()).toEqual(
+            [...read].toSorted(),
+          );
+          // What says how to read the stored parts came with those parts.
+          expect({ ...stored, workspaceScope: [] }).toEqual({
+            ...ofParts,
+            workspaceScope: [],
+          });
+          expect(isChatRefContext(stored)).toBe(true);
+        },
+      ),
+    );
   });
 });

@@ -10,7 +10,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   expandThreadDataScope,
-  replaceThreadDataScopeOnTx,
+  reviseThreadDataScopeOnTx,
 } from "@/api/lib/chat/data-scope";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -114,11 +114,11 @@ describe("chat data scope widening", () => {
     ]);
   });
 
-  test("replay replacement preserves a widening committed after its snapshot", async () => {
+  test("a rewrite's revision keeps a matter added after it was planned", async () => {
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     await testDb.insert(chatThreads).values({
-      dataWorkspaceIds: [ids.wsA1],
+      dataWorkspaceIds: [ids.wsA1, ids.wsA2],
       id: threadId,
       organizationId: ids.orgA,
       title: "Replay scope transition",
@@ -127,12 +127,11 @@ describe("chat data scope widening", () => {
     });
 
     const auditEvents: AuditEvent[] = [];
-    const replacement = unwrap(
+    const revised = unwrap(
       await safeDb(
         async (tx) =>
-          await replaceThreadDataScopeOnTx({
-            newDataWorkspaceIds: [ids.wsA2],
-            observedDataWorkspaceIds: [],
+          await reviseThreadDataScopeOnTx({
+            revision: { added: [], leaving: [ids.wsA1] },
             recordAuditEvent: async (_tx, event) => {
               if (Array.isArray(event)) {
                 auditEvents.push(...event);
@@ -147,12 +146,12 @@ describe("chat data scope widening", () => {
       ),
     );
 
-    expect(replacement).toEqual([ids.wsA2, ids.wsA1]);
+    expect(revised).toEqual([ids.wsA2]);
     expect(auditEvents.map((event) => event.changes)).toEqual([
       {
         dataWorkspaceIds: {
-          old: [ids.wsA1],
-          new: [ids.wsA2, ids.wsA1],
+          old: [ids.wsA1, ids.wsA2],
+          new: [ids.wsA2],
         },
       },
     ]);
