@@ -533,7 +533,7 @@ export type PersistMessageProps = {
   indexThread: typeof upsertChatThreadSearchDocument;
 };
 
-export const persistMessage = async (props: PersistMessageProps) => {
+const persistMessage = async (props: PersistMessageProps) => {
   const result = await withChatRunPings(
     async (pings) =>
       await runPersistMessage({
@@ -1424,7 +1424,7 @@ const runPersistMessage = async ({
  * A write that settles no turn meets no settlement refusal: only
  * `applyChatTurnWritesOnTx` given a settlement answers with one.
  */
-export const withoutSettlementRefusal = <E>(
+const withoutSettlementRefusal = <E>(
   error: E | ChatTurnStopRequestedError | ChatTurnNotOwnedError,
 ) =>
   ChatTurnStopRequestedError.is(error) || ChatTurnNotOwnedError.is(error)
@@ -1762,6 +1762,16 @@ export const persistAcceptedMessageWithClaim = async ({
         }
         const { recordAuditEvent, threadId, userId, workspaceId } =
           persistenceProps;
+        // Before the message is stored: a send adopts only a thread that holds
+        // none, and the message's own matters extend the adopted data scope.
+        await applySendThreadSettingsOnTx({
+          recordAuditEvent,
+          settings: threadSettings,
+          threadId,
+          tx,
+          userId,
+          workspaceId,
+        });
         const persistenceResult = await runPersistMessage({
           ...persistenceProps,
           pings,
@@ -1840,17 +1850,9 @@ export const persistAcceptedMessageWithClaim = async ({
           userId: turnAcceptance.userId,
           workspaceId: turnAcceptance.workspaceId,
         });
-        if (execution === null) {
+        if (execution === null || execution === "thread-gone") {
           panic("Newly accepted chat turn lost execution ownership");
         }
-        await applySendThreadSettingsOnTx({
-          recordAuditEvent,
-          settings: threadSettings,
-          threadId,
-          tx,
-          userId,
-          workspaceId,
-        });
         if (command !== undefined) {
           await insertChatCommandReceiptOnTx({
             command,
@@ -1890,26 +1892,37 @@ export const persistAcceptedMessageWithClaim = async ({
   return Result.ok(result.value.value);
 };
 
-type ClaimStoredMessageTurnProps = {
+type ClaimStoredMessageTurnProps = Omit<
+  PersistMessageProps,
+  "turnAcceptance" | "turnSettlement"
+> & {
   claim: ChatTurnExecutionClaim;
-  recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
   /** The thread settings the request carries, stored once it is claimed. */
   threadSettings: SendThreadSettings;
 };
 
 /** Claim the turn of a message the thread already stores; null when the turn
- *  is not the request's to run. */
+ *  is not the request's to run, a refusal when the thread was deleted. */
 export const claimStoredMessageTurn = async ({
   claim,
-  recordAuditEvent,
   safeDb,
   threadSettings,
-}: ClaimStoredMessageTurnProps) => {
-  const { threadId, userId, workspaceId } = claim;
+  ...persistenceProps
+}: ClaimStoredMessageTurnProps): Promise<
+  Result<ChatTurnExecution | null, HandlerError | SafeDbError>
+> => {
+  const { recordAuditEvent, threadId, userId, workspaceId } = persistenceProps;
   const claimed = await withClaimedChatTurnExecution({
     claim,
-    mutate: async ({ tx }) => {
+    mutate: async ({ pings, tx }) => {
+      const persisted = await runPersistMessage({
+        ...persistenceProps,
+        pings,
+        database: { tx },
+      });
+      if (Result.isError(persisted)) {
+        return Result.err(withoutSettlementRefusal(persisted.error));
+      }
       await applySendThreadSettingsOnTx({
         recordAuditEvent,
         settings: threadSettings,
@@ -1922,7 +1935,13 @@ export const claimStoredMessageTurn = async ({
     },
     safeDb,
   });
-  return claimed.map((owned) => owned?.execution ?? null);
+  if (Result.isError(claimed)) {
+    return Result.err(claimed.error);
+  }
+  if (claimed.value === "thread-gone") {
+    return Result.err(chatThreadNotFound());
+  }
+  return Result.ok(claimed.value?.execution ?? null);
 };
 
 /**
@@ -1975,6 +1994,9 @@ export const persistClaimedReplayMessage = async ({
   });
   if (Result.isError(result)) {
     return Result.err(result.error);
+  }
+  if (result.value === "thread-gone") {
+    return Result.err(chatThreadNotFound());
   }
   if (result.value === null) {
     // The turn no longer waits: when this answer's own first attempt took
