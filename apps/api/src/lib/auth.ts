@@ -410,6 +410,7 @@ import {
   resolveWorkspaceMemberAccess,
   resolveWorkspaceMemberAuthority,
 } from "@/api/lib/db/member-authority";
+import { memberSessionCondition } from "@/api/lib/db/member-session";
 import type { OrganizationRefusal } from "@/api/lib/db/organization-refusal-audit";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
@@ -1308,7 +1309,7 @@ const SIGN_IN_METHOD_CONFIRMATION_FAILED = failureSink({
 
 const sessionPolicy = webSessionPolicy(env);
 
-/** Signed session snapshots bound credential acceptance without storage reads. */
+/** How old the fields of a signed session snapshot may be. */
 export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = sessionPolicy.cacheMaxAge;
 
 const { cookiePrefix, useSecureCookies } = authCookiePolicy();
@@ -2748,9 +2749,11 @@ export const createAuth = (
       },
       ...sessionPolicy.timing,
       ...AUTH_SESSION_STORAGE_OPTIONS,
-      // Cached snapshots perform no database work. Their lifetime bounds
-      // prior-credential acceptance; startup reads bypass this snapshot.
-      // Member and matter authorization remain live per request.
+      // A signed snapshot names the session without a database read; its
+      // lifetime bounds how old the fields it carries may be. Member, matter
+      // and session routes and the organization endpoints read the stored
+      // session by primary key before they answer. Startup reads bypass the
+      // snapshot.
       cookieCache: {
         enabled: true,
         version: sessionLifetime.cookieCacheVersion,
@@ -4224,7 +4227,11 @@ const resolveOrgMemberAuthorization = async (
       eq(userProfessionalUseAcceptances.userId, member.userId),
     )
     .where(
-      and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, organizationId),
+        memberSessionCondition(authentication),
+      ),
     )
     .limit(1)
     .then((rows) => rows.at(0));
@@ -4317,7 +4324,11 @@ export const resolveMemberAuthorization = async (
       ),
     )
     .where(
-      and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, organizationId),
+        memberSessionCondition(authentication),
+      ),
     )
     .limit(1)
     .then((rows) => rows.at(0));

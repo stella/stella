@@ -57,26 +57,34 @@ export type SessionLivenessColumns = Readonly<
   >
 >;
 
+const liveSessionRowConditions = (now: Date, table: SessionLivenessColumns) => [
+  ...liveSessionAdapterWhere(now).map(
+    ({ field, value }) => sql`${table[field]} > ${value}::timestamptz`,
+  ),
+  // A startup expiration ends at lastSeenAt; earlier requests cannot reopen it.
+  or(
+    isNull(table.lastSeenAt),
+    sql`${table.expiresAt} > ${table.lastSeenAt}::timestamptz`,
+  ),
+  or(
+    isNull(table.handoffAbsoluteExpiresAt),
+    sql`${table.handoffAbsoluteExpiresAt} > ${now}::timestamptz`,
+  ),
+  or(
+    isNull(table.originConsentId),
+    sql`COALESCE(${table.lastSeenAt}, ${table.createdAt}) > ${new Date(now.getTime() - SESSION_IDLE_AGE_MS)}::timestamptz`,
+  ),
+];
+
 export const liveSessionPredicate = (
   now: Date,
   table: SessionLivenessColumns = session,
 ) =>
-  allOf([
-    accountAllowsAccess(table),
-    ...liveSessionAdapterWhere(now).map(
-      ({ field, value }) => sql`${table[field]} > ${value}::timestamptz`,
-    ),
-    // A startup expiration ends at lastSeenAt; earlier requests cannot reopen it.
-    or(
-      isNull(table.lastSeenAt),
-      sql`${table.expiresAt} > ${table.lastSeenAt}::timestamptz`,
-    ),
-    or(
-      isNull(table.handoffAbsoluteExpiresAt),
-      sql`${table.handoffAbsoluteExpiresAt} > ${now}::timestamptz`,
-    ),
-    or(
-      isNull(table.originConsentId),
-      sql`COALESCE(${table.lastSeenAt}, ${table.createdAt}) > ${new Date(now.getTime() - SESSION_IDLE_AGE_MS)}::timestamptz`,
-    ),
-  ]);
+  allOf([accountAllowsAccess(table), ...liveSessionRowConditions(now, table)]);
+
+/**
+ * {@link liveSessionPredicate} for a statement that already joins the account
+ * and refuses a paused one: the session row's own conditions.
+ */
+export const liveSessionRowPredicate = (now: Date) =>
+  allOf(liveSessionRowConditions(now, session));
