@@ -16,12 +16,13 @@ const inputBytes = (input: Exclude<BrowserSha256Input, Blob>) => {
     : Uint8Array.from(input);
 };
 
+// Loads only for what WebCrypto cannot hash, outside the shell's eager bundle.
+const loadSha256 = async () => (await import("@noble/hashes/sha2.js")).sha256;
+
 // WebCrypto has no incremental digest, so a Blob is read once, front to back,
-// in fixed slices fed to an incremental SHA-256. The hasher loads on the first
-// Blob hash, outside the shell's eager bundle.
+// in fixed slices fed to an incremental SHA-256.
 const blobDigest = async (blob: Blob): Promise<ArrayBuffer> => {
-  const { sha256 } = await import("@noble/hashes/sha2.js");
-  const hasher = sha256.create();
+  const hasher = (await loadSha256()).create();
   for (let offset = 0; offset < blob.size; offset += BLOB_HASH_CHUNK_BYTES) {
     const chunk = blob.slice(offset, offset + BLOB_HASH_CHUNK_BYTES);
     hasher.update(new Uint8Array(await chunk.arrayBuffer()));
@@ -29,12 +30,24 @@ const blobDigest = async (blob: Blob): Promise<ArrayBuffer> => {
   return new Uint8Array(hasher.digest()).buffer;
 };
 
+// A browser has it only on pages served over https or from the same machine.
+const webCrypto = (): SubtleCrypto | undefined => crypto.subtle;
+
+const bytesDigest = async (
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<ArrayBuffer> => {
+  const subtle = webCrypto();
+  return subtle === undefined
+    ? new Uint8Array((await loadSha256())(bytes)).buffer
+    : await subtle.digest("SHA-256", bytes);
+};
+
 export const sha256Bytes = async (
   input: BrowserSha256Input,
 ): Promise<ArrayBuffer> =>
   input instanceof Blob
     ? await blobDigest(input)
-    : await crypto.subtle.digest("SHA-256", inputBytes(input));
+    : await bytesDigest(inputBytes(input));
 
 export const sha256Hex = async (input: BrowserSha256Input): Promise<string> => {
   const digest = await sha256Bytes(input);

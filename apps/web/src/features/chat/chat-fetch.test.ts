@@ -379,6 +379,32 @@ describe("a member's command sent through the chat transport", () => {
     expect(commandIds[1]).toBe(commandIds[0] ?? "");
   });
 
+  test("goes out from a page without WebCrypto, one try of it after another", async () => {
+    const { subtle } = crypto;
+    Object.defineProperty(crypto, "subtle", {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      const accepted: Attempt = () => new Response("data: {}\n\n");
+      const commandIds = serve([gatewayTimeout, accepted, accepted]);
+      const client = openClient();
+      expect(await client.send()).toMatchObject({ delivery: "unknown" });
+      expect(await client.send()).toMatchObject({ type: "answered" });
+      // Taken, so the same words are a command of their own.
+      expect(await client.send()).toMatchObject({ type: "answered" });
+      const [first, second, third] = commandIds;
+      expect(first).toMatch(/^[0-9a-f-]{36}$/u);
+      expect(second).toBe(first ?? "");
+      expect(third).not.toBe(first ?? "");
+    } finally {
+      Object.defineProperty(crypto, "subtle", {
+        configurable: true,
+        value: subtle,
+      });
+    }
+  });
+
   test(`is sent at most ${String(CHAT_COMMAND_MAX_RETRIES + 1)} times`, async () => {
     const commandIds = serve([]);
     const outcome = await send();
