@@ -28,6 +28,7 @@ import {
   decideChatTurnPlace,
 } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
   ORG_AI_CONFIG_STATUS,
   type OrgAIConfigStatus,
@@ -67,6 +68,7 @@ const LOCAL_CONSULT: ChatLocalConsultRequest = {
 
 type DecideOptions = {
   status: OrgAIConfigStatus;
+  orgAIConfig?: OrgAIConfig | null;
   runTarget: ChatRunTarget;
   consult?: ChatConsultRequest;
   runMode?: ChatRunMode;
@@ -77,6 +79,7 @@ type DecideOptions = {
 /** The decision's outcome: the place, or the refusal a client is answered. */
 const decide = async ({
   status,
+  orgAIConfig,
   runTarget,
   consult,
   runMode,
@@ -93,6 +96,7 @@ const decide = async ({
     consult,
     devModelId: undefined,
     getOrgAISettings: createTestOrgAISettingsGetter({
+      orgAIConfig,
       orgAIConfigStatus: status,
     }),
     organizationId,
@@ -157,24 +161,30 @@ describe("where a turn is answered without a model of stella's", () => {
   });
 
   test("a model the organization may use is still none beside a turn on a computer", async () => {
-    testState.setConfig("USE_MOCK_AI", true);
-    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
     const { ok } = ORG_AI_CONFIG_STATUS;
+    const orgAIConfig: OrgAIConfig = {
+      providers: [{ provider: "openai", apiKey: "test-key" }],
+      overrideModels: { chat: { provider: "openai", modelId: "gpt-5.4" } },
+      decision: null,
+    };
     expect(
       readCloudSide({
         dataClass: "customer",
-        orgAIConfig: null,
+        orgAIConfig,
         orgAIConfigStatus: ok,
         task: "chat",
       }).type,
     ).toBe("usable");
-    expect(await decide({ status: ok, runTarget: ON_COMPUTER })).toEqual({
+    expect(
+      await decide({ status: ok, orgAIConfig, runTarget: ON_COMPUTER }),
+    ).toEqual({
       place: "computer",
       sideModels: SKILL_FROM_CHAT_REFUSAL_CODE.localRunThread,
     });
     expect(
       await decide({
         status: ok,
+        orgAIConfig,
         runTarget: CHAT_CLOUD_RUN_TARGET,
         consult: LOCAL_CONSULT,
       }),
