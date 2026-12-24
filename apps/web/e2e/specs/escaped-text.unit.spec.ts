@@ -58,7 +58,7 @@ test("looks past an element without a box to the card around it", async ({
   page,
 }) => {
   const wrapped = (css: string) =>
-    `<div style="display: contents; border-bottom: 1px solid #000">${card(LONG, "", css)}</div>`;
+    `<div class="card"><div style="display: contents; overflow: hidden; border-bottom: 1px solid #000"><span style="${css}">${LONG}</span></div></div>`;
   await page.setContent(`
     ${STYLE}
     <div style="border: 1px solid #000">
