@@ -1,10 +1,17 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
+import { inspect } from "node:util";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
+import { SubprocessError } from "@/api/lib/errors/tagged-errors";
+
 import { documentMaskMatches } from "./document-mask-matches";
-import { searchDocumentMask } from "./document-mask-search";
+import {
+  readDocumentMaskAnswer,
+  searchDocumentMask,
+} from "./document-mask-search";
 
 const { signal } = new AbortController();
 
@@ -85,6 +92,38 @@ test.each([
     expect(await searchDocumentMask({ ...LONG_SEARCH, ...options })).toEqual({
       status: "over-limit",
     });
+  },
+);
+
+const answerOf = (text: string) => Result.ok(new TextEncoder().encode(text));
+
+test.each([
+  ["cut short", answerOf('[{"surface":Hafenkontor'), "invalid_output"],
+  [
+    "of another shape",
+    answerOf('[{"surface":["Hafenkontor"],"label":"Hafenkontor"}]'),
+    "invalid_output",
+  ],
+  [
+    "of a worker that failed",
+    Result.err(
+      new SubprocessError({
+        message: "Worker failed (exit 1): Hafenkontor",
+        exitCode: 1,
+        termination: null,
+        cause: "Hafenkontor",
+      }),
+    ),
+    "exit_1",
+  ],
+])(
+  "an answer %s fails by its kind and exit state alone",
+  (_kind, answered, code) => {
+    const search = readDocumentMaskAnswer(answered);
+    expect(search).toMatchObject({ status: "failed", cause: { code } });
+    expect(
+      inspect(search, { depth: Infinity, showHidden: true }),
+    ).not.toContain("Hafenkontor");
   },
 );
 

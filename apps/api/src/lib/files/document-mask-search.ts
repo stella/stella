@@ -34,7 +34,7 @@ type DocumentMaskSearch =
   | { status: "deferred"; retryAfterMs: number }
   /** Stopped for its own size, which a retry repeats. */
   | { status: "over-limit" }
-  | { status: "failed"; cause: unknown };
+  | { status: "failed"; cause: SubprocessError | WorkRefusal };
 
 type SearchDocumentMaskOptions = {
   text: string;
@@ -45,6 +45,45 @@ type SearchDocumentMaskOptions = {
   signal: AbortSignal;
   timeoutMs?: number | undefined;
   maxRssBytes?: number | undefined;
+};
+
+/**
+ * A failure by its kind and exit state alone: the worker's own error, and one
+ * from reading its answer, can quote the document.
+ */
+const failedSearch = (
+  message: string,
+  { exitCode, termination }: Pick<SubprocessError, "exitCode" | "termination">,
+): DocumentMaskSearch => ({
+  status: "failed",
+  cause: new SubprocessError({ message, exitCode, termination }),
+});
+
+/** What a finished worker process says about the search. */
+export const readDocumentMaskAnswer = (
+  answered: Result<Uint8Array, SubprocessError>,
+): DocumentMaskSearch => {
+  if (answered.isErr()) {
+    const reason = answered.error.termination?.reason;
+    return reason === SUBPROCESS_TERMINATION_REASON.timeout ||
+      reason === SUBPROCESS_TERMINATION_REASON.memory
+      ? { status: "over-limit" }
+      : failedSearch("Document mask worker failed", answered.error);
+  }
+  const json = Result.try((): unknown =>
+    JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(answered.value),
+    ),
+  );
+  const answer = json.isOk()
+    ? v.safeParse(documentMaskAnswerSchema, json.value)
+    : undefined;
+  return answer?.success
+    ? { status: "searched", matches: answer.output }
+    : failedSearch("Document mask worker returned an invalid response", {
+        exitCode: 0,
+        termination: null,
+      });
 };
 
 /** The distinct wordings of the listed terms the text contains. */
@@ -83,39 +122,17 @@ export const searchDocumentMask = async ({
         signal: admission.signal,
       }),
   });
-  if (admitted.isErr()) {
-    const { error } = admitted;
-    return WorkRefusal.is(error) && error.reason !== "aborted"
-      ? { status: "deferred", retryAfterMs: error.retryAfterMs }
-      : { status: "failed", cause: error };
+  if (admitted.isOk()) {
+    return readDocumentMaskAnswer(admitted.value);
   }
-  const answered = admitted.value;
-  if (answered.isErr()) {
-    const reason = answered.error.termination?.reason;
-    return reason === SUBPROCESS_TERMINATION_REASON.timeout ||
-      reason === SUBPROCESS_TERMINATION_REASON.memory
-      ? { status: "over-limit" }
-      : { status: "failed", cause: answered.error };
+  const { error } = admitted;
+  if (!WorkRefusal.is(error)) {
+    return failedSearch("Document mask worker did not run", {
+      exitCode: null,
+      termination: null,
+    });
   }
-  const answer = Result.try((): unknown =>
-    JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(answered.value),
-    ),
-  ).andThen((value) => {
-    const parsed = v.safeParse(documentMaskAnswerSchema, value);
-    return parsed.success
-      ? Result.ok(parsed.output)
-      : Result.err(new v.ValiError(parsed.issues));
-  });
-  return answer.isOk()
-    ? { status: "searched", matches: answer.value }
-    : {
-        status: "failed",
-        cause: new SubprocessError({
-          message: "Document mask worker returned an invalid response",
-          exitCode: 0,
-          termination: null,
-          cause: answer.error,
-        }),
-      };
+  return error.reason === "aborted"
+    ? { status: "failed", cause: error }
+    : { status: "deferred", retryAfterMs: error.retryAfterMs };
 };
