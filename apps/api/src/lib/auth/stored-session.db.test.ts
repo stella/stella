@@ -957,26 +957,47 @@ describe("a request that names a replaced session", () => {
   });
 });
 
-test("a session whose first read failed is read again and admitted", async () => {
-  const team = await createTeam();
-  const cookie = withoutSnapshot(team.device.cookieHeader());
-  const { internalAdapter } = await getAuth().$context;
-  const reads = spyOn(internalAdapter, "findSession").mockImplementationOnce(
-    async () => await Promise.reject(new Error("The read failed")),
-  );
-  try {
-    expect((await authRequest(LIST_MEMBERS, cookie)).status).toBe(200);
-    expect(reads.mock.calls.length).toBeGreaterThan(1);
+/** The two rows the auth library reads a session from. */
+test.each(["findSession", "findUserById"] as const)(
+  "a session whose first read failed is read again and judged: %s",
+  async (read) => {
+    const team = await createTeam();
+    const cookie = withoutSnapshot(team.device.cookieHeader());
+    const { internalAdapter } = await getAuth().$context;
+    const reads = spyOn(internalAdapter, read);
+    const failOnce = () => {
+      reads.mockImplementationOnce(
+        async () => await Promise.reject(new Error("The read failed")),
+      );
+    };
+    try {
+      failOnce();
+      expect((await authRequest(LIST_MEMBERS, cookie)).status).toBe(200);
+      expect(reads.mock.calls.length).toBeGreaterThan(1);
 
-    await signOutFromOtherDevice(team);
-    reads.mockImplementationOnce(
-      async () => await Promise.reject(new Error("The read failed")),
-    );
-    const refused = await authRequest(LIST_MEMBERS, cookie);
-    expect(refused.status).toBe(401);
-    expect(refused.headers.has(SESSION_REFUSED_HEADER)).toBe(true);
+      await signOutFromOtherDevice(team);
+      failOnce();
+      const refused = await authRequest(LIST_MEMBERS, cookie);
+      expect(refused.status).toBe(401);
+      expect(refused.headers.has(SESSION_REFUSED_HEADER)).toBe(true);
+    } finally {
+      reads.mockRestore();
+    }
+  },
+);
+
+test("an account that cannot be read is a failure, not a refusal", async () => {
+  const team = await createTeam();
+  const cookie = team.device.cookieHeader();
+  await testDb.execute(sql`alter table "user" rename to "user_away"`);
+  try {
+    for (const sent of [cookie, withoutSnapshot(cookie)]) {
+      const failed = await authRequest(LIST_MEMBERS, sent);
+      expect(failed.status).toBe(500);
+      expect(failed.headers.has(SESSION_REFUSED_HEADER)).toBe(false);
+    }
   } finally {
-    reads.mockRestore();
+    await testDb.execute(sql`alter table "user_away" rename to "user"`);
   }
 });
 

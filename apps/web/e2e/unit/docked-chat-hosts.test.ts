@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import { parseSource, walk } from "@stll/scripts/src/syntax-tree";
+import type { Expression } from "@stll/scripts/src/syntax-tree";
 
 import { APP_FRAME_SCOPE } from "../../src/routes/-app-frame-scope";
 import {
@@ -175,6 +176,20 @@ const FRAME_LOGIC = path.resolve(
   "../../src/routes/-app-frame.logic.ts",
 );
 
+/** Stands for an import whose module only the running code knows. */
+const COMPUTED_SPECIFIER = "(computed)";
+
+const importedSpecifier = (source: Expression): string => {
+  if (source.type === "Literal") {
+    return String(source.value);
+  }
+  const [only, ...more] =
+    source.type === "TemplateLiteral" ? source.quasis : [];
+  return more.length === 0
+    ? (only?.value.cooked ?? COMPUTED_SPECIFIER)
+    : COMPUTED_SPECIFIER;
+};
+
 /** Every module a file names, however it names it. */
 const moduleSpecifiers = (file: string): string[] => {
   const specifiers: string[] = [];
@@ -187,9 +202,7 @@ const moduleSpecifiers = (file: string): string[] => {
     } else if (node.type === "ExportNamedDeclaration") {
       specifiers.push(...(node.source === null ? [] : [node.source.value]));
     } else if (node.type === "ImportExpression") {
-      specifiers.push(
-        node.source.type === "Literal" ? String(node.source.value) : "?",
-      );
+      specifiers.push(importedSpecifier(node.source));
     }
   });
   return specifiers;
@@ -199,8 +212,8 @@ const moduleSpecifiers = (file: string): string[] => {
 // alone resolves "@/" and the app's assets.
 test("the frame decision loads nothing but modules without imports", () => {
   const own = new Set(
-    moduleSpecifiers(FRAME_LOGIC).filter((name) =>
-      /^(?:@|\.\.?)\//u.test(name),
+    moduleSpecifiers(FRAME_LOGIC).filter(
+      (name) => name === COMPUTED_SPECIFIER || /^(?:@|\.\.?)\//u.test(name),
     ),
   );
   expect([...own]).toContain("./-app-frame-scope");
