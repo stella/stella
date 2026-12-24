@@ -115,6 +115,33 @@ describe("RIS retention projection", () => {
     },
   );
 
+  test.each([
+    '<absatz ct="text">vor <binary><src>/a/1.png</src><beschreibung>Abbildung eins</beschreibung></binary> nach</absatz>',
+    '<absatz ct="text">vor <src>/a/1.png</src> nach</absatz>',
+    "<binary><src>/a/1.png</src><absatz>Abbildung eins</absatz></binary>",
+    "<binary>\n<src>/a/1.png</src>\n</binary>",
+  ])("reads a picture as the parser does: %s", async (body) => {
+    const decision = assembleAtRisDecision(
+      AT_RIS_SOURCES[ADAPTER_KEYS.AT_COURTS],
+      await firstListedItem(ADAPTER_KEYS.AT_COURTS),
+      {
+        documentXml: `<risdok><nutzdaten><abschnitt><absatz ct="text">Der Text davor.</absatz>${body}</abschnitt></nutzdaten></risdok>`,
+      },
+    );
+    const projection =
+      atRisRetention.type === "checked"
+        ? await atRisRetention.project(decision.sourceRaw ?? "", {
+            sourceRawObjects: {},
+          })
+        : undefined;
+    const source =
+      projection?.type === "source" ? projection.source : undefined;
+    expect(typeof source === "object" ? source.paragraphs : []).toEqual(
+      (decision.fulltext ?? "").split("\n\n"),
+    );
+    await expectRetained(decision);
+  });
+
   test.each(CAPTURED_DOCUMENTS.map(({ adapter, file }) => [file, adapter]))(
     "%s (%s): the recorded decision keeps its publisher text",
     async (file, adapter) => {

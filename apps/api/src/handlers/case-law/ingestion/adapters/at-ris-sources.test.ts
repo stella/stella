@@ -323,6 +323,17 @@ describe("Austrian official RIS court sources", () => {
         ],
       });
 
+      const otherHost = `https://www.ris.bka.gv.at${new URL(fileUrl("a.png")).pathname}`;
+      const spelledTwice = await decisionWith(
+        ["a.png"],
+        `<absatz ct="text"><binary><src>${otherHost}</src></binary></absatz>`,
+      );
+      const oneFile: unknown = spelledTwice?.metadata["embeddedFiles"];
+      expect(oneFile).toMatchObject({
+        markers: 1,
+        files: [{ url: fileUrl("a.png"), listed: true, placed: true }],
+      });
+
       const none = await decisionWith([], "");
       expect(none?.metadata).not.toHaveProperty("embeddedFiles");
       expect(none?.fulltext).not.toContain(IMAGE_PLACEHOLDER.text);

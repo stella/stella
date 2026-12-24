@@ -148,6 +148,67 @@ describe("RIS fragments", () => {
   });
 });
 
+/** Children of a picture in any order: an address, text, any known element, unknown ones. */
+const pictureChild = fc.oneof(
+  fc.constant((name: string) => `<src>/${name}.png</src>`),
+  fc.constant((name: string) => name),
+  fc
+    .constantFrom(...Object.keys(RIS_ELEMENTS), "beschreibung", "src")
+    .map((element) => (name: string) => `<${element}>${name}</${element}>`),
+  fc.constant(
+    (name: string) => `<src>/x.png<beschreibung>${name}</beschreibung></src>`,
+  ),
+  fc.constant(() => "\n  "),
+);
+
+/** What the page header and footer print is no part of a decision. */
+const FURNITURE = new Set(["kzinhalt", "fzinhalt"]);
+
+describe("RIS pictures", () => {
+  test("nothing a picture holds goes missing without a finding", () => {
+    assertProperty(
+      "nothing a picture holds goes missing without a finding",
+      fc.property(fc.array(pictureChild, { maxLength: 6 }), (children) => {
+        const parts = children.map((print, index) => print(`wort${index}x`));
+        const parsed = parseRisDecisionXml({
+          sourceDocumentId: "doc",
+          caseNumber: "1",
+          ecli: undefined,
+          court: "court",
+          decisionDate: undefined,
+          decisionType: undefined,
+          sourceUrl: undefined,
+          xml: `<risdok><nutzdaten><abschnitt><absatz ct="text">vor <binary>${parts.join("")}</binary> nach</absatz></abschnitt></nutzdaten></risdok>`,
+        }).unwrap();
+        // A picture inside the picture is a file of its own.
+        const inside = parts.filter((part) => part.startsWith("<binary>"));
+        expect(parsed.embeddedFiles).toHaveLength(1 + inside.length);
+        const address = parsed.embeddedFiles.at(0)?.src ?? "";
+        for (const [index, part] of parts.entries()) {
+          const name = `wort${index}x`;
+          const element = /^<(?<element>[a-z]+)>/u.exec(part)?.groups?.[
+            "element"
+          ];
+          if (
+            !part.includes(name) ||
+            address.includes(name) ||
+            FURNITURE.has(element ?? "")
+          ) {
+            continue;
+          }
+          expect(
+            parsed.fulltext.includes(name) || parsed.textFidelity !== undefined,
+          ).toBe(true);
+          if (part.includes("<beschreibung>")) {
+            expect(parsed.unknownElements).toContain("beschreibung");
+          }
+        }
+      }),
+      config(300),
+    );
+  });
+});
+
 /** A text leaf, or a line break where the text is `undefined`. */
 const layoutLeaf = fc
   .constantFrom("Recht", " ", "  ", "Zeit ", " Antrag", undefined)

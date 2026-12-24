@@ -45,9 +45,9 @@ type RisElementSpec =
   | { type: "character"; text: string }
   | { type: "line-break" }
   /**
-   * A picture or another embedded file. Its content is the address of the
+   * A picture or another embedded file. Its `src` child is the address of the
    * file, which the decision does not print; the text keeps a marker where
-   * the file stands.
+   * the file stands, then whatever else the element holds.
    */
   | { type: "embedded-file" }
   /** An empty marker (a section change, a docket-sheet placeholder). */
@@ -88,7 +88,6 @@ export const RIS_ELEMENTS = {
   nbsp: { type: "character", text: " " },
   br: { type: "line-break" },
   binary: { type: "embedded-file" },
-  src: { type: "embedded-file" },
   aw: { type: "empty" },
   // Where a word may be broken at a line end: prints nothing within a line.
   bdash: { type: "empty" },
@@ -135,11 +134,31 @@ const attr = (element: Element, name: string): string | undefined => {
 
 type Reader = { unknown: Set<string>; embeddedFiles: RisEmbeddedFile[] };
 
-const textContent = (node: AnyNode): string => {
-  if (isText(node)) {
-    return node.data;
-  }
-  return isTag(node) ? node.children.map(textContent).join("") : "";
+/**
+ * An embedded file's address and its other children. The address is the first
+ * `src` that holds text alone; anything else is read as content, so nothing
+ * the element prints is taken for an address. Blank layout alone is no
+ * content.
+ */
+const readEmbeddedFile = (element: Element) => {
+  const address = element.children.find(
+    (child) =>
+      isTag(child) && child.name === "src" && child.children.every(isText),
+  );
+  const src =
+    address !== undefined && isTag(address)
+      ? address.children
+          .map((child) => (isText(child) ? child.data : ""))
+          .join("")
+          .trim()
+      : "";
+  const others = element.children.filter((child) => child !== address);
+  return {
+    src: src === "" ? undefined : src,
+    content: others.every((child) => isText(child) && child.data.trim() === "")
+      ? []
+      : others,
+  };
 };
 
 const wrap = (
@@ -173,9 +192,15 @@ const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
         return [{ type: "line-break" }];
       }
       case "embedded-file": {
-        const src = textContent(node).trim();
-        reader.embeddedFiles.push({ src: src === "" ? undefined : src });
-        return [IMAGE_PLACEHOLDER];
+        const { src, content } = readEmbeddedFile(node);
+        reader.embeddedFiles.push({ src });
+        return content.length === 0
+          ? [IMAGE_PLACEHOLDER]
+          : [
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: " " },
+              ...readInlineNodes(content, reader),
+            ];
       }
       case "label": {
         return [
@@ -435,14 +460,17 @@ const sourceNonSpace = (node: AnyNode): string => {
   if (spec?.type === "furniture") {
     return "";
   }
+  let printed = "";
+  let children = node.children;
   if (spec?.type === "character") {
-    return nonSpaceChars(spec.text);
+    // Its text, should it ever hold any, is read by nobody: a finding.
+    printed = nonSpaceChars(spec.text);
   }
   if (spec?.type === "embedded-file") {
-    return IMAGE_PLACEHOLDER.text;
+    printed = IMAGE_PLACEHOLDER.text;
+    children = readEmbeddedFile(node).content;
   }
-  let printed = "";
-  for (const child of node.children) {
+  for (const child of children) {
     printed += sourceNonSpace(child);
   }
   return printed;

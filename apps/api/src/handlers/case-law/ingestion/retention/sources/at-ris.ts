@@ -14,7 +14,7 @@ import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
  * part of the decision.
  */
 import { load } from "@stll/html";
-import { type AnyNode, isTag, isText } from "@stll/html/nodes";
+import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 
 import {
   RETENTION_PROJECTION_FAILURE,
@@ -56,10 +56,26 @@ const PRINTED_AS = new Map<string, string>(
     gt: ">",
     lt: "<",
     amp: "&",
-    // A picture prints as a marker, never as the address of its file.
-    binary: "\u{FFFC}",
   }),
 );
+
+/**
+ * A picture prints as a marker and then what stands beside its address. The
+ * address (the first `src` of text alone) is the one part it does not print.
+ */
+const PICTURE = "binary";
+const PICTURE_MARKER = "\u{FFFC}";
+const pictureText = ({ children }: Element): string => {
+  const address = children.findIndex(
+    (child) =>
+      isTag(child) && child.name === "src" && child.children.every(isText),
+  );
+  const beside = children
+    .filter((_, index) => index !== address)
+    .map(printedText)
+    .join("");
+  return beside.trim() === "" ? PICTURE_MARKER : `${PICTURE_MARKER} ${beside}`;
+};
 
 /** Run-level markup that sits inside a paragraph's line of text. */
 const INLINE_ELEMENTS = new Set([
@@ -78,6 +94,7 @@ const INLINE_ELEMENTS = new Set([
   "symbol",
   "aw",
   "wechsel",
+  PICTURE,
 ]);
 
 const collapsed = (text: string): string =>
@@ -95,11 +112,16 @@ const printedText = (node: AnyNode): string => {
   if (printed !== undefined) {
     return printed;
   }
+  if (node.name === PICTURE) {
+    return pictureText(node);
+  }
   return node.children.map(printedText).join("");
 };
 
 const holdsParagraph = (node: AnyNode): boolean =>
   isTag(node) &&
+  // A picture and what stands beside it are one run of the line.
+  node.name !== PICTURE &&
   (PARAGRAPH_ELEMENTS.has(node.name) || node.children.some(holdsParagraph));
 
 /**

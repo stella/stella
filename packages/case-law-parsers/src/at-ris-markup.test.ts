@@ -117,6 +117,29 @@ describe("RIS embedded files", () => {
     expect(parsed.fulltext).toBe(`vor ${IMAGE_PLACEHOLDER.text} nach`);
     expect(parsed.embeddedFiles).toEqual([{ src: undefined }]);
   });
+
+  test("what stands beside the address is read after the marker", () => {
+    const parsed = parseXml(
+      wrapped(
+        '<absatz ct="text"><binary nr="1"><src>/a/1.png</src><beschreibung>Abbildung 1</beschreibung></binary> danach</absatz>',
+      ),
+    ).unwrap();
+    expect(parsed.fulltext).toBe(
+      `${IMAGE_PLACEHOLDER.text} Abbildung 1 danach`,
+    );
+    expect(parsed.embeddedFiles).toEqual([{ src: "/a/1.png" }]);
+    expect(parsed.unknownElements).toEqual(["beschreibung"]);
+    expect(parsed.textFidelity).toBeUndefined();
+  });
+
+  test("an address outside a picture is an unknown element that keeps its text", () => {
+    const parsed = parseXml(
+      wrapped('<absatz ct="text">vor <src>/a/1.png</src> nach</absatz>'),
+    ).unwrap();
+    expect(parsed.fulltext).toBe("vor /a/1.png nach");
+    expect(parsed.embeddedFiles).toEqual([]);
+    expect(parsed.unknownElements).toEqual(["src"]);
+  });
 });
 
 describe("RIS spacing, optional hyphens and lists", () => {

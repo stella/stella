@@ -633,10 +633,19 @@ const contentReferences = (
 
 const MAIN_DOCUMENT_CONTENT_TYPE = "MainDocument";
 
-const RIS_FILES_ORIGIN = "https://ogd.ris.bka.gv.at";
+const [RIS_FILES_ORIGIN] = AT_RIS_DOCUMENT_ORIGINS;
 
 const embeddedFileUrl = (address: string): string =>
   URL.parse(address, RIS_FILES_ORIGIN)?.href ?? address;
+
+/** One key for a file, whichever of the publisher's two hosts names it. */
+const embeddedFileKey = (address: string): string => {
+  const url = URL.parse(address);
+  return url !== null &&
+    AT_RIS_DOCUMENT_ORIGINS.some((origin) => origin === url.origin)
+    ? `${RIS_FILES_ORIGIN}${url.pathname}${url.search}${url.hash}`
+    : address;
+};
 
 /**
  * The files of a decision beside its own document, none of which is fetched.
@@ -649,32 +658,34 @@ const embeddedFilesNotHeld = (
   listed: readonly RisContentReference[],
   printed: readonly RisEmbeddedFile[],
 ) => {
-  const placed = new Set(
-    printed.flatMap(({ src }) =>
-      src === undefined ? [] : [embeddedFileUrl(src)],
-    ),
+  const placedUrls = printed.flatMap(({ src }) =>
+    src === undefined ? [] : [embeddedFileUrl(src)],
   );
-  const listedUrls = new Set(
-    listed
-      .filter(
-        ({ contentType }) =>
-          contentType !== undefined &&
-          contentType !== MAIN_DOCUMENT_CONTENT_TYPE,
-      )
-      .flatMap(({ formats }) => formats.map(({ url }) => embeddedFileUrl(url))),
-  );
-  if (printed.length === 0 && listedUrls.size === 0) {
+  const listedUrls = listed
+    .filter(
+      ({ contentType }) =>
+        contentType !== undefined && contentType !== MAIN_DOCUMENT_CONTENT_TYPE,
+    )
+    .flatMap(({ formats }) => formats.map(({ url }) => embeddedFileUrl(url)));
+  if (printed.length === 0 && listedUrls.length === 0) {
     return undefined;
   }
+  const placed = new Set(placedUrls.map(embeddedFileKey));
+  const listedKeys = new Set(listedUrls.map(embeddedFileKey));
+  // The listing states a whole address, the document often only a path: the
+  // listed spelling is kept where there is one.
+  const urls = new Map(
+    [...placedUrls, ...listedUrls].map((url) => [embeddedFileKey(url), url]),
+  );
   return {
     type: "absent",
     reason: "not_collected",
     /** Markers in the text; a file can stand in more than one place. */
     markers: printed.length,
-    files: [...new Set([...placed, ...listedUrls])].map((url) => ({
+    files: [...urls].map(([key, url]) => ({
       url: toMetadataUrl(url, "transport-json"),
-      listed: listedUrls.has(url),
-      placed: placed.has(url),
+      listed: listedKeys.has(key),
+      placed: placed.has(key),
     })),
   } as const;
 };
