@@ -67,10 +67,12 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
 
-type AIAvailabilityStatus = "pending" | "available" | "unavailable";
+export type AIAvailabilityStatus = "pending" | "available" | "unavailable";
 
 type AIAvailabilityContextValue = {
   availability: AIAvailabilityStatus;
+  /** The member may start no AI work anywhere, their own computer included. */
+  memberBarred: boolean;
   ensureAIAvailable: () => Promise<boolean>;
   openAIKeyDialog: () => void;
   openIfAIUnavailable: () => void;
@@ -89,7 +91,6 @@ type AIUnavailableState =
   | { type: "unavailable"; retry: () => void; retrying: boolean };
 
 const AIUnavailableContext = createContext<AIUnavailableState | null>(null);
-const AIAvailabilityFeedbackContext = createContext(false);
 
 /**
  * Provides the AI key gate. Idempotent: under an existing provider it renders
@@ -249,6 +250,7 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
 
   const value = {
     availability,
+    memberBarred: data?.computer.status === "not_permitted",
     ensureAIAvailable,
     openAIKeyDialog,
     openIfAIUnavailable,
@@ -274,103 +276,8 @@ export const useAIKeyGate = () =>
     missingMessage: "useAIKeyGate must be used within AIAvailabilityProvider",
   });
 
-export const useAISendBlockReason = () => {
-  const t = useTranslations();
-  const gate = use(AIAvailabilityContext);
-  const state = use(AIUnavailableContext);
-  if (gate?.availability === "pending") {
-    return t("common.loading");
-  }
-  if (state === null) {
-    return undefined;
-  }
-  switch (state.type) {
-    case "unavailable":
-      return t("chat.sendErrorProviderUnavailable");
-    case "configurationRequired":
-      return t(aiUnavailableMessageKey(state.availability));
-    default:
-      state satisfies never;
-      return panic("Unhandled AI send availability state");
-  }
-};
-
-export const AIUnavailableDialogTrigger = () => {
-  const state = use(AIUnavailableContext);
-  const feedbackAlreadyShown = use(AIAvailabilityFeedbackContext);
-  const { openAIKeyDialog } = useAIKeyGate();
-  const t = useTranslations();
-  if (state === null || feedbackAlreadyShown) {
-    return null;
-  }
-  switch (state.type) {
-    case "unavailable":
-      return (
-        <div
-          role="status"
-          className="bg-muted text-muted-foreground flex shrink-0 items-center gap-3 rounded-md p-3 text-sm"
-        >
-          <p>{t("chat.sendErrorProviderUnavailable")}</p>
-          <Button
-            size="sm"
-            variant="ghost"
-            loading={state.retrying}
-            onClick={state.retry}
-          >
-            {t("common.retry")}
-          </Button>
-        </div>
-      );
-    case "configurationRequired":
-      return (
-        <div
-          role="status"
-          className="bg-muted text-muted-foreground flex shrink-0 flex-wrap items-center gap-3 rounded-md p-3 text-sm"
-        >
-          <p>{t(aiUnavailableMessageKey(state.availability))}</p>
-          {state.availability.providerConfiguration === "allowed" ? (
-            <Button size="sm" variant="ghost" onClick={openAIKeyDialog}>
-              {t("ai.keyRequired.cta")}
-            </Button>
-          ) : null}
-          {/* Nothing a retry reads can change for a restricted account. */}
-          {state.availability.providerConfiguration ===
-          AI_PROVIDER_CONFIGURATION.accountRestricted ? null : (
-            <Button
-              size="sm"
-              variant="ghost"
-              loading={state.retrying}
-              onClick={state.retry}
-            >
-              {t("common.retry")}
-            </Button>
-          )}
-        </div>
-      );
-    default:
-      state satisfies never;
-      return panic("Unhandled AI availability feedback state");
-  }
-};
-
-/**
- * Keep the route's composer and draft mounted in every availability state.
- * While availability is read, nothing is added above the page: the
- * composer's send control stays unavailable until it is known (each chat
- * surface passes `sendDisabled` while it is not "available"), so the wait
- * shows in the composer row and the page does not move when it ends.
- */
-export const RequireAIKey = ({ children }: PropsWithChildren) => {
-  const { availability } = useAIKeyGate();
-  return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
-      {availability === "pending" ? null : <AIUnavailableDialogTrigger />}
-      <AIAvailabilityFeedbackContext value={true}>
-        {children}
-      </AIAvailabilityFeedbackContext>
-    </div>
-  );
-};
+/** What keeps a cloud model from answering, for a surface that explains it. */
+export const useAIUnavailableState = () => use(AIUnavailableContext);
 
 // Credentials are missing: name who can add them. Asking someone who cannot
 // leaves them with an instruction they have no way to follow.
@@ -390,7 +297,9 @@ const missingCredentialsMessageKey = (
   }
 };
 
-function aiUnavailableMessageKey(availability: OrganizationAIAvailability) {
+export function aiUnavailableMessageKey(
+  availability: OrganizationAIAvailability,
+) {
   switch (availability.unavailableReason) {
     case "member_assignment_required":
       return "ai.keyRequired.seatRequired" as const;

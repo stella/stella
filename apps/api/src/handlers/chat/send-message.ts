@@ -87,12 +87,13 @@ import {
   persistClaimedReplayMessage,
   persistFailedChatTurn,
   persistInterruptedChatTurn,
-  persistMessage,
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
-  withoutSettlementRefusal,
 } from "@/api/handlers/chat/chat-message-persistence";
-import type { StoredContinuationAnswers } from "@/api/handlers/chat/chat-message-persistence";
+import type {
+  FlushChatSearchRepairs,
+  StoredContinuationAnswers,
+} from "@/api/handlers/chat/chat-message-persistence";
 import {
   appendAnonymizedModeHintToChatSafePrompt,
   buildChatPromptCacheKey,
@@ -233,7 +234,6 @@ import {
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
 import {
-  adoptEmptyThread,
   loadThread,
   readThreadValidationState,
 } from "@/api/handlers/chat/send-message-thread";
@@ -448,7 +448,7 @@ import {
   extractFileTextResult,
   resolveExtractionMimeType,
 } from "@/api/lib/search/extract-content";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { memberSessionStreamBinding } from "@/api/lib/sse";
 import { validateTanStackDevModelOverride } from "@/api/lib/tanstack-ai-models";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
@@ -648,7 +648,7 @@ type ClaimedChatTurnOwnership =
 type ChatSendLifecycleOptions = {
   ownership?: ChatTurnOwnership;
   startAdmission?: typeof startExecutionAdmission;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   externalMcpToolsLoader: LazyExternalMcpToolsLoader;
   /** The boundary mode the turn's settlement is counted under. */
   mode: ChatTurnObservation["mode"];
@@ -919,7 +919,7 @@ export class ChatSendLifecycle {
         interaction,
         owner: {
           execution: this.claimedTurn.execution,
-          indexThread: this.options.indexThread,
+          flushSearchRepairs: this.options.flushSearchRepairs,
           recordAuditEvent: this.options.recordAuditEvent,
           safeDb: this.options.safeDb,
           threadId: this.options.threadId,
@@ -969,7 +969,7 @@ export class ChatSendLifecycle {
       bound: chatTurnRunBoundOf(runsOn),
       mode: this.options.mode,
       owner: {
-        indexThread: this.options.indexThread,
+        flushSearchRepairs: this.options.flushSearchRepairs,
         execution: this.claimedTurn.execution,
         owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
         recordAuditEvent: this.options.recordAuditEvent,
@@ -998,7 +998,7 @@ export class ChatSendLifecycle {
     const failureResult = await persistFailedChatTurn({
       code,
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       recordAuditEvent: this.options.recordAuditEvent,
       retryable,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
@@ -1068,7 +1068,7 @@ export class ChatSendLifecycle {
       unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
     });
     if (Result.isError(settled)) {
       return Result.err(
@@ -1090,7 +1090,7 @@ export class ChatSendLifecycle {
     }
     const settlementResult = await persistStoppedChatTurn({
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
@@ -1115,7 +1115,7 @@ export class ChatSendLifecycle {
     }
     const settlementResult = await persistInterruptedChatTurn({
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
@@ -1172,7 +1172,7 @@ export class ChatSendLifecycle {
         const failureResult = await persistFailedChatTurn({
           code: failureToPersist.failure.code,
           execution: failureToPersist.execution,
-          indexThread: this.options.indexThread,
+          flushSearchRepairs: this.options.flushSearchRepairs,
           owningAssistantMessage: failureToPersist.owningAssistantMessage,
           recordAuditEvent: this.options.recordAuditEvent,
           retryable: failureToPersist.failure.retryable,
@@ -1563,7 +1563,7 @@ type AcceptIncomingTurnOptions = {
   threadSettings: SendThreadSettings;
   validationThreadState: ThreadValidationState;
   workspaceId: SafeId<"workspace"> | null;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   /** The member's command the request carries, its receipt already read. */
   command: ChatCommand | undefined;
 };
@@ -1661,7 +1661,7 @@ const acceptIncomingTurn = async ({
   userId,
   validationThreadState,
   workspaceId,
-  indexThread,
+  flushSearchRepairs,
   command,
 }: AcceptIncomingTurnOptions) =>
   await Result.gen(async function* () {
@@ -1862,25 +1862,25 @@ const acceptIncomingTurn = async ({
         recomputedDataWorkspaceIds === null
           ? { newWorkspaceIds: incomingMessageWorkspaceIds }
           : undefined,
-      indexThread,
+      flushSearchRepairs,
     } as const;
 
     // Accepting the request may add these matters to its thread; a refusal
     // of one names it.
-    const nameRefusedMatters = async <E>(error: E) =>
-      await sharedScopeRefusalOf(error, {
-        addedMatterIds: [
-          ...incomingMessageWorkspaceIds,
-          ...effectiveContextMatterIds,
-        ],
-        safeDb,
-      });
     const namingRefusedMatters = async <T, E>(
       accepting: Promise<Result<T, E>>,
     ) => {
       const accepted = await accepting;
       return Result.isError(accepted)
-        ? Result.err(await nameRefusedMatters(accepted.error))
+        ? Result.err(
+            await sharedScopeRefusalOf(accepted.error, {
+              addedMatterIds: [
+                ...incomingMessageWorkspaceIds,
+                ...effectiveContextMatterIds,
+              ],
+              safeDb,
+            }),
+          )
         : accepted;
     };
 
@@ -1931,17 +1931,15 @@ const acceptIncomingTurn = async ({
         lifecycle.releaseSideEffects();
       }
     } else if (turnAcceptance === undefined) {
-      const persistenceResult = await persistMessage(persistenceProps);
-      if (Result.isError(persistenceResult)) {
-        return Result.err(
-          await nameRefusedMatters(
-            withoutSettlementRefusal(persistenceResult.error),
-          ),
-        );
+      const { persistencePlan } = latestMessagePlan;
+      if (persistencePlan.type !== "none") {
+        return panic("A user message to store starts a turn of its own");
       }
       turnExecution = yield* Result.await(
         namingRefusedMatters(
           claimStoredMessageTurn({
+            ...persistenceProps,
+            persistencePlan,
             claim: {
               acceptedTurnId: null,
               incomingMessageId: parsedMessage.message.id,
@@ -1951,8 +1949,6 @@ const acceptIncomingTurn = async ({
               userId,
               workspaceId,
             },
-            recordAuditEvent,
-            safeDb,
             threadSettings,
           }),
         ),
@@ -2418,29 +2414,6 @@ const prepareValidatedIncomingMessage = async ({
       }),
     };
 
-    // Adopting a thread stored before its first message is a durable side
-    // effect, so stop before applying it when any earlier validation or
-    // thread read observed a client disconnect. Created threads still need
-    // their rollback token cleaned up on this exit path.
-    if (isClientConnectionAborted()) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Client disconnected before AI work started",
-        }),
-      );
-    }
-    yield* Result.await(
-      adoptEmptyThread({
-        organizationId,
-        recordAuditEvent,
-        safeDb,
-        thread,
-        userId,
-        workspaceId,
-      }),
-    );
-
     // An existing thread takes the pins a send names once the send is
     // accepted; a send that names none keeps the stored ones, so re-sends
     // from cached transports don't silently widen access. Pins are always
@@ -2471,6 +2444,9 @@ const prepareValidatedIncomingMessage = async ({
       workspaceId: workspaceId ?? undefined,
     });
 
+    // Uploads are durable, so stop before them when any earlier validation or
+    // thread read observed a client disconnect. A created thread is taken
+    // back on this exit path too.
     if (isClientConnectionAborted()) {
       return Result.err(
         new HandlerError({
@@ -2618,7 +2594,7 @@ export type SendMessageDependencies = {
   startAdmission?: typeof startExecutionAdmission;
   compactMessagesForContext: typeof compactMessagesForContext;
   createRefRegistry: typeof createChatRefRegistry;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   loadExternalMcpTools: typeof loadExternalMcpToolsForUser;
   loadWebSearchProviders: typeof loadWebSearchProvidersForOrg;
   /**
@@ -2647,10 +2623,10 @@ export type SendMessageDependencies = {
   uploadMessageFiles: typeof uploadMessageFilesWithRollback;
 };
 
-const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
+export const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: upsertChatThreadSearchDocument,
+  flushSearchRepairs: flushChatThreadSearchRepairs,
   loadExternalMcpTools: loadExternalMcpToolsForUser,
   loadWebSearchProviders: loadWebSearchProvidersForOrg,
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
@@ -3212,7 +3188,7 @@ export const createSendMessage = (
       );
       const lifecycle = new ChatSendLifecycle({
         startAdmission: dependencies.startAdmission ?? startExecutionAdmission,
-        indexThread: dependencies.indexThread,
+        flushSearchRepairs: dependencies.flushSearchRepairs,
         externalMcpToolsLoader,
         mode: CHAT_TURN_BOUNDARY_MODE[body.sendMode],
         organizationId: session.activeOrganizationId,
@@ -3424,6 +3400,7 @@ export const createSendMessage = (
           answeredInterrupts,
           thread,
           threadSettings: {
+            adoption: thread.type === "existing" ? thread.adoption : null,
             matters: sendMatters,
             runTarget: {
               requested: requestedBody.runTarget,
@@ -3434,7 +3411,7 @@ export const createSendMessage = (
           userId: user.id,
           validationThreadState,
           workspaceId,
-          indexThread: dependencies.indexThread,
+          flushSearchRepairs: dependencies.flushSearchRepairs,
           command,
           answerAgain,
         });
@@ -4114,7 +4091,7 @@ export const createSendMessage = (
             const title = async () =>
               await generateThreadTitle({
                 completionDeps: dependencies.titleCompletionDeps,
-                indexThread: dependencies.indexThread,
+                flushSearchRepairs: dependencies.flushSearchRepairs,
                 initialTitle: initialThreadTitle,
                 messages: [parsedMessage.message, resolvedResponseMessage],
                 organizationId: session.activeOrganizationId,
@@ -4204,7 +4181,7 @@ export const createSendMessage = (
                       ? { ownership: "cloud", tools: streamingTools }
                       : { ownership: "harness" },
                   member: { recordAuditEvent, safeDb },
-                  indexThread: dependencies.indexThread,
+                  flushSearchRepairs: dependencies.flushSearchRepairs,
                 } satisfies StreamedTurnSettlementContext;
 
                 const outcome = await dependencies.streamResponse({

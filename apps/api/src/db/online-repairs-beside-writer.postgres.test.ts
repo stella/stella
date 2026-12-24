@@ -2212,6 +2212,11 @@ const SEEDS = {
     "usage_events_action_type_domain",
     USAGE_EVENT_INSERT,
   ),
+  search_projection_repair_kind_values_check: noRowSeed(
+    "search_projection_repair_queue",
+    "search_projection_repair_kind_values_check",
+    `INSERT INTO search_projection_repair_queue (kind, source_id, organization_id, revision) VALUES ('entity', '${ID}', 'org', '${ID_2}')`,
+  ),
   notifications_kind_check: noRowSeed(
     "notifications",
     "notifications_kind_check",

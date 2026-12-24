@@ -981,7 +981,7 @@ const RuleRow = ({
   const t = useTranslations();
   return (
     <div className="flex items-start gap-x-2">
-      <span className="text-muted-foreground text-3xs shrink-0 pt-2 tracking-wide uppercase tabular-nums">
+      <span className="text-muted-foreground text-2xs shrink-0 pt-2 tabular-nums">
         {label}
       </span>
       <Input
@@ -1027,7 +1027,7 @@ const FallbackEntryRow = ({
   const t = useTranslations();
   return (
     <div className="flex items-start gap-x-2">
-      <span className="text-muted-foreground text-3xs min-w-4 shrink-0 pt-2.5 tracking-wide uppercase tabular-nums">
+      <span className="text-muted-foreground text-2xs min-w-4 shrink-0 pt-2.5 tabular-nums">
         {t("knowledge.playbooks.entryRank", { index: String(index + 1) })}
       </span>
       <div className="min-w-0 flex-1 space-y-1.5">
@@ -1105,7 +1105,7 @@ const IdealEditor = ({
   return (
     <div className="border-border space-y-2 border-s-2 ps-3">
       <div className="flex items-center gap-2">
-        <span className="text-muted-foreground text-3xs shrink-0 tracking-wide uppercase">
+        <span className="text-muted-foreground text-2xs shrink-0">
           {t("knowledge.playbooks.idealLanguage")}
         </span>
         <Select

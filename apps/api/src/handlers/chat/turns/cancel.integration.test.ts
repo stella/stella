@@ -359,7 +359,7 @@ const produceUntilCut = ({
     mode: "raw",
     heartbeat,
     owner: {
-      indexThread: async () => await Promise.resolve(),
+      flushSearchRepairs: async () => await Promise.resolve(),
       execution,
       owningAssistantMessage: undefined,
       recordAuditEvent: noAudit,
@@ -380,7 +380,7 @@ const produceUntilCut = ({
       unwrap(
         await persistInterruptedChatTurn({
           unstarted: NO_UNSTARTED_APPROVALS,
-          indexThread: async () => await Promise.resolve(),
+          flushSearchRepairs: async () => await Promise.resolve(),
           execution,
           recordAuditEvent: noAudit,
           safeDb,
@@ -491,7 +491,7 @@ describe("stopping a chat turn", () => {
         threadId,
         userId: ids.userA1,
         workspaceId: ids.wsA1,
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
       }),
     );
     const before = await readTurn(turnId);
@@ -610,7 +610,7 @@ const finalizeAs =
       threadId,
       userId: ids.userA1,
       workspaceId: ids.wsA1,
-      indexThread: async () => {},
+      flushSearchRepairs: async () => {},
     });
 
 /** Every way an owner ends a running turn. */
@@ -646,7 +646,7 @@ const OWNER_ENDS: OwnerEnd[] = [
     settle: async ({ execution, threadId }) =>
       await persistFailedChatTurn({
         unstarted: NO_UNSTARTED_APPROVALS,
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         code: "internal",
         execution,
         recordAuditEvent: noAudit,
@@ -662,7 +662,7 @@ const OWNER_ENDS: OwnerEnd[] = [
     settle: async ({ execution, threadId }) =>
       await persistInterruptedChatTurn({
         unstarted: NO_UNSTARTED_APPROVALS,
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         execution,
         recordAuditEvent: noAudit,
         safeDb,
@@ -743,7 +743,7 @@ describe("a running turn's owner, once the user asked to stop", () => {
           threadId,
           userId: ids.userA1,
           workspaceId: ids.wsA1,
-          indexThread: async () => {},
+          flushSearchRepairs: async () => {},
         }),
       );
     const requestStop = async () => {

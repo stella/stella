@@ -60,7 +60,11 @@ const flushEntitySearchRepairsMock = mock(async () => ({
   failed: 0,
   repaired: 0,
 }));
-const syncWorkspaceSearchActivityMock = mock(async () => {});
+const enqueueWorkspaceSearchRepairsMock = mock(async () => {});
+const flushWorkspaceSearchRepairsMock = mock(async () => ({
+  failed: 0,
+  repaired: 0,
+}));
 
 const enqueueImageThumbnailOrMarkFailedMock = mock(async () => undefined);
 const enqueuePdfDerivativeOrMarkFailedMock = mock(async () => undefined);
@@ -116,9 +120,10 @@ const copyToWorkspace = createCopyToWorkspace({
   enqueueEntitySearchRepairs: enqueueEntitySearchRepairsMock,
   enqueueImageThumbnailOrMarkFailed: enqueueImageThumbnailOrMarkFailedMock,
   enqueuePdfDerivativeOrMarkFailed: enqueuePdfDerivativeOrMarkFailedMock,
+  enqueueWorkspaceSearchRepairs: enqueueWorkspaceSearchRepairsMock,
   flushEntitySearchRepairs: flushEntitySearchRepairsMock,
+  flushWorkspaceSearchRepairs: flushWorkspaceSearchRepairsMock,
   requestNativeExtractionRuns: requestNativeExtractionRunsMock,
-  syncWorkspaceSearchActivity: syncWorkspaceSearchActivityMock,
 });
 
 const sourceWorkspaceId = toSafeId<"workspace">("source_workspace");
@@ -265,17 +270,19 @@ beforeEach(() => {
   enqueueEntitySearchRepairsMock.mockClear();
   enqueueImageThumbnailOrMarkFailedMock.mockClear();
   enqueuePdfDerivativeOrMarkFailedMock.mockClear();
+  enqueueWorkspaceSearchRepairsMock.mockClear();
   flushEntitySearchRepairsMock.mockClear();
+  flushWorkspaceSearchRepairsMock.mockClear();
   requestNativeExtractionRunsMock.mockClear();
-  syncWorkspaceSearchActivityMock.mockClear();
   analytics = installRecordingAnalytics();
   fake = startFakeS3();
   seedSourceObject(sourceFileId, PDF_MIME_TYPE);
   requestNativeExtractionRunsMock.mockClear();
   enqueueDocumentProcessingRunMock.mockClear();
   enqueueEntitySearchRepairsMock.mockClear();
+  enqueueWorkspaceSearchRepairsMock.mockClear();
   flushEntitySearchRepairsMock.mockClear();
-  syncWorkspaceSearchActivityMock.mockClear();
+  flushWorkspaceSearchRepairsMock.mockClear();
   enqueueImageThumbnailOrMarkFailedMock.mockClear();
   enqueuePdfDerivativeOrMarkFailedMock.mockClear();
 });

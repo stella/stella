@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { StoredChoiceState } from "@/components/chat/chat-model-options-menu";
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -105,8 +106,14 @@ const renderChips = (
   cloudOptions: readonly (typeof CLOUD_MODEL | typeof AZURE_DEPLOYMENT)[] = [
     CLOUD_MODEL,
   ],
-  /** The chat is not ready for a pick yet. */
-  disabled = false,
+  {
+    disabled = false,
+    state = { type: "ready" },
+  }: {
+    /** The chat is not ready for a pick yet. */
+    disabled?: boolean;
+    state?: StoredChoiceState;
+  } = {},
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -143,7 +150,7 @@ const renderChips = (
             scope: "global",
             threadId: toChatThreadId("thread-local-run"),
           },
-          state: "ready",
+          state,
           selectedModel: null,
           selectedReasoningEffort: null,
           selectModel: () => undefined,
@@ -224,7 +231,7 @@ const modelRowName = (item: HTMLElement) =>
   item.textContent.replace(/^Selected/u, "").replace(/^OpenAI/u, "");
 
 test("a chip that cannot be used yet stays focusable, says why and opens nothing", async () => {
-  renderChips(LOCAL_TARGET, READINESS, [CLOUD_MODEL], true);
+  renderChips(LOCAL_TARGET, READINESS, [CLOUD_MODEL], { disabled: true });
   const chip = await screen.findByRole("button", { name: CODEX_PLACE });
   expect(chip.hasAttribute("disabled")).toBe(false);
   expect(chip.getAttribute("aria-disabled")).toBe("true");
@@ -487,6 +494,41 @@ test("a chat on the computer whose read failed says so on both chips, claiming n
   } finally {
     restore();
   }
+});
+
+test("a choice that could not be read says so with a retry, and where turns run can still be picked", async () => {
+  const retry = mock(async () => await Promise.reject(new Error("Not read")));
+  const { chosen } = renderChips(
+    { kind: "cloud", approvals: "ask" },
+    READINESS,
+    [CLOUD_MODEL],
+    {
+      state: {
+        type: "failed",
+        view: { type: "error", error: new Error("Not read"), retry },
+      },
+    },
+  );
+  // The model stella would answer with is the thread's to say, and unread.
+  expect(screen.queryByText(messages.chat.modelSelector.autoLabel)).toBeNull();
+  expect(screen.getByRole("alert").textContent).toContain(
+    messages.common.loadFailed,
+  );
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.retry }),
+    );
+  });
+  expect(retry).toHaveBeenCalledTimes(1);
+
+  const menu = await openMenu(CLOUD_PLACE);
+  await choose(menu, "Codex");
+  expect(chosen).toEqual([LOCAL_TARGET]);
+  // The agent's own model is known from the pick; the thread stays unread.
+  expect(
+    await screen.findByRole("button", { name: "GPT-5 Codex" }),
+  ).toBeDefined();
+  expect(screen.getByRole("alert")).toBeDefined();
 });
 
 test("a permission pick keeps the where menu open for another choice", async () => {

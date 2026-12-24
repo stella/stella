@@ -19,6 +19,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/api-test-memory.yml/measure-outdated": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/api-test-memory.yml/refresh": {
     "kind": "priority",
     "qualifier": "Publishes the refreshed API test memory profile as a signed-commit pull request."

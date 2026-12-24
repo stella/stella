@@ -425,7 +425,7 @@ describe("chat run status pings", () => {
         unstarted: NO_UNSTARTED_APPROVALS,
         code: "provider-error",
         execution,
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         recordAuditEvent: async () => await Promise.resolve(),
         retryable: true,
         safeDb: me.safeDb,

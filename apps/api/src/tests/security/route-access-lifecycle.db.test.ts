@@ -72,6 +72,13 @@ const matterRoutes = apiRoutes.filter(
 const sessionRoutes = apiRoutes.filter(
   ({ definition }) => definition.access === "session",
 );
+/** Account routes that go by the open organization, as their config declares. */
+const declaresOrganization = ({ definition: { config } }: RouteEntry) =>
+  "sessionScope" in config;
+const organizationSessionRoutes = sessionRoutes.filter(declaresOrganization);
+const accountSessionRoutes = sessionRoutes.filter(
+  (entry) => !declaresOrganization(entry),
+);
 const routeName = ({ method, path }: RouteEntry) => `${method} ${path}`;
 
 test("matter paths use matter admission or a known operation-level check", () => {
@@ -300,7 +307,15 @@ test("every mounted route refuses a page that shows another member than the sess
 
   const before = await databaseContent(db);
   const leftPage = { userId, organizationId: left };
-  await expectPageRefused(memberRoutes, { cookie, page: leftPage });
+  expect(organizationSessionRoutes.map(routeName).toSorted()).toEqual([
+    "GET /v1/auth/sso/organization-providers",
+    "GET /v1/me/two-factor-requirement",
+    "POST /v1/ai-config/validate-provider",
+  ]);
+  await expectPageRefused([...organizationSessionRoutes, ...memberRoutes], {
+    cookie,
+    page: leftPage,
+  });
   await expectPageRefused(matterRoutes, {
     cookie,
     workspaceId,
@@ -321,14 +336,17 @@ test("every mounted route refuses a page that shows another member than the sess
   });
   expect(await databaseContent(db)).toEqual(before);
 
-  // An account route acts on no organization, and a page outside any names
-  // its user only.
-  await expectAdmission(sessionRoutes, { cookie, page: leftPage });
+  // Any other account route acts on no organization, and a page outside any
+  // names its user only.
+  await expectAdmission(accountSessionRoutes, { cookie, page: leftPage });
   for (const page of [
     { userId, organizationId: open },
     { userId, organizationId: null },
   ]) {
-    await expectAdmission(memberRoutes, { cookie, page });
+    await expectAdmission([...organizationSessionRoutes, ...memberRoutes], {
+      cookie,
+      page,
+    });
     await expectAdmission(matterRoutes, { cookie, workspaceId, page });
   }
 }, 240_000);

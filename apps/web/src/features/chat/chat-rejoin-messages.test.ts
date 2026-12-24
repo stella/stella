@@ -2,6 +2,7 @@ import { ChatClient, fetchServerSentEvents } from "@tanstack/ai-client";
 import type { UIMessage } from "@tanstack/ai-client";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 
 import {
   BROWSE_WEB_TOOL_NAME,
@@ -11,6 +12,7 @@ import {
   supersedeBrowserControlResult,
 } from "@stll/api-contract/browser-control";
 import type { BrowserControlResult } from "@stll/api-contract/browser-control";
+import { assertProperty } from "@stll/property-testing";
 
 import { keepShownRejoinMessages } from "./chat-rejoin-messages";
 
@@ -495,4 +497,67 @@ test("a projection catches up only for the tool that declares it", () => {
   expect(
     keepShownRejoinMessages(shown, answerWith(renamed(projection))),
   ).toEqual(shown);
+});
+
+/** `value` with the keys of every object in it the other way round. */
+const withKeysReversed = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(withKeysReversed);
+  }
+  return typeof value === "object" && value !== null
+    ? Object.fromEntries(
+        Object.entries(value)
+          .toReversed()
+          .map(([key, entry]) => [key, withKeysReversed(entry)]),
+      )
+    : value;
+};
+
+const settledResult = (content: string): UIMessage["parts"] => [
+  { type: "tool-result", toolCallId: "search", content, state: "complete" },
+];
+
+test("a settled result has caught up exactly when it holds the shown value, whatever the order of its keys", () => {
+  assertProperty(
+    "a settled result has caught up exactly when it holds the shown value, whatever the order of its keys",
+    fc.property(
+      fc.dictionary(fc.string(), fc.jsonValue(), { minKeys: 1 }),
+      fc.string(),
+      (value, added) => {
+        const shown = JSON.stringify(withKeysReversed(value));
+        for (const wrap of [
+          (parts: UIMessage["parts"]) => parts,
+          inBrowsingRun,
+        ]) {
+          const held = answerWith(wrap(settledResult(shown)));
+          const same = answerWith(wrap(settledResult(JSON.stringify(value))));
+          expect(keepShownRejoinMessages(held, same)).toBe(same);
+          const other = answerWith(
+            wrap(settledResult(JSON.stringify({ ...value, [added]: [value] }))),
+          );
+          expect(keepShownRejoinMessages(held, other)).toEqual(held);
+        }
+      },
+    ),
+  );
+});
+
+test("a settled result that is not JSON, or still arrives, is compared as text", () => {
+  const shown = answerWith(settledResult("Lease found"));
+  const other = answerWith(settledResult("No lease found"));
+  expect(keepShownRejoinMessages(shown, other)).toEqual(shown);
+
+  const streaming = (content: string) =>
+    answerWith([
+      {
+        type: "tool-result",
+        toolCallId: "search",
+        content,
+        state: "streaming",
+      },
+    ]);
+  const arriving = streaming('{"id":7,"title":"Lease"}');
+  expect(
+    keepShownRejoinMessages(arriving, streaming('{"title":"Lease","id":7}')),
+  ).toEqual(arriving);
 });

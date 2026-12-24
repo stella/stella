@@ -21,8 +21,9 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   if (!email || !organizationId) {
     panic("Isolated review account fixture is not configured");
   }
-  const { getAuth, readActiveOrganizationTwoFactorAccess } =
-    await import("@/api/lib/auth");
+  const { getAuth } = await import("@/api/lib/auth");
+  const { readTwoFactorAccessOf } =
+    await import("@/api/tests/helpers/two-factor-access");
   const { env } = await import("@/api/env");
   const { rootDb } = await import("@/api/db/root");
   const { user, verification, oauthResource } =
@@ -47,12 +48,7 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   const context = await auth.$context;
   /** The role an organization route admits these cookies with. */
   const admittedRole = async (headers: Headers) =>
-    (
-      await readActiveOrganizationTwoFactorAccess({
-        headers,
-        responseHeaders: {},
-      })
-    ).unwrap().role;
+    (await readTwoFactorAccessOf(headers)).role;
   const config = {
     email: env.APP_REVIEW_ACCOUNT_EMAIL,
     organizationId: env.APP_REVIEW_ORGANIZATION_ID,

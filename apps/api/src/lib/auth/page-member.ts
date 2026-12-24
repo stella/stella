@@ -16,7 +16,7 @@ import {
 
 import type { RequestContext } from "@/api/http/context";
 import { status } from "@/api/http/status";
-import { actsOnOrganization } from "@/api/lib/auth/sso-organization-guard";
+import { comparedForPage } from "@/api/lib/auth/page-comparison";
 
 /**
  * A page names the member it shows (`@stll/api-contract/page-member`). The
@@ -71,18 +71,15 @@ export const refusePageMember = ({
 };
 
 /**
- * Holds the auth endpoints that act on an organization to the page's member,
- * as the product's own routes are held. Most of them take the session's
- * organization when the request names none.
+ * Holds the auth endpoints to the page's member, as the product's own routes
+ * are held: each by what it acts on (`page-comparison.ts`).
  */
 export const requirePageMember = async (
   ctx: Parameters<typeof getSessionFromCtx>[0],
 ): Promise<Result<void, APIError>> => {
-  if (
-    ctx.headers === undefined ||
-    !namesPageMember(ctx.headers) ||
-    !actsOnOrganization(ctx.path)
-  ) {
+  const { headers } = ctx;
+  const compared = comparedForPage(ctx.path);
+  if (headers === undefined || compared === null || !namesPageMember(headers)) {
     return Result.ok();
   }
   const current = await getSessionFromCtx(ctx);
@@ -94,7 +91,11 @@ export const requirePageMember = async (
     userId: current.user.id,
     organizationId: typeof active === "string" ? active : null,
   };
-  return pageShowsAnotherMember(ctx.headers, member)
+  const isPageElsewhere =
+    compared === "member"
+      ? pageShowsAnotherMember(headers, member)
+      : pageShowsAnotherUser(headers, member);
+  return isPageElsewhere
     ? Result.err(
         new APIError("PRECONDITION_FAILED", PAGE_MEMBER_REJECTION_BODY, {
           [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE,

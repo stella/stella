@@ -41,6 +41,14 @@ export const TABLE_RETENTION = {
     ttlColumn: "updated_at",
     sweeper: "chat.sweepSubagentRuns",
   },
+  chat_thread_search_documents: {
+    boundedBy:
+      "One row per chat thread, rewritten after an edit of the thread; cascade-deleted with the thread, whichever deletion takes it.",
+  },
+  chat_message_search_documents: {
+    boundedBy:
+      "One row per chat message, rewritten with its thread's row; cascade-deleted with the message or the thread.",
+  },
   chat_secrets: {
     boundedBy:
       "One receipt per thread tool call, cascade-deleted with its thread; encrypted payloads expire through chat.purgeSecrets.",

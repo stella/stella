@@ -512,7 +512,15 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
         code: API_VALIDATION_ERROR_CODE,
       });
     }
+    // A page names the organization by header and sends no body; an empty one
+    // names nothing.
+    const empty = await leave(leaver, { shown: active, body: {} });
+    expect(empty.status).toBe(422);
     expect(await membersOf(shown)).toContain(leaver.userId);
     expect(await membersOf(active)).toContain(leaver.userId);
+
+    expect((await leave(leaver, { shown: active })).status).toBe(200);
+    expect(await membersOf(active)).not.toContain(leaver.userId);
+    expect(await membersOf(shown)).toContain(leaver.userId);
   });
 });

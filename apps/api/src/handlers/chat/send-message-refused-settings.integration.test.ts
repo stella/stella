@@ -1,12 +1,18 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { arrayContains, eq, inArray, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_ANSWER_AGAIN_ERROR_CODE } from "@stll/api-contract";
+import type { ChatSendMode } from "@stll/anonymize-chat";
+import {
+  CHAT_ANSWER_AGAIN_ERROR_CODE,
+  CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+} from "@stll/api-contract";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { chatCloudRunTarget } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { createTestState } from "@stll/test-state";
@@ -23,7 +29,11 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
-import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  type ChatSendRequest,
+  sendMessageBodySchema,
+} from "@/api/handlers/chat/chat-schema";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import type { SendMessageDependencies } from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
@@ -31,6 +41,7 @@ import {
   rollbackUnpersistedChatSideEffects,
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
+import deleteThread from "@/api/handlers/chat/threads/delete";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -59,7 +70,10 @@ import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provi
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  createTestOrgAISettingsGetter,
+} from "@/api/tests/helpers/handler-context";
 import {
   asTestConnectorTools,
   asTestRaw,
@@ -75,7 +89,8 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 /**
  * A send carries the matters its chat draws from and where its turns run. The
  * chat takes them with the message that carries them: a refused message leaves
- * the settings and the audit log as they were.
+ * the settings and the audit log as they were. The first message of a chat
+ * opened before it decides more (its title, its skill), by the same rule.
  */
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -96,7 +111,7 @@ const orgAIConfig = {
 const DEPENDENCIES = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async () => undefined,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: async () => {
     const close = async () => undefined;
     return {
@@ -168,6 +183,27 @@ const userMessage = (
   role: "user",
 });
 
+const withFile = (
+  message: ChatSendRequest["message"],
+): ChatSendRequest["message"] => ({
+  ...message,
+  parts: [
+    ...message.parts,
+    {
+      type: "document",
+      source: {
+        type: "url",
+        value: toDataUrl(
+          new TextEncoder().encode("Nájemce platí měsíčně."),
+          "text/plain",
+        ),
+        mimeType: "text/plain",
+      },
+      metadata: { filename: "najem.txt" },
+    },
+  ],
+});
+
 /** The settings changes a send audited, one per audit entry. */
 const settingsAudit = () => {
   const changes: unknown[] = [];
@@ -177,6 +213,7 @@ const settingsAudit = () => {
         event.resourceType === AUDIT_RESOURCE_TYPE.CHAT_THREAD &&
         event.changes &&
         ("contextMatterIds" in event.changes ||
+          "titleChanged" in event.changes ||
           "chatCloudApprovals" in event.changes ||
           "chatLocalRunTarget" in event.changes)
       ) {
@@ -188,25 +225,27 @@ const settingsAudit = () => {
   return { changes, record };
 };
 
-const databasesOf = (userId: SafeId<"user">) => {
-  const workspaceIds =
-    userId === ids.userA2 ? [ids.wsA2] : [ids.wsA1, ids.wsA2];
-  return {
-    safeDb: asTestRaw<SafeDb>(
-      createSafeDb(testDb, workspaceIds, ids.orgA, userId),
-    ),
-    scopedDb: driverScopedDb(
-      createScopedDb(testDb, workspaceIds, ids.orgA, userId),
-    ),
-    workspaceIds,
-  };
-};
+const databasesOf = (
+  userId: SafeId<"user">,
+  workspaceIds = userId === ids.userA2 ? [ids.wsA2] : [ids.wsA1, ids.wsA2],
+) => ({
+  safeDb: asTestRaw<SafeDb>(
+    createSafeDb(testDb, workspaceIds, ids.orgA, userId),
+  ),
+  scopedDb: driverScopedDb(
+    createScopedDb(testDb, workspaceIds, ids.orgA, userId),
+  ),
+  workspaceIds,
+});
 
 type SendOptions = {
+  /** The matters the sender can open; by default all of theirs. */
+  accessible?: SafeId<"workspace">[];
   dependencies?: Partial<SendMessageDependencies>;
   matters?: SafeId<"workspace">[];
   message: ChatSendRequest["message"];
   runTarget?: ChatRunTarget;
+  sendMode?: ChatSendMode;
   threadId: SafeId<"chatThread">;
   turnIntent?: ChatTurnIntent;
   userId?: SafeId<"user">;
@@ -214,20 +253,22 @@ type SendOptions = {
 
 /** Sends through the real handler. An accepted turn keeps running. */
 const send = async ({
+  accessible,
   dependencies = {},
   matters,
   message,
   runTarget,
+  sendMode = CHAT_SEND_MODE.rawOverride,
   threadId,
   turnIntent,
   userId = ids.userA1,
 }: SendOptions) => {
-  const { safeDb, scopedDb, workspaceIds } = databasesOf(userId);
+  const { safeDb, scopedDb, workspaceIds } = databasesOf(userId, accessible);
   const audit = settingsAudit();
-  const forwardedProps = {
+  const forwardedProps = v.parse(sendMessageBodySchema, {
     message,
     runId: `run-${Bun.randomUUIDv7()}`,
-    sendMode: CHAT_SEND_MODE.rawOverride,
+    sendMode,
     threadId,
     ...(matters === undefined ? {} : { contextMatterIds: matters }),
     ...(runTarget === undefined ? {} : { runTarget }),
@@ -235,7 +276,7 @@ const send = async ({
     ...(turnIntent === CHAT_TURN_INTENT.edit
       ? { truncateAfterMessageId: message.id }
       : {}),
-  };
+  });
   const result: unknown = await createSendMessage({
     ...DEPENDENCIES,
     ...dependencies,
@@ -322,9 +363,24 @@ const settledChat = async () => {
 /** A chat whose stored question waits for a request to take its turn. */
 const untakenChat = async (matters: SafeId<"workspace">[]) => {
   const threadId = newThreadId();
-  const question = userMessage("Shrň nájemní smlouvu");
-  await send({ matters, message: question, threadId });
-  await testDb.delete(chatTurns).where(eq(chatTurns.threadId, threadId));
+  const text = "Shrň nájemní smlouvu";
+  const question = userMessage(text);
+  await testDb.insert(chatThreads).values({
+    contextMatterIds: matters,
+    id: threadId,
+    organizationId: ids.orgA,
+    title: text,
+    userId: ids.userA1,
+  });
+  await testDb.insert(chatMessages).values({
+    content: toPersistedChatMessageContentV3({
+      data: [{ content: text, type: "text" }],
+    }),
+    id: toSafeId<"chatMessage">(question.id),
+    role: "user",
+    threadId,
+    userId: ids.userA1,
+  });
   await testDb.insert(chatTurns).values({
     leaseExpiresAt: sql`now() + interval '1 minute'`,
     organizationId: ids.orgA,
@@ -336,6 +392,23 @@ const untakenChat = async (matters: SafeId<"workspace">[]) => {
   return { question, threadId };
 };
 
+/** A chat a setting or a page opened, with no message yet. */
+const emptyChat = async () => {
+  const threadId = newThreadId();
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    title: CHAT_THREAD_PLACEHOLDER_TITLE,
+    userId: ids.userA1,
+  });
+  return threadId;
+};
+
+const threadRowOf = async (threadId: SafeId<"chatThread">) =>
+  (
+    await testDb.select().from(chatThreads).where(eq(chatThreads.id, threadId))
+  ).at(0) ?? panic("The chat is gone");
+
 const shareWithCoworker = async (threadId: SafeId<"chatThread">) => {
   await testDb.insert(chatThreadShares).values({
     invitedByUserId: ids.userA1,
@@ -345,6 +418,24 @@ const shareWithCoworker = async (threadId: SafeId<"chatThread">) => {
     threadId,
     userId: ids.userA2,
   });
+};
+
+/** As its owner deletes a chat. */
+const deleteChat = async (threadId: SafeId<"chatThread">) => {
+  const { safeDb, scopedDb } = databasesOf(ids.userA1);
+  const deleted = await deleteThread.handler(
+    createTestHandlerContext<Parameters<typeof deleteThread.handler>[0]>({
+      audit: async () => undefined,
+      getWorkspaceAccess: async () => null,
+      params: { threadId },
+      query: {},
+      safeDb,
+      scopedDb,
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+    }),
+  );
+  expect(deleted).not.toHaveProperty("code");
 };
 
 const storedSettings = (
@@ -489,6 +580,73 @@ describe("a refused message leaves its chat's settings as they were", () => {
     expect(audited).toEqual([]);
   });
 
+  test.each(BEFORE_ACCEPTANCE)(
+    "$name of a chat's first message",
+    async ({ dependencies }) => {
+      const threadId = await emptyChat();
+      const before = await threadRowOf(threadId);
+      const { audited, result } = await send({
+        dependencies,
+        matters: [ids.wsA2],
+        message: userMessage("Shrň nájemní smlouvu"),
+        runTarget: AUTO,
+        threadId,
+      });
+
+      expect(result).toMatchObject({ code: 500 });
+      expect(await threadRowOf(threadId)).toEqual(before);
+      expect(audited).toEqual([]);
+    },
+  );
+
+  test("a chat's first message, when another one is stored before it", async () => {
+    const threadId = await emptyChat();
+    const { audited, result } = await send({
+      dependencies: {
+        uploadMessageFiles: async (options) => {
+          const other = await send({
+            matters: [ids.wsA1],
+            message: userMessage("A co výpověď?"),
+            threadId,
+          });
+          expect(other.result).toBeInstanceOf(Response);
+          expect(other.audited).toEqual([
+            {
+              contextMatterIds: { new: [ids.wsA1], old: [] },
+              titleChanged: { new: true, old: false },
+            },
+          ]);
+          return await uploadMessageFilesWithRollback(options);
+        },
+      },
+      matters: [ids.wsA2],
+      message: userMessage("Shrň nájemní smlouvu"),
+      runTarget: AUTO,
+      threadId,
+    });
+
+    expect(result).toMatchObject({ code: 409 });
+    expect(await threadRowOf(threadId)).toMatchObject({
+      ...storedSettings([ids.wsA1]),
+      title: "A co výpověď?",
+    });
+    expect(audited).toEqual([]);
+  });
+
+  test("a stored message sent again anonymized, while its reply runs", async () => {
+    const { question, threadId } = await runningChat();
+    const before = await threadRowOf(threadId);
+    const { audited, result } = await send({
+      message: question,
+      sendMode: CHAT_SEND_MODE.anonymized,
+      threadId,
+    });
+
+    expect(result).toEqual(refused(409, "chat_turn_not_owned"));
+    expect(await threadRowOf(threadId)).toEqual(before);
+    expect(audited).toEqual([]);
+  });
+
   test("a stored message sent again with a matter someone the chat is shared with cannot open", async () => {
     const { question, threadId } = await untakenChat([]);
     await shareWithCoworker(threadId);
@@ -513,6 +671,96 @@ describe("a refused message leaves its chat's settings as they were", () => {
     expect(audited).toEqual([]);
   });
 
+  test("a stored message sent again to a chat deleted meanwhile", async () => {
+    const { question, threadId } = await untakenChat([ids.wsA1]);
+    const { audited, result } = await send({
+      dependencies: {
+        startAdmission: async (options) => {
+          await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+          return await startExecutionAdmission(options);
+        },
+      },
+      matters: [ids.wsA2],
+      message: question,
+      threadId,
+    });
+
+    expect(result).toMatchObject({
+      code: 404,
+      response: { message: "Chat thread not found" },
+    });
+    expect(audited).toEqual([]);
+  });
+
+  test("a new message to a chat deleted meanwhile", async () => {
+    const { threadId } = await settledChat();
+    await streamChatMock.settleRuns();
+    const { audited, result } = await send({
+      dependencies: {
+        startAdmission: async (options) => {
+          await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+          return await startExecutionAdmission(options);
+        },
+      },
+      matters: [ids.wsA2],
+      message: userMessage("A co výpověď?"),
+      runTarget: AUTO,
+      threadId,
+    });
+
+    expect(result).toEqual(refused(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE));
+    expect(audited).toEqual([]);
+  });
+
+  test.each([
+    {
+      name: "a new message",
+      open: async () => ({
+        ...(await settledChat()),
+        question: userMessage("A co výpověď?"),
+      }),
+    },
+    {
+      name: "a stored message sent again",
+      open: async () => await untakenChat([ids.wsA1]),
+    },
+  ])(
+    "$name with a file, to a chat deleted once the file was uploaded",
+    async ({ open }) => {
+      const { question, threadId } = await open();
+      await streamChatMock.settleRuns();
+      const uploadsBefore = fakeS3.requests.length;
+      const { result } = await send({
+        dependencies: {
+          uploadMessageFiles: async (options) => {
+            const uploaded = await uploadMessageFilesWithRollback(options);
+            expect(await fileCountOf(threadId)).toBe(1);
+            await deleteChat(threadId);
+            return uploaded;
+          },
+        },
+        message: withFile(question),
+        threadId,
+      });
+
+      expect(result).toMatchObject({
+        code: 404,
+        response: { message: "Chat thread not found" },
+      });
+      expect(await fileCountOf(threadId)).toBe(0);
+      const uploadedKeys = fakeS3.requests
+        .slice(uploadsBefore)
+        .flatMap(({ key, method }) => (method === "PUT" ? [key] : []));
+      expect(uploadedKeys).not.toEqual([]);
+      const removals = await testDb
+        .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+        .from(entityDeletionCleanupRequests);
+      expect(removals.flatMap(({ s3Keys }) => s3Keys)).toEqual(
+        expect.arrayContaining(uploadedKeys),
+      );
+    },
+  );
+
   test("a new message with a matter someone the chat is shared with cannot open", async () => {
     const threadId = newThreadId();
     await send({
@@ -527,24 +775,7 @@ describe("a refused message leaves its chat's settings as they were", () => {
 
     const { audited, result } = await send({
       matters: [ids.wsA1],
-      message: {
-        ...userMessage("Shrň nájemní smlouvu"),
-        parts: [
-          { content: "Shrň nájemní smlouvu", type: "text" },
-          {
-            type: "document",
-            source: {
-              type: "url",
-              value: toDataUrl(
-                new TextEncoder().encode("Nájemce platí měsíčně."),
-                "text/plain",
-              ),
-              mimeType: "text/plain",
-            },
-            metadata: { filename: "najem.txt" },
-          },
-        ],
-      },
+      message: withFile(userMessage("Shrň nájemní smlouvu")),
       runTarget: AUTO,
       threadId,
     });
@@ -614,8 +845,115 @@ describe("an accepted message stores its settings with it", () => {
     ]);
   });
 
+  // Each waits for the provider calls on the chat's stored text before it locks
+  // the chat (`assertContentFenceBeforeChatRow`).
+  test.each([
+    {
+      name: "a first message",
+      open: async () => ({
+        question: userMessage("Shrň nájemní smlouvu"),
+        threadId: await emptyChat(),
+      }),
+    },
+    {
+      name: "a new message",
+      open: async () => ({
+        ...(await settledChat()),
+        question: userMessage("A co výpověď?"),
+      }),
+    },
+    {
+      name: "a stored message sent again",
+      open: async () => await untakenChat([ids.wsA1]),
+    },
+  ])("the mark of $name sent anonymized", async ({ open }) => {
+    const { question, threadId } = await open();
+    expect((await threadRowOf(threadId)).usedAnonymization).toBe(false);
+    const { result } = await send({
+      message: question,
+      sendMode: CHAT_SEND_MODE.anonymized,
+      threadId,
+    });
+
+    expect(result).toBeInstanceOf(Response);
+    expect((await threadRowOf(threadId)).usedAnonymization).toBe(true);
+  });
+
+  test("everything the first message of a chat opened before it decides, audited once", async () => {
+    const threadId = await emptyChat();
+    const { audited, result } = await send({
+      matters: [ids.wsA2],
+      message: userMessage("Shrň nájemní smlouvu"),
+      runTarget: AUTO,
+      threadId,
+    });
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await threadRowOf(threadId)).toMatchObject({
+      ...storedSettings([ids.wsA2], "auto"),
+      title: "Shrň nájemní smlouvu",
+    });
+    expect(audited).toEqual([
+      {
+        contextMatterIds: { new: [ids.wsA2], old: [] },
+        titleChanged: { new: true, old: false },
+        ...levelChange(null, "auto"),
+      },
+    ]);
+  });
+
+  test("the title its owner gave the chat while its first message was on its way", async () => {
+    const threadId = await emptyChat();
+    const { audited, result } = await send({
+      dependencies: {
+        uploadMessageFiles: async (options) => {
+          await testDb
+            .update(chatThreads)
+            .set({ title: "Nájem" })
+            .where(eq(chatThreads.id, threadId));
+          return await uploadMessageFilesWithRollback(options);
+        },
+      },
+      matters: [ids.wsA2],
+      message: userMessage("Shrň nájemní smlouvu"),
+      threadId,
+    });
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await threadRowOf(threadId)).toMatchObject({ title: "Nájem" });
+    expect(audited).toEqual([
+      { contextMatterIds: { new: [ids.wsA2], old: [] } },
+    ]);
+  });
+
+  test("only the stored matters its sender can still open, when it names none", async () => {
+    const threadId = newThreadId();
+    await send({
+      matters: [ids.wsA1, ids.wsA2],
+      message: userMessage("Shrň nájemní smlouvu"),
+      threadId,
+    });
+    await testDb.delete(chatTurns).where(eq(chatTurns.threadId, threadId));
+
+    const { audited, result } = await send({
+      accessible: [ids.wsA1],
+      message: userMessage("A co výpověď?"),
+      threadId,
+    });
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await settingsOf(threadId)).toEqual(storedSettings([ids.wsA1]));
+    expect(audited).toEqual([
+      { contextMatterIds: { new: [ids.wsA1], old: [ids.wsA1, ids.wsA2] } },
+    ]);
+  });
+
   test.each([
     { name: "names the stored ones", matters: () => [ids.wsA1] },
+    {
+      name: "names the stored ones twice",
+      matters: () => [ids.wsA1, ids.wsA1],
+    },
     { name: "names none", matters: () => undefined },
   ])("nothing when the message $name", async ({ matters }) => {
     const { threadId } = await settledChat();
@@ -629,6 +967,25 @@ describe("an accepted message stores its settings with it", () => {
     expect(result).toBeInstanceOf(Response);
     expect(await settingsOf(threadId)).toEqual(storedSettings([ids.wsA1]));
     expect(audited).toEqual([]);
+  });
+
+  test("a matter named twice as one, in place of the two stored", async () => {
+    const { threadId } = await settledChat();
+    await testDb
+      .update(chatThreads)
+      .set({ contextMatterIds: [ids.wsA1, ids.wsA2] })
+      .where(eq(chatThreads.id, threadId));
+    const { audited, result } = await send({
+      matters: [ids.wsA1, ids.wsA1],
+      message: userMessage("A co výpověď?"),
+      threadId,
+    });
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await settingsOf(threadId)).toEqual(storedSettings([ids.wsA1]));
+    expect(audited).toEqual([
+      { contextMatterIds: { new: [ids.wsA1], old: [ids.wsA1, ids.wsA2] } },
+    ]);
   });
 
   test("over the values stored when it is accepted", async () => {
@@ -661,6 +1018,26 @@ describe("an accepted message stores its settings with it", () => {
         contextMatterIds: { new: [ids.wsA2], old: [ids.wsA1, ids.wsA2] },
         ...levelChange("full_auto", "auto"),
       },
+    ]);
+  });
+
+  test("a co-worker's matters, never what the owner's first message decides", async () => {
+    const threadId = await emptyChat();
+    await shareWithCoworker(threadId);
+    const { audited, result } = await send({
+      matters: [ids.wsA2],
+      message: userMessage("A co výpověď?"),
+      threadId,
+      userId: ids.userA2,
+    });
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await threadRowOf(threadId)).toMatchObject({
+      ...storedSettings([ids.wsA2]),
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+    });
+    expect(audited).toEqual([
+      { contextMatterIds: { new: [ids.wsA2], old: [] } },
     ]);
   });
 
@@ -764,6 +1141,26 @@ describe("an answer to the assistant's question", () => {
 
       expect(exchanges.map(({ response }) => response.status)).toEqual([409]);
       expect(await settingsOf(threadId)).toEqual(storedSettings([]));
+      expect(audited).toEqual([]);
+      client.takeErrors();
+      client.dispose();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("is told when the chat was deleted meanwhile", async () => {
+    const { audited, harness, page } = ownersHarness();
+    try {
+      const { client, threadId } = await waitingChat(harness);
+      const exchanges = harness.recordThread(threadId);
+      page.contextMatterIds = [ids.wsA2];
+      harness.raceNextAcceptance(async () => {
+        await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+      });
+      await client.answer(SIDE.callId, answerTo(SIDE, "Kupující"));
+
+      expect(exchanges.map(({ response }) => response.status)).toEqual([404]);
       expect(audited).toEqual([]);
       client.takeErrors();
       client.dispose();

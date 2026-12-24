@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 
 import {
   PAGE_MEMBER_CHANGED_CODE,
-  PAGE_MOVE_ENDPOINTS,
   PAGE_ORGANIZATION_HEADER,
   PAGE_USER_HEADER,
 } from "@stll/api-contract/page-member";
@@ -17,10 +16,14 @@ import { createTestState } from "@stll/test-state";
 import { invitation } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
 import { routes } from "@/api/http/route";
-import { getAuth } from "@/api/lib/auth";
+import { createAuth, getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
-import { actsOnOrganization } from "@/api/lib/auth/sso-organization-guard";
+import {
+  AUTH_ENDPOINT_PAGE_COMPARISON,
+  comparedForPage,
+} from "@/api/lib/auth/page-comparison";
+import { ORGANIZATION_ENDPOINT_SSO } from "@/api/lib/auth/sso-organization-guard";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { databaseContent } from "@/api/tests/helpers/database-content";
@@ -83,6 +86,9 @@ type AuthRequestOptions = MountedAuthEndpoint & {
   body?: object;
 };
 
+/** The endpoints that take a form instead of JSON. */
+const TAKES_FORM: ReadonlySet<string> = new Set(["/oauth2/authorize"]);
+
 const authRequest = async ({
   path,
   method,
@@ -95,70 +101,141 @@ const authRequest = async ({
       method,
       headers: {
         ...headers,
-        "content-type": "application/json",
+        "content-type": TAKES_FORM.has(path)
+          ? "application/x-www-form-urlencoded"
+          : "application/json",
         origin: new URL(env.FRONTEND_URL).origin,
       },
       ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
     }),
   );
 
-/** How a person moves between organizations, whichever one the page shows. */
-const CHOOSES_ORGANIZATION: ReadonlySet<string> = new Set([
-  "/organization/accept-invitation",
-  "/organization/check-slug",
-  "/organization/get-invitation",
-  "/organization/list",
-  "/organization/list-user-invitations",
-  "/organization/reject-invitation",
-  "/organization/set-active",
-]);
+/** What each served endpoint compares, whatever the deployment signs in by. */
+const endpointsComparing = (compared: ReturnType<typeof comparedForPage>) =>
+  servedAuthEndpoints()
+    .filter(({ path }) => comparedForPage(path) === compared)
+    .map(({ path, method }) => ({
+      path: path.replaceAll(/:[a-z_]+/giu, "unknown"),
+      method,
+    }));
 
-test("every endpoint a page moves by is served and compares no organization", () => {
-  const served = new Set(servedAuthEndpoints().map(({ path }) => path));
-  for (const path of PAGE_MOVE_ENDPOINTS) {
-    expect(served.has(path), path).toBe(true);
-    expect(actsOnOrganization(path), path).toBe(false);
-  }
+const expectPageRefused = async (request: AuthRequestOptions) => {
+  const response = await authRequest(request);
+  expect(response.status, request.path).toBe(412);
+  expect(response.headers.get(SESSION_REFUSED_HEADER), request.path).toBe(
+    SESSION_REFUSED_FOR_PAGE,
+  );
+  expect(await response.json(), request.path).toMatchObject({
+    code: PAGE_MEMBER_CHANGED_CODE,
+  });
+};
+
+test("every served auth endpoint has one class", () => {
+  const classed = new Set<string>([
+    ...Object.keys(AUTH_ENDPOINT_PAGE_COMPARISON),
+    ...Object.entries(ORGANIZATION_ENDPOINT_SSO).flatMap(([path, acts]) =>
+      acts === "recovery" ? [] : [path],
+    ),
+  ]);
+  testState.setConfig("SELFHOST_LOCAL_PASSWORD_AUTH", true);
+  const served = servedAuthEndpoints(createAuth());
+  expect(served.length).toBeGreaterThan(70);
+  expect(
+    served.map(({ path }) => path).filter((path) => !classed.has(path)),
+  ).toEqual([]);
 });
 
-test("every auth endpoint on an organization refuses a page that shows another one", async () => {
-  const { owner, left } = await createOwner();
-  const { acting = [], choosing = [] } = Object.groupBy(
-    servedAuthEndpoints().filter(({ path }) =>
-      path.startsWith("/organization/"),
-    ),
-    ({ path }) => (CHOOSES_ORGANIZATION.has(path) ? "choosing" : "acting"),
-  );
-  expect(new Set(choosing.map(({ path }) => path))).toEqual(
-    new Set(CHOOSES_ORGANIZATION),
-  );
-  expect(acting.length).toBeGreaterThan(5);
-  const headers = {
-    cookie: owner.cookieHeader(),
-    [PAGE_USER_HEADER]: owner.userId,
-    [PAGE_ORGANIZATION_HEADER]: left.id,
-  };
+test("every auth endpoint refuses a page that shows another member than it acts for", async () => {
+  const { owner, left, open } = await createOwner();
+  const cookie = owner.cookieHeader();
+  const onAccount = endpointsComparing("account");
+  const onMember = endpointsComparing("member");
+  expect(onAccount.length).toBeGreaterThan(30);
+  expect(onMember.map(({ path }) => path)).toContain("/oauth2/consent");
+  expect(onMember.length).toBeGreaterThan(15);
   const before = await databaseContent(testDb);
 
-  for (const endpoint of acting) {
-    const response = await authRequest({ ...endpoint, headers });
-    expect(response.status, endpoint.path).toBe(412);
-    expect(response.headers.get(SESSION_REFUSED_HEADER), endpoint.path).toBe(
-      SESSION_REFUSED_FOR_PAGE,
-    );
-    expect(await response.json(), endpoint.path).toMatchObject({
-      code: PAGE_MEMBER_CHANGED_CODE,
+  for (const endpoint of [...onAccount, ...onMember]) {
+    await expectPageRefused({
+      ...endpoint,
+      headers: {
+        cookie,
+        [PAGE_USER_HEADER]: "another-user",
+        [PAGE_ORGANIZATION_HEADER]: open.id,
+      },
+    });
+  }
+  for (const endpoint of onMember) {
+    await expectPageRefused({
+      ...endpoint,
+      headers: {
+        cookie,
+        [PAGE_USER_HEADER]: owner.userId,
+        [PAGE_ORGANIZATION_HEADER]: left.id,
+      },
     });
   }
   expect(await databaseContent(testDb)).toEqual(before);
+});
 
-  for (const endpoint of choosing) {
-    const response = await authRequest({ ...endpoint, headers });
+test("a page that shows another member can still sign in, sign out and open its organization", async () => {
+  const { owner, left } = await createOwner();
+  const open = endpointsComparing(null);
+  expect(open.map(({ path }) => path)).toEqual(
+    expect.arrayContaining([
+      "/get-session",
+      "/organization/set-active",
+      "/sign-in/email-otp",
+      "/sign-out",
+    ]),
+  );
+  for (const endpoint of open) {
+    const response = await authRequest({
+      ...endpoint,
+      headers: {
+        cookie: owner.cookieHeader(),
+        [PAGE_USER_HEADER]: "another-user",
+        [PAGE_ORGANIZATION_HEADER]: left.id,
+      },
+    });
+    expect(response.status, endpoint.path).not.toBe(412);
     expect(
       response.headers.get(SESSION_REFUSED_HEADER),
       endpoint.path,
-    ).toBeNull();
+    ).not.toBe(SESSION_REFUSED_FOR_PAGE);
   }
+});
+
+test("an account endpoint runs whichever organization is open", async () => {
+  const { owner, left } = await createOwner();
+  const response = await authRequest({
+    path: "/update-user",
+    method: "POST",
+    headers: {
+      cookie: owner.cookieHeader(),
+      [PAGE_USER_HEADER]: owner.userId,
+      [PAGE_ORGANIZATION_HEADER]: left.id,
+    },
+    body: { name: "Renamed" },
+  });
+  expect(response.status).toBe(200);
+});
+
+test("consent goes by the organization stored now, not by the browser's snapshot", async () => {
+  const { owner, left, open } = await createOwner();
+  await owner.setActiveOrganization(left.id);
+  const snapshot = owner.cookieHeader();
+  await owner.setActiveOrganization(open.id);
+  await expectPageRefused({
+    path: "/oauth2/consent",
+    method: "POST",
+    headers: {
+      cookie: snapshot,
+      [PAGE_USER_HEADER]: owner.userId,
+      [PAGE_ORGANIZATION_HEADER]: left.id,
+    },
+    body: { accept: true },
+  });
 });
 
 test("an invitation is sent from the organization the page shows, or not at all", async () => {

@@ -23,7 +23,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
  * compared when present, with the answers those callers know, until this date:
  * by then the pages have been loaded again and the clients updated.
  */
-export const FORMER_PAGE_INPUTS_END = "2027-01-31";
+const FORMER_PAGE_INPUTS_END = "2027-01-31";
 
 const formerInput = (field: string) =>
   `Optional since pages name their member by header; accepted until ${FORMER_PAGE_INPUTS_END}. The ${field} from search-history.list.scope. A different signed-in one rejects the request; this never selects another owner.`;
@@ -84,7 +84,7 @@ export const checkFormerLeaveBody = ({
   organizationId,
 }: FormerLeaveBody): Result<void, HandlerError> => {
   if (body === undefined) {
-    return headers.has(PAGE_ORGANIZATION_HEADER)
+    return headers.get(PAGE_ORGANIZATION_HEADER) === organizationId
       ? Result.ok()
       : Result.err(
           new HandlerError({

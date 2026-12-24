@@ -10,7 +10,7 @@ export const NewChatMenuItem = ({
   label: string;
   onClick: () => void;
 }) => (
-  <CapabilityAction action={{ capability: "ai" }} surface="menu">
+  <CapabilityAction action={{ capability: "chat" }} surface="menu">
     {(capabilityProps) => (
       <MenuItem onClick={onClick} {...capabilityProps}>
         <NewChatIcon />

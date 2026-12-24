@@ -308,7 +308,7 @@ describe("a regeneration of the latest user turn", () => {
 
     const accepted = await persistAcceptedMessageWithClaim({
       deleteMessageIds: target.value.deleteMessageIdsBeforeLatest,
-      indexThread: async () => await Promise.resolve(undefined),
+      flushSearchRepairs: async () => await Promise.resolve(undefined),
       persistencePlan: {
         message: toPersistableChatMessage({
           id: regenerated,
@@ -328,6 +328,7 @@ describe("a regeneration of the latest user turn", () => {
       safeDb,
       threadId,
       threadSettings: {
+        adoption: null,
         matters: { type: "created" },
         runTarget: { requested: undefined, resumed: false },
       },
