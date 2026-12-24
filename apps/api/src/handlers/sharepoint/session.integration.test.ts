@@ -329,16 +329,16 @@ const disconnect = async () => {
 const withLosableDatabase = async <T>(
   run: (lose: () => Promise<void>) => Promise<T>,
 ): Promise<T> => {
-  let lost = false;
+  const table = { renamed: false };
   try {
     return await run(async () => {
-      lost = true;
+      table.renamed = true;
       await testDb.execute(
         sql`alter table sharepoint_connections rename to connections_away`,
       );
     });
   } finally {
-    if (lost) {
+    if (table.renamed) {
       await testDb.execute(
         sql`alter table connections_away rename to sharepoint_connections`,
       );
