@@ -7,12 +7,14 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  callsAnOutputNames,
   CANNOT_COMPARE,
   capabilityInputProperties,
   ECHO_ANNOTATION_KEYWORDS,
   ECHO_COMPARED_KEYWORDS,
   type EchoedSubtree,
   echoedSubtreeGaps,
+  idsAnEchoedCallTakes,
   inspectCapabilityInputs,
   inspectSchema,
   misnamedCapabilityInputs,
@@ -334,6 +336,20 @@ describe("paging names", () => {
 
 describe("output id names", () => {
   const idInputNames = { matter_id: "a matter", document_id: "a document" };
+  const runThing: SurfaceTool = {
+    name: "run_thing",
+    inputSchema: object({
+      capability: text,
+      entityId: text,
+      input: { type: "object" },
+    }),
+  };
+  const capabilityInputs = inspectCapabilityInputs([
+    {
+      id: "things.scan",
+      inputSchema: { params: object({ entityId: text }) },
+    },
+  ]).properties;
   const misnamed = (
     tool: SurfaceTool,
     publicReadTools: readonly string[] = [],
@@ -341,7 +357,12 @@ describe("output id names", () => {
     misnamedOutputIds({
       outputs: outputsOf(tool),
       idInputNames,
-      isEchoedInput: (path) => path.startsWith("read_thing.next."),
+      takenByEchoedCall: idsAnEchoedCallTakes({
+        capabilityInputs,
+        echoes: { "read_thing.next": { tool: "run_thing" } },
+        inputs: inputsOf(runThing),
+        outputs: outputsOf(tool),
+      }),
       outputOnlyIdNames: { anchorId: "a place inside a law" },
       publicReadTools: new Set(publicReadTools),
     });
@@ -384,15 +405,72 @@ describe("output id names", () => {
     ]);
   });
 
-  test("an id inside an echoed input keeps the name that input gives it", () => {
+  test("an id inside an echoed call keeps only the name that call takes", () => {
     const tool: SurfaceTool = {
       name: "read_thing",
       outputSchema: object({
         entityId: text,
-        next: object({ entityId: text }),
+        next: object({ entityId: text, workspaceId: text }),
       }),
     };
-    expect(misnamed(tool)).toEqual(["read_thing.entityId"]);
+    expect(misnamed(tool)).toEqual([
+      "read_thing.entityId",
+      "read_thing.next.workspaceId",
+    ]);
+  });
+
+  test("a call a payload names itself is an echo of that call", () => {
+    const handing = (tool: unknown): SurfaceTool => ({
+      name: "read_thing",
+      outputSchema: object({
+        next: object({ tool, arguments: object({ entityId: text }) }),
+      }),
+    });
+    expect(
+      callsAnOutputNames(
+        outputsOf(handing({ type: "string", enum: ["run_thing"] })),
+      ),
+    ).toEqual({
+      "read_thing.next.arguments": { tool: "run_thing", looserThanInput: [] },
+    });
+    for (const tool of [
+      text,
+      { type: "string", enum: ["run_thing", "save_thing"] },
+    ]) {
+      expect(callsAnOutputNames(outputsOf(handing(tool)))).toEqual({});
+    }
+  });
+
+  test("an id inside an echoed capability is held to that capability", () => {
+    const echoing = (capability: unknown): SurfaceTool => ({
+      name: "read_thing",
+      outputSchema: object({
+        next: object({
+          capability,
+          input: object({
+            params: object({ entityId: text, workspaceId: text }),
+          }),
+        }),
+      }),
+    });
+    for (const capability of [
+      { const: "things.scan" },
+      { type: "string", enum: ["things.scan"] },
+    ]) {
+      expect(misnamed(echoing(capability))).toEqual([
+        "read_thing.next.input.params.workspaceId",
+      ]);
+    }
+    for (const capability of [
+      { const: "things.other" },
+      { type: "string", enum: ["things.scan", "things.other"] },
+      text,
+    ]) {
+      expect(misnamed(echoing(capability))).toEqual([
+        "read_thing.next.input.params.entityId",
+        "read_thing.next.input.params.workspaceId",
+      ]);
+    }
   });
 
   test("a workspace record's name on a public read is found", () => {
