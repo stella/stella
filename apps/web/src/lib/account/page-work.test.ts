@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 
 import {
   duringPageWork,
+  isPageStoring,
+  pageWorkFailures,
   pageWorkSettled,
   pageWorkUnderWay,
 } from "@/lib/account/page-work";
@@ -24,6 +26,28 @@ test("work counts until it settles, whichever way", async () => {
     TypeError,
   );
   expect(pageWorkUnderWay()).toEqual(new Set());
+});
+
+test("a file prepared for the disk stores nothing, and loses nothing", async () => {
+  const before = pageWorkFailures();
+  const file = Promise.withResolvers<undefined>();
+  const preparing = duringPageWork("download", async () => await file.promise);
+  expect(pageWorkUnderWay()).toEqual(new Set(["download"]));
+  expect(isPageStoring()).toBe(false);
+  file.reject(new TypeError("refused"));
+  expect(await preparing.catch((error: unknown) => error)).toBeInstanceOf(
+    TypeError,
+  );
+  expect(pageWorkFailures()).toBe(before);
+
+  const answer = Promise.withResolvers<undefined>();
+  const saving = duringPageWork("write", async () => await answer.promise);
+  expect(isPageStoring()).toBe(true);
+  answer.reject(new TypeError("refused"));
+  expect(await saving.catch((error: unknown) => error)).toBeInstanceOf(
+    TypeError,
+  );
+  expect(pageWorkFailures()).toBe(before + 1);
 });
 
 test("a step that follows an answer is waited for as well", async () => {

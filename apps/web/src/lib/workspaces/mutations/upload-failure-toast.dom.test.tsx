@@ -315,7 +315,8 @@ test("a file refused for its page keeps its retry and leaves the reason to the p
   expect(view.getByText("brief.docx").parentElement?.textContent).toBe(
     "brief.docx: Not stored",
   );
-  expect(areas).toEqual(["reported"]);
+  // Nothing failed here: the page's own notice says why.
+  expect(areas).toEqual([]);
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: "Retry 1 file" }));
   });

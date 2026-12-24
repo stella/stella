@@ -29,6 +29,7 @@ const { leaveOpenWork, SAVE_ANSWER_WAIT_MS, settleBeforeSessionChange } =
   await import("./settle-open-work");
 const { holdUnsavedWork, useUnsavedWork } = await import("./use-unsaved-work");
 const { useTimedSave } = await import("./use-timed-save");
+const { isTypedTextHeld } = await import("./typed-text");
 const { duringPageWork } = await import("@/lib/account/page-work");
 const { createUnconfirmedEdits } =
   await import("@/components/docx/unconfirmed-edits");
@@ -182,7 +183,7 @@ test("a save that never answers is offered to be left", async () => {
   });
   restoreRealTimers();
 
-  await screen.findByText(messages.common.unsavedLeaveConfirm);
+  await screen.findByText(messages.session.unfinishedWork);
   expect(change).not.toHaveBeenCalled();
   await press(LEAVE);
   expect(await outcome).toEqual({ type: "ran", result: "changed" });
@@ -301,7 +302,12 @@ const saveThat = (isSaved: boolean) => ({
   save: async () => await Promise.resolve(isSaved),
 });
 
-for (const { name, options, isAsked } of [
+for (const {
+  name,
+  options,
+  isAsked,
+  question = messages.common.unsavedLeaveConfirm,
+} of [
   {
     name: "a parked editor with unsaved text",
     options: { ...PARKED, isDirty: true },
@@ -331,6 +337,7 @@ for (const { name, options, isAsked } of [
     name: "an editor that could not save",
     options: { ...SAVING, onSessionChange: saveThat(false) },
     isAsked: true,
+    question: messages.session.unfinishedWork,
   },
   {
     name: "a guard whose editor has another one that saves",
@@ -346,13 +353,14 @@ for (const { name, options, isAsked } of [
   name: string;
   options: Parameters<typeof useUnsavedWork>[0];
   isAsked: boolean;
+  question?: string;
 }[]) {
   test(`${name} is ${isAsked ? "" : "not "}asked about before the session changes`, async () => {
     await renderPage(<Guarded options={options} />);
     const change = changeSession();
     const outcome = settleBeforeSessionChange(change);
     if (isAsked) {
-      await screen.findByText(messages.common.unsavedLeaveConfirm);
+      await screen.findByText(question);
       expect(change).not.toHaveBeenCalled();
       await press(STAY);
       expect(await outcome).toEqual({ type: "stayed" });
@@ -495,15 +503,29 @@ test("a save refused during the wait is asked about", async () => {
     await save;
   });
 
-  await screen.findByText(messages.common.unsavedLeaveConfirm);
+  await screen.findByText(messages.session.unfinishedWork);
   expect(change).not.toHaveBeenCalled();
   await press(STAY);
   expect(await outcome).toEqual({ type: "stayed" });
 });
 
+test("a file that could not be prepared is not asked about", async () => {
+  await renderPage(null);
+  const file = Promise.withResolvers<boolean>();
+  const preparing = duringPageWork("download", async () => await file.promise, {
+    isDone: (prepared) => prepared,
+  });
+  const change = changeSession();
+  const outcome = settleBeforeSessionChange(change);
+  await act(async () => {
+    file.resolve(false);
+    await preparing;
+  });
+  expect(await outcome).toEqual({ type: "ran", result: "changed" });
+});
+
 test.each([
   { work: "write", isAsked: true },
-  { work: "download", isAsked: true },
   { work: "upload", isAsked: false },
 ] as const)(
   "a $work that takes longer than the limit is asked about: $isAsked",
@@ -521,13 +543,11 @@ test.each([
       const change = changeSession();
       const outcome = settleBeforeSessionChange(change);
       if (isAsked) {
-        await screen.findByText(messages.common.unsavedLeaveConfirm);
+        await screen.findByText(messages.session.unfinishedWork);
         await press(LEAVE);
       } else {
         await screen.findByText(messages.common.uploading);
-        expect(
-          screen.queryByText(messages.common.unsavedLeaveConfirm),
-        ).toBeNull();
+        expect(screen.queryByText(messages.session.unfinishedWork)).toBeNull();
         expect(change).not.toHaveBeenCalled();
         await act(async () => {
           answer.resolve("sent");
@@ -542,3 +562,57 @@ test.each([
     }
   },
 );
+
+test("a file that takes longer than the limit is left without a question", async () => {
+  await renderPage(null);
+  const limit = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+    AbortSignal.abort(),
+  );
+  const file = Promise.withResolvers<string>();
+  const preparing = duringPageWork("download", async () => await file.promise);
+  try {
+    expect(await settleBeforeSessionChange(changeSession())).toEqual({
+      type: "ran",
+      result: "changed",
+    });
+  } finally {
+    limit.mockRestore();
+    file.resolve("prepared");
+    await preparing;
+  }
+});
+
+test("the page tells of typed text until it is stored", async () => {
+  const answer = Promise.withResolvers<boolean>();
+  await renderPage(<Note store={async () => await answer.promise} />);
+  expect(isTypedTextHeld()).toBe(false);
+  fireEvent.change(screen.getByRole("textbox", { name: "note" }), {
+    target: { value: "last word" },
+  });
+  expect(isTypedTextHeld()).toBe(true);
+
+  const outcome = settleBeforeSessionChange(changeSession());
+  await screen.findByText(messages.common.saving);
+  expect(isTypedTextHeld()).toBe(true);
+  await act(async () => {
+    answer.resolve(true);
+    await outcome;
+  });
+  expect(isTypedTextHeld()).toBe(false);
+});
+
+test("an open editor holds typed text, and a running upload does not", async () => {
+  await renderPage(
+    <Guarded
+      options={{ surface: "file-upload", guard: "unload", isDirty: true }}
+    />,
+  );
+  expect(isTypedTextHeld()).toBe(false);
+  await act(async () => cleanup());
+  await renderPage(<Editor name="note" />);
+  expect(isTypedTextHeld()).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: "note" }), {
+    target: { value: "" },
+  });
+  expect(isTypedTextHeld()).toBe(false);
+});
