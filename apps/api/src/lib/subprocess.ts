@@ -224,8 +224,13 @@ type WorkerTermination = {
   callerAbort: boolean;
   dispose: () => void;
   memoryAbort: boolean;
+  /** Asks the worker to exit, and kills it when it has not in time. */
+  stop: () => void;
   timeoutAbort: boolean;
 };
+
+/** Time a worker has to exit once asked, before it is killed. */
+const WORKER_STOP_GRACE_MS = 1000;
 
 /**
  * How often a parent reads the resident memory of a worker that has a
@@ -376,13 +381,20 @@ const watchWorkerTermination = ({
   let callerAbort = false;
   let memoryAbort = false;
   let timeoutAbort = false;
+  let force: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    subprocess.kill();
+    force ??= setTimeout(() => {
+      subprocess.kill("SIGKILL");
+    }, WORKER_STOP_GRACE_MS);
+  };
   const killForCallerAbort = () => {
     callerAbort = true;
-    subprocess.kill();
+    stop();
   };
   const killForTimeout = () => {
     timeoutAbort = true;
-    subprocess.kill();
+    stop();
   };
   signal?.addEventListener("abort", killForCallerAbort, { once: true });
   timeoutSignal.addEventListener("abort", killForTimeout, { once: true });
@@ -403,8 +415,10 @@ const watchWorkerTermination = ({
     callerAbort,
     memoryAbort,
     timeoutAbort,
+    stop,
     dispose: () => {
       stopMemoryWatch();
+      clearTimeout(force);
       signal?.removeEventListener("abort", killForCallerAbort);
       timeoutSignal.removeEventListener("abort", killForTimeout);
     },
@@ -501,7 +515,9 @@ export const spawnWorker = async ({
     }
     return Result.ok(stdout);
   } catch (error) {
-    subprocess.kill();
+    // The caller may give the worker's place away as soon as this returns.
+    getTermination().stop();
+    await subprocess.exited;
     return Result.err(
       new SubprocessError({
         message: error instanceof Error ? error.message : String(error),
@@ -560,7 +576,9 @@ export const spawnBinaryWorker = async ({
     }
     return Result.ok(stdout);
   } catch (error) {
-    subprocess.kill();
+    // The caller may give the worker's place away as soon as this returns.
+    getTermination().stop();
+    await subprocess.exited;
     return Result.err(
       new SubprocessError({
         message: error instanceof Error ? error.message : String(error),
