@@ -365,9 +365,14 @@ const resolveAssistantMessageRefs = ({
 }: ResolveAssistantMessageRefsProps): ResolveAssistantMessageRefsResult => {
   const entityContexts: ChatEntityRefContext[] = [];
   const unresolvedInputRefs: ChatUnresolvedInputRefContext[] = [];
+  const storedParts = message.parts.map((part) =>
+    stored?.share.parts.get(part),
+  );
+  // The stored parts go in twice: restating a result makes a new part of it,
+  // and only the stored one still holds all that was stored with it.
   const parts = synchronizeToolResultContent(
-    message.parts.map((part) => {
-      const storedPart = stored?.share.parts.get(part);
+    message.parts.map((part, index) => {
+      const storedPart = storedParts[index];
       if (storedPart !== undefined) {
         return storedPart;
       }
@@ -381,7 +386,7 @@ const resolveAssistantMessageRefs = ({
         ? { ...resolved, ...stored?.share.callArguments.get(resolved.id) }
         : resolved;
     }),
-  );
+  ).map((part, index) => storedParts[index] ?? part);
   const hasStoredArguments = ({ toolCallId }: { toolCallId: string }) =>
     stored?.share.callArguments.has(toolCallId) === true;
   const workspaceIds = computeAssistantTurnWorkspaceIds({

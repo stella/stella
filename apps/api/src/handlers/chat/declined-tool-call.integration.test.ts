@@ -22,7 +22,10 @@ import {
   createApprovalHarness,
   pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
-import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
+import type {
+  ApprovalCall,
+  ChatHarness,
+} from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -79,6 +82,14 @@ const askToDelete = (name: string) => ({
   toolName: APPROVAL_TOOL_NAME,
   type: "tool-call" as const,
 });
+
+const approvalCallsOf = (parts: readonly ChatPart[]) =>
+  parts.filter(
+    (part): part is ApprovalCall =>
+      part.type === "tool-call" &&
+      part.name === APPROVAL_TOOL_NAME &&
+      "approval" in part,
+  );
 
 /** What a reader sees of a call: its state, its decision and its output. */
 const callView = (part: unknown) =>
@@ -284,4 +295,120 @@ describe("a declined tool call", () => {
       await closeHarness(harness);
     }
   });
+
+  test.each([
+    { approved: ["Lease"], case: "one of two approvals" },
+    { approved: [], case: "every approval" },
+  ])(
+    "keeps its place in the answer when a continuation dismisses $case",
+    async ({ approved }) => {
+      const harness = createApprovalHarness({
+        model: installScriptedProvider({ testState }),
+        ids,
+        safeDb,
+        scopedDb,
+        testDb,
+      });
+      const threadId = newThreadId();
+      const isApproved = (callId: string) =>
+        approved.some((name) => callId === `call-${name}`);
+      const say = async (content: string, runId: string) =>
+        await harness.send(
+          harness.sendContext({
+            message: {
+              id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+              parts: [{ content, type: "text" }],
+              role: "user",
+            },
+            runId,
+            threadId,
+          }),
+        );
+      try {
+        harness.script(threadId, [
+          {
+            text: "Both drafts are stale.",
+            toolCalls: [askToDelete("NDA"), askToDelete("Lease")],
+            type: "step",
+          },
+        ]);
+        const askedRunId = `run-${Bun.randomUUIDv7()}`;
+        expect(await say("Delete both drafts", askedRunId)).toEqual({
+          status: "streamed",
+        });
+        const pending = await harness.lastAssistant(threadId);
+        const calls = approvalCallsOf(pending.parts);
+        expect(calls.map(({ id }) => id)).toEqual(["call-NDA", "call-Lease"]);
+
+        harness.script(threadId, [
+          { finishReason: "stop", text: "Done.", type: "text" },
+        ]);
+        expect(
+          await harness.send(
+            harness.sendContext({
+              message: {
+                id: pending.id,
+                parts: pending.parts.map((part) => {
+                  const answered = calls.find(
+                    (call) => call === part && isApproved(call.id),
+                  );
+                  return answered === undefined
+                    ? part
+                    : {
+                        ...answered,
+                        approval: { ...answered.approval, approved: true },
+                        state: "approval-responded",
+                      };
+                }),
+                role: "assistant",
+              },
+              resume: {
+                interruptedRunId: askedRunId,
+                items: calls.map(({ approval, id }) =>
+                  isApproved(id)
+                    ? {
+                        interruptId: approval.id,
+                        payload: { approved: true },
+                        status: "resolved",
+                      }
+                    : { interruptId: approval.id, status: "cancelled" },
+                ),
+              },
+              runId: `run-${Bun.randomUUIDv7()}`,
+              threadId,
+            }),
+          ),
+        ).toEqual({ status: "streamed" });
+
+        const { parts } = await harness.lastAssistant(threadId);
+        const placeOf = (part: ChatPart) =>
+          part.type === "tool-call" ? part.id : part.type;
+        expect(
+          parts.filter(({ type }) => type !== "tool-result").map(placeOf),
+        ).toEqual(pending.parts.map(placeOf));
+        for (const { id } of calls) {
+          if (isApproved(id)) {
+            expect(storedDenial(parts, id).call?.approved).toBe(true);
+          } else {
+            expect(storedDenial(parts, id)).toEqual(declinedByWriter(id));
+          }
+        }
+
+        // The next turn reads every call, each with the result that answers it.
+        harness.script(threadId, [
+          { finishReason: "stop", text: "Neither is needed.", type: "text" },
+        ]);
+        expect(
+          await say("Which one is still open?", `run-${Bun.randomUUIDv7()}`),
+        ).toEqual({ status: "streamed" });
+        const prompt = (harness.promptsOf(threadId).at(-1) ?? []).join("\n");
+        process.stderr.write(`PROBE ${prompt}\n`);
+        for (const { id } of calls) {
+          expect(prompt).toContain(id);
+        }
+      } finally {
+        await closeHarness(harness);
+      }
+    },
+  );
 });

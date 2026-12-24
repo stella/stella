@@ -177,11 +177,10 @@ const orgAIConfig = {
   decision: null,
 } satisfies OrgAIConfig;
 
-type InterruptResume = {
-  interruptId: string;
-  payload: unknown;
-  status: "resolved";
-}[];
+type InterruptResume = (
+  | { interruptId: string; payload: unknown; status: "resolved" }
+  | { interruptId: string; status: "cancelled" }
+)[];
 
 export type ApprovalCall = Extract<ChatPart, { type: "tool-call" }> & {
   approval: { id: string; needsApproval: boolean };

@@ -3,15 +3,18 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { assertProperty } from "@stll/property-testing";
 
 import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
+import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import { hydrateRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { answerToStore } from "@/api/handlers/chat/turns/settle";
+import { prepareTurnHistory } from "@/api/handlers/chat/turns/turn-history";
 import type {
   ChatPart,
   PersistableChatMessage,
@@ -22,6 +25,7 @@ import {
   CHAT_REF_ENCODING,
   CHAT_REF_INPUT_STATE,
 } from "@/api/lib/chat/ref-token";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 type ToolCallPart = Extract<
   ChatPart,
@@ -52,9 +56,44 @@ const ANSWER_ID = toSafeId<"chatMessage">("msg_continued_answer");
 const answerOf = (parts: ChatPart[]): PersistableChatMessage =>
   toPersistableChatMessage({ id: ANSWER_ID, role: "assistant", parts });
 
-/** Every name reads alike once prepared, so parts differ by place alone. */
-const prepare = (name: string, prepared: boolean) =>
-  prepared ? "[PERSON_1]" : name;
+/** The matters whose ids no provider sees: both read alike once prepared, so
+ *  parts that name them differ by place alone. */
+const WITHHELD_MATTER_IDS = [
+  toSafeId<"workspace">("4b0f7c52-9d3e-4a61-8f27-1c5e90ab3d74"),
+  toSafeId<"workspace">("d86a2e19-57c4-4f0b-b3d8-62f1c7094ea5"),
+] as const;
+const boundary = createChatThirdPartyBoundary({
+  anonymizationScopeId: "continued-answer",
+  organizationId: toSafeId<"organization">(
+    "7e1d94b6-20fa-4c83-95be-a8d3f06c1b57",
+  ),
+  scopedDb: createScopedDbMock({}).scopedDb,
+  sendMode: CHAT_SEND_MODE.rawOverride,
+  threadRestorations: [],
+});
+
+/** The answer as a send hands it to its run, prepared on the send's path. */
+const handedOf = async (stored: PersistableChatMessage) => {
+  const { forRun } = (
+    await prepareTurnHistory({
+      boundary,
+      continuedMessageId: stored.id,
+      messages: [
+        {
+          id: "msg_question",
+          parts: [{ type: "text", content: "Pokračuj." }],
+          role: "user",
+        },
+        stored,
+      ],
+      withheldMatterIds: WITHHELD_MATTER_IDS,
+    })
+  ).unwrap();
+  return (
+    forRun.find(({ id }) => id === stored.id) ??
+    panic("The run was not handed the answer it goes on with")
+  );
+};
 const written = (name: string) => `${name}, amended`;
 
 const callOf = ({
@@ -95,6 +134,7 @@ const resultOf = (toolCallId: string, name: string): ToolResultPart => ({
 
 /** What a run did with a call it was handed, by how the call stood. */
 const callShape = fc.oneof(
+  // No provider reads it, so only a computer that adopts the turn takes it on.
   fc.record({
     stands: fc.constant("unfinished" as const),
     run: fc.constantFrom("left", "read on", "finished"),
@@ -103,6 +143,11 @@ const callShape = fc.oneof(
   fc.record({
     stands: fc.constant("unread" as const),
     run: fc.constantFrom("left", "finished"),
+  }),
+  // An approval the continuation did not answer.
+  fc.record({
+    stands: fc.constant("asked" as const),
+    run: fc.constant("left"),
   }),
   fc.record({
     stands: fc.constant("open" as const),
@@ -113,18 +158,16 @@ const callShape = fc.oneof(
     run: fc.constantFrom("left", "answered"),
   }),
 );
-const partName = fc.constantFrom("Novák", "Dvořák");
+const partName = fc.constantFrom("Novák", "Dvořák", ...WITHHELD_MATTER_IDS);
 const handedPart = fc.oneof(
   fc.record({
     type: fc.constant("text" as const),
     name: partName,
-    prepared: fc.boolean(),
     changed: fc.boolean(),
   }),
   fc.record({
     type: fc.constant("call" as const),
     name: partName,
-    prepared: fc.boolean(),
     shape: callShape,
   }),
 );
@@ -132,134 +175,130 @@ const handedPart = fc.oneof(
 type HandedPart =
   typeof handedPart extends fc.Arbitrary<infer Part> ? Part : never;
 
-/** One part of the answer as stored, as handed, as the run ended with it, and
- *  as the thread is to hold it then. */
+/** One part of the answer as stored, and what became of the copy a run was
+ *  handed: as the run ended with it, and as the thread is to hold it then. */
 type Told = {
   stored: ChatPart[];
-  handed: ChatPart[];
-  ended: ChatPart[];
-  expected: ChatPart[];
+  goOn: (handed: readonly ChatPart[]) => {
+    ended: ChatPart[];
+    expected: ChatPart[];
+  };
 };
 const partsOf = ({ call, result }: CallAndResult): ChatPart[] =>
   result === undefined ? [call] : [call, result];
 
+const isConnectorCall = (part: ChatPart | undefined): part is ToolCallPart =>
+  part?.type === "tool-call" && part.name.startsWith("mcp__");
+
+const callAndResultOf = ([call, result]: readonly ChatPart[]): CallAndResult =>
+  isConnectorCall(call)
+    ? { call, ...(result?.type === "tool-result" ? { result } : {}) }
+    : panic("The run was handed another part in a call's place");
+
+/** How a run comes to its answer: a send hands it a prepared copy; a computer
+ *  that adopts a running turn goes on from the stored answer itself. */
+const runKind = fc.constantFrom(
+  { handed: "prepared", ownership: "cloud" } as const,
+  { handed: "prepared", ownership: "harness" } as const,
+  { handed: "stored", ownership: "harness" } as const,
+);
+type RunKind = typeof runKind extends fc.Arbitrary<infer Kind> ? Kind : never;
+
 const tellCall = (
   id: string,
-  { name, prepared, shape }: Extract<HandedPart, { type: "call" }>,
+  { name, shape }: Extract<HandedPart, { type: "call" }>,
+  { handed: handedAs }: RunKind,
 ): Told => {
+  const isLeft =
+    shape.run === "left" ||
+    (handedAs === "prepared" &&
+      (shape.stands === "unfinished" || shape.stands === "unread"));
   // A call the run left may name a tool this turn does not offer.
-  const tool = shape.run === "left" ? EARLIER_TOOL_NAME : OFFERED_TOOL_NAME;
-  const handedName = prepare(name, prepared);
-  const wrote = written(handedName);
+  const tool = isLeft ? EARLIER_TOOL_NAME : OFFERED_TOOL_NAME;
+  const wrote = written(name);
   const tell = (
-    copyOf: (called: string) => CallAndResult,
+    stored: CallAndResult,
     ran: (handed: CallAndResult) => CallAndResult,
-    keeps: (stored: CallAndResult, ended: CallAndResult) => CallAndResult = (
-      _stored,
-      ended,
-    ) => ended,
-  ): Told => {
-    const stored = copyOf(name);
-    const handed = copyOf(handedName);
-    const ended = shape.run === "left" ? handed : ran(handed);
-    return {
-      stored: partsOf(stored),
-      handed: partsOf(handed),
-      ended: partsOf(ended),
-      expected: partsOf(shape.run === "left" ? stored : keeps(stored, ended)),
-    };
-  };
-  const keepsArguments = (stored: CallAndResult, ended: CallAndResult) => ({
-    ...ended,
-    call: {
-      ...ended.call,
-      arguments: stored.call.arguments,
-      input: stored.call.input,
+    keeps: (ended: CallAndResult) => CallAndResult = (ended) => ended,
+  ): Told => ({
+    stored: partsOf(stored),
+    goOn: (handed) => {
+      if (isLeft) {
+        return { ended: [...handed], expected: partsOf(stored) };
+      }
+      const ended = ran(callAndResultOf(handed));
+      return { ended: partsOf(ended), expected: partsOf(keeps(ended)) };
     },
   });
+  const answered = ({ call }: CallAndResult): CallAndResult => ({
+    call: withOutput(call, wrote),
+    result: resultOf(id, wrote),
+  });
+  const keepsArgumentsOf =
+    ({ arguments: storedArguments, input }: ToolCallPart) =>
+    (ended: CallAndResult): CallAndResult => ({
+      ...ended,
+      call: { ...ended.call, arguments: storedArguments, input },
+    });
   switch (shape.stands) {
     case "unfinished":
       return tell(
-        (called) => ({
-          call: cutOff(
-            callOf({ id, name: called, state: "input-streaming", tool }),
-          ),
-        }),
+        { call: cutOff(callOf({ id, name, state: "input-streaming", tool })) },
         ({ call }) =>
           shape.run === "read on"
             ? { call: { ...call, arguments: `${call.arguments}, amen` } }
-            : {
-                call: withOutput(
-                  callOf({ id, name: wrote, state: "complete", tool }),
-                  wrote,
-                ),
-                result: resultOf(id, wrote),
-              },
+            : answered({
+                call: callOf({ id, name: wrote, state: "complete", tool }),
+              }),
       );
     case "unread":
       return tell(
-        (called) => ({
-          call: unread(
-            callOf({ id, name: called, state: "input-streaming", tool }),
-          ),
-        }),
-        () => ({
-          call: withOutput(
-            callOf({ id, name: handedName, state: "complete", tool }),
-            wrote,
-          ),
-          result: resultOf(id, wrote),
-        }),
+        { call: unread(callOf({ id, name, state: "input-streaming", tool })) },
+        () => answered({ call: callOf({ id, name, state: "complete", tool }) }),
       );
-    case "open":
+    case "asked":
       return tell(
-        (called) => ({
-          call: callOf({ id, name: called, state: "input-complete", tool }),
-        }),
-        ({ call }) => ({
-          call: withOutput(call, wrote),
-          result: resultOf(id, wrote),
-        }),
-        keepsArguments,
+        {
+          call: {
+            ...callOf({ id, name, state: "approval-requested", tool }),
+            approval: { id: `approval_${id}`, needsApproval: true },
+          },
+        },
+        () => panic("No run answers an approval"),
       );
-    case "answered":
+    case "open": {
+      const call = callOf({ id, name, state: "input-complete", tool });
+      return tell({ call }, answered, keepsArgumentsOf(call));
+    }
+    case "answered": {
+      const call = withOutput(
+        callOf({ id, name, state: "complete", tool }),
+        name,
+      );
       return tell(
-        (called) => ({
-          call: withOutput(
-            callOf({ id, name: called, state: "complete", tool }),
-            called,
-          ),
-          result: resultOf(id, called),
-        }),
-        ({ call }) => ({
-          call: withOutput(call, wrote),
-          result: resultOf(id, wrote),
-        }),
-        keepsArguments,
+        { call, result: resultOf(id, name) },
+        answered,
+        keepsArgumentsOf(call),
       );
+    }
     default:
       shape satisfies never;
       return panic("Unhandled call shape");
   }
 };
 
-const tellPart = (index: number, part: HandedPart): Told => {
+const tellPart = (index: number, part: HandedPart, kind: RunKind): Told => {
   if (part.type === "call") {
-    return tellCall(`call-${index}`, part);
+    return tellCall(`call-${index}`, part, kind);
   }
   const stored = { type: "text", content: part.name } as const;
-  const handed = {
-    type: "text",
-    content: prepare(part.name, part.prepared),
-  } as const;
-  const ended = part.changed
-    ? ({ type: "text", content: written(handed.content) } as const)
-    : handed;
+  const changed = { type: "text", content: written(part.name) } as const;
   return {
     stored: [stored],
-    handed: [handed],
-    ended: [ended],
-    expected: [part.changed ? ended : stored],
+    goOn: (handed) =>
+      part.changed
+        ? { ended: [changed], expected: [changed] }
+        : { ended: [...handed], expected: [stored] },
   };
 };
 
@@ -272,19 +311,29 @@ const ranBy =
       : part;
 
 describe("an answer its run went on with", () => {
-  test("is stored as it was, but for what the run did itself", () => {
-    assertProperty(
+  test("is stored as it was, but for what the run did itself", async () => {
+    await assertProperty(
       "is stored as it was, but for what the run did itself",
-      fc.property(
+      fc.asyncProperty(
         fc.array(handedPart, { maxLength: 6 }),
         fc.array(partName, { maxLength: 2 }),
         fc.boolean(),
-        fc.constantFrom("cloud" as const, "harness" as const),
-        (handedParts, added, showsActivity, ownership) => {
-          const told = handedParts.map((part, index) => tellPart(index, part));
+        runKind,
+        async (handedParts, added, showsActivity, kind) => {
+          const { ownership } = kind;
           const ran = ranBy(ownership);
-          const sideOf = (side: keyof Told) =>
-            told.flatMap((entry) => entry[side]).map(ran);
+          const told = handedParts.map((part, index) =>
+            tellPart(index, part, kind),
+          );
+          const answer = answerOf(
+            told.flatMap(({ stored: parts }) => parts).map(ran),
+          );
+          const handedAnswer =
+            kind.handed === "prepared" ? await handedOf(answer) : answer;
+          const copies = [...handedAnswer.parts];
+          const after = told.map(({ goOn, stored: parts }) =>
+            goOn(copies.splice(0, parts.length)),
+          );
           // The run's own parts: what it said last, what it showed at work.
           const said = added.flatMap((name, index): ChatPart[] => [
             { type: "text", content: name },
@@ -320,13 +369,17 @@ describe("an answer its run went on with", () => {
               },
               toolCalls:
                 ownership === "cloud" ? { ownership, offer } : { ownership },
-              turn: { owningAssistantMessage: answerOf(sideOf("stored")) },
+              turn: { owningAssistantMessage: answer },
             },
             event: {
-              handedAnswer: answerOf(sideOf("handed")),
+              handedAnswer,
               outcome: STOPPED,
               responseMessage: {
-                ...answerOf([...shown, ...sideOf("ended"), ...said]),
+                ...answerOf([
+                  ...shown,
+                  ...after.flatMap(({ ended }) => ended).map(ran),
+                  ...said,
+                ]),
                 metadata: { turnOutcome: STOPPED },
                 role: "assistant",
               },
@@ -336,7 +389,7 @@ describe("an answer its run went on with", () => {
           expect(stored.refused).toEqual([]);
           expect(stored.message.parts).toEqual([
             ...shown,
-            ...sideOf("expected"),
+            ...after.flatMap(({ expected }) => expected).map(ran),
             ...said,
           ]);
         },

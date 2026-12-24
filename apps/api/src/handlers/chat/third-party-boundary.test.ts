@@ -788,6 +788,7 @@ describe("chat third-party anonymization boundary", () => {
         continuedMessageId: continued.id,
         messages: [earlier, continued],
         prepared,
+        sendable: [earlier, continued],
       });
 
       expect(earlierInTurn).toBe(prepared.at(0));
@@ -850,6 +851,7 @@ describe("chat third-party anonymization boundary", () => {
         continuedMessageId: continued.id,
         messages,
         prepared,
+        sendable: messages,
       });
 
       expect(prepared.map(({ id }) => id)).not.toContain(continued.id);

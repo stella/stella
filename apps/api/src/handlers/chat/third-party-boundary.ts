@@ -1403,25 +1403,29 @@ type WithContinuedMessagePartsOptions = {
   boundary: ChatThirdPartyBoundary;
   /** The message the turn continues, as `messages` holds it. */
   continuedMessageId: string | undefined;
-  /** The turn's messages before preparation. */
-  messages: ChatMessage[];
-  /** `messages` as `prepareMessagesForThirdParty` left them. */
+  /** The turn's messages as it was accepted with them. */
+  messages: readonly ChatMessage[];
+  /** `sendable` as `prepareMessagesForThirdParty` left them. */
   prepared: ChatMessage[];
+  /** What of `messages` was prepared, each part the very one `messages`
+   *  holds. */
+  sendable: readonly ChatMessage[];
 };
 
 /**
  * The prepared messages, with every part the provider never reads back in the
  * message the turn continues, at its stored place: a sub-agent's run, an
- * app's page, a file the answer handed over. A message with no other part is
- * put back whole, where it stood. A continuation adds to that message, so
- * what the turn shows and stores starts from all of it. Never for a provider:
- * the parts put back are not prepared for one.
+ * app's page, a file the answer handed over, a call nobody answered. A
+ * message with no other part is put back whole, where it stood. A continuation
+ * adds to that message, so what the turn shows and stores starts from all of
+ * it. Never for a provider: the parts put back are not prepared for one.
  */
 export const withContinuedMessageParts = ({
   boundary,
   continuedMessageId,
   messages,
   prepared,
+  sendable,
 }: WithContinuedMessagePartsOptions): ChatMessage[] => {
   const continued = messages.find(({ id }) => id === continuedMessageId);
   if (continued === undefined) {
@@ -1438,9 +1442,10 @@ export const withContinuedMessageParts = ({
     );
   }
   const sent = new Set(
-    providerVisibleMessagesOf(boundary, [continued]).flatMap(
-      ({ parts }) => parts,
-    ),
+    providerVisibleMessagesOf(
+      boundary,
+      sendable.filter(({ id }) => id === continued.id),
+    ).flatMap(({ parts }) => parts),
   );
   return prepared.map((message) => {
     if (message.id !== continued.id) {

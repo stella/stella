@@ -235,12 +235,10 @@ import {
   deanonymizeFromBoundary,
   deanonymizeUnknownStringsFromBoundary,
   prepareMcpToolSourceForThirdParty,
-  prepareMessagesForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
   prepareUnknownForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
-  withContinuedMessageParts,
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
 import { retainToolResultsForModel } from "@/api/handlers/chat/tool-result-retention";
@@ -253,6 +251,7 @@ import type {
   ChatConsultParticipants,
   ChatStreamPlace,
 } from "@/api/handlers/chat/turn-stream-place";
+import { prepareTurnHistory } from "@/api/handlers/chat/turns/turn-history";
 import type {
   ChatAnonRestoration,
   ChatMessage,
@@ -574,40 +573,6 @@ export class ChatTurnFailureResponse extends Response {
     this.retryable = status >= 500;
   }
 }
-
-export const pruneOrphanedToolParts = (
-  messages: readonly ChatMessage[],
-): ChatMessage[] =>
-  messages.map((message) => {
-    if (message.role !== "assistant") {
-      return message;
-    }
-
-    const parts = message.parts.filter((part) => {
-      if (part.type !== "tool-call") {
-        return true;
-      }
-
-      const { state } = part;
-      switch (state) {
-        case "awaiting-input":
-        case "input-streaming":
-        case "approval-requested":
-          return false;
-        case "input-complete":
-        case "approval-responded":
-        case "complete":
-        case "error":
-          return true;
-        default:
-          state satisfies never;
-          return panic("Unhandled tool-call state");
-      }
-    });
-    return parts.length === message.parts.length
-      ? message
-      : { ...message, parts };
-  });
 
 export const prepareResumeForThirdParty = async ({
   boundary,
@@ -1027,7 +992,7 @@ export const streamChat = async ({
   runId,
   parentRunId,
   resume,
-  messages: rawMessages,
+  messages,
   contextNotice: preflightContextNotice,
   owningAssistantMessageId,
   onFinish,
@@ -1059,7 +1024,6 @@ export const streamChat = async ({
   workspaceId,
 }: StreamChatProps): Promise<StreamChatOutcome> => {
   const admittedAt = performance.now();
-  const messages = pruneOrphanedToolParts(rawMessages);
   const browserTool =
     offer.subagents.get(BROWSE_WEB_TOOL_NAME)?.[BROWSER_CONTROL_TOOL_NAME];
   const agentBoundaryError = resolveAgentRunBoundaryError({
@@ -1114,16 +1078,19 @@ export const streamChat = async ({
     workspaceIds: withheldMatterIds,
   });
 
-  const rawPreparedMessages = await prepareMessagesForThirdParty({
+  const turnHistory = await prepareTurnHistory({
     boundary: thirdPartyBoundary,
+    continuedMessageId: owningAssistantMessageId,
     messages,
+    withheldMatterIds,
   });
-  if (Result.isError(rawPreparedMessages)) {
+  if (Result.isError(turnHistory)) {
     return {
       type: "refused",
-      response: thirdPartyBoundaryRefusalResponse(rawPreparedMessages.error),
+      response: thirdPartyBoundaryRefusalResponse(turnHistory.error),
     };
   }
+  const preparedMessageList = turnHistory.value.forProvider;
   const preparedResumeResult = await prepareResumeForThirdParty({
     boundary: thirdPartyBoundary,
     resume,
@@ -1135,15 +1102,6 @@ export const streamChat = async ({
     };
   }
   const preparedResume = preparedResumeResult.value;
-  // Messages carry user-authored and historical text (mention hrefs from
-  // before ref hydration covered user text, pasted workspace URLs), so hits
-  // are redacted rather than refused: old threads keep working, telemetry
-  // counts every residual ingress leak (recording the first 20 paths), and
-  // the model loses only an id it could not legitimately use.
-  const preparedMessageList = guardModelMessages({
-    messages: rawPreparedMessages.value,
-    workspaceIds: withheldMatterIds,
-  });
   const browseTurn = await prepareBrowseTurn({
     boundary: thirdPartyBoundary,
     browserTool,
@@ -1201,7 +1159,7 @@ export const streamChat = async ({
     safeDb,
     selectTurnModel: ({ modelId, models, reasoningEffort }) =>
       resolveChatTurnModel({
-        messages: rawMessages,
+        messages,
         owningAssistantMessageId,
         requestedModelId: modelId,
         requestedReasoningEffort: reasoningEffort,
@@ -1259,7 +1217,7 @@ export const streamChat = async ({
     owningMessage:
       owningAssistantMessageId === undefined
         ? undefined
-        : rawMessages.find(({ id }) => id === owningAssistantMessageId),
+        : messages.find(({ id }) => id === owningAssistantMessageId),
   });
 
   const cloud =
@@ -1380,12 +1338,7 @@ export const streamChat = async ({
     contextNotice,
     passageStamper,
     dismissesAwaited: resumeDismissesAwaited(preparedResume),
-    initialMessages: withContinuedMessageParts({
-      boundary: thirdPartyBoundary,
-      continuedMessageId: owningAssistantMessageId,
-      messages,
-      prepared: preparedMessageList,
-    }),
+    initialMessages: turnHistory.value.forRun,
     latestMessageId,
     onFinish,
     organizationId,
@@ -1417,7 +1370,7 @@ export const streamChat = async ({
               provider: servedTurnModel.provider,
               modelId: servedTurnModel.model,
             },
-            initialMessages: rawMessages,
+            initialMessages: messages,
           })
         : message,
     storedHistory,

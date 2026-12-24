@@ -136,14 +136,16 @@ export const storedShareOf = (
       }
     }
     const left = reader.takeLeft(part);
+    const callId = callIdOf(part);
     if (left === undefined) {
-      const callId = callIdOf(part);
       if (callId !== undefined) {
         changedCallIds.add(callId);
       }
       continue;
     }
-    if (isPrepared(left)) {
+    // A result says what its call returned, so it changes with its call.
+    const callChanged = callId !== undefined && changedCallIds.has(callId);
+    if (isPrepared(left) && !callChanged) {
       storedParts.set(part, left.stored);
     }
   }

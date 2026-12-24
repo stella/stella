@@ -160,7 +160,6 @@ import {
   hydrateMessages,
   prepareResumeForThirdParty,
   processServerChatStream,
-  pruneOrphanedToolParts,
   recordChatAttemptFinish,
   resolveAgentRunBoundaryError,
   shouldAttemptChatFallback,
@@ -224,31 +223,6 @@ const stripTimestamps = (chunks: readonly StreamChunk[]) =>
     const { timestamp, ...rest } = chunk;
     return rest;
   });
-
-describe("tool-call history pruning", () => {
-  test("drops partial calls while retaining resumable and terminal calls", () => {
-    const states = ["input-streaming", "input-complete", "error"] as const;
-    const message = {
-      id: "assistant-1",
-      parts: states.map((state) => ({
-        arguments: "{}",
-        id: `tool-${state}`,
-        name: "web_search",
-        state,
-        type: "tool-call" as const,
-      })),
-      role: "assistant" as const,
-    } satisfies ChatMessage;
-
-    const prunedMessage = pruneOrphanedToolParts([message]).at(0);
-
-    expect(
-      prunedMessage?.parts.flatMap((part) =>
-        part.type === "tool-call" ? [part.state] : [],
-      ),
-    ).toEqual(["input-complete", "error"]);
-  });
-});
 
 describe("streaming tool-use capability gate", () => {
   test("allows a tool-carrying turn on a model that streams tools", () => {
