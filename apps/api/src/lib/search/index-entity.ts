@@ -788,6 +788,7 @@ export const upsertSearchDocument = async (
       return false;
     }
     await tx.execute(sql`
+      WITH cleared_citations AS (${clearCitations(doc, citations)})
       DELETE FROM search_document_preview_passages
       WHERE entity_id = ${doc.entityId}
     `);
@@ -812,7 +813,6 @@ export const upsertSearchDocument = async (
       SET preview_generation = ${previewGeneration}::uuid
       WHERE entity_id = ${doc.entityId}
     `);
-    await tx.execute(clearCitations(doc, citations));
     if (citations.type === "replace") {
       const { rows } = citations;
       for (let i = 0; i < rows.length; i += CITATION_BATCH_SIZE) {
