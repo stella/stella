@@ -21,6 +21,7 @@ import {
   US_CITATION_WORK_LIMIT,
 } from "@stll/case-law-parsers/us-citation-scanner";
 import { pushEach } from "@stll/collections";
+import { createEventLoopSlicer } from "@stll/concurrency/event-loop";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
@@ -40,6 +41,12 @@ import {
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 
+/**
+ * Names the grammars and rules a text is read with. Raise it whenever a change
+ * here or in a grammar can read a stored text differently: a document is then
+ * read again at its next index.
+ */
+export const DOCUMENT_CITATION_GRAMMAR_VERSION = 1;
 /** Maximum number of citation occurrences stored for one document. */
 export const MAX_DOCUMENT_CITATIONS = 500;
 /** Maximum UTF-16 length of a single extracted citation's raw text. */
@@ -546,13 +553,14 @@ const occurrenceIdentity = (row: DocumentCitationOccurrence): string =>
     ? JSON.stringify(["d", row.start, row.end, row.identifier.type, row.key])
     : JSON.stringify(["p", row.start, row.end, row.eli, row.anchor]);
 
-export const extractDocumentCitations = ({
+/** Reads one window after another and stops in between. */
+const scanDocumentCitations = function* ({
   text,
   jurisdictions = [],
   limit = MAX_DOCUMENT_CITATIONS,
   citedOn = (jurisdiction) => legalToday(jurisdiction),
   windowSize = WINDOW_SIZE,
-}: ExtractOptions): ExtractDocumentCitationsResult => {
+}: ExtractOptions): Generator<undefined, ExtractDocumentCitationsResult> {
   // Practice settings use ISO alpha-2 regions, the corpus uses its own codes.
   const preferred = CASE_LAW_JURISDICTIONS.filter((code) => {
     const region = CASE_LAW_REGION_BY_JURISDICTION[code];
@@ -607,9 +615,50 @@ export const extractDocumentCitations = ({
       }
       occurrences.push(shifted);
     }
+    yield;
   }
   occurrences.sort(
     (left, right) => left.start - right.start || right.end - left.end,
   );
   return { occurrences, truncated };
+};
+
+export const extractDocumentCitations = (
+  options: ExtractOptions,
+): ExtractDocumentCitationsResult => {
+  const scan = scanDocumentCitations(options);
+  let step = scan.next();
+  while (step.done !== true) {
+    step = scan.next();
+  }
+  return step.value;
+};
+
+let lastReading: Promise<unknown> = Promise.resolve();
+
+/**
+ * `extractDocumentCitations` for a process that serves requests as well: a
+ * text of 2,000,000 characters takes 0.2 to 0.7 s of CPU time, so other work
+ * runs between its windows. Texts are read one after another, because readers
+ * that resume in the same turn would add up their slices.
+ */
+export const extractDocumentCitationsInSlices = async (
+  options: ExtractOptions,
+): Promise<ExtractDocumentCitationsResult> => {
+  const previous = lastReading;
+  const { promise, resolve: finish } = Promise.withResolvers<undefined>();
+  lastReading = promise;
+  await previous;
+  try {
+    const giveWay = createEventLoopSlicer();
+    const scan = scanDocumentCitations(options);
+    let step = scan.next();
+    while (step.done !== true) {
+      await giveWay();
+      step = scan.next();
+    }
+    return step.value;
+  } finally {
+    finish(undefined);
+  }
 };

@@ -12,7 +12,10 @@ import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
-import { extractDocumentCitations, MAX_DOCUMENT_CITATIONS } from "./extract";
+import {
+  extractDocumentCitationsInSlices,
+  MAX_DOCUMENT_CITATIONS,
+} from "./extract";
 import {
   CITATION_BATCH_SIZE,
   fallbackUncheckedCitation,
@@ -78,7 +81,7 @@ export const prepareDocumentCitations = async (
     limit = MAX_DOCUMENT_CITATIONS,
   }: PrepareOptions = {},
 ): Promise<PreparedDocumentCitations> => {
-  const { occurrences, truncated } = extractDocumentCitations({
+  const { occurrences, truncated } = await extractDocumentCitationsInSlices({
     text: source.citationText,
     jurisdictions,
     limit,

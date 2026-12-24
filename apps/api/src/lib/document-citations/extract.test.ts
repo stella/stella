@@ -8,6 +8,7 @@ import { replaceNulBytesWithSpace } from "@/api/lib/search/index-entity";
 
 import {
   extractDocumentCitations,
+  extractDocumentCitationsInSlices,
   MAX_DOCUMENT_CITATION_CHARS,
 } from "./extract";
 
@@ -473,6 +474,46 @@ describe("matter document citation occurrences", () => {
       ),
       { numRuns: 50 },
     );
+  });
+
+  test("other work runs while a long text is read", async () => {
+    const text = "Smlouva byla uzavřena platně. ".repeat(40_000);
+    const options = {
+      text: `${text}Podle § 10 OZ a C-156/21.`,
+      jurisdictions: ["CZ"],
+      citedOn: FIXED_CITED_ON,
+    };
+    const reading = { isDone: false };
+    let turns = 0;
+    const work = () => {
+      if (!reading.isDone) {
+        turns += 1;
+        setImmediate(work);
+      }
+    };
+    setImmediate(work);
+    const result = await extractDocumentCitationsInSlices(options);
+    reading.isDone = true;
+    expect(turns).toBeGreaterThan(1);
+    expect(result.occurrences).toHaveLength(2);
+    expect(result).toEqual(extractDocumentCitations(options));
+  });
+
+  test("texts handed in together are read one after another", async () => {
+    const text = `${"Smlouva byla uzavřena platně. ".repeat(500)}Podle § 10 OZ. `;
+    const order: string[] = [];
+    const read = async (name: string) =>
+      await extractDocumentCitationsInSlices({
+        text: text.repeat(60),
+        jurisdictions: ["CZ"],
+        citedOn: () => {
+          order.push(name);
+          return FIXED_CITED_ON();
+        },
+      });
+    await Promise.all([read("first"), read("second")]);
+    expect(order.lastIndexOf("first")).toBeGreaterThan(0);
+    expect(order.lastIndexOf("first")).toBeLessThan(order.indexOf("second"));
   });
 
   test("sets truncated when citations exceed limit", () => {
