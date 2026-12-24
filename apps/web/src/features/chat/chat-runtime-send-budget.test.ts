@@ -680,16 +680,14 @@ describe("every kind of send carries only the message it posts", () => {
       toolCallId: ASK_CALL_ID,
     });
     expect(delivery).toBe("sent");
-    const answeredAgain =
-      page.runtime.getSnapshot().messages.at(-1)?.id ??
-      expect.unreachable("No reply");
+    const sent = objectAt(page.posted.at(2)?.body ?? {}, "forwardedProps");
+    const answeredAgain = String(objectAt(sent, "message")["id"]);
     expect(answeredAgain).not.toBe(ASSISTANT_ID);
     expectEachSendPosts(page, [
       `user ${QUESTION_ID}`,
       `assistant ${ASSISTANT_ID}`,
       `assistant ${answeredAgain}`,
     ]);
-    const sent = objectAt(page.posted.at(2)?.body ?? {}, "forwardedProps");
     expect(sent).toMatchObject({
       answerAgain: { messageId: ASSISTANT_ID, output, toolCallId: ASK_CALL_ID },
       message: { id: answeredAgain, parts: [], role: "assistant" },

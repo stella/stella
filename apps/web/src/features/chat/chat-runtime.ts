@@ -1000,8 +1000,9 @@ export const createChatRuntime = ({
   let postedCommandRunId: string | undefined;
   /** TanStack's delivery of the page's latest send, until it has finished. */
   let clientDelivery: Promise<void> | undefined;
-  /** A new message starts a new turn. Stop waits for its response headers
-   *  to name the turn; a stop of the previous turn is over. */
+  /** A new message, or a question answered again, starts a new turn. Stop
+   *  waits for its response headers to name the turn; a stop of the previous
+   *  turn is over. */
   const startTurn = (): void => {
     turnId = null;
     stoppedTurnId = null;
@@ -2852,6 +2853,10 @@ export const createChatRuntime = ({
             !awaitsCardAnswer(snapshot.messages, toolCallId)
           ) {
             return "closed";
+          }
+          if (options?.body?.answerAgain !== undefined) {
+            startTurn();
+            browserTool.resume();
           }
           const settled = Promise.withResolvers<ChatAnswerDelivery>();
           // Settled as soon as the server says it has the answer; the turn's

@@ -6,7 +6,14 @@ import { CHAT_ANSWER_AGAIN_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
 import { createTestState } from "@stll/test-state";
 
-import { chatMessageRevisions, chatThreads, legalHolds } from "@/api/db/schema";
+import { user } from "@/api/db/auth-schema";
+import {
+  chatMessageRevisions,
+  chatMessages,
+  chatThreads,
+  legalHolds,
+  organizationSettings,
+} from "@/api/db/schema";
 import { env } from "@/api/env";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -91,6 +98,71 @@ describe("answering a question of the chat again", () => {
       expect(prompt).not.toContain("The buyer");
       expect(prompt).not.toContain("Czech law");
     });
+  });
+
+  test("a message opted out of memory stays out once its question is answered again", async () => {
+    const { ids, testDb } = chats;
+    const [account] = await testDb
+      .select({ emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.id, ids.userA1));
+    const settings = {
+      memoryExtractionEnabled: true,
+      memoryExtractionEnabledAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+    // Every current gate allows memory; only the stored message says no.
+    testState.setConfig("FEATURE_AI_MEMORY", true);
+    await testDb
+      .update(user)
+      .set({ emailVerified: true })
+      .where(eq(user.id, ids.userA1));
+    await testDb
+      .insert(organizationSettings)
+      .values({ organizationId: ids.orgA, ...settings })
+      .onConflictDoUpdate({
+        set: settings,
+        target: organizationSettings.organizationId,
+      });
+    try {
+      await chats.inHarness(ids.userA1, async (harness) => {
+        for (const eligible of [true, false]) {
+          const { asked, threadId } = await chats.answeredThread(harness);
+          expect(
+            (await chats.storedRows(threadId)).at(-1)?.memoryExtractionEligible,
+          ).toBe(true);
+          await testDb
+            .update(chatMessages)
+            .set({ memoryExtractionEligible: eligible })
+            .where(eq(chatMessages.id, asked.id));
+          harness.script(threadId, [says("Here is the seller's draft.")]);
+          expect(
+            await harness.send(
+              answerAgainContext(harness, {
+                answer: "The seller",
+                messageId: asked.id,
+                question: SIDE,
+                threadId,
+              }),
+            ),
+          ).toEqual({ status: "streamed" });
+          const reply = (await chats.storedRows(threadId)).at(-1);
+          expect(reply?.id).not.toBe(asked.id);
+          expect(reply?.memoryExtractionEligible).toBe(eligible);
+        }
+      });
+    } finally {
+      await testDb
+        .update(user)
+        .set(account ?? panic("The fixture user is missing"))
+        .where(eq(user.id, ids.userA1));
+      await testDb
+        .update(organizationSettings)
+        .set({
+          memoryExtractionEnabled: false,
+          memoryExtractionEnabledAt: null,
+        })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+    }
   });
 
   test("the last answer keeps the question before it", async () => {
