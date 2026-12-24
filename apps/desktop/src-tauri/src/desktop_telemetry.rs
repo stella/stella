@@ -182,6 +182,8 @@ pub enum DesktopTelemetryReason {
   ImageExportCleanup,
   HistoryCapture,
   RetentionSweep,
+  /// The program that copied did not answer, so its clip was not read.
+  CopySourceUnanswered,
 }
 
 impl DesktopTelemetryReason {
@@ -200,6 +202,7 @@ impl DesktopTelemetryReason {
       Self::ImageExportCleanup => "imageExportCleanup",
       Self::HistoryCapture => "historyCapture",
       Self::RetentionSweep => "retentionSweep",
+      Self::CopySourceUnanswered => "copySourceUnanswered",
     }
   }
 }

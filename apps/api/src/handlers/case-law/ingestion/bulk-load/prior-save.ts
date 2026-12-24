@@ -26,6 +26,14 @@ import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 const PRIOR_SAVE_VERSION = 1;
 
+export const PRIOR_SAVE_MIME_TYPE = "application/zstd";
+
+/**
+ * How long after its record a save may still be sent, so that an erasure
+ * normally finds it within `SAVED_STATE_SETTLE_MS`.
+ */
+export const PRIOR_SAVE_SEND_WITHIN_MS = 10 * 60 * 1000;
+
 /**
  * The most one save decodes to. Canonical rows hold their documents in object
  * storage, so a chunk's states are a few kilobytes each.
@@ -47,6 +55,21 @@ const PRIOR_SAVE_LINE = v.strictObject({
   written: v.strictObject({ hash: v.string(), parserVersion: v.number() }),
   /** The decision's state before, as Postgres printed it. */
   state: v.string(),
+});
+
+/**
+ * What an erasure leaves in place of a decision's line, so a restore can tell
+ * a decision that was erased since from a save that is incomplete.
+ */
+const ERASED_SAVE_LINE = v.strictObject({
+  version: v.literal(PRIOR_SAVE_VERSION),
+  decisionId: v.pipe(UUID, v.transform(brandPersistedCaseLawDecisionId)),
+  erased: v.literal(true),
+});
+
+const SAVE_LINE_OWNER = v.looseObject({
+  decisionId: UUID,
+  erased: v.optional(v.literal(true)),
 });
 
 /** One replaced decision: what it was, and what the replacement made of it. */
@@ -86,6 +109,11 @@ export const priorSaveKey = (
   { shardId, fromRecord, toRecord, order }: PriorChunk,
 ): string =>
   `${priorPartPrefix(part)}${v.parse(BULK_NAME, shardId)}/${fromRecord}-${toRecord}-${order}.jsonl.zst`;
+
+const linesOf = async (bytes: Uint8Array): Promise<string[]> =>
+  (await zstdDecompressToStringBounded(bytes, PRIOR_SAVE_MAX_BYTES))
+    .split("\n")
+    .filter((line) => line !== "");
 
 const SAVE_NAME = /^(?<shardId>[^/]+)\/\d+-\d+-(?<order>\d+)\.jsonl\.zst$/u;
 
@@ -132,23 +160,60 @@ export const encodePriorSave = async (
     : await zstdCompressAsync(lines);
 };
 
+/** A save as a restore reads it. */
+export type PriorSave = {
+  decisions: PriorDecision[];
+  /** Decisions whose saved state an erasure removed since. */
+  erased: SafeId<"caseLawDecision">[];
+};
+
 export const decodePriorSave = async (
   bytes: Uint8Array,
-): Promise<PriorDecision[]> =>
-  (await zstdDecompressToStringBounded(bytes, PRIOR_SAVE_MAX_BYTES))
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line): PriorDecision => {
-      const {
-        version: _version,
-        writes,
-        ...decision
-      } = v.parse(PRIOR_SAVE_LINE, JSON.parse(line));
-      return {
-        ...decision,
-        writes: {
-          identifierRows: writes.identifierRows,
-          ...(writes.judges !== undefined && { judges: writes.judges }),
-        },
-      };
+): Promise<PriorSave> => {
+  const save: PriorSave = { decisions: [], erased: [] };
+  for (const text of await linesOf(bytes)) {
+    const line = v.parse(
+      v.union([PRIOR_SAVE_LINE, ERASED_SAVE_LINE]),
+      JSON.parse(text),
+    );
+    if ("erased" in line) {
+      save.erased.push(line.decisionId);
+      continue;
+    }
+    const { version: _version, writes, ...decision } = line;
+    save.decisions.push({
+      ...decision,
+      writes: {
+        identifierRows: writes.identifierRows,
+        ...(writes.judges !== undefined && { judges: writes.judges }),
+      },
     });
+  }
+  return save;
+};
+
+/**
+ * The save without this decision's state, or null when it holds none. Every
+ * other line is kept as the load wrote it.
+ */
+export const eraseFromPriorSave = async (
+  bytes: Uint8Array,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<Uint8Array | null> => {
+  const lines = await linesOf(bytes);
+  const holds = (line: string): boolean => {
+    const owner = v.parse(SAVE_LINE_OWNER, JSON.parse(line));
+    return owner.decisionId === decisionId && owner.erased !== true;
+  };
+  const erased = JSON.stringify({
+    version: PRIOR_SAVE_VERSION,
+    decisionId,
+    erased: true,
+  } satisfies v.InferInput<typeof ERASED_SAVE_LINE>);
+  const rewritten = lines.map((line) => (holds(line) ? erased : line));
+  return rewritten.every((line, index) => line === lines[index])
+    ? null
+    : await zstdCompressAsync(
+        new TextEncoder().encode(`${rewritten.join("\n")}\n`),
+      );
+};

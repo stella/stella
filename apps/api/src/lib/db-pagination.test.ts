@@ -188,16 +188,21 @@ describe("createTimestampIdCursorCodec keysetAfter", () => {
   test("canonical microsecond cursor compares the raw column, UTC-anchored", () => {
     const ascending = renderAfter("2026-07-10T08:15:30.123456Z", "ascending");
     expect(ascending).not.toContain("date_trunc");
-    // Forward page: timestamp `>` boundary, id `>` on the tie-break.
-    expect(ascending).toContain('"created_at" >');
-    expect(ascending).toContain('"id" >');
+    // One row comparison, which an index scan can start at; an OR of the two
+    // columns would read every page before this one.
+    expect(ascending).toStartWith(
+      '("invoices"."created_at", "invoices"."id") > (',
+    );
+    expect(ascending).not.toMatch(/\bor\b/iu);
     // The Z-marked value is explicitly re-anchored, never session-interpreted.
     expect(ascending).toContain("AT TIME ZONE 'UTC'");
 
     const descending = renderAfter("2026-07-10T08:15:30.123456Z", "descending");
     expect(descending).not.toContain("date_trunc");
-    expect(descending).toContain('"created_at" <');
-    expect(descending).toContain('"id" <');
+    expect(descending).toStartWith(
+      '("invoices"."created_at", "invoices"."id") < (',
+    );
+    expect(descending).not.toMatch(/\bor\b/iu);
   });
 
   test("legacy naive microsecond cursor keeps its UTC boundary", () => {

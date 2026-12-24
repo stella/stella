@@ -227,6 +227,7 @@ export const reconcilePendingStyleSetPackageCleanups = async ({
   };
 
   const readPage = async (cursor: PendingCleanupRow | null) =>
+    // due-rows: each page of the run starts behind the last one
     await db
       .select({
         cleanupS3Key: styleSets.cleanupS3Key,

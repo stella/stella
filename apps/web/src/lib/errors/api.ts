@@ -1,4 +1,9 @@
-import { isTaggedError, panic, TaggedError } from "better-result";
+import {
+  isTaggedError,
+  panic,
+  TaggedError,
+  UnhandledException,
+} from "better-result";
 import * as v from "valibot";
 
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
@@ -187,11 +192,16 @@ export const isUnconfirmedWriteError = (
   APIError.is(error) &&
   (error.transportKind === "network" || error.transportKind === "timeout");
 
-export const isCancellation = (error: unknown): boolean =>
-  (APIError.is(error) && error.transportKind === "aborted") ||
-  (typeof DOMException !== "undefined" &&
-    error instanceof DOMException &&
-    error.name === "AbortError");
+/** Work that was called off, whether or not `Result.tryPromise` wrapped it. */
+export const isCancellation = (error: unknown): boolean => {
+  const thrown = UnhandledException.is(error) ? error.cause : error;
+  return (
+    (APIError.is(thrown) && thrown.transportKind === "aborted") ||
+    (typeof DOMException !== "undefined" &&
+      thrown instanceof DOMException &&
+      thrown.name === "AbortError")
+  );
+};
 
 const MAX_API_RETRY_COUNT = 3;
 const CLIENT_ERROR_STATUS = 400;

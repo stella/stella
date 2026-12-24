@@ -73,7 +73,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { api } from "@/lib/api";
-import { keysOf, optionalArray, optionalReadonlyArray } from "@/lib/arrays";
+import { keysOf, optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { BoundedMap } from "@/lib/bounded-set";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -109,11 +109,7 @@ import {
   ConditionFace,
   LoopFace,
 } from "@/routes/knowledge/-components/template-studio-conditions";
-import {
-  TEMPLATE_STUDIO_VIEW,
-  TEMPLATES_ROUTE_ID,
-  templateStudioTabId,
-} from "@/routes/knowledge/-components/template-studio-constants";
+import { TEMPLATE_STUDIO_VIEW } from "@/routes/knowledge/-components/template-studio-constants";
 import {
   ClauseFace,
   FieldFace,
@@ -123,7 +119,11 @@ import {
   defaultStudioField,
   type OutlineNode,
   type StudioField,
-  useTemplateStudioStore,
+  type TemplateStudio,
+  TemplateStudioContext,
+  useOpenTemplateStudio,
+  useTemplateStudio,
+  useTemplateStudioState,
 } from "@/routes/knowledge/-components/template-studio-store";
 import { TemplateVersionsTab } from "@/routes/knowledge/-components/template-versions-tab";
 import { useSubmittedValue } from "@/routes/knowledge/-components/use-submitted-value";
@@ -157,11 +157,10 @@ function TemplateStudioInspectorView({
   const [editReturnFacet, setEditReturnFacet] = useState<StudioFacet | null>(
     null,
   );
-  const sessionTemplateId = useTemplateStudioStore((s) => s.templateId);
-  const fields = useTemplateStudioStore((s) => s.fields);
-  const outline = useTemplateStudioStore((s) => s.outline);
-  const selected = useTemplateStudioStore((s) => s.selected);
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  // The page opens the session with this tab. Without one the body has nothing
+  // to show, but the header and subtab row stay, so the tab reads consistently
+  // with the rest of the inspector.
+  const studio = useOpenTemplateStudio(templateId);
 
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   // Labels follow the catalogue on screen, not a language still loading.
@@ -181,7 +180,7 @@ function TemplateStudioInspectorView({
       ? detailData
       : null;
   const languages = detail ? detail.languages : [];
-  const openView = useInspectorTabsStore((s) => s.openView);
+  const updateLabel = useInspectorTabsStore((s) => s.updateLabel);
   const setNavName = useTemplateNavStore((s) => s.setName);
   const [rename, setRename] = useState<{ active: boolean; value: string }>({
     active: false,
@@ -207,14 +206,9 @@ function TemplateStudioInspectorView({
       notifyUserError(renamed.error.cause, t("templates.renameFailed"));
       return;
     }
-    // Reflect the new name in the tab label, the breadcrumb, and the list.
-    openView({
-      type: TEMPLATE_STUDIO_VIEW,
-      id: templateStudioTabId(templateId),
-      label: next,
-      payload: { templateId },
-      ownerRouteId: TEMPLATES_ROUTE_ID,
-    });
+    // Reflect the new name in the tab label and the breadcrumb. Neither opens
+    // the template again if it was left meanwhile.
+    updateLabel(tab.id, next);
     setNavName(templateId, next);
     stellaToast.add({ type: "success", title: t("templates.templateRenamed") });
   };
@@ -227,113 +221,131 @@ function TemplateStudioInspectorView({
       setFacet(editReturnFacet);
       setEditReturnFacet(null);
     }
-    useTemplateStudioStore.getState().actions?.deselect();
+    studio?.getState().actions?.deselect();
   };
 
-  // The page seeds the session on mount; until then (or after it unmounts and
-  // clears) the body has nothing to show — but keep the header + subtab row so
-  // the tab reads consistently with the rest of the inspector.
-  const ready = sessionTemplateId === templateId;
-
   return (
-    <div className="bg-background flex h-full flex-1 flex-col overflow-hidden">
-      <InspectorTabHeader
-        actions={[
-          {
-            id: "health",
-            requires: AVAILABLE_EVERYWHERE,
-            render: () => <StudioHealthBadge templateId={templateId} />,
-          },
-          {
-            id: "save",
-            requires: AVAILABLE_EVERYWHERE,
-            render: () => <StudioSaveAction />,
-          },
-        ]}
-        label={name}
-        matter={
-          languages.length > 0 ? (
-            <span className="flex shrink-0 items-center gap-1">
-              {languages.map((tag) => (
-                <Tooltip
-                  content={tag}
-                  key={tag}
-                  render={
-                    <span className="bg-muted text-muted-foreground text-3xs rounded-sm px-1.5 py-0.5 font-medium">
-                      {languagePickerLabel(tag, lang)}
-                    </span>
-                  }
-                />
-              ))}
-            </span>
-          ) : undefined
-        }
-        onClose={onClose}
-        onStartRename={() => setRename({ active: true, value: name })}
-        rename={{
-          active: rename.active,
-          value: rename.value,
-          maxLength: DEFAULT_VARCHAR_MAX_LENGTH,
-          onChange: (value) => setRename({ active: true, value }),
-          onCommit: () =>
-            detached(commitRename(), "template-studio-inspector.commit-rename"),
-          onCancel: () => setRename({ active: false, value: "" }),
-        }}
-      />
-      <FacetBar
-        facet={facet}
-        facets={visibleFacets}
-        labels={facetLabels}
-        onChange={(next) => {
-          // Re-clicking Fields returns to the template overview.
-          if (next === facet && next === "fields") {
-            useTemplateStudioStore.getState().actions?.deselect();
+    <TemplateStudioContext value={studio}>
+      <div className="bg-background flex h-full flex-1 flex-col overflow-hidden">
+        <InspectorTabHeader
+          actions={[
+            {
+              id: "health",
+              requires: AVAILABLE_EVERYWHERE,
+              render: () => <StudioHealthBadge templateId={templateId} />,
+            },
+            {
+              id: "save",
+              requires: AVAILABLE_EVERYWHERE,
+              render: () => (studio === null ? null : <StudioSaveAction />),
+            },
+          ]}
+          label={name}
+          matter={
+            languages.length > 0 ? (
+              <span className="flex shrink-0 items-center gap-1">
+                {languages.map((tag) => (
+                  <Tooltip
+                    content={tag}
+                    key={tag}
+                    render={
+                      <span className="bg-muted text-muted-foreground text-3xs rounded-sm px-1.5 py-0.5 font-medium">
+                        {languagePickerLabel(tag, lang)}
+                      </span>
+                    }
+                  />
+                ))}
+              </span>
+            ) : undefined
           }
-          setEditReturnFacet(null);
-          setFacet(next);
-        }}
-      />
-      {!ready && (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
-        </div>
-      )}
-      {ready && facet === "fields" && (
-        <Inspector
-          fields={fields}
-          onFieldBack={exitField}
-          onFieldUpdate={upsertField}
-          outline={outline}
-          selected={selected}
-        />
-      )}
-      {ready && facet === "guidance" && (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <TemplateGuidanceFacet templateId={templateId} />
-        </div>
-      )}
-      {ready && facet === "history" && (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <TemplateVersionsTab templateId={templateId} />
-        </div>
-      )}
-      {ready && facet === "fill" && (
-        <TemplateFillFacet
-          onEditField={(path) => {
-            setEditReturnFacet("fill");
-            setFacet("fields");
-            useTemplateStudioStore.getState().actions?.focusField(path);
+          onClose={onClose}
+          onStartRename={() => setRename({ active: true, value: name })}
+          rename={{
+            active: rename.active,
+            value: rename.value,
+            maxLength: DEFAULT_VARCHAR_MAX_LENGTH,
+            onChange: (value) => setRename({ active: true, value }),
+            onCommit: () =>
+              detached(
+                commitRename(),
+                "template-studio-inspector.commit-rename",
+              ),
+            onCancel: () => setRename({ active: false, value: "" }),
           }}
-          templateId={templateId}
         />
-      )}
-      {ready && facet === "fields" && !selected && (
-        <StudioOverviewSummary fields={fields} templateId={templateId} />
-      )}
-      {ready && facet === "fields" && <StudioInsertRow />}
-    </div>
+        <FacetBar
+          facet={facet}
+          facets={visibleFacets}
+          labels={facetLabels}
+          onChange={(next) => {
+            // Re-clicking Fields returns to the template overview.
+            if (next === facet && next === "fields") {
+              studio?.getState().actions?.deselect();
+            }
+            setEditReturnFacet(null);
+            setFacet(next);
+          }}
+        />
+        {studio === null ? (
+          <div className="flex flex-1 items-center justify-center p-8">
+            <p className="text-muted-foreground text-sm">
+              {t("common.loading")}
+            </p>
+          </div>
+        ) : (
+          <>
+            {facet === "fields" && (
+              <StudioFieldsFacet onFieldBack={exitField} />
+            )}
+            {facet === "guidance" && (
+              <div className="min-h-0 flex-1 overflow-auto">
+                <TemplateGuidanceFacet templateId={templateId} />
+              </div>
+            )}
+            {facet === "history" && (
+              <div className="min-h-0 flex-1 overflow-auto">
+                <TemplateVersionsTab templateId={templateId} />
+              </div>
+            )}
+            {facet === "fill" && (
+              <TemplateFillFacet
+                onEditField={(path) => {
+                  setEditReturnFacet("fill");
+                  setFacet("fields");
+                  studio.getState().actions?.focusField(path);
+                }}
+                templateId={templateId}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </TemplateStudioContext>
   );
 }
+
+const StudioFieldsFacet = ({ onFieldBack }: { onFieldBack: () => void }) => {
+  const templateId = useTemplateStudioState((s) => s.templateId);
+  const fields = useTemplateStudioState((s) => s.fields);
+  const outline = useTemplateStudioState((s) => s.outline);
+  const selected = useTemplateStudioState((s) => s.selected);
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
+  return (
+    <>
+      <Inspector
+        fields={fields}
+        onFieldBack={onFieldBack}
+        onFieldUpdate={upsertField}
+        outline={outline}
+        selected={selected}
+      />
+      {!selected && (
+        <StudioOverviewSummary fields={fields} templateId={templateId} />
+      )}
+      <StudioInsertRow />
+    </>
+  );
+};
 
 /**
  * Ambient template-health indicator in the tab title row. Runs the pre-flight
@@ -391,9 +403,9 @@ const StudioHealthBadge = ({ templateId }: { templateId: string }) => {
 /** Save lives in the tab's title row; enabled only with unsaved edits. */
 const StudioSaveAction = () => {
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
-  const isSaving = useTemplateStudioStore((s) => s.activeSave !== null);
-  const isDirty = useTemplateStudioStore((s) => s.isDirty);
+  const actions = useTemplateStudioState((s) => s.actions);
+  const isSaving = useTemplateStudioState((s) => s.activeSave !== null);
+  const isDirty = useTemplateStudioState((s) => s.isDirty);
   // Nothing to save → no button at all; a permanently greyed-out control just
   // reads as broken. It reappears the moment an edit makes the tab dirty.
   if (!actions || (!isDirty && !isSaving)) {
@@ -426,6 +438,7 @@ const TemplateFillFacet = ({
   templateId: string;
   onEditField: (path: string) => void;
 }) => {
+  const studio = useTemplateStudio();
   const fillSaveTarget = useFillToMatterSaveTarget();
   const facetOrgId = useAuthenticatedUser().activeOrganizationId;
   const clausePreviewQuery = useQuery({
@@ -439,7 +452,7 @@ const TemplateFillFacet = ({
   // lookup-preview response so it cannot re-set a stale preview).
   useMountEffect(() => () => {
     cancelLookupPreviews();
-    useTemplateStudioStore.getState().actions?.setFillPreview(null);
+    studio.getState().actions?.setFillPreview(null);
   });
   const t = useTranslations();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
@@ -449,12 +462,12 @@ const TemplateFillFacet = ({
   useQueryViewError(detailDataView, "TemplateFillFacet:query-2");
   const detailData =
     detailDataView.type === "items" ? detailDataView.items : undefined;
-  const fillIsDirty = useTemplateStudioStore((s) => s.isDirty);
-  const fillActions = useTemplateStudioStore((s) => s.actions);
+  const fillIsDirty = useTemplateStudioState((s) => s.isDirty);
+  const fillActions = useTemplateStudioState((s) => s.actions);
   // Persisted so the entered values survive a facet switch (edit a field and
   // come back) instead of remounting away with the fill form.
-  const fillValues = useTemplateStudioStore((s) => s.fillValues);
-  const setFillValues = useTemplateStudioStore((s) => s.setFillValues);
+  const fillValues = useTemplateStudioState((s) => s.fillValues);
+  const setFillValues = useTemplateStudioState((s) => s.setFillValues);
   // What the decision model (or the user, by overriding a chip) makes of the
   // template's AI-decided conditions. Kept beside the entered values rather
   // than inside them: a model answer is not something the person typed, so it
@@ -557,21 +570,23 @@ const TemplateFillFacet = ({
         onBack={() => undefined}
         onDecidedConditionsChange={(decided) => {
           setDecidedConditions(decided);
-          pushFillPreview(
-            { ...fillValues, ...decided },
-            discovered.fields,
-            clausePreview?.slotTexts,
-          );
+          pushFillPreview({
+            studio,
+            values: { ...fillValues, ...decided },
+            fields: discovered.fields,
+            clauseTexts: clausePreview?.slotTexts,
+          });
         }}
         onDone={() => undefined}
         onEditField={onEditField}
         onValuesChange={(values) => {
           setFillValues(values);
-          pushFillPreview(
-            { ...values, ...decidedConditions },
-            discovered.fields,
-            clausePreview?.slotTexts,
-          );
+          pushFillPreview({
+            studio,
+            values: { ...values, ...decidedConditions },
+            fields: discovered.fields,
+            clauseTexts: clausePreview?.slotTexts,
+          });
         }}
         // No matter context here (Studio previews the fill form in
         // isolation), so the panel offers only its upload/paste-text
@@ -601,18 +616,22 @@ const TemplateFillFacet = ({
  *  the bare item path (`path.sub`), so item 0's values map onto those paths
  *  and the loop body previews with the first entry. Expanding the loop into
  *  one preview per item is a known future item. */
-const pushFillPreview = (
-  values: Record<string, unknown>,
-  fields?: readonly LookupPreviewField[],
-  clauseTexts?: Record<string, string>,
-) => {
+type FillPreview = {
+  studio: TemplateStudio;
+  values: Record<string, unknown>;
+  fields: readonly LookupPreviewField[];
+  clauseTexts: Record<string, string> | undefined;
+};
+
+const pushFillPreview = (fillPreview: FillPreview) => {
+  const { studio, values, fields, clauseTexts } = fillPreview;
   cancelLookupPreviews();
   // Linked clause slots seed the preview before entered and derived values.
   const preview = new Map<string, TemplatePreviewValue>(
     Object.entries(clauseTexts ?? {}),
   );
   const fieldByPath = new Map<string, LookupPreviewField>(
-    optionalReadonlyArray(fields).map((field) => [field.path, field]),
+    fields.map((field) => [field.path, field]),
   );
   for (const [key, value] of Object.entries(values)) {
     if (key.startsWith(ARRAY_INDEX_KEY_PREFIX)) {
@@ -634,8 +653,7 @@ const pushFillPreview = (
   }
   // Formula fields are derived (no form input), so they never appear in the
   // submitted values; render them from the field list directly.
-  const availableFields = optionalReadonlyArray(fields);
-  for (const field of availableFields) {
+  for (const field of fields) {
     if (field.formula === undefined || preview.get(field.path) !== undefined) {
       continue;
     }
@@ -644,16 +662,14 @@ const pushFillPreview = (
       preview.set(field.path, computed);
     }
   }
-  const pending = applyCachedLookupRenderings(preview, availableFields);
-  useTemplateStudioStore
+  const pending = applyCachedLookupRenderings(preview, fields);
+  studio
     .getState()
     .actions?.setFillPreview(
       preview.size > 0 ? Object.fromEntries(preview) : null,
     );
   if (pending.length > 0) {
-    queueLookupPreviews(pending, () =>
-      pushFillPreview(values, fields, clauseTexts),
-    );
+    queueLookupPreviews(pending, () => pushFillPreview(fillPreview));
   }
 };
 
@@ -945,11 +961,11 @@ const MENU_ITEM_PRESS_REASON = "item-press";
 
 const StudioInsertRow = () => {
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
-  const fields = useTemplateStudioStore((s) => s.fields);
-  const selected = useTemplateStudioStore((s) => s.selected);
-  const sessionTemplateId = useTemplateStudioStore((s) => s.templateId);
-  const pendingSlotRenames = useTemplateStudioStore(
+  const actions = useTemplateStudioState((s) => s.actions);
+  const fields = useTemplateStudioState((s) => s.fields);
+  const selected = useTemplateStudioState((s) => s.selected);
+  const templateId = useTemplateStudioState((s) => s.templateId);
+  const pendingSlotRenames = useTemplateStudioState(
     (s) => s.pendingSlotRenames,
   );
   const effectiveSlots = effectiveSlotByLink(pendingSlotRenames);
@@ -965,10 +981,9 @@ const StudioInsertRow = () => {
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   // Linked clauses feed the Insert > Clause slot submenu so the user picks a
   // real clause instead of typing a slot name into a bare clause marker.
-  const clausesDataQuery = useQuery({
-    ...templateClausesOptions(activeOrganizationId, sessionTemplateId ?? ""),
-    enabled: sessionTemplateId !== null,
-  });
+  const clausesDataQuery = useQuery(
+    templateClausesOptions(activeOrganizationId, templateId),
+  );
   const clausesDataView = queryView(clausesDataQuery);
   useQueryViewError(clausesDataView, "StudioInsertRow:query");
   const clausesData =
@@ -1089,9 +1104,7 @@ const StudioInsertRow = () => {
               return actions.focusEditor();
             }}
           >
-            {sessionTemplateId !== null && (
-              <QueryViewFeedback view={clausesDataView} />
-            )}
+            <QueryViewFeedback view={clausesDataView} />
             <QueryViewFeedback view={recipesDataView} />
             {fields.length > 0 && (
               <MenuSub>
@@ -1189,20 +1202,16 @@ const StudioInsertRow = () => {
                 <MenuItem onClick={actions.insertClause}>
                   {t("templates.studio.emptyClauseSlot")}
                 </MenuItem>
-                {sessionTemplateId !== null && (
-                  <>
-                    <MenuSeparator />
-                    <MenuItem
-                      onClick={() => {
-                        linkClauseDialogLaunchRef.current = true;
-                        setLinkClauseOpen(true);
-                      }}
-                    >
-                      <PlusIcon />
-                      {t("clauses.linkClause")}
-                    </MenuItem>
-                  </>
-                )}
+                <MenuSeparator />
+                <MenuItem
+                  onClick={() => {
+                    linkClauseDialogLaunchRef.current = true;
+                    setLinkClauseOpen(true);
+                  }}
+                >
+                  <PlusIcon />
+                  {t("clauses.linkClause")}
+                </MenuItem>
               </MenuSubPopup>
             </MenuSub>
           </MenuPopup>
@@ -1211,14 +1220,12 @@ const StudioInsertRow = () => {
         {primaryAction.icon}
         {primaryAction.label}
       </SplitButton>
-      {sessionTemplateId !== null && (
-        <LinkClauseDialog
-          onOpenChange={setLinkClauseOpen}
-          open={linkClauseOpen}
-          reservedSlotNames={reservedSlotNames}
-          templateId={sessionTemplateId}
-        />
-      )}
+      <LinkClauseDialog
+        onOpenChange={setLinkClauseOpen}
+        open={linkClauseOpen}
+        reservedSlotNames={reservedSlotNames}
+        templateId={templateId}
+      />
     </div>
   );
 };

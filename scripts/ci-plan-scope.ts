@@ -932,6 +932,7 @@ const DESKTOP_RUST_INPUTS = [
   "scripts/ci/install-signing-test-certs.ps1",
   "scripts/ci/remove-signing-test-certs.ps1",
   "scripts/ci/smoke-desktop-transport.sh",
+  "scripts/ci/test-clipboard-turns.sh",
   "scripts/ci/vulkan-sdk.sh",
   "scripts/env-dependency-readers.ts",
   "scripts/retry.sh",
@@ -1013,6 +1014,7 @@ const wideScope = (input: ChangedFileScopeInput): Record<string, string> => {
     database_migrations_required: TRUE,
     migration_rehearsal_required: TRUE,
     mobile_build_required: TRUE,
+    android_configure_required: TRUE,
     model_catalog_drift_required: TRUE,
     package_checks_required: TRUE,
     docs_checks_required: FALSE,
@@ -1134,6 +1136,7 @@ const deriveScopeFacts = (
         database_migrations_required: FALSE,
         migration_rehearsal_required: FALSE,
         mobile_build_required: FALSE,
+        android_configure_required: FALSE,
         model_catalog_drift_required: FALSE,
         package_checks_required: TRUE,
         docs_checks_required: FALSE,
@@ -1327,6 +1330,7 @@ const deriveNormalScopeFacts = (
     ".github/workflows/ci.yml",
   ]);
   const sandbox = p([
+    "scripts/ci/start-network-canary.sh",
     ".github/workflows/agent-sandbox-canary.yml",
     ".github/workflows/ci.yml",
     "packages/agent-engine/*",
@@ -1431,6 +1435,7 @@ export const OUTPUT_ORDER = [
   "database_migrations_required",
   "migration_rehearsal_required",
   "mobile_build_required",
+  "android_configure_required",
   "model_catalog_drift_required",
   "package_checks_required",
   "docs_checks_required",
@@ -1700,6 +1705,19 @@ export const OUTPUT_RULES = {
           "package.json",
           ".npmrc",
           ".github/workflows/ci.yml",
+        ]),
+      ),
+    ),
+  android_configure_required: (facts) =>
+    scopeRule(facts, "android_configure_required", ({ p }) =>
+      bool(
+        p([
+          "apps/mobile/modules/*",
+          "apps/mobile/src/i18n/langs/*",
+          "apps/mobile/app.config.ts",
+          "apps/mobile/package.json",
+          "apps/mobile/scripts/configure-android.sh",
+          "patches/*",
         ]),
       ),
     ),

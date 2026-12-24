@@ -3682,6 +3682,12 @@
       }
     },
     {
+      "id": "POST /v1/library/editions/:editionId/readings",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/library/editions/:editionId/sections/:sectionId/annotations",
       "reason": {
         "type": "awaits-write-harness"

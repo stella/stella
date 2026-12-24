@@ -78,6 +78,7 @@ const decisionOf = (jurisdiction: CaseLawJurisdiction) =>
     redacted: false,
     listingOnly: false,
     retired: false,
+    courtSentences: [],
     provisionKeys: ["eli/cz/sb/2012/89|par_2", "eli/cz/sb/2012/89|par_1"],
     rankingSignals: {
       citationAuthorityBucket: 17,

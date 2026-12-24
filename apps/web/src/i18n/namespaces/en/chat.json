@@ -218,6 +218,10 @@
       "placeholder": "Your answer",
       "replyPlaceholder": "Reply, or choose an option above",
       "rerun": "Re-run from here",
+      "rerunRefused": "Your new answer was not accepted. The chat now shows what is saved; try again.",
+      "rerunRefusedHistoryChanged": "The chat changed while your new answer was being sent. It now shows what is saved; send the answer again.",
+      "rerunRefusedTargetMissing": "This question is no longer in the chat, so it cannot be answered again.",
+      "rerunRefusedTurnRunning": "Your new answer could not be sent while a reply is running. Try again once it has finished.",
       "submit": "Submit answers",
       "waitsForOthers": "Waiting for your other answers"
     },

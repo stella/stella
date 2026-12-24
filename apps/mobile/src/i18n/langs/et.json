@@ -837,6 +837,7 @@
     "warmTitle": "Hoia mikrofon valmis"
   },
   "law": {
+    "courtSentencesReadFailed": "Kohtu lühikokkuvõtteid ei õnnestunud laadida",
     "headnote": "Lühikokkuvõte",
     "loadFailed": "Kohtupraktikat ei õnnestunud laadida.",
     "newest": "Uusimad lahendid",

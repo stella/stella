@@ -837,6 +837,7 @@
     "warmTitle": "Manter o microfone pronto"
   },
   "law": {
+    "courtSentencesReadFailed": "Não foi possível carregar as ementas do tribunal",
     "headnote": "Ementa",
     "loadFailed": "Não foi possível carregar a jurisprudência.",
     "newest": "Decisões mais recentes",

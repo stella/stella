@@ -21,6 +21,7 @@ import {
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
+import { withdrawCaseLawTextCopiesTx } from "@/api/lib/case-law/dropped-copies";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
@@ -439,6 +440,7 @@ const readStart = async <Refused>(
 
 type EmptyRowOptions = {
   decisionId: SafeId<"caseLawDecision">;
+  removal: DocumentRemoval;
   /** The row's whole objects, which the same commit puts on hold. */
   objects: readonly string[];
   reason: string;
@@ -453,6 +455,7 @@ type EmptyRowOptions = {
  */
 const emptyWithdrawnRow = async ({
   decisionId,
+  removal,
   objects,
   reason,
   scopedDb,
@@ -540,6 +543,10 @@ const emptyWithdrawnRow = async ({
         ]),
       ],
     });
+    if (withdrawsFromPublication(removal)) {
+      // What earlier writes replaced says the withdrawn text too.
+      await withdrawCaseLawTextCopiesTx(tx, decisionId);
+    }
     if (sourceLock.value !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: sourceLock.value,
@@ -612,6 +619,7 @@ const withdrawDocument = async <Refused>(
 
   const written = await emptyWithdrawnRow({
     decisionId,
+    removal,
     objects,
     reason,
     scopedDb,

@@ -604,10 +604,14 @@ describe("chat thread compaction", () => {
         !query.includes('from "chat_threads"') &&
         query.startsWith("select"),
     );
-    // The keyset predicate against created_at is what bounds the second run to
+    // The row comparison with the checkpoint is what bounds the second run to
     // the delta; without it the read would start at message zero again.
     expect(
-      messageReads.some(({ query }) => query.includes('"created_at" >')),
+      messageReads.some(({ query }) =>
+        query.includes(
+          '("chat_messages"."created_at", "chat_messages"."id") > (',
+        ),
+      ),
     ).toBe(true);
   });
 });

@@ -626,6 +626,19 @@
     ]
   },
   {
+    "id": "indexes-audit-logs-org-workspace-uncategorized-created-id-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "audit_logs_org_workspace_uncategorized_created_id_idx",
+        "tableName": "audit_logs",
+        "isUnique": false,
+        "definitionBody": "ON public.audit_logs USING btree (organization_id, workspace_id, created_at, id) WHERE (activity_category IS NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-case-law-citations-doctrine-cited-idx",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -1559,6 +1572,19 @@
         "tableName": "invoices",
         "isUnique": true,
         "definitionBody": "ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE (workspace_id IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-contact-extraction-uploads-expiry-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "contact_extraction_uploads_expiry_idx",
+        "tableName": "contact_extraction_uploads",
+        "isUnique": false,
+        "definitionBody": "ON public.contact_extraction_uploads USING btree (expires_at, id)"
       }
     ]
   },

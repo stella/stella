@@ -69,6 +69,7 @@ export const ChangedFilesTree = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
       <SearchField
+        aria-label={t("knowledge.agentSkills.review.filterFiles")}
         clearLabel={t("common.reset")}
         onValueChange={setFilter}
         placeholder={t("knowledge.agentSkills.review.filterFiles")}

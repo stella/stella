@@ -49,7 +49,12 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
 import { cn } from "@stll/ui/utils";
 
+import type { ActiveLegalDocument } from "@/components/ai-suggestions/active-legal-document";
 import { useCopyControl } from "@/components/copy-control";
+import {
+  useDocumentPassageChat,
+  usePassagePrompts,
+} from "@/components/document-passage-chat";
 import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations/orphaned-annotations-notice";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-reader-controls.pending";
@@ -57,9 +62,8 @@ import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
 import { ReaderParagraphsPending } from "@/components/legal-reader/reader-text.pending";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { isPageEscape } from "@/components/page-escape";
-import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { bookCopyText } from "@/features/library/components/book-copy-menu";
+import { bookInSentence } from "@/features/library/components/book-copy-menu";
 import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import {
   LibraryReaderInspector,
@@ -138,11 +142,20 @@ const buildShardMatchRanges = (
 };
 
 const ReaderSelectionBar = ({
+  activeLegal,
   sectionId,
+  sectionTitle,
   ...bar
-}: Omit<ComponentProps<typeof LibrarySelectionBar>, "href"> & {
+}: Omit<
+  ComponentProps<typeof LibrarySelectionBar>,
+  "href" | "onAskAi" | "onExplain"
+> & {
+  activeLegal: ActiveLegalDocument;
   sectionId: string;
+  sectionTitle: string | undefined;
 }) => {
+  const passageChat = useDocumentPassageChat();
+  const passagePrompts = usePassagePrompts();
   const params = routeApi.useParams({
     select: ({ workId, editionId }) => ({ workId, editionId }),
   });
@@ -154,7 +167,38 @@ const ReaderSelectionBar = ({
       passage: bar.selection.anchors.at(0)?.blockAnchorId,
     },
   });
-  return <LibrarySelectionBar {...bar} href={href} />;
+  const { onDismiss, passage } = bar;
+  const label = passage.book.work.title;
+  // The pages alone do not say which section the words come from.
+  const askedPassage = () => ({
+    citation: sectionTitle
+      ? `${bookInSentence(passage)}, ${sectionTitle}`
+      : bookInSentence(passage),
+    quote: passage.quote,
+  });
+  return (
+    <LibrarySelectionBar
+      {...bar}
+      href={href}
+      onAskAi={() => {
+        passageChat.ask({
+          chipLabel: sectionTitle || label,
+          document: activeLegal,
+          label,
+          prompt: passagePrompts.ask(askedPassage()),
+        });
+        onDismiss();
+      }}
+      onExplain={() => {
+        passageChat.send({
+          document: activeLegal,
+          label,
+          prompt: passagePrompts.explain(askedPassage()),
+        });
+        onDismiss();
+      }}
+    />
+  );
 };
 
 type TocNode = {
@@ -397,6 +441,7 @@ const LibraryReaderLeftRail = ({
         <>
           <div className="flex flex-col gap-2 border-b p-2.5">
             <Input
+              aria-label={t("internalLibrary.searchInBookPlaceholder")}
               autoFocus
               onChange={(event) => onSearchInputChange(event.target.value)}
               onKeyDown={(event) => {
@@ -1194,18 +1239,6 @@ const useReaderPassage = ({
 const quoteOf = (selection: FloatingSelectionState): string =>
   selection.anchors.map(({ quote }) => quote).join(" ");
 
-const askAiAbout = (passage: CopiedPassage, sectionTitle: string) => {
-  // The pages alone do not say which section the words come from.
-  const lines = [
-    bookCopyText(passage, "quoteWithCitation").plain,
-    sectionTitle,
-  ];
-  openPublicLawChat({
-    label: passage.book.work.title,
-    prompt: lines.filter((line) => line !== "").join("\n\n"),
-  });
-};
-
 /** The search field's text, and the query it asks once typing pauses. */
 const useReaderSearchText = () => {
   const [searchInput, setSearchInput] = useState("");
@@ -1375,11 +1408,13 @@ const MemberLibraryReaderPage = () => {
     quote: selectionState === null ? "" : quoteOf(selectionState),
     style: citationStyle,
   };
-  const askAiAboutSelection = () => {
-    askAiAbout(citedPassage, sectionQuery.data?.title ?? "");
-    dismissSelection();
-  };
-
+  const sectionTitle = sectionQuery.data?.title;
+  const activeLegal = {
+    type: "library-edition",
+    editionId,
+    sectionId: activeSectionId ?? undefined,
+    title: sectionTitle || work.title,
+  } as const satisfies ActiveLegalDocument;
   const searchHits = optionalArray(searchQuery.data?.items);
   const showLeftRail = leftOpen && !focusMode;
   const showInspector = inspectorOpen && !focusMode;
@@ -1456,12 +1491,7 @@ const MemberLibraryReaderPage = () => {
         </ReaderSidePane>
 
         <LegalReaderAIChat
-          activeLegal={{
-            type: "library-edition",
-            editionId,
-            sectionId: activeSectionId ?? undefined,
-            title: sectionQuery.data?.title || work.title,
-          }}
+          activeLegal={activeLegal}
           aiMode="enabled"
           className={cn("min-w-0 flex-1", LEGAL_READER_LAYOUT_CLASS_NAME)}
         >
@@ -1472,7 +1502,8 @@ const MemberLibraryReaderPage = () => {
               passage={citedPassage}
               sectionId={activeSectionId}
               annotations={sectionAnnotations}
-              onAskAi={askAiAboutSelection}
+              activeLegal={activeLegal}
+              sectionTitle={sectionTitle}
               onChooseStyle={ownStyles?.choose}
               onCompose={compose}
               onDismiss={dismissSelection}

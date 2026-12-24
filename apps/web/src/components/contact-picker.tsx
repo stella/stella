@@ -88,6 +88,8 @@ type ContactPickerProps = {
   onCreate?: (name: string, type: ContactType) => void;
   type?: ContactType | undefined;
   placeholder?: string;
+  /** Names the field where no FieldLabel does. */
+  "aria-label"?: string;
   autoFocus?: boolean;
   invalid?: boolean;
   inputRef?: React.Ref<HTMLInputElement>;
@@ -100,6 +102,7 @@ export const ContactPicker = ({
   onCreate,
   type,
   placeholder,
+  "aria-label": ariaLabel,
   autoFocus,
   invalid = false,
   inputRef,
@@ -304,6 +307,7 @@ export const ContactPicker = ({
       value={null}
     >
       <ComboboxInput
+        aria-label={ariaLabel}
         aria-invalid={invalid}
         autoFocus={autoFocus}
         maxLength={SEARCH_QUERY_MAX_LENGTH}

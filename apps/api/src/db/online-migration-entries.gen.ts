@@ -106,6 +106,7 @@ export { default as indexes_agent_skills_bound_client_idx } from "./online-migra
 export { default as indexes_agent_skills_bound_workspace_idx } from "./online-migration-entries/indexes-agent-skills-bound-workspace-idx";
 export { default as indexes_apikey_personal_owner_keyset_idx } from "./online-migration-entries/indexes-apikey-personal-owner-keyset-idx";
 export { default as indexes_audit_logs_org_people_created_id_idx } from "./online-migration-entries/indexes-audit-logs-org-people-created-id-idx";
+export { default as indexes_audit_logs_org_workspace_uncategorized_created_id_idx } from "./online-migration-entries/indexes-audit-logs-org-workspace-uncategorized-created-id-idx";
 export { default as indexes_case_law_citations_doctrine_cited_idx } from "./online-migration-entries/indexes-case-law-citations-doctrine-cited-idx";
 export { default as indexes_case_law_citations_identifier_backfill_match_key_idx } from "./online-migration-entries/indexes-case-law-citations-identifier-backfill-match-key-idx";
 export { default as indexes_case_law_citations_identifier_match_key_pending_idx } from "./online-migration-entries/indexes-case-law-citations-identifier-match-key-pending-idx";
@@ -173,6 +174,7 @@ export { default as indexes_chat_turns_org_run_id_uidx } from "./online-migratio
 export { default as indexes_chat_turns_org_user_active_idx } from "./online-migration-entries/indexes-chat-turns-org-user-active-idx";
 export { default as indexes_chat_turns_thread_ordinal_uidx } from "./online-migration-entries/indexes-chat-turns-thread-ordinal-uidx";
 export { default as indexes_client_invoice_unique_indexes } from "./online-migration-entries/indexes-client-invoice-unique-indexes";
+export { default as indexes_contact_extraction_uploads_expiry_idx } from "./online-migration-entries/indexes-contact-extraction-uploads-expiry-idx";
 export { default as indexes_contacts_data_box_ids_idx } from "./online-migration-entries/indexes-contacts-data-box-ids-idx";
 export { default as indexes_contacts_org_id_unique } from "./online-migration-entries/indexes-contacts-org-id-unique";
 export { default as indexes_corpus_address_holds_created_idx } from "./online-migration-entries/indexes-corpus-address-holds-created-idx";

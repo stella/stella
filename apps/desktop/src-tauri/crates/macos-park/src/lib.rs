@@ -241,6 +241,13 @@ mod windows_media_sessions;
 #[cfg(target_os = "windows")]
 pub use windows_media_sessions::{MediaPlayback, MediaSession, media_sessions};
 
+#[cfg(any(test, target_os = "windows"))]
+mod clipboard_turn;
+#[cfg(target_os = "windows")]
+pub use clipboard_turn::{ClipboardTurn, ClipboardTurns};
+#[cfg(target_os = "windows")]
+mod windows_clipboard_turn;
+
 #[cfg(target_os = "windows")]
 mod windows_password_field;
 #[cfg(target_os = "windows")]

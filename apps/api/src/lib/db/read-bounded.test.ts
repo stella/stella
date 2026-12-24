@@ -178,4 +178,40 @@ describe("a read that takes its limit as an argument", () => {
     expect(rows).toEqual([0, 1, 2]);
     expect(limits).toEqual([3]);
   });
+
+  test("a cap of zero is complete only for an empty set", async () => {
+    expect(await readBounded(rowsUpTo(0), 0)).toEqual({
+      type: "complete",
+      rows: [],
+    });
+    expect(await readBounded(rowsUpTo(1), 0)).toEqual({
+      type: "overflow",
+      cap: 0,
+    });
+    expect(await readCapped(rowsUpTo(0), 0)).toEqual({
+      type: "complete",
+      rows: [],
+    });
+    expect(await readCapped(rowsUpTo(1), 0)).toEqual({
+      type: "partial",
+      shown: [],
+      cap: 0,
+    });
+    expect(await readLeading(rowsUpTo(1), 0)).toEqual([]);
+  });
+
+  test.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    "a leading read refuses the count %s before it reads",
+    async (count) => {
+      let reads = 0;
+      const rejection: unknown = await rejectionOf(
+        readLeading(async (limit) => {
+          reads += 1;
+          return await rowsUpTo(1)(limit);
+        }, count),
+      );
+      expect(rejection).toBeInstanceOf(Panic);
+      expect(reads).toBe(0);
+    },
+  );
 });

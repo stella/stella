@@ -152,7 +152,7 @@ import {
 } from "./reader-answer-citation.logic";
 import {
   ReaderAnswerLanguagePicker,
-  useExplainLanguageMenu,
+  useExplainLanguageOptions,
 } from "./reader-answer-language-picker";
 import {
   attachReaderAnswerMarkers,
@@ -196,7 +196,10 @@ type DecisionWorkspaceDecision = Pick<
   | "updatedAt"
 > &
   Partial<
-    Pick<PublicCaseLawDecision, "languageAlternates" | "sourceAttribution">
+    Pick<
+      PublicCaseLawDecision,
+      "courtLegalSentences" | "languageAlternates" | "sourceAttribution"
+    >
   >;
 
 type DecisionWorkspaceBaseProps = {
@@ -683,7 +686,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     generationMode,
     documentLanguage: decision.language,
   });
-  const explainLanguageMenu = useExplainLanguageMenu({
+  const explainLanguageOptions = useExplainLanguageOptions({
     documentLanguage: decision.language,
     value: answers.languagePreference,
     disabled: answers.isLanguagePending,
@@ -883,7 +886,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   // server checks it against the same visible pieces, so Explain is offered
   // exactly where the server accepts it.
   const explainableSpans = (
-    spans: SelectionAnchor[],
+    spans: readonly SelectionAnchor[],
   ): ReaderAnswerSpans | undefined => {
     const [first, ...rest] = spans.map((span) => ({
       paragraphId: span.blockAnchorId,
@@ -899,7 +902,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       ? [first, ...rest]
       : undefined;
   };
-  const explain = async (spans: SelectionAnchor[]) => {
+  const explain = async (spans: readonly SelectionAnchor[]) => {
     const selection = explainableSpans(spans);
     if (
       answers.isSavingLanguage ||
@@ -1531,13 +1534,14 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
           onActivateAnnotation={activateMark}
           onClearActive={annotations.clearActive}
           onCompose={annotations.startComposing}
-          onExplain={
-            props.aiMode === "enabled"
-              ? (spans) => detached(explain(spans), "reader-answer.explain")
-              : undefined
+          onExplain={(spans) =>
+            detached(explain(spans), "reader-answer.explain")
           }
-          explainMenu={explainLanguageMenu}
+          explainOptions={explainLanguageOptions}
           explainRefusal={(spans) => {
+            if (props.aiMode !== DECISION_AI_MODE.enabled) {
+              return t("common.loading");
+            }
             if (answers.isSavingLanguage) {
               return t("common.saving");
             }

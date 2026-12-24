@@ -79,8 +79,13 @@ const mountCard = (
   ) => Promise<ChatAnswerDelivery> = async () => await Promise.resolve("sent"),
 ) => {
   const answers = createShownQuestionAnswers();
-  const send = async (questionId: string, output: AskUserOutput) =>
+  const send = async (
+    attempt: "first" | "again",
+    questionId: string,
+    output: AskUserOutput,
+  ) =>
     await answers.send({
+      attempt,
       content: JSON.stringify(output),
       deliver,
       questionId,
@@ -99,11 +104,11 @@ const mountCard = (
         answer={given.get(props.part.id)}
         onEditAndRerun={async (id, output) => {
           rerun.push(output);
-          return await send(id, output);
+          return await send("again", id, output);
         }}
         onSubmit={async (id, output) => {
           submitted.push(output);
-          return await send(id, output);
+          return await send("first", id, output);
         }}
         onUnsentWords={(words) => {
           kept.push(words);
@@ -555,6 +560,35 @@ describe("words left in an ask-user card that closed", () => {
     typeInSecondQuestion();
     await close(view);
     expect(kept).toEqual([KEPT]);
+  });
+
+  test("of a refused re-run stay in the card, over the restored answer", async () => {
+    const refused = Promise.withResolvers<ChatAnswerDelivery>();
+    const { kept, rerun, show } = mountCard(
+      answeredPart(stored),
+      async () => await refused.promise,
+    );
+    fireEvent.click(button(messages.chat.askUser.edit));
+    typeInSecondQuestion();
+    const rerunFromHere = async () => {
+      await act(async () => {
+        fireEvent.click(button(messages.chat.askUser.rerun));
+      });
+    };
+    await rerunFromHere();
+    // The page rewinds to the question, then shows the stored answer again
+    // before the card is told.
+    await show(pendingPart(input.questions));
+    await show(answeredPart(stored));
+    await act(async () => {
+      refused.resolve("not_sent");
+      await refused.promise;
+    });
+    expect(kept).toEqual([]);
+    expect(screen.getByDisplayValue("Both, jointly")).not.toBeNull();
+    await rerunFromHere();
+    expect(rerun).toHaveLength(2);
+    expect(rerun.at(1)).toEqual(rerun.at(0));
   });
 
   test("of a cancelled edit are given up", async () => {

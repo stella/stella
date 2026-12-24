@@ -258,6 +258,7 @@ export const CatalogueStep = ({
               <SearchIcon className="text-muted-foreground" />
             </InputGroupAddon>
             <InputGroupInput
+              aria-label={t("onboarding.catalogueSearchPlaceholder")}
               autoFocus
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("onboarding.catalogueSearchPlaceholder")}
@@ -296,6 +297,7 @@ export const CatalogueStep = ({
                     <SearchIcon className="text-muted-foreground" />
                   </InputGroupAddon>
                   <InputGroupInput
+                    aria-label={t("common.search")}
                     autoFocus
                     onChange={(e) => setFilterQuery(e.target.value)}
                     placeholder={t("common.search")}

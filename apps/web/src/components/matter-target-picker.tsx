@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
@@ -445,6 +445,7 @@ export const MatterTargetPicker = ({
   showFolderPicker = true,
 }: MatterTargetPickerProps) => {
   const t = useTranslations();
+  const id = useId();
   const [search, setSearch] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
@@ -474,8 +475,11 @@ export const MatterTargetPicker = ({
     <div className="space-y-4">
       <QueryViewFeedback view={dataView} />
       <div className="space-y-2">
-        <Label>{t("workspaces.copyToMatter.targetMatter")}</Label>
+        <Label htmlFor={`${id}-search`}>
+          {t("workspaces.copyToMatter.targetMatter")}
+        </Label>
         <Input
+          id={`${id}-search`}
           ref={searchFieldRef}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t("inspector.matterPicker.searchPlaceholder")}
@@ -564,8 +568,14 @@ export const MatterTargetPicker = ({
       </div>
 
       {showFolderPicker && value !== null && (
-        <div className="space-y-2">
-          <Label>{t("workspaces.copyToMatter.targetFolder")}</Label>
+        <div
+          aria-labelledby={`${id}-folder`}
+          className="space-y-2"
+          role="group"
+        >
+          <Label id={`${id}-folder`} render={<span />}>
+            {t("workspaces.copyToMatter.targetFolder")}
+          </Label>
           {/* Keyed by matter so expansion and the new-folder draft cannot
               carry over to a different matter's tree. */}
           <FolderPicker

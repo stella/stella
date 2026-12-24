@@ -42,6 +42,7 @@ const deleteExpiredChatSubagentRuns = async (
   const { items: batch } = await withAggregateTransaction(
     db,
     async (tx) =>
+      // due-rows: held runs are left out, and the rest are deleted
       await readCursorPage(
         tx
           .select({
@@ -60,6 +61,7 @@ const deleteExpiredChatSubagentRuns = async (
   if (batch.length === 0) {
     return 0;
   }
+  // due-rows: the same transaction deletes the runs no hold keeps
   return await withSkipLockedBatch({
     database: db,
     limit: CHAT_SUBAGENT_RUN_SWEEP_BATCH_SIZE,
