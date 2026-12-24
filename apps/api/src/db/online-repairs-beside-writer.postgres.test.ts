@@ -2136,6 +2136,10 @@ const SEEDS = {
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_expression_kind_values",
     ),
+  legislation_documents_window_disposition_basis_pairing:
+    EARLIER_NOT_VALID_ROWS.legislation_documents(
+      "legislation_documents_window_disposition_basis_pairing",
+    ),
   legislation_documents_wording_publication_shape:
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_wording_publication_shape",

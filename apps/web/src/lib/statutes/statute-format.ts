@@ -1,5 +1,6 @@
 import type { createFormatter } from "use-intl/core";
 
+import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { DAY_IN_MS } from "@stll/time";
 
 import { parseDeterministicDate } from "@/lib/deterministic-date";
@@ -24,11 +25,12 @@ export const formatValidityDate = (
     : format.dateTime(date, { dateStyle: "medium", timeZone: "UTC" });
 };
 
-type FormatValidityRangeOptions = {
+type FormatWindowOptions = {
   format: IntlFormatter;
-  openEnded: string;
+  /** What stands in place of an end that is no day. */
+  endLabels: Record<Exclude<LegislationWindowEnd["type"], "ended">, string>;
   validFrom: string | null;
-  validTo: string | null;
+  end: LegislationWindowEnd;
 };
 
 /**
@@ -38,10 +40,7 @@ type FormatValidityRangeOptions = {
  * a consolidation. The instant is UTC midnight, and UTC has no DST, so a
  * 24-hour step lands on the previous calendar day.
  */
-const lastDayInForce = (validTo: string | null): Date | null => {
-  if (validTo === null) {
-    return null;
-  }
+const lastDayInForce = (validTo: string): Date | null => {
   const end = parseDeterministicDate(validTo);
   return end === null ? null : new Date(end.getTime() - DAY_IN_MS);
 };
@@ -54,21 +53,25 @@ const lastDayInForce = (validTo: string | null): Date | null => {
  */
 export const formatStatedWindow = ({
   format,
-  openEnded,
+  endLabels,
   validFrom,
-  validTo,
-}: FormatValidityRangeOptions): string =>
+  end,
+}: FormatWindowOptions): string =>
   `${formatValidityDate(validFrom, format) ?? EM_DASH} – ${
-    formatValidityDate(validTo, format) ?? openEnded
+    end.type === "ended"
+      ? (formatValidityDate(end.on, format) ?? EM_DASH)
+      : endLabels[end.type]
   }`;
 
 /** Compact temporal-version label for chrome and version pickers. */
 export const formatValidityRange = ({
   format,
-  openEnded,
+  endLabels,
   validFrom,
-  validTo,
-}: FormatValidityRangeOptions): string =>
+  end,
+}: FormatWindowOptions): string =>
   `${formatValidityDate(validFrom, format) ?? EM_DASH} – ${
-    formatValidityDate(lastDayInForce(validTo), format) ?? openEnded
+    end.type === "ended"
+      ? (formatValidityDate(lastDayInForce(end.on), format) ?? EM_DASH)
+      : endLabels[end.type]
   }`;
