@@ -912,7 +912,6 @@
       "accessEdit": "Peut modifier",
       "accessHelp": "Le niveau le plus élevé de chaque personne s’applique. Le droit de consultation permet d’utiliser la compétence et de proposer des changements. Le droit de modification permet de la modifier et de la publier. Les admins gèrent les accès. Les propriétaires et les admins de l’organisation ont toujours les droits d’administration.",
       "accessInherited": "Hérité de toutes les compétences",
-      "accessTitle": "Qui a accès",
       "accessView": "Peut consulter",
       "availabilityClient": "Un client",
       "availabilityClientBadgeHelp": "Disponible uniquement dans les dossiers d’un client.",

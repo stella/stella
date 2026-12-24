@@ -912,7 +912,6 @@
       "accessEdit": "Úpravy",
       "accessHelp": "Platí najvyššia úroveň, ktorú človek má. Čítanie dovoľuje zručnosť používať a navrhovať zmeny, Úpravy dovoľujú ju meniť a zverejňovať, Admin spravuje prístupy. Vlastníci a správcovia organizácie majú vždy úroveň Admin.",
       "accessInherited": "Zdedené zo všetkých zručností",
-      "accessTitle": "Kto má prístup",
       "accessView": "Čítanie",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostupná iba v spisoch jedného klienta.",

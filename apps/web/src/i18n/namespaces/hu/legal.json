@@ -912,7 +912,6 @@
       "accessEdit": "Szerkesztés",
       "accessHelp": "Mindenkinél a legmagasabb szintje érvényes. Az Olvasás a készség használatát és módosítások javaslását teszi lehetővé, a Szerkesztés a módosítását és közzétételét, az Admin pedig a hozzáférés kezelését. A szervezet tulajdonosainak és adminjainak mindig Admin szintjük van.",
       "accessInherited": "Az összes készségtől örökölve",
-      "accessTitle": "Ki fér hozzá",
       "accessView": "Olvasás",
       "availabilityClient": "Egy ügyfél",
       "availabilityClientBadgeHelp": "Csak egy ügyfél ügyeiben érhető el.",

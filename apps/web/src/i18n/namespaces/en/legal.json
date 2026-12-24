@@ -912,7 +912,6 @@
       "accessEdit": "Can edit",
       "accessHelp": "The highest level a person has applies. People who can view can use the skill and propose changes. People who can edit can change and publish it. Admins manage access. Organization owners and admins always have admin access.",
       "accessInherited": "Inherited from all skills",
-      "accessTitle": "Who has access",
       "accessView": "Can view",
       "availabilityClient": "One client",
       "availabilityClientBadgeHelp": "Available only in one client's matters.",

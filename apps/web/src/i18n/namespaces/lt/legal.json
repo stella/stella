@@ -912,7 +912,6 @@
       "accessEdit": "Gali redaguoti",
       "accessHelp": "Taikomas aukščiausias asmens turimas lygis. Kas gali peržiūrėti, gali naudoti įgūdį ir siūlyti pakeitimus. Kas gali redaguoti, gali jį keisti ir skelbti. Administratoriai valdo prieigą. Organizacijos savininkai ir administratoriai visada turi administratoriaus teises.",
       "accessInherited": "Paveldėta iš visų įgūdžių",
-      "accessTitle": "Kas turi prieigą",
       "accessView": "Gali peržiūrėti",
       "availabilityClient": "Vienas klientas",
       "availabilityClientBadgeHelp": "Prieinamas tik vieno kliento bylose.",

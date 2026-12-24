@@ -972,8 +972,7 @@
       "sharedWithPerson": "Partagée avec {name}",
       "sharing": "Partage en cours…",
       "stopSharingWithMatter": "Ne plus partager avec toutes les personnes de ce dossier",
-      "title": "Partager cette conversation",
-      "whoHasAccess": "Qui a accès"
+      "title": "Partager cette conversation"
     },
     "signInToChat": "Connectez-vous pour discuter de ce document",
     "signInToChatAbout": "Connectez-vous pour discuter de",

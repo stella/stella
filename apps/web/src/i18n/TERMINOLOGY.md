@@ -436,6 +436,9 @@ Notes:
   is distinct from the client **company** sense (cs "firma" in the
   ARES company lookup, "Klient je firma"), which is a different concept
   and stays.
+  Exception: who has access to a skill reads "Everyone in the
+  organization", because it stands beside knowhow groups, which are
+  teams themselves.
 - **Visibility** pairs as **Personal** vs **Shared**: a matter is
   either private to one person or shared with the team. Czech renders
   this as "Osobní" / "Sdílené v rámci týmu". Do not introduce a third
