@@ -1,6 +1,7 @@
 // parser-output-unchanged: Raised provision numbers serve statute reads and search only; decision parsers call none of this module.
 // parser-output-unchanged: Dropping raised footnote calls serves the same statute reads; decision parsers call none of this module.
 // parser-output-unchanged: The digits of a raised index, for subdivision values, serve provision citations and statute reads only; decision parsers call none of this module.
+// parser-output-unchanged: [case-law-citations] The citation producer calls no function of this module: it loads the module through statute-anchor-scheme.ts, whose two readers that use it, statuteSubdivisionDesignator and readStatuteSubdivisionDesignator, are called outside the producer only.
 import { normalizeUnicode } from "@stll/text-normalize";
 
 /**
