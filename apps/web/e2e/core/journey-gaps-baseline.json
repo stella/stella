@@ -5,7 +5,6 @@
   "queue:document-descriptions": "documents",
   "queue:document-naming": "documents",
   "queue:document-processing": "documents",
-  "queue:document-review-runs-v2": "documents",
   "queue:document-translation-runs": "documents",
   "queue:entity-deletion-cleanup": "documents",
   "queue:file-derivatives": "documents",
