@@ -13,7 +13,6 @@
     "apps/web/src/components/app-sidebar.tsx": 2,
     "apps/web/src/components/billing/billing-arrangement-editor.tsx": 1,
     "apps/web/src/components/billing/rate-management-dialog.tsx": 1,
-    "apps/web/src/components/billing/time-suggestion-row.tsx": 1,
     "apps/web/src/components/breadcrumbs/workspace-breadcrumb.tsx": 1,
     "apps/web/src/components/catalogue/catalogue-row.tsx": 1,
     "apps/web/src/components/chat/attachment-chip.tsx": 3,

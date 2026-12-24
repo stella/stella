@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
+import { searchProjectionRepairQueue } from "@/api/db/schema";
 import type { chatThreads } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -323,7 +324,7 @@ describe("the decision a thread is about", () => {
       rollbackToken: null,
       subjectDecisionId: null,
     } satisfies Partial<typeof chatThreads.$inferSelect>;
-    const insert = mock(() => ({
+    const insert = mock((_table: unknown) => ({
       values: async () => await Promise.resolve(),
     }));
     const audits: unknown[] = [];
@@ -406,6 +407,7 @@ describe("the decision a thread is about", () => {
         changes: { titleChanged: { old: false, new: true } },
       }),
     ]);
-    expect(insert).not.toHaveBeenCalled();
+    // No second thread: the only new row is the mark for the new title.
+    expect(insert.mock.calls).toEqual([[searchProjectionRepairQueue]]);
   });
 });

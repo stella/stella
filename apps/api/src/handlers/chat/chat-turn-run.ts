@@ -400,7 +400,7 @@ export type ChatTurnStoredSettlement =
 
 /** The turn a run produces for, and what storing its failure needs. */
 type ChatTurnRunOwner = {
-  indexThread: PersistMessageProps["indexThread"];
+  flushSearchRepairs: PersistMessageProps["flushSearchRepairs"];
   execution: ChatTurnExecution;
   owningAssistantMessage: PersistableChatMessage | undefined;
   recordAuditEvent: AuditRecorder;
@@ -941,7 +941,7 @@ export class ChatTurnRun {
     await this.settle(async () => {
       const released = await persistHandedOverChatTurn({
         execution: owner.execution,
-        indexThread: owner.indexThread,
+        flushSearchRepairs: owner.flushSearchRepairs,
         owningAssistantMessage: owner.owningAssistantMessage,
         recordAuditEvent: owner.recordAuditEvent,
         responseMessage: answer,
@@ -1013,7 +1013,7 @@ export class ChatTurnRun {
             code,
             error,
             execution: owner.execution,
-            indexThread: owner.indexThread,
+            flushSearchRepairs: owner.flushSearchRepairs,
             owningAssistantMessage: owner.owningAssistantMessage,
             recordAuditEvent: owner.recordAuditEvent,
             retryable,

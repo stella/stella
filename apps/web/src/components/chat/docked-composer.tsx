@@ -122,8 +122,8 @@ export const DockedComposerPending = ({
 
 type DockedComposerProps = {
   /**
-   * Follow-up chips stacked directly above the bar. Owns no offset of
-   * its own — the chips component carries its own bottom spacing and
+   * What stacks directly above the bar: follow-up chips, a notice. Owns no
+   * offset of its own — the component carries its own bottom spacing and
    * collapses to nothing when it has nothing to show, so no phantom gap
    * appears above the bar.
    */

@@ -30,7 +30,8 @@ export const DOCKED_COMPOSER_INSET_START_CLASS =
  * trailing space on the marked element so the last page or line can scroll
  * fully above the composer stack; anywhere else the marker does nothing.
  * Spread it onto the scrolling content of every viewer `FileViewerWithAI`
- * wraps.
+ * wraps, and onto a transcript its pane's docked composer floats over
+ * (`docked-composer.css`).
  */
 export const DOCKED_COMPOSER_CLEARANCE = {
   "data-docked-composer-clearance": "",

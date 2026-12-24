@@ -14,7 +14,7 @@ const { mentionTagAttrs, referenceFromMentionAttrs } =
   await import("@/components/references/reference.logic");
 const {
   claimQueuedChatSend,
-  hasQueuedChatSend,
+  queuedChatSendStatus,
   settleQueuedChatSend,
   subscribeQueuedChatSend,
 } = await import("@/features/chat/queued-chat-sends");
@@ -39,9 +39,7 @@ const openedThreadIds = () =>
 const claim = (threadId: ChatThreadId) => {
   const threadRef = { scope: "global", threadId } as const;
   const html = claimQueuedChatSend(threadRef);
-  if (html !== null) {
-    settleQueuedChatSend(threadRef, "sent");
-  }
+  settleQueuedChatSend(threadRef, "sent");
   return html;
 };
 
@@ -109,8 +107,8 @@ describe("asking a search's question in chat", () => {
 
     expect(retries).toBe(1);
     expect(openedThreadIds()).toEqual([threadId]);
-    expect(hasQueuedChatSend(threadRef)).toBe(true);
+    expect(queuedChatSendStatus(threadRef)).toBe("queued");
     expect(claim(threadId)).not.toBeNull();
-    expect(hasQueuedChatSend(threadRef)).toBe(false);
+    expect(queuedChatSendStatus(threadRef)).toBeUndefined();
   });
 });

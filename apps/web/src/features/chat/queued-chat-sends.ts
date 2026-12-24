@@ -3,18 +3,16 @@ import { create } from "zustand";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
-const QUEUED_CHAT_SEND_STATUS = {
-  QUEUED: "queued",
-  SENDING: "sending",
-} as const;
-type QueuedChatSendStatus =
-  (typeof QUEUED_CHAT_SEND_STATUS)[keyof typeof QUEUED_CHAT_SEND_STATUS];
-
-type QueuedChatSend = {
-  threadRef: ChatThreadRef;
-  html: string;
-  status: QueuedChatSendStatus;
-};
+/**
+ * What a chat was asked to send. One message is sent at a time: another one
+ * asked meanwhile is `next`, and waits until that one is settled.
+ */
+type QueuedChatSend = { threadRef: ChatThreadRef; html: string } & (
+  | { status: "queued" }
+  | { status: "sending"; next: string | null }
+  /** Taken and not sent. Only asking again queues it. */
+  | { status: "refused" }
+);
 
 /**
  * Messages a surface asked to send in a chat tab it is about to open. The tab
@@ -28,6 +26,9 @@ const useQueuedChatSendStore = create<{
   byThreadKey: Readonly<Record<string, QueuedChatSend>>;
 }>(() => ({ byThreadKey: {} }));
 
+const readEntry = (key: string): QueuedChatSend | undefined =>
+  useQueuedChatSendStore.getState().byThreadKey[key];
+
 const setEntry = (key: string, entry: QueuedChatSend): void => {
   useQueuedChatSendStore.setState((state) => ({
     byThreadKey: { ...state.byThreadKey, [key]: entry },
@@ -35,34 +36,38 @@ const setEntry = (key: string, entry: QueuedChatSend): void => {
 };
 
 /**
- * Queue `html` for the chat thread `threadRef`. A message already being sent
- * for that thread stays the one in flight: pressing again while it sends must
- * not send it twice.
+ * Ask for `html` in the chat thread `threadRef`, a refused message included.
+ * It takes the place of one that waits. Beside one being sent it waits for
+ * that one, and pressing again for the very message being sent must not send
+ * it twice.
  */
 export const queueChatSend = (threadRef: ChatThreadRef, html: string): void => {
   const key = getChatThreadKey(threadRef);
-  const current = useQueuedChatSendStore.getState().byThreadKey[key];
-  if (
-    current?.status === QUEUED_CHAT_SEND_STATUS.SENDING &&
-    current.html === html
-  ) {
+  const current = readEntry(key);
+  if (current?.status !== "sending") {
+    setEntry(key, { status: "queued", threadRef, html });
     return;
   }
-  setEntry(key, { threadRef, html, status: QUEUED_CHAT_SEND_STATUS.QUEUED });
+  if (current.html !== html) {
+    setEntry(key, { ...current, next: html });
+  }
 };
 
 /**
- * The thread already holding this exact message, waiting or being sent. A
- * second press joins that thread instead of asking twice.
+ * The thread already holding this exact message, waiting, being sent or
+ * refused. A second press joins that thread instead of asking twice.
  */
 export const findQueuedChatSend = (html: string): ChatThreadRef | undefined =>
   Object.values(useQueuedChatSendStore.getState().byThreadKey).find(
-    (entry) => entry.html === html,
+    (entry) =>
+      entry.html === html ||
+      (entry.status === "sending" && entry.next === html),
   )?.threadRef;
 
 /**
- * Call `listener` whenever the thread's message is queued again, so a tab that
- * is already open can retry a send its AI check held back. Returns the
+ * Call `listener` whenever the thread has a message to claim: one was asked,
+ * or the one it waited for is settled. A refusal is neither, so two composers
+ * on one thread cannot pass a refused message back and forth. Returns the
  * unsubscribe.
  */
 export const subscribeQueuedChatSend = (
@@ -72,55 +77,72 @@ export const subscribeQueuedChatSend = (
   const key = getChatThreadKey(threadRef);
   return useQueuedChatSendStore.subscribe((state, previous) => {
     const entry = state.byThreadKey[key];
-    if (
-      entry?.status === QUEUED_CHAT_SEND_STATUS.QUEUED &&
-      entry !== previous.byThreadKey[key]
-    ) {
+    if (entry?.status === "queued" && entry !== previous.byThreadKey[key]) {
       listener();
     }
   });
 };
 
-/** Whether the thread has a message waiting to be claimed. */
-export const hasQueuedChatSend = (threadRef: ChatThreadRef): boolean =>
-  useQueuedChatSendStore.getState().byThreadKey[getChatThreadKey(threadRef)]
-    ?.status === QUEUED_CHAT_SEND_STATUS.QUEUED;
+/** Where the thread's message stands; undefined when it holds none. */
+export const queuedChatSendStatus = (
+  threadRef: ChatThreadRef,
+): QueuedChatSend["status"] | undefined =>
+  readEntry(getChatThreadKey(threadRef))?.status;
 
 /**
- * Take the thread's waiting message for sending; null when none waits. The
- * message stays discoverable until `settleQueuedChatSend` reports the send.
+ * Take the thread's waiting message for sending; null when none waits, or
+ * while another one is being sent. The message stays discoverable until
+ * `settleQueuedChatSend` reports the send.
  */
 export const claimQueuedChatSend = (
   threadRef: ChatThreadRef,
 ): string | null => {
   const key = getChatThreadKey(threadRef);
-  const entry = useQueuedChatSendStore.getState().byThreadKey[key];
-  if (entry?.status !== QUEUED_CHAT_SEND_STATUS.QUEUED) {
+  const entry = readEntry(key);
+  if (entry?.status !== "queued") {
     return null;
   }
-  setEntry(key, { ...entry, status: QUEUED_CHAT_SEND_STATUS.SENDING });
+  setEntry(key, {
+    status: "sending",
+    threadRef: entry.threadRef,
+    html: entry.html,
+    next: null,
+  });
   return entry.html;
 };
 
 /**
- * Finish a claimed send: a sent message leaves the queue, one that did not go
- * through waits again for the next attempt.
+ * Finish a claimed send. The message asked meanwhile takes its place, whatever
+ * became of it; without one, a sent message leaves and a refused one stays for
+ * the next ask.
  */
 export const settleQueuedChatSend = (
   threadRef: ChatThreadRef,
-  sent: "sent" | "not-sent",
+  outcome: "sent" | "refused",
 ): void => {
   const key = getChatThreadKey(threadRef);
-  const entry = useQueuedChatSendStore.getState().byThreadKey[key];
-  if (entry?.status !== QUEUED_CHAT_SEND_STATUS.SENDING) {
+  const entry = readEntry(key);
+  if (entry?.status !== "sending") {
     return;
   }
-  if (sent === "sent") {
+  if (entry.next !== null) {
+    setEntry(key, {
+      status: "queued",
+      threadRef: entry.threadRef,
+      html: entry.next,
+    });
+    return;
+  }
+  if (outcome === "sent") {
     useQueuedChatSendStore.setState((state) => {
       const { [key]: _sent, ...byThreadKey } = state.byThreadKey;
       return { byThreadKey };
     });
     return;
   }
-  setEntry(key, { ...entry, status: QUEUED_CHAT_SEND_STATUS.QUEUED });
+  setEntry(key, {
+    status: "refused",
+    threadRef: entry.threadRef,
+    html: entry.html,
+  });
 };

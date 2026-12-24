@@ -763,6 +763,8 @@ const BILLING_DRAFT_SETTINGS_LOCK_NAMESPACE = 0x0f_10_cc_b6;
 const OFFLINE_REQUEST = 0x0f_10_cc_b7;
 // The dictation words capacity aggregate's namespace.
 const DICT_NS = 0x0f_10_cc_b8;
+// The chat search rebuild aggregate's namespace.
+const CHAT_SEARCH_NS = 0x0f_10_cc_bb;
 
 const chatOwnerStoredContentEgressKey = ({
   organizationId,
@@ -2270,6 +2272,8 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         first: sql`${0x0f_10_cc_a9}::integer`,
         ...hashedId(options),
       };
+    case "chatThreadSearchRebuild":
+      return { first: sql`${CHAT_SEARCH_NS}::integer`, ...hashedId(options) };
     case "invoiceSendCapacity":
       return {
         first: sql`hashtext('invoice-send-capacity')`,
@@ -5315,6 +5319,7 @@ export const lockChatThreadSettings = async (tx: Transaction, predicate: SQL) =>
     await tx
       .select({
         id: chatThreads.id,
+        userId: chatThreads.userId,
         titleSource: chatThreads.titleSource,
         webSearchEnabled: chatThreads.webSearchEnabled,
         chatModel: chatThreads.chatModel,

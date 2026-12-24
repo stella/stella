@@ -10,6 +10,7 @@ import { assertProperty } from "@stll/property-testing";
 import {
   OUTBOUND_TRANSPORT_CENSUS,
   type OutboundTransportCensusEntry,
+  WEB_SESSION_SENDER,
 } from "./outbound-transport-census";
 import {
   isOutboundProductionModule,
@@ -500,6 +501,25 @@ describe("outbound transport ownership", () => {
     expect(errors.join("\n")).toContain("transport census differs");
   });
 
+  test("requires an owner for a request through the web app's session sender", () => {
+    const file = "apps/web/src/lib/planted.ts";
+    for (const text of [
+      'import { sessionFetch } from "@/lib/account/session-fetch";\nvoid sessionFetch(url);',
+      'import { sessionChangeFetch as send } from "./account/session-fetch.ts";\nvoid send(url);',
+      'const { sessionFetch } = await import("@/lib/account/session-fetch");\nvoid sessionFetch(url);',
+    ]) {
+      expect(
+        validateOutboundTransportCensus({
+          sources: new Map([[file, text]]),
+          census: [],
+          grantOwners: [],
+        }),
+      ).toEqual([
+        `${file}: transport census differs (observed module:${WEB_SESSION_SENDER}; declared )`,
+      ]);
+    }
+  });
+
   test("enumerates API source dialects and reports a planted transport", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "stella-outbound-owner-"));
     const files = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"].map(
@@ -726,12 +746,9 @@ describe("outbound transport ownership", () => {
   });
 
   test("MCP outbound owners require existing transport sources and total census coverage", () => {
-    const sources = new Map(
-      [
-        ...readOutboundProductionSources(
-          path.resolve(import.meta.dirname, ".."),
-        ),
-      ].filter(([file]) => file.startsWith("packages/mcp-apps/src/")),
+    const sources = readOutboundProductionSources(
+      path.resolve(import.meta.dirname, ".."),
+      ["packages/mcp-apps/src"],
     );
     const census = OUTBOUND_TRANSPORT_CENSUS.filter(({ path: file }) =>
       file.startsWith("packages/mcp-apps/src/"),
@@ -1313,6 +1330,7 @@ describe("registry package subpaths", () => {
     }
     const sources = readOutboundProductionSources(
       path.resolve(import.meta.dir, ".."),
+      ["apps/web/src/components/templates", "apps/api/src/lib/docx"],
     );
     const read = (file: string) =>
       outboundTransportReferences({

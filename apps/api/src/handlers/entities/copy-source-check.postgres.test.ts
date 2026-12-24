@@ -231,6 +231,7 @@ if (!databaseUrl || !runPostgresTests) {
                 fieldMapping: { type: "omit" },
                 dependencies: {
                   requestNativeExtractionRuns: async () => [],
+                  enqueueWorkspaceSearchRepairs: async () => undefined,
                   enqueueEntitySearchRepairs: async () => {
                     if (first === "move") {
                       firstLocked.resolve(undefined);
