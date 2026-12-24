@@ -15,6 +15,7 @@ import {
   legalHolds,
   libraryEditions,
   organizationSettings,
+  searchProjectionRepairQueue,
 } from "@/api/db/schema";
 import { withSnapshotRunner } from "@/api/db/scoped";
 import type { SnapshotSafeDb } from "@/api/db/scoped";
@@ -378,6 +379,31 @@ const executeWithLegalHoldFence = async (
   return result;
 };
 
+// A write marks what search has to rebuild in its own transaction
+// (`enqueue*SearchRepairs`). The double keeps no queue, so it takes the mark
+// itself unless the test's insert answers it.
+const withSearchMarks = (tx: unknown) => {
+  if (
+    typeof tx !== "object" ||
+    tx === null ||
+    !("insert" in tx) ||
+    typeof tx.insert !== "function"
+  ) {
+    return {};
+  }
+  const { insert } = tx;
+  return {
+    insert: (table: unknown): unknown => {
+      const answer: unknown = Reflect.apply(insert, tx, [table]);
+      const answersMark =
+        typeof answer === "object" && answer !== null && "select" in answer;
+      return table === searchProjectionRepairQueue && !answersMark
+        ? { select: () => ({ onConflictDoUpdate: async () => undefined }) }
+        : answer;
+    },
+  };
+};
+
 export const createScopedDbMock = (
   tx: unknown,
   options?: ScopedDbMockOptions,
@@ -415,6 +441,7 @@ export const createScopedDbMock = (
       ...(typeof tx === "object" && tx !== null ? tx : {}),
       execute: async (statement: SQLWrapper | string): Promise<unknown> =>
         await executeWithLegalHoldFence(tx, statement),
+      ...withSearchMarks(tx),
       query: {
         ...providedQuery,
         documentProcessingRuns: {

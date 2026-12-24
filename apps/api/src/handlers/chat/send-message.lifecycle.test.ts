@@ -147,6 +147,7 @@ describe("send lifecycle checkpoint indexing", () => {
             findFirst: async () => await Promise.resolve(null),
           },
         },
+        insert: () => ({ values: async () => undefined }),
         update: (table: unknown) => ({
           set: (values: Record<string, unknown>) => ({
             where: () => {
