@@ -55,6 +55,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { docxSuggestionStateFields } from "@/api/tests/helpers/docx-suggestion-state-fields";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { observeFinishTails } from "@/api/tests/helpers/finish-tails";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -896,7 +897,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       const mine = await propose();
       // Its acceptance has not arrived, or never will: the save names it.
       const early = await propose();
-      const decided = await propose({ status: "rejected" });
+      const decided = await propose(docxSuggestionStateFields("rejected"));
       const inAnnex = await propose({
         entityId: elsewhere.entityId,
         editSessionId: opened.sessionId,
