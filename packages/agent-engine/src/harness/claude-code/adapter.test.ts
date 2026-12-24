@@ -1232,11 +1232,11 @@ describe("Claude Code adapter over stream-json stdio", () => {
         ({ type }) => type === "text.delta" || type === "text.completed",
       ),
     ).toEqual([
-      { type: "text.delta", messageId: "msg-1:text-2", delta: "The second" },
-      { type: "text.delta", messageId: "msg-1:text-2", delta: " goes on." },
+      { type: "text.delta", messageId: "msg-1:text-1", delta: "The second" },
+      { type: "text.delta", messageId: "msg-1:text-1", delta: " goes on." },
       {
         type: "text.completed",
-        messageId: "msg-1:text-2",
+        messageId: "msg-1:text-1",
         text: "The second goes on.",
       },
     ]);

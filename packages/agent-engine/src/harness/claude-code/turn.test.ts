@@ -256,22 +256,18 @@ describe("the text of a Claude Code response", () => {
     event,
     parent_tool_use_id: null,
   });
-  const streamedText = (index: number, text: string): CliMessage[] => [
+  const opened = (index: number, type: "text" | "thinking") =>
     stream({
       type: "content_block_start",
       index,
-      content_block: { type: "text", text: "" },
-    }),
-    ...(text === ""
-      ? []
-      : [
-          stream({
-            type: "content_block_delta",
-            index,
-            delta: { type: "text_delta", text },
-          }),
-        ]),
-  ];
+      content_block: { type, [type]: "" },
+    });
+  const streamed = (index: number, text: string) =>
+    stream({
+      type: "content_block_delta",
+      index,
+      delta: { type: "text_delta", text },
+    });
   const reported = (
     responseId: string,
     block: { type: string } & Record<string, unknown>,
@@ -308,7 +304,8 @@ describe("the text of a Claude Code response", () => {
   test("a block reported after its response stopped is still one message", async () => {
     const events = await eventsOf([
       started("msg-1"),
-      ...streamedText(0, "The second"),
+      opened(0, "text"),
+      streamed(0, "The second"),
       STOPPED,
       reported("msg-1", { type: "text", text: "The second goes on." }),
     ]);
@@ -322,7 +319,8 @@ describe("the text of a Claude Code response", () => {
     const events = await eventsOf(
       [
         started("msg-1"),
-        ...streamedText(0, "The lease ends."),
+        opened(0, "text"),
+        streamed(0, "The lease ends."),
         reported("msg-1", { type: "text", text: "The term ends." }),
         STOPPED,
       ],
@@ -343,6 +341,63 @@ describe("the text of a Claude Code response", () => {
     ]);
   });
 
+  test("a response reported without a stream ends its message before the next one goes on", async () => {
+    const events = await eventsOf([
+      reported("msg-1", { type: "text", text: "First." }),
+      reported("msg-2", { type: "thinking", thinking: "The annex." }),
+    ]);
+    expect(
+      events.flatMap(({ type }) =>
+        type === "text.completed" || type === "reasoning.completed"
+          ? [type]
+          : [],
+      ),
+    ).toEqual(["text.completed", "reasoning.completed"]);
+  });
+
+  test.each([
+    {
+      late: "thought",
+      blocks: [opened(0, "text"), streamed(0, "First."), opened(1, "thinking")],
+      frames: [
+        streamed(0, "The lease "),
+        reported("msg-1", { type: "text", text: "First." }),
+        reported("msg-1", { type: "thinking", thinking: "The annex." }),
+        streamed(0, "ends in 2027."),
+        STOPPED,
+      ],
+    },
+    {
+      late: "text",
+      blocks: [opened(0, "text"), streamed(0, "First.")],
+      frames: [
+        streamed(0, "The lease "),
+        STOPPED,
+        reported("msg-1", { type: "text", text: "First." }),
+      ],
+    },
+  ])(
+    "a $late reported while the next response is written leaves that one's message open",
+    async ({ blocks, frames }) => {
+      const events = await eventsOf([
+        started("msg-1"),
+        ...blocks,
+        STOPPED,
+        started("msg-2"),
+        opened(0, "text"),
+        ...frames,
+        reported("msg-2", { type: "text", text: "The lease ends in 2027." }),
+      ]);
+      expect(messagesOf(events)).toEqual([
+        { written: "First.", ended: ["First."] },
+        {
+          written: "The lease ends in 2027.",
+          ended: ["The lease ends in 2027."],
+        },
+      ]);
+    },
+  );
+
   /** A block of a response, reported `late` messages after it was written. */
   const blockArb = fc.record({
     type: fc.constantFrom(
@@ -350,113 +405,98 @@ describe("the text of a Claude Code response", () => {
       "text" as const,
       "thinking" as const,
     ),
-    /** How much of the text was streamed: all, its first word, or nothing. */
-    streamed: fc.constantFrom(
-      "all" as const,
-      "start" as const,
-      "none" as const,
-    ),
+    /** The words of a text, and how many of them the CLI streamed. */
+    words: fc.integer({ min: 1, max: 3 }),
+    streams: fc.nat({ max: 3 }),
     late: fc.oneof(
       { weight: 3, arbitrary: fc.constant(0) },
-      { weight: 2, arbitrary: fc.nat({ max: 6 }) },
+      { weight: 3, arbitrary: fc.nat({ max: 10 }) },
     ),
   });
 
-  test("is written whole, each word once, whenever the CLI reports it", async () => {
+  // Text blocks with nothing of their response in between are one passage.
+  // What is written of a passage in a row is one message, however late the
+  // CLI reports a block; only words of another passage part it.
+  test("is one message for each passage, whenever the CLI reports it", async () => {
     await assertProperty(
-      "a response's text is written whole whenever the CLI reports it",
+      "a response's text is one message for each passage",
       fc.asyncProperty(
         fc.array(fc.array(blockArb, { minLength: 1, maxLength: 4 }), {
           minLength: 1,
-          maxLength: 3,
+          maxLength: 4,
         }),
         async (responses) => {
           const frames: CliMessage[] = [];
+          const messages: { passage: string; text: string }[] = [];
+          const writes = (passage: string, text: string) => {
+            const last = messages.at(-1);
+            if (last?.passage === passage) {
+              last.text += text;
+            } else if (text !== "") {
+              messages.push({ passage, text });
+            }
+          };
           const waiting: {
             due: number;
             report: CliMessage;
-            /** The text, if nothing was unreported when it was written. */
-            alone: string | null;
-            /** The texts begun when this one was written. */
-            begun: number;
+            passage: string;
+            /** The words only the report brings. */
+            rest: string;
           }[] = [];
-          let begun = 0;
-          const words: string[] = [];
-          /** The texts nothing else was written into. */
-          const whole: string[] = [];
           /** The CLI reports in order: a report waits for the one before. */
-          const deliver = () => {
+          const deliver = (until: number) => {
             const next = waiting.at(0);
-            if (next === undefined || next.due > frames.length) {
+            if (next === undefined || next.due > until) {
               return;
             }
             waiting.shift();
             frames.push(next.report);
-            if (next.alone !== null && next.begun === begun) {
-              whole.push(next.alone);
-            }
-            deliver();
+            writes(next.passage, next.rest);
+            deliver(until);
           };
-          const write = (frame: CliMessage) => {
+          const send = (frame: CliMessage) => {
             frames.push(frame);
-            deliver();
+            deliver(frames.length);
           };
           for (const [at, blocks] of responses.entries()) {
             const responseId = `msg-${String(at)}`;
-            write(started(responseId));
-            for (const [index, { late, streamed, type }] of blocks.entries()) {
-              const name = `${String(at)}-${String(index)}`;
-              const text = `start${name}. end${name}. `;
-              const alone =
-                type === "text" && waiting.length === 0 ? text : null;
-              if (type === "text") {
-                words.push(`start${name}.`, `end${name}.`);
-                const written = {
-                  all: text,
-                  start: `start${name}. `,
-                  none: "",
-                }[streamed];
-                begun += 1;
-                for (const frame of streamedText(index, written)) {
-                  write(frame);
-                }
-              } else {
-                write(
-                  stream({
-                    type: "content_block_start",
-                    index,
-                    content_block: { type: "thinking", thinking: "" },
-                  }),
-                );
+            let passage = responseId;
+            send(started(responseId));
+            for (const [index, block] of blocks.entries()) {
+              const name = `${responseId}-${String(index)}`;
+              const words =
+                block.type === "text"
+                  ? Array.from(
+                      { length: block.words },
+                      (_, word) => `${name}-${String(word)}. `,
+                    )
+                  : [];
+              if (block.type === "thinking") {
+                passage = name;
+              }
+              send(opened(index, block.type));
+              for (const word of words.slice(0, block.streams)) {
+                writes(passage, word);
+                send(streamed(index, word));
               }
               waiting.push({
-                due: frames.length + late,
-                alone,
-                begun,
-                report: reported(
-                  responseId,
-                  type === "text"
-                    ? { type, text }
-                    : { type, thinking: `Thought ${name}` },
-                ),
+                due: frames.length + block.late,
+                report: reported(responseId, {
+                  type: block.type,
+                  [block.type]: block.type === "text" ? words.join("") : name,
+                }),
+                passage,
+                rest: words.slice(block.streams).join(""),
               });
-              deliver();
+              deliver(frames.length);
             }
-            write(STOPPED);
+            send(STOPPED);
           }
-          frames.push(...waiting.map(({ report }) => report));
+          deliver(Number.POSITIVE_INFINITY);
 
-          const messages = messagesOf(await eventsOf(frames));
-          for (const { written, ended } of messages) {
-            expect(ended).toEqual([written]);
-          }
-          const read = messages.map(({ written }) => written).join("");
-          expect((read.match(/\S+/gu) ?? []).toSorted()).toEqual(
-            words.toSorted(),
+          expect(messagesOf(await eventsOf(frames))).toEqual(
+            messages.map(({ text }) => ({ written: text, ended: [text] })),
           );
-          for (const text of whole) {
-            expect(read).toContain(text);
-          }
         },
       ),
     );
