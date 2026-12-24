@@ -174,15 +174,38 @@ export const xmlRootTag = (xml: string): string | null => {
   return null;
 };
 
+/**
+ * Finds the next tag of `selector`, or markup that is not an element, without
+ * stopping at the tags between. Asked with a cursor that only grows, it reads
+ * the text once for each thing it looks for.
+ */
+const tagFinder = (xml: string, selector: XmlElementSelector) => {
+  const sought = (
+    typeof selector === "string" ? [`<${selector}`, "<!", "<?"] : ["<"]
+  ).map((opening) => ({ opening, at: -1 }));
+  return (cursor: number): number => {
+    let nearest = xml.length;
+    for (const next of sought) {
+      if (next.at < cursor) {
+        const found = xml.indexOf(next.opening, cursor);
+        next.at = found === -1 ? xml.length : found;
+      }
+      nearest = Math.min(nearest, next.at);
+    }
+    return nearest;
+  };
+};
+
 /** @yields Each complete matching element in document order. */
 export const xmlElements = function* (
   xml: string,
   selector: XmlElementSelector,
 ): Generator<XmlElementMatch, XmlScanCompletion> {
+  const nextTag = tagFinder(xml, selector);
   let cursor = 0;
   while (cursor < xml.length) {
-    const start = xml.indexOf("<", cursor);
-    if (start === -1) {
+    const start = nextTag(cursor);
+    if (start === xml.length) {
       return { status: "complete" };
     }
     const markup = skipNonElementMarkup(xml, start);
@@ -195,10 +218,6 @@ export const xmlElements = function* (
     }
     const nameStart = start + 1;
     if (xml[nameStart] === "/") {
-      cursor = nameStart;
-      continue;
-    }
-    if (typeof selector === "string" && !xml.startsWith(selector, nameStart)) {
       cursor = nameStart;
       continue;
     }
