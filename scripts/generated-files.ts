@@ -237,6 +237,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/scripts/*",
     "scripts/check-mcp-generated-tracking.ts",
     "scripts/generated-files.ts",
+    "scripts/mcp-app-build-inputs.ts",
     "scripts/prepare-mcp-apps.ts",
     "apps/api/scripts/seed-content/*",
   ],
@@ -578,6 +579,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "failure-tags": ["scripts/generated-artifacts.ts"],
   "mcp-app-bundles": [
+    "scripts/mcp-app-build-inputs.ts",
     "packages/html/src/*",
     "packages/portable-path/src/index.ts",
     "packages/scripts/src/*",
@@ -585,6 +587,9 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/uuid-codec/src/index.ts",
   ],
   "mcp-app-contracts": [
+    "scripts/mcp-app-build-inputs.ts",
+    "packages/scripts/src/generation-reads.ts",
+    "packages/scripts/src/input-hash-memo.ts",
     "apps/api/package.json",
     "apps/api/src/db-components.ts",
     "apps/api/src/db-url.ts",

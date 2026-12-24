@@ -1,7 +1,7 @@
-import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import {
   buildScriptModules,
@@ -12,13 +12,15 @@ import {
 const root = path.resolve(import.meta.dirname, "..");
 
 const turboInputs = (): string[] => {
-  const { tasks } = Bun.JSONC.parse(
-    readFileSync(path.join(root, "turbo.json"), "utf-8"),
-  ) as { tasks: Record<string, { inputs?: string[] }> };
-  return (
-    tasks["@stll/mcp-apps#build"]?.inputs ??
-    panic("Missing the MCP app build task")
+  const { tasks } = v.parse(
+    v.object({
+      tasks: v.object({
+        "@stll/mcp-apps#build": v.object({ inputs: v.array(v.string()) }),
+      }),
+    }),
+    Bun.JSONC.parse(readFileSync(path.join(root, "turbo.json"), "utf-8")),
   );
+  return tasks["@stll/mcp-apps#build"].inputs;
 };
 
 test("the Turbo task reads every pattern of the local cache", () => {
