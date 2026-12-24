@@ -164,6 +164,7 @@ const mountCard = (
         threadRef={THREAD}
         onAnswer={async (interruptId, given) =>
           await questionAnswers.send({
+            attempt: "first",
             content: JSON.stringify(given),
             deliver: async () => {
               answers.push({ interruptId, answers: given });

@@ -86,6 +86,7 @@ const AnsweringChat = ({
   const answer = (how: string) => async (id: string) => {
     take(how, id);
     await answers.send({
+      attempt: "first",
       content: how,
       deliver,
       questionId: id,

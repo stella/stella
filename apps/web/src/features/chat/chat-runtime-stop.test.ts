@@ -722,6 +722,8 @@ describe("the composer's Stop", () => {
     server.chats[0]?.end();
 
     expect(await answered).toEqual({ delivery: "closed", error: undefined });
+    // The answer stored before stands, so the card shows as before.
+    expect(page.runtime.getSnapshot().questionAnswers.size).toBe(0);
     await tick();
     expect(server.log).toEqual([`chat ${TURN_A}`]);
     expect(page.errors).toEqual([]);

@@ -2513,6 +2513,7 @@ export const createChatRuntime = ({
       return questionAnswers.untaken(interruptId, "closed");
     }
     return await questionAnswers.send({
+      attempt: "first",
       content: JSON.stringify(answers),
       deliver: async () => await deliverLocalRunAnswer(interruptId, answers),
       given: givenLocalRunAnswer(interruptId, answers),
@@ -2892,6 +2893,7 @@ export const createChatRuntime = ({
         return "not_sent";
       };
       const answer = questionAnswers.send({
+        attempt: "first",
         content: JSON.stringify(response),
         deliver,
         given: { type: "approval" },
@@ -2909,11 +2911,12 @@ export const createChatRuntime = ({
     addToolResult: async (result, options) => {
       readQueryResult(await deliverToolResult(result, options));
     },
-    answerAskUser: async ({ output, toolCallId }, options) =>
-      await questionAnswers.send({
+    answerAskUser: async ({ output, toolCallId }, options) => {
+      const startsTurn = answersAgain(options);
+      return await questionAnswers.send({
+        attempt: startsTurn ? "again" : "first",
         content: JSON.stringify(output),
         deliver: async (progress) => {
-          const startsTurn = answersAgain(options);
           // A message holds its question while it is prepared, and the
           // question may have closed by then.
           if (
@@ -2947,7 +2950,8 @@ export const createChatRuntime = ({
         },
         given: { type: "output", output },
         questionId: toolCallId,
-      }),
+      });
+    },
     currentRun: () => currentRun,
     getSnapshot: () => snapshot,
     reload: async (options) => {
