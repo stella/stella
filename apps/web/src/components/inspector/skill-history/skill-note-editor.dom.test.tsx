@@ -233,6 +233,7 @@ const enginePlacing = (top: number) => {
     findHighlights,
     markdown,
     onActiveHighlight,
+    onMarkdownChange,
   }: MarkdownHybridEditorProps) => {
     const active = findHighlights?.(markdown).find(
       ({ state }) => state === "active",
@@ -245,7 +246,14 @@ const enginePlacing = (top: number) => {
           : { doc: document, host, rect: new DOMRect(100, top, 40, 18) },
       );
     }, [active, onActiveHighlight]);
-    return <p data-testid="text">{markdown}</p>;
+    return (
+      <textarea
+        data-testid="text"
+        dir="ltr"
+        onChange={({ currentTarget }) => onMarkdownChange(currentTarget.value)}
+        value={markdown}
+      />
+    );
   };
   return PlacingEditor;
 };
@@ -255,9 +263,10 @@ const showPage = ({ top = 100 }: { top?: number } = {}) => {
   const calls: string[] = [];
   const Editor = enginePlacing(top);
   const Page = () => {
+    const [shown, setShown] = useState(SHOWN);
     const [rows, setRows] = useState(NOTES);
     const [openId, setOpenId] = useState<string | null>(null);
-    const notes = placeNotes(rows, SHOWN);
+    const notes = placeNotes(rows, shown);
     const noteActions: SkillBodyReview["noteActions"] = {
       authorName: () => "Ada",
       canDelete: () => true,
@@ -290,7 +299,9 @@ const showPage = ({ top = 100 }: { top?: number } = {}) => {
       suggestImprovements: async () => {},
       views: { comments },
     };
-    const note = notes.find(({ id }) => id === openId);
+    const note = notes.find(
+      ({ id, place }) => id === openId && place === "text",
+    );
     return (
       <>
         <SkillReviewMenu compact={false} review={review} />
@@ -301,8 +312,8 @@ const showPage = ({ top = 100 }: { top?: number } = {}) => {
           editor={{
             allowsImageSource: () => false,
             label: "Body",
-            markdown: SHOWN,
-            onMarkdownChange: () => {},
+            markdown: shown,
+            onMarkdownChange: setShown,
             onOpenLink: () => {},
           }}
           onSave={async () => Result.ok(undefined)}
@@ -384,8 +395,15 @@ test("a note opened from the panel stands beside its passage, one at a time", as
 test("Escape closes the note and the focus returns to the panel's button", async () => {
   showPage();
   await cardOn("quote");
+  // The page's own Escape, such as the chat's, waits for the next press.
+  const page = mock((_event: KeyboardEvent) => undefined);
+  window.addEventListener("keydown", page);
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   await focusIsBack();
+  expect(page).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(page).toHaveBeenCalledTimes(1);
+  window.removeEventListener("keydown", page);
 });
 
 test("a click outside closes the note and leaves the focus where it went", async () => {
@@ -429,6 +447,18 @@ test("the question before deleting keeps the note, and deleting returns the focu
     );
   });
   await focusIsBack();
+});
+
+test("editing the passage away closes the note, and undoing opens nothing", async () => {
+  showPage();
+  await cardOn("quote");
+  const text = screen.getByTestId("text");
+  fireEvent.change(text, { target: { value: `Now ${SHOWN}` } });
+  expect(card() === null).toBe(false);
+  fireEvent.change(text, { target: { value: "Nothing here" } });
+  expect(card() === null).toBe(true);
+  fireEvent.change(text, { target: { value: SHOWN } });
+  expect(card() === null).toBe(true);
 });
 
 test("a note whose passage is out of view waits for it", async () => {

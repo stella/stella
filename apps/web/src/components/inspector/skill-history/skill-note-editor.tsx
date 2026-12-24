@@ -32,6 +32,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import type { SkillCommentRow } from "./skill-history.logic";
 import { type SkillNoteActions, SkillNoteCard } from "./skill-note-list";
 import {
+  findPassage,
   noteHighlights,
   type PassageMatch,
   publishedPassage,
@@ -141,7 +142,7 @@ export const SkillNoteEditor = ({
   // The bar follows the passage while it is still the one selected.
   const place =
     draft === null || selection?.text === draft.text ? selection : null;
-  const bar = place ?? draft;
+  const bar = writable ? (place ?? draft) : null;
 
   return (
     <>
@@ -152,12 +153,22 @@ export const SkillNoteEditor = ({
           draft?.text ?? opened?.note.anchorText ?? null,
         )}
         onActiveHighlight={setPassagePlace}
+        onMarkdownChange={(markdown) => {
+          editor.onMarkdownChange(markdown);
+          // Undoing the edit must not open the note again.
+          if (
+            opened !== null &&
+            findPassage(markdown, opened.note.anchorText).type !== "once"
+          ) {
+            opened.onClose();
+          }
+        }}
         onRangeSelection={writable ? select : undefined}
       />
       {opened !== null && passagePlace !== null && bar === null && (
         <OpenedNote key={opened.note.id} place={passagePlace} {...opened} />
       )}
-      {writable && bar && (
+      {bar !== null && (
         <SelectionToolbar
           anchorRect={bar.anchorRect}
           ariaLabel={t("common.note")}
@@ -181,7 +192,11 @@ export const SkillNoteEditor = ({
               <SelectionCommentComposer
                 item={{
                   targetType: "skill",
-                  onClose: () => setDraft(null),
+                  onClose: () => {
+                    setDraft(null);
+                    // A note opened meanwhile gave way to the one written.
+                    opened?.onClose();
+                  },
                   onSubmit: async (body) => {
                     const { end, revisionId, start } = draft;
                     return onSave({ body, end, revisionId, start });
@@ -214,49 +229,59 @@ const OpenedNote = ({ actions, note, onClose, place }: OpenedNoteProps) => {
   const { doc, host, rect } = place;
   const surfaces = useSelectionToolbarSurfaces(doc);
   const card = useRef<HTMLDivElement>(null);
+  const anchor = anchorOver(host, rect);
+  const isShown = anchor !== null;
   const isDismissedBy = useLatestCallback(surfaces.isDismissedBy);
   const owns = useLatestCallback(surfaces.owns);
   const close = useLatestCallback(onClose);
   useExternalSyncEffect(() => {
-    const press = (event: Event) => {
+    // A click, not the press: a finger that scrolls the text closes nothing.
+    const click = (event: Event) => {
       // Deleting asks in a dialog of its own, outside the card.
       if (!owns(event) && !isUnderDialog(card.current)) {
         close();
       }
     };
+    doc.addEventListener("click", click, true);
+    return () => doc.removeEventListener("click", click, true);
+  }, [close, doc, owns]);
+  useExternalSyncEffect(() => {
+    if (!isShown) {
+      return undefined;
+    }
     const escape = (event: KeyboardEvent) => {
       if (
         !event.defaultPrevented &&
         !event.isComposing &&
         isDismissedBy(event, card.current ?? host)
       ) {
+        // One press closes one thing: not the chat or full screen as well.
+        event.preventDefault();
+        event.stopPropagation();
         close();
       }
     };
-    // A click, not the press: a finger that scrolls the text closes nothing.
-    doc.addEventListener("click", press, true);
     doc.addEventListener("keydown", escape);
-    return () => {
-      doc.removeEventListener("click", press, true);
-      doc.removeEventListener("keydown", escape);
-    };
-  }, [close, doc, host, isDismissedBy, owns]);
-  const anchor = anchorOver(host, rect);
-  const isShown = anchor !== null;
+    return () => doc.removeEventListener("keydown", escape);
+  }, [close, doc, host, isDismissedBy, isShown]);
   const origin = useRef<Element | null>(null);
   useExternalSyncEffect(() => {
-    if (!isShown || origin.current !== null) {
+    if (!isShown) {
       return undefined;
     }
-    // The panel it was opened from hands its own focus back first.
-    const frame = requestAnimationFrame(() => {
-      origin.current = doc.activeElement ?? doc.body;
-      card.current?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [doc, isShown]);
-  useExternalSyncEffect(
-    () => () => {
+    // Only as it opens, not when it is scrolled back into view. The panel it
+    // was opened from hands its own focus back first.
+    const frame =
+      origin.current === null
+        ? requestAnimationFrame(() => {
+            origin.current = doc.activeElement ?? doc.body;
+            card.current?.focus({ preventScroll: true });
+          })
+        : null;
+    return () => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+      }
       const before = origin.current;
       // Asked once the card has left: its focus has fallen to the page by then.
       requestAnimationFrame(() => {
@@ -267,9 +292,8 @@ const OpenedNote = ({ actions, note, onClose, place }: OpenedNoteProps) => {
           before.focus({ preventScroll: true });
         }
       });
-    },
-    [doc],
-  );
+    };
+  }, [doc, isShown]);
   return anchor === null ? null : (
     <SelectionToolbar
       anchorExtent={{

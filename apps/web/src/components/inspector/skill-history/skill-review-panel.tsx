@@ -57,10 +57,13 @@ const useLeavingFor = (close: () => void) => {
       next.current = then ?? null;
       close();
     },
-    onOpenChangeComplete: () => {
+    onOpenChangeComplete: (isOpen: boolean) => {
       const then = next.current;
       next.current = null;
-      then?.();
+      // Opened again before it was gone: the person is back in the panel.
+      if (!isOpen) {
+        then?.();
+      }
     },
   };
 };
