@@ -173,9 +173,24 @@ export const testRefusalWatch = ({
             await besideWatchedRequest(
               async () => await database.commitElsewhere(ADD),
             );
-            await database.commitAlone(CHANGE);
+            await database.commitUnnamed(CHANGE);
           }),
         ).toMatchObject({ ...left(2, 1), status: "shared" });
+      },
+    );
+
+    probed(
+      "is not blamed where it looked for the same row",
+      async (database) => {
+        expect(
+          await refusedAfter(async () => {
+            await besideWatchedRequest(
+              async () => await database.commitElsewhere(REMOVE),
+            );
+            await database.commit(REMOVE);
+            await database.commit(`UPDATE ${PROBE} SET value = 3 WHERE id = 2`);
+          }),
+        ).toEqual({ status: "clean" });
       },
     );
 

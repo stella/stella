@@ -114,8 +114,10 @@ export const observePglite = (client: PGlite): void => {
 const rowsOf = async (
   session: Pick<SQL, "unsafe">,
   statement: string,
-): Promise<readonly Record<string, unknown>[]> =>
-  await session.unsafe(statement);
+): Promise<readonly Record<string, unknown>[]> => [
+  // The driver's result is a list with more to it.
+  ...(await session.unsafe<Record<string, unknown>[]>(statement)),
+];
 
 export const postgresDatabase = (client: SQL): ObservedDatabase => ({
   engine: "postgres",

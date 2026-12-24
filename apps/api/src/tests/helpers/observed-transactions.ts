@@ -27,14 +27,23 @@ export const listenToTransactions = (
   listener = open;
 };
 
-/** Reads statistics the session keeps for itself, so it scans no row. */
+/**
+ * The tables this transaction changed, by statistics its session keeps for
+ * itself, so it scans no row. Those counts reach back to the last time the
+ * session passed them on: it is asked to do so after every transaction, and
+ * a table counts only while this transaction holds it for writing.
+ */
 const OWN_WRITES = `
   SELECT pg_current_xact_id()::text AS xid,
     format('%I.%I', namespaces.nspname, tables.relname) AS name
-  FROM pg_catalog.pg_class tables
+  FROM pg_catalog.pg_locks locks
+  JOIN pg_catalog.pg_class tables ON tables.oid = locks.relation
   JOIN pg_catalog.pg_namespace namespaces
     ON namespaces.oid = tables.relnamespace
   WHERE pg_current_xact_id_if_assigned() IS NOT NULL
+    AND (SELECT pg_stat_force_next_flush()::text) IS NOT NULL
+    AND locks.pid = pg_backend_pid()
+    AND locks.mode IN ('RowExclusiveLock', 'AccessExclusiveLock')
     AND tables.relkind = 'r'
     AND pg_stat_get_xact_tuples_inserted(tables.oid)
       + pg_stat_get_xact_tuples_updated(tables.oid)

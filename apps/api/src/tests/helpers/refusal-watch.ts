@@ -69,7 +69,7 @@ const actsFor = (actor: Actor | undefined, request: Actor): boolean =>
 
 const TEST_FRAME = /\/tests\/|\.test\.tsx?:/u;
 /** The handles every transaction passes through, whoever asked for it. */
-const HANDLE_FRAME = /src\/(?:lib\/)?db\/|node_modules|\(bun:|\(native/u;
+const HANDLE_FRAME = /src\/(?:lib\/)?db\/|node_modules|\(bun:|\[native code\]/u;
 
 /** Whether a test's own code built the running query. */
 const isBuiltByTest = (): boolean => {

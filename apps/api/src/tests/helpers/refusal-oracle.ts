@@ -110,6 +110,8 @@ type VerdictCounts = Record<RefusalVerdict["status"], number>;
 type AnswerClass = "refused" | "failed";
 
 type Tally = Record<AnswerClass, VerdictCounts> & {
+  /** Every operation called, whatever it answered. */
+  operations: Set<string>;
   requests: number;
   watchMs: number;
 };
@@ -126,6 +128,7 @@ const tallies = new Map<string, Tally>();
 const tallyOf = (file: string) => {
   const tally = tallies.get(file) ?? {
     failed: noVerdicts(),
+    operations: new Set(),
     refused: noVerdicts(),
     requests: 0,
     watchMs: 0,
@@ -215,7 +218,9 @@ const watchOperation = async <Answer>({
   const test = sourceFrame(new Error("called").stack, (line) =>
     line.includes(".test.ts"),
   );
-  tallyOf(currentFile()).requests += 1;
+  const tally = tallyOf(currentFile());
+  tally.requests += 1;
+  tally.operations.add(operation ?? "unnamed");
   let refusal: Refusal | null = null;
   return await watchRequest({
     isRefused: (answer) => {
@@ -272,11 +277,11 @@ export const installRefusalOracle = (): void => {
   });
 };
 
-/** One line per test file whose requests were refused. */
+/** One line per test file that called a watched operation. */
 export const reportRefusalTallies = (): void => {
   for (const [file, tally] of tallies) {
     if (tally.requests > 0) {
-      report("file", { file, ...tally });
+      report("file", { file, ...tally, operations: [...tally.operations] });
     }
   }
   tallies.clear();
