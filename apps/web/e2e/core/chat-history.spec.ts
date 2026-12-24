@@ -1,0 +1,171 @@
+import { readFile } from "node:fs/promises";
+
+import { MOCK_CHAT_REPLY } from "@stll/api-contract/chat-mock-prompts";
+import {
+  CHAT_THREAD_PIN_STATE,
+  CHAT_THREAD_READ_STATE,
+} from "@stll/api-contract/chat-thread-state";
+
+import { apiGet, apiWrite } from "../helpers/api";
+import { expectSavedTextTurns } from "../helpers/chat-history";
+import { converse, openedThread, retryOf } from "../helpers/chat-page";
+import { plainDocumentText, readDocumentXml } from "../helpers/docx";
+import { test } from "../helpers/own-organization-test";
+import type { ApiOk } from "../helpers/route-mock";
+import { expect } from "../helpers/test";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import { CORE_WORKFLOW } from "./workflows";
+
+const NOTICE = "Summarize the notice provisions.";
+const DEADLINES = "Which deadlines apply to the buyer?";
+const ORIGINAL = "Supply agreement";
+const COPY = "Notice provisions only";
+
+const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+
+test(
+  "a chat goes on from an earlier answer and both chats keep their place in the history",
+  { tag: CORE_WORKFLOW.chatHistory },
+  async ({ context, page, request }) => {
+    const rename = async (path: string, title: string) => {
+      await apiWrite(request, {
+        method: "patch",
+        path: "v1/chat/threads/:threadId/title",
+        params: { threadId: path.slice(path.lastIndexOf("/") + 1) },
+        body: { title },
+      });
+    };
+    const readList = async () => {
+      const { global } = await apiGet<ApiOk<"v1/chat/threads", "get">>(
+        request,
+        "/chat/threads",
+      );
+      return Object.fromEntries(
+        global.map(({ title, pinState, readState }) => [
+          title,
+          { pinState, readState },
+        ]),
+      );
+    };
+
+    const original = await converse(page, [NOTICE, DEADLINES]);
+    await rename(original, ORIGINAL);
+    const turns = await expectSavedTextTurns(request, original, [
+      NOTICE,
+      DEADLINES,
+    ]);
+
+    // From the first answer: the copy ends there, the original keeps going.
+    const firstAnswer = page
+      .getByRole("log")
+      .locator(`[data-chat-message-id="${turns[1]?.id}"]`);
+    const chooseForAnswer = async (action: string) => {
+      await firstAnswer.hover(ready);
+      await firstAnswer.getByRole("button", { name: "Actions" }).click(ready);
+      await page.getByRole("menuitem", { name: action }).click(ready);
+    };
+    const [saved] = await Promise.all([
+      page.waitForEvent("download", ready),
+      chooseForAnswer("Save message"),
+    ]);
+    expect(
+      plainDocumentText(
+        await readDocumentXml(await readFile(await saved.path())),
+      ),
+      "the saved document holds the chosen answer",
+    ).toContain(MOCK_CHAT_REPLY);
+
+    await chooseForAnswer("Start a new chat from here");
+    await expect(page).not.toHaveURL(new RegExp(`${original}$`, "u"), ready);
+    const copy = await openedThread(page);
+    await expect(
+      page.getByRole("link", { name: `Created from ${ORIGINAL}` }),
+    ).toHaveAttribute("href", original, ready);
+    const transcript = page.getByRole("log");
+    await expect(transcript.getByText(NOTICE, { exact: true })).toBeVisible(
+      ready,
+    );
+    await expect(
+      transcript.getByText(DEADLINES, { exact: true }),
+      "the copy ends at the chosen answer",
+    ).toHaveCount(0);
+    await expect(retryOf(page, NOTICE)).toBeVisible(ready);
+    await expectSavedTextTurns(request, copy, [NOTICE]);
+    expect(
+      await expectSavedTextTurns(request, original, [NOTICE, DEADLINES]),
+    ).toEqual(turns);
+    await rename(copy, COPY);
+    const unpinned = CHAT_THREAD_PIN_STATE.unpinned;
+    const read = CHAT_THREAD_READ_STATE.read;
+    await expect.poll(readList, ready).toEqual({
+      [ORIGINAL]: { pinState: unpinned, readState: read },
+      [COPY]: { pinState: unpinned, readState: read },
+    });
+
+    // The same person has the history open in a second window all along.
+    const elsewhere = await context.newPage();
+    const chatsOn = (where: typeof page) =>
+      where
+        .getByRole("main")
+        .locator('a[href^="/chat/"]:not([href="/chat/history"])');
+    for (const where of [elsewhere, page]) {
+      await where.goto("/chat/history", { waitUntil: "commit" });
+      await expect(chatsOn(where)).toContainText([COPY, ORIGINAL], ready);
+    }
+    const choose = async (title: string, action: string) => {
+      await chatsOn(page)
+        .filter({ hasText: title })
+        .click({ ...ready, button: "right" });
+      await page
+        .getByRole("menuitem", { name: action, exact: true })
+        .click(ready);
+    };
+
+    await choose(ORIGINAL, "Pin");
+    await choose(COPY, "Mark as unread");
+    const expectShown = async (where: typeof page) => {
+      await expect(chatsOn(where), "the pinned chat comes first").toContainText(
+        [ORIGINAL, COPY],
+        ready,
+      );
+      await expect(
+        where.getByRole("main").getByText("Pinned", { exact: true }),
+      ).toBeVisible(ready);
+      await expect(
+        chatsOn(where).filter({ hasText: "Unread" }),
+        "one chat waits to be read",
+      ).toHaveText(new RegExp(COPY, "u"), ready);
+    };
+    await expectShown(page);
+    await expectShown(elsewhere);
+    await page.reload({ waitUntil: "commit" });
+    await expectShown(page);
+    expect(await readList()).toEqual({
+      [ORIGINAL]: {
+        pinState: CHAT_THREAD_PIN_STATE.pinned,
+        readState: read,
+      },
+      [COPY]: {
+        pinState: unpinned,
+        readState: CHAT_THREAD_READ_STATE.unread,
+      },
+    });
+
+    // Opening the chat reads it, and unpinning puts it back by its date.
+    await chatsOn(page).filter({ hasText: COPY }).click(ready);
+    await expect(retryOf(page, NOTICE)).toBeVisible(ready);
+    await expect
+      .poll(readList, ready)
+      .toHaveProperty([COPY, "readState"], read);
+    await page.goBack({ waitUntil: "commit" });
+    await choose(ORIGINAL, "Unpin");
+    for (const where of [page, elsewhere]) {
+      await expect(chatsOn(where)).toContainText([COPY, ORIGINAL], ready);
+      await expect(chatsOn(where).filter({ hasText: "Unread" })).toHaveCount(
+        0,
+        ready,
+      );
+    }
+    await elsewhere.close();
+  },
+);
