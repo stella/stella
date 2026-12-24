@@ -647,7 +647,7 @@ describe("the matters of a thread whose history is rewritten", () => {
             {
               type: "tool-call",
               id: `call-${index}`,
-              name: "list_matters",
+              name: "mcp__test__listMatters",
               arguments: "{}",
               input: {},
               output: { items: names.map((id) => ({ matterRef: id })) },

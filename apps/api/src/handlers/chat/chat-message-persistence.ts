@@ -765,13 +765,16 @@ const continueAnswer = ({
   const refEncoding = keepsOwningParts
     ? owning.metadata?.refEncoding
     : mergedEncoding;
+  // A turn that ends before any run wrote, with nothing stored, ends on an
+  // empty answer.
+  const runParts = run === undefined ? [] : run.parts;
   return {
     metadata: {
       ...metadata,
       ...(refContext === undefined ? {} : { refContext }),
       ...(refEncoding === undefined ? {} : { refEncoding }),
     },
-    parts: keepsOwningParts ? owning.parts : (run?.parts ?? []),
+    parts: keepsOwningParts ? owning.parts : runParts,
   };
 };
 
