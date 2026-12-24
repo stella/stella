@@ -10,7 +10,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 const originalFetch = globalThis.fetch;
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, focusManager } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -210,6 +210,7 @@ const mountTerms = ({
     }
   };
   return {
+    client,
     input,
     select,
     submit,
@@ -514,6 +515,45 @@ test("a document too long for the organization's terms says so until the terms c
     expect(view.queryAllByText(overLimitMessage).length).toBe(0),
   );
 });
+
+test.each([
+  { title: "a search over its limit", refusal: overLimit, repeats: false },
+  {
+    title: "a search that failed otherwise",
+    refusal: () =>
+      Response.json(
+        { code: "upstream_unavailable", message: "Unavailable" },
+        { status: 502 },
+      ),
+    repeats: true,
+  },
+])(
+  "returning to the window: $title runs again: $repeats",
+  async ({ refusal, repeats }) => {
+    let searches = 0;
+    const { view, client } = mountTerms({
+      refuseMask: () => {
+        searches++;
+        return refusal();
+      },
+    });
+    const settled = async () =>
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+    await view.findAllByRole("button", { name: messages.common.retry });
+    await settled();
+    const before = searches;
+    try {
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      await settled();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+    expect(searches > before).toBe(repeats);
+  },
+);
 
 test("a failed search for the organization's terms is not shown as still running", async () => {
   const { view } = mountTerms({

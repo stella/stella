@@ -40,6 +40,9 @@ export const documentMaskLimitMessage = (
     : undefined;
 };
 
+const repeatsOnReturn = ({ state }: { state: { error: unknown } }) =>
+  documentMaskLimitMessage(state.error) === undefined;
+
 const documentMaskKey = (workspaceId: string, fieldId: string | null) =>
   [
     ...workspaceAnonymizationTermsQueryRoot(workspaceId),
@@ -64,6 +67,10 @@ export const documentMaskOptions = ({
               await fetchDocumentMask(workspaceId, fieldId, signal),
       gcTime: 0,
       staleTime: 0,
+      // A search that ran into the limit runs into it again: it repeats when the
+      // terms or the document change, or when the person asks.
+      refetchOnWindowFocus: repeatsOnReturn,
+      refetchOnReconnect: repeatsOnReturn,
     }),
     {
       resources: [
