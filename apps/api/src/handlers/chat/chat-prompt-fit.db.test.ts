@@ -21,6 +21,7 @@ import {
   LIBRARY_WORK_AUTHOR_MAX_LENGTH,
   LIBRARY_WORK_AUTHORS_MAX_COUNT,
 } from "@stll/api-contract/library";
+import { nextMacrotask } from "@stll/concurrency/event-loop";
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/node";
 
@@ -599,6 +600,10 @@ const turnSections = async ({
   sizes,
   stored,
 }: TurnOptions) => {
+  // Bun collects garbage when the event loop turns, and the test database
+  // answers without a turn: without this one, the text of every prompt built
+  // here would stay in memory until the last test.
+  await nextMacrotask();
   const promptTarget = targetOf(place, sizes.skillCount);
   const docxEditSnapshot = snapshotOf(sizes);
   const skillBody = filled("Read the lease first.\n", sizes.skillBodyChars);
