@@ -111,7 +111,6 @@ export const createGenerateSkillDraft = (
 ) =>
   createSafeRootHandler(
     config,
-    // oxlint-disable-next-line require-yield -- safe handlers must remain async generators for Result.gen error capture.
     async function* ({
       modelAdmission,
       body,
@@ -146,7 +145,7 @@ export const createGenerateSkillDraft = (
       });
 
       const prompt = buildSkillDraftPrompt(body);
-      const generation = await Result.tryPromise({
+      const generated = await Result.tryPromise({
         try: async () =>
           await generateCustomerObject(
             {
@@ -191,11 +190,9 @@ export const createGenerateSkillDraft = (
           });
         },
       });
-      if (Result.isError(generation)) {
-        return Result.err(generation.error);
-      }
+      const { object, execution } = yield* generated;
 
-      const markdown = stripMarkdownFences(generation.value.object.markdown);
+      const markdown = stripMarkdownFences(object.markdown);
       if (!markdown) {
         return Result.err(
           new HandlerError({
@@ -206,14 +203,12 @@ export const createGenerateSkillDraft = (
         );
       }
 
-      const resources = sanitizeDraftResources(
-        generation.value.object.resources,
-      );
+      const resources = sanitizeDraftResources(object.resources);
 
       return Result.ok({
         markdown,
         resources,
-        ranOn: ranOnOf(generation.value.execution),
+        ranOn: ranOnOf(execution),
       } satisfies OwnedResult<{
         markdown: string;
         resources: typeof resources;

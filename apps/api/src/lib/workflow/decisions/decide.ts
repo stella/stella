@@ -1080,8 +1080,9 @@ const generateOpenQuestions = async ({
   ).andThen((result) => result);
   if (Result.isError(generated)) {
     abortSignal?.throwIfAborted();
-    if (generated.error instanceof ActionUnavailableError) {
-      throw generated.error;
+    const { error } = generated;
+    if (error instanceof ActionUnavailableError) {
+      throw error;
     }
   }
   return generated;

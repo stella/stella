@@ -31,6 +31,7 @@ import {
 } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
@@ -477,6 +478,14 @@ const resolveRunScope = async (
 
 // ── Step executors ──────────────────────────────────────
 
+/** An automated run has only the cloud, which the settings must allow. */
+const requireCloudAIConfig = (
+  status: OrgAIConfigStatus,
+): Result<void, HandlerError> => {
+  const refused = orgAIConfigStatusError(status);
+  return refused === null ? Result.ok(undefined) : Result.err(refused);
+};
+
 type RunAiStepArgs = {
   admission: ModelDispatchAdmission;
   stepDef: Extract<FlowStep, { kind: "ai" }>;
@@ -547,20 +556,17 @@ const runAiStep = async ({
   const manual = run.triggerSource.type === "manual";
   // A manual run's step may run on the member's computer, which needs no
   // cloud model; an automated one has only the cloud.
-  const refusal = manual
-    ? await requireMemberAIAccess({
-        organizationId,
-        orgAIConfigStatus,
-        safeDb,
-        userId: actorUserId,
-      }).then((access) => (Result.isError(access) ? access.error : null))
-    : orgAIConfigStatusError(orgAIConfigStatus);
-  if (refusal !== null) {
-    throw new FlowStepError({
-      message: "AI is not available for this organization.",
-      cause: refusal,
-    });
-  }
+  unwrapOrFlowStepError(
+    manual
+      ? await requireMemberAIAccess({
+          organizationId,
+          orgAIConfigStatus,
+          safeDb,
+          userId: actorUserId,
+        })
+      : requireCloudAIConfig(orgAIConfigStatus),
+    "AI is not available for this organization.",
+  );
   // Every step settles against the organization's usage as it runs; the
   // initiator pre-flighted the whole run's estimate under the same action
   // type before enqueueing it.
