@@ -21,6 +21,7 @@ import {
   desktopRunners,
   organizationFileObjects,
   organizationFileUsage,
+  searchProjectionRepairQueue,
   usageEntitlements,
   usagePolicies,
   usageSeatAssignments,
@@ -83,8 +84,15 @@ const workerState = testState.forConfig(envBase);
 // Search indexing writes through the root (unscoped) database, which this
 // fixture deliberately does not stand up; the handler takes it as an injectable
 // boundary so the fork's own behaviour is what these tests observe.
-const indexChatThreadMock = mock(async () => await Promise.resolve());
-let forkThread = createForkThread({ indexChatThread: indexChatThreadMock });
+const flushSearchRepairsMock = mock(
+  async (_threadIds: readonly SafeId<"chatThread">[]) => ({
+    failed: 0,
+    repaired: 0,
+  }),
+);
+let forkThread = createForkThread({
+  flushSearchRepairs: flushSearchRepairsMock,
+});
 
 // SAFETY: the test database exposes the same Drizzle query and transaction
 // APIs as the owner connection the step content store runs on.
@@ -107,7 +115,7 @@ const stepContentControl: NonNullable<
 });
 /** The fork with stored step content copied on the test database. */
 let forkThreadWithSteps = createForkThread({
-  indexChatThread: indexChatThreadMock,
+  flushSearchRepairs: flushSearchRepairsMock,
   control: stepContentControl,
 });
 
@@ -163,12 +171,12 @@ testState.beforeAll(async () => {
     );
   forkThread = createForkThread({
     fileUsageDb,
-    indexChatThread: indexChatThreadMock,
+    flushSearchRepairs: flushSearchRepairsMock,
   });
   forkThreadWithSteps = createForkThread({
     control: stepContentControl,
     fileUsageDb,
-    indexChatThread: indexChatThreadMock,
+    flushSearchRepairs: flushSearchRepairsMock,
   });
   safeDb = scopedFor({
     organizationId: ids.orgA,
@@ -190,7 +198,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  indexChatThreadMock.mockClear();
+  flushSearchRepairsMock.mockClear();
   fakeS3 = startFakeS3();
 });
 
@@ -1351,7 +1359,7 @@ test("a metered fork reports capacity refusal without creating a copy", async ()
         asTestRaw<
           NonNullable<Parameters<typeof copyOrganizationFile>[0]["db"]>
         >(testDb),
-      indexChatThread: indexChatThreadMock,
+      flushSearchRepairs: flushSearchRepairsMock,
     });
     const refused = await meteredFork.handler(
       forkContext({
@@ -1421,7 +1429,7 @@ test.each(["available", "inaccessible"])(
     try {
       const meteredFork = createForkThread({
         fileUsageDb,
-        indexChatThread: indexChatThreadMock,
+        flushSearchRepairs: flushSearchRepairsMock,
       });
       await expectForked(
         meteredFork.handler(
@@ -1572,7 +1580,7 @@ test.each([true, false])(
     try {
       const fork = createForkThread({
         fileUsageDb,
-        indexChatThread: indexChatThreadMock,
+        flushSearchRepairs: flushSearchRepairsMock,
       });
       const pending = fork.handler(
         forkContext({
@@ -2075,7 +2083,13 @@ test.each(COMMIT_FAULTS)(
         expect(await readMessages(newThreadId)).toHaveLength(2);
         expect(storedCopies).toEqual(copiedKeys);
         expect(ownedByIntents).toEqual(new Set());
-        expect(indexChatThreadMock).toHaveBeenCalledTimes(1);
+        expect(flushSearchRepairsMock.mock.calls).toEqual([[[newThreadId]]]);
+        expect(
+          await testDb
+            .select({ kind: searchProjectionRepairQueue.kind })
+            .from(searchProjectionRepairQueue)
+            .where(eq(searchProjectionRepairQueue.sourceId, newThreadId)),
+        ).toEqual([{ kind: "chat-thread" }]);
         break;
       case "commit-answer-and-read-lost":
         expect(response).toMatchObject({ code: 500 });

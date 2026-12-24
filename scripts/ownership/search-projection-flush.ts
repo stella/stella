@@ -17,6 +17,7 @@ export default {
     kind: "import",
     specifiers: ["@/api/lib/search/projection-repair-flush"],
     allowed: [
+      "apps/api/src/handlers/chat/fork/create.ts",
       "apps/api/src/handlers/chat/messages/revisions/accept.ts",
       "apps/api/src/handlers/chat/messages/revisions/revert.ts",
       "apps/api/src/handlers/chat/send-message.ts",
@@ -38,6 +39,7 @@ export default {
       "apps/api/src/handlers/entities/rename-operation.ts",
       "apps/api/src/handlers/entities/versions/delete.ts",
       "apps/api/src/handlers/fields/kanban-placement/update.ts",
+      "apps/api/src/handlers/search/ai.ts",
       "apps/api/src/handlers/signals/acceptances/create.ts",
       "apps/api/src/handlers/uploads/entity-create-tree.ts",
       "apps/api/src/handlers/uploads/entity-version.ts",

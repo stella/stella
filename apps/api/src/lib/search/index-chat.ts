@@ -4,11 +4,7 @@ import type { SQL } from "drizzle-orm";
 
 import { rootDb } from "@/api/db/root";
 import { chatThreads, searchProjectionRepairQueue } from "@/api/db/schema";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -18,10 +14,8 @@ import {
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { errorSystemFields } from "@/api/lib/errors/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import type { CaptureErrorInput } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
@@ -198,31 +192,6 @@ export const repairChatThreadSearchDocument = async (
     toSafeId<"chatThread">(fence.sourceId),
     repairRun(fence, database),
   );
-};
-
-type IndexNewChatThreadOptions = {
-  /** The index write of the running service by default. */
-  index?: typeof upsertChatThreadSearchDocument | undefined;
-  threadId: SafeId<"chatThread">;
-  context: CaptureErrorInput;
-};
-
-/** Indexes a thread that the caller's transaction created with its messages.
- *  For new threads only: the task looks for missing documents, not for ones
- *  older than the thread. */
-export const indexNewChatThreadAfterCommit = ({
-  index = upsertChatThreadSearchDocument,
-  threadId,
-  context,
-}: IndexNewChatThreadOptions): void => {
-  afterCommit(() => {
-    // recovered-by: search.repairChatIndex
-    detached(
-      async () => await index(threadId),
-      "chat-search.index-new-thread",
-      createErrorCapture(context),
-    );
-  });
 };
 
 /** Page through a thread's messages by `(created_at, id)`, write the

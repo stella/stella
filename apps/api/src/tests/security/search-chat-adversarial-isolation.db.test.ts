@@ -2071,7 +2071,7 @@ describe("4. Existence & type oracle uniformity", () => {
             scopedDb: memberScoped,
             userId: fx.memberA.userId,
             recordAuditEvent: async () => undefined,
-            upsertSearchDocument: async () => undefined,
+            flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
             body: {
               query: SHARED_NEEDLE,
               title: "Oracle Probe",
@@ -2129,7 +2129,7 @@ describe("5. Live membership revocation", () => {
       userId: fx.memberA.userId,
       featureAccessSnapshot: aiMemorySnapshotFor(fx.memberA),
       recordAuditEvent: async () => undefined,
-      upsertSearchDocument: async () => undefined,
+      flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       body: {
         query: SHARED_NEEDLE,
         title: "Accessible Summary Thread",
