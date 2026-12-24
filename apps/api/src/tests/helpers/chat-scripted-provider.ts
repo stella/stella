@@ -298,6 +298,8 @@ type ScriptedProviderOptions = {
   textAdapterFactory?: ((modelId: string) => AnyTextAdapter) | undefined;
 };
 let activeTextAdapterFactory: ScriptedProviderOptions["textAdapterFactory"];
+/** The installation that serves model calls now. */
+let activeInstallation: symbol | undefined;
 
 /**
  * Serves every chat model call from scripts until `restore`. The mock-model
@@ -316,6 +318,9 @@ export const installScriptedProvider = ({
     );
     registered = true;
   }
+  const installation = Symbol("scripted provider");
+  const previousInstallation = activeInstallation;
+  activeInstallation = installation;
   const previousTextAdapterFactory = activeTextAdapterFactory;
   activeTextAdapterFactory = textAdapterFactory;
   const previousMockAI = env.USE_MOCK_AI;
@@ -372,11 +377,16 @@ export const installScriptedProvider = ({
       };
     },
     restore: () => {
-      activeTextAdapterFactory = previousTextAdapterFactory;
-      testState.setConfig("USE_MOCK_AI", previousMockAI);
       for (const threadId of owned) {
         threads.delete(threadId);
       }
+      // A test that ran into its time limit still closes, during a later one.
+      if (activeInstallation !== installation) {
+        return;
+      }
+      activeInstallation = previousInstallation;
+      activeTextAdapterFactory = previousTextAdapterFactory;
+      testState.setConfig("USE_MOCK_AI", previousMockAI);
     },
   };
 };
