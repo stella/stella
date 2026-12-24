@@ -55,6 +55,7 @@ import {
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { OrganizationTodayGate } from "@/components/organization-today-gate";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -66,6 +67,7 @@ import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
+import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
 import {
   checkPaymentAmount,
@@ -324,6 +326,11 @@ type RecordPaymentDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+const recordPaymentKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "recordPayment",
+];
+
 export const RecordPaymentDialog = ({
   open,
   onOpenChange,
@@ -331,7 +338,6 @@ export const RecordPaymentDialog = ({
 }: RecordPaymentDialogProps) => {
   const t = useTranslations();
   const { id, activeOrganizationId } = useAuthenticatedUser();
-  const submit = useIdempotentSubmit();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
@@ -357,7 +363,6 @@ export const RecordPaymentDialog = ({
                     form.invoiceId,
                   ])}
                   invoice={form}
-                  submit={submit}
                   today={today}
                   onClose={() => onOpenChange(false)}
                 />
@@ -384,15 +389,16 @@ const undatedPayment = ({ amount, method, reference }: UndatedPayment) => ({
 
 const RecordPaymentForm = ({
   invoice: { workspaceId, invoiceId, currency, outstandingAmount, kind },
-  submit,
   today,
   onClose,
 }: {
   invoice: Omit<RecordPaymentDialogProps, "open" | "onOpenChange">;
   today: string;
-  submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
+  const paymentKey = recordPaymentKey(workspaceId, invoiceId);
+  const flight = useSharedFlight(paymentKey);
+  const submit = useIdempotentSubmit(paymentKey);
   const t = useTranslations();
   const locale = useFormattingLocale();
   const invalidate = useInvalidateInvoices();
@@ -539,6 +545,7 @@ const RecordPaymentForm = ({
   };
 
   const submission = useBlockingSubmission({
+    sharedFlight: flight,
     onSubmit: submitPayment,
     busy: isSubmitting,
   });

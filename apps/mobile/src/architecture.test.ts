@@ -957,4 +957,25 @@ describe("native modules support Android by default", () => {
       ).toBe(true);
     }
   });
+
+  /** What `expo-module-gradle-plugin` replaces, and a hand-wired folder. */
+  const HAND_WIRED_BUILD =
+    /ExpoModulesCorePlugin\.gradle|applyKotlinExpoModulesCorePlugin|useCoreDependencies|useExpoPublishing|useDefaultAndroidSdkVersions|\bsourceSets\b|\bpreBuild\b/u;
+
+  const androidModules = nativeModules.filter((name) =>
+    existsSync(path.join(modulesRoot, name, "android", "build.gradle")),
+  );
+
+  test("finds the Android modules", () => {
+    expect(androidModules).not.toEqual([]);
+  });
+
+  test.each(androidModules)("%s builds with Expo's module plugin", (name) => {
+    const build = readFileSync(
+      path.join(modulesRoot, name, "android", "build.gradle"),
+      "utf-8",
+    );
+    expect(build).toMatch(/^\s*id ["']expo-module-gradle-plugin["']$/mu);
+    expect(build).not.toMatch(HAND_WIRED_BUILD);
+  });
 });

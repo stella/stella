@@ -1,7 +1,11 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 
+import { QueryClientContext } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { useStore } from "zustand";
 
+import { clientKeyedState } from "@/lib/account/query-client-state";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   createSubmitState,
@@ -17,12 +21,31 @@ import { createUuid } from "@/lib/uuid";
 
 export type IdempotentRequest = { headers: { "Idempotency-Key": string } };
 
-/** Failed attempts retain their keys; overlapping attempts replay in submission order. */
-export const useIdempotentSubmit = () => {
+const newSubmitState = () => createSubmitState(createUuid);
+const sharedSubmitState = clientKeyedState(newSubmitState);
+
+/**
+ * Failed attempts retain their keys and their days; overlapping attempts
+ * replay in submission order. A write under `useSharedFlight` passes the
+ * flight's key as `shared`: its attempts then outlive the view like the flight
+ * does, so a retry after the dialog or the page was left still repeats the
+ * same submission, on the day it was first sent with.
+ */
+export const useIdempotentSubmit = (shared?: QueryKey) => {
   const user = useMaybeAuthenticatedUser();
   const scopeOperation = (operation: string) =>
     JSON.stringify([user?.id, user?.activeOrganizationId, operation]);
-  const [state] = useState(() => createSubmitState(createUuid));
+  const client = useContext(QueryClientContext);
+  const [local] = useState(newSubmitState);
+  const submitState = () => {
+    if (shared === undefined) {
+      return local;
+    }
+    return client === undefined
+      ? panic("A shared submission needs a query client")
+      : sharedSubmitState(client, shared);
+  };
+  const state = submitState();
   const sentDays = useStore(state.sentDays);
   return {
     prepare: <TBody>({ body, operation }: SubmitOptions<TBody>) =>

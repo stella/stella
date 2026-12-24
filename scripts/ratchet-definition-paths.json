@@ -9,6 +9,7 @@
   "apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
   "apps/api/src/lib/ai-generation/model-operation-registry.ts",
   "apps/api/src/mcp/validation-statuses.ts",
+  "apps/web/src/lib/errors/generic-failure-texts.ts",
   "packages/api-contract/src/internal-ui-transport.ts",
   "packages/api-contract/src/mime-types.ts",
   "packages/scripts/src/child-exit-status.ts",

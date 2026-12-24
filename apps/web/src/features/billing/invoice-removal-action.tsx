@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -30,10 +30,12 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -320,6 +322,10 @@ const DeleteIssuedInvoiceForm = ({
     errorOwner: "toast",
     onDeleted: onClose,
   });
+  const flight = useSharedFlight([
+    ...invoicesKeys.byId(workspaceId, invoice.id),
+    "deleteInvoice",
+  ]);
   const sent = removal.type === "deletable-sent-non-vat";
   const number = removal.invoiceNumber ?? invoice.invoiceNumber ?? "";
   const missing = (() => {
@@ -393,14 +399,23 @@ const DeleteIssuedInvoiceForm = ({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={missing !== null || remove.isPending}
+          disabled={missing !== null || flight.pending}
           disabledReason={missing ?? t("common.loading")}
           onClick={() =>
-            remove.mutate({
-              type: "issued",
-              confirm: removal.type,
-              reason: reason.trim(),
-            })
+            detached(
+              flight.run(
+                async () =>
+                  await Result.tryPromise(
+                    async () =>
+                      await remove.mutateAsync({
+                        type: "issued",
+                        confirm: removal.type,
+                        reason: reason.trim(),
+                      }),
+                  ),
+              ),
+              "invoices.delete",
+            )
           }
           size="sm"
           variant="destructive"
@@ -422,14 +437,21 @@ const CorrectInvoiceButton = ({ onCorrect }: { onCorrect: () => void }) => {
   ) : null;
 };
 
+const correctInvoiceKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "correctInvoice",
+];
+
 /**
- * Creates the credit note and the new draft. The dialog holds it rather than
- * the form, so a retry after reopening repeats the same request.
+ * Creates the credit note and the new draft. A retry repeats the unconfirmed
+ * request with its day, also after the dialog or the page was left.
  */
-const useCorrectInvoice = (invoice: RemovableInvoice) => {
+const useCorrectInvoice = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
-  const submit = useIdempotentSubmit();
+  const submit = useIdempotentSubmit(
+    correctInvoiceKey(workspaceId, invoice.id),
+  );
   return resourceMutation({
     mutation: "correctInvoice",
     queryClient,
@@ -473,44 +495,38 @@ const CorrectInvoiceDialog = ({
   open,
   onClose,
   workspaceId,
-}: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => {
-  const correctInvoice = useCorrectInvoice(invoice);
-  return (
-    <Dialog
-      onOpenChange={(next) => {
-        if (!next) {
-          onClose();
-        }
-      }}
-      open={open}
-    >
-      <DialogPopup className="max-w-md">
-        {open && (
-          <CorrectInvoiceForm
-            correctInvoice={correctInvoice}
-            invoice={invoice}
-            onClose={onClose}
-            workspaceId={workspaceId}
-          />
-        )}
-      </DialogPopup>
-    </Dialog>
-  );
-};
+}: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => (
+  <Dialog
+    onOpenChange={(next) => {
+      if (!next) {
+        onClose();
+      }
+    }}
+    open={open}
+  >
+    <DialogPopup className="max-w-md">
+      {open && (
+        <CorrectInvoiceForm
+          invoice={invoice}
+          onClose={onClose}
+          workspaceId={workspaceId}
+        />
+      )}
+    </DialogPopup>
+  </Dialog>
+);
 
 const CorrectInvoiceForm = ({
   invoice,
   workspaceId,
-  correctInvoice,
   onClose,
-}: InvoiceRemovalProps & {
-  correctInvoice: ReturnType<typeof useCorrectInvoice>;
-  onClose: () => void;
-}) => {
+}: InvoiceRemovalProps & { onClose: () => void }) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
+  const flight = useSharedFlight(correctInvoiceKey(workspaceId, invoice.id));
+  const correctInvoice = useCorrectInvoice({ invoice, workspaceId });
   const number = invoice.invoiceNumber ?? "";
 
   const correct = useMutation({
@@ -547,9 +563,19 @@ const CorrectInvoiceForm = ({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={correct.isPending}
+          disabled={flight.pending}
           disabledReason={t("common.loading")}
-          onClick={() => correct.mutate({ workspaceId })}
+          onClick={() =>
+            detached(
+              flight.run(
+                async () =>
+                  await Result.tryPromise(
+                    async () => await correct.mutateAsync({ workspaceId }),
+                  ),
+              ),
+              "invoices.correct",
+            )
+          }
           size="sm"
         >
           {t("billing.invoices.removal.correctConfirm")}

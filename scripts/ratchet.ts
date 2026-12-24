@@ -43,6 +43,7 @@ import {
 import { MODEL_OPERATION_NAMES } from "../apps/api/src/lib/ai-generation/model-operation-registry";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
 import { VALIDATION_ERROR_STATUSES } from "../apps/api/src/mcp/validation-statuses";
+import { GENERIC_FAILURE_TEXT_KEYS } from "../apps/web/src/lib/errors/generic-failure-texts";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
 import { MCP_CONNECT_WEIGHT_DIRECTORY } from "../packages/scripts/src/generated-files";
 import {
@@ -2652,6 +2653,50 @@ const stringLiteralLikeValue = (node: Node): string | null => {
   return stringLiteralValue(node);
 };
 
+// The notices of `apps/web/src/lib/errors/user-toast.ts` that take their title
+// as the second argument.
+const FAILURE_NOTICES: ReadonlySet<string> = new Set([
+  "describeUserError",
+  "notifyAuthClientError",
+  "notifyUserError",
+  "notifyUserProblem",
+]);
+// A translator bound to a namespace is called with the last part alone.
+const GENERIC_FAILURE_KEY_TEXTS: ReadonlySet<string> = new Set(
+  GENERIC_FAILURE_TEXT_KEYS.flatMap((key) => [
+    key,
+    key.slice(key.lastIndexOf(".") + 1),
+  ]),
+);
+
+/** One per failure notice titled with a text that names no action. */
+const countGenericFailureTitles: FileCounter = (content, { file }) => {
+  if (![...FAILURE_NOTICES].some((name) => content.includes(name))) {
+    return 0;
+  }
+  let count = 0;
+  walk(parseSyntax({ fileName: file, text: content }).program, (node) => {
+    if (
+      node.type !== "CallExpression" ||
+      node.callee.type !== "Identifier" ||
+      !FAILURE_NOTICES.has(node.callee.name)
+    ) {
+      return;
+    }
+    const title = node.arguments.at(1);
+    if (
+      title !== undefined &&
+      holdsLiteral(title, {
+        literal: "string",
+        values: GENERIC_FAILURE_KEY_TEXTS,
+      })
+    ) {
+      count += 1;
+    }
+  });
+  return count;
+};
+
 const isProcessStreamWrite = (call: CallExpression): boolean => {
   const callee = call.callee;
   const target = call.arguments.at(0);
@@ -4337,6 +4382,16 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     include: ["scripts/diff-scoped-steps.ts"],
     exclude: isExcludedSource,
     count: countDiffScopeGaps,
+  },
+  {
+    scope: "file",
+    id: "generic-failure-titles",
+    description:
+      "failure notices in apps/web titled with a text of GENERIC_FAILURE_TEXT_KEYS; a new notice says what could not be done; per file",
+    include: ["apps/web/src/**/*.{ts,tsx}"],
+    exclude: isExcludedSource,
+    perFile: true,
+    count: countGenericFailureTitles,
   },
   {
     scope: "file",
@@ -6168,6 +6223,14 @@ const SELF_TEST_NULLISH = `${NULLISH_FIXTURE_LINES.join("\n")}\n`;
 // Expected: a(1) + b(1) + d(2) + h(1) = 5; `?? {}`, the comment, and the
 // string/template false positives (e, f, g) are excluded.
 const EXPECTED_NULLISH = 5;
+
+const SELF_TEST_GENERIC_FAILURE_TITLES = `
+notifyUserError(error, t("${GENERIC_FAILURE_TEXT_KEYS[0]}"));
+notifyUserProblem("x", ok ? t("a.b") : tCommon("somethingWentWrong"));
+notifyUserError(error, t("matters.archiveFailed"), { description: t("errors.actionFailed") });
+report(error, t("errors.actionFailed"));
+`;
+const EXPECTED_GENERIC_FAILURE_TITLES = 2;
 
 // Two disabled Buttons that say nothing (the bare flag, and one with only a
 // tooltip); a reasoned one, a never-disabled one, another control, and the
@@ -8056,6 +8119,11 @@ const runSelfTest = (): number => {
     writeFixture(root, "apps/web/src/nullish.ts", SELF_TEST_NULLISH);
     writeFixture(
       root,
+      "apps/web/src/generic-failure-titles.ts",
+      SELF_TEST_GENERIC_FAILURE_TITLES,
+    );
+    writeFixture(
+      root,
       "apps/api/src/legacy-realtime-invalidations.ts",
       SELF_TEST_LEGACY_REALTIME_INVALIDATIONS,
     );
@@ -8470,6 +8538,13 @@ const runSelfTest = (): number => {
     if (nullishMetric.count !== EXPECTED_NULLISH) {
       failures.push(
         `nullish-array-fallback counted ${nullishMetric.count}, expected ${EXPECTED_NULLISH}`,
+      );
+    }
+
+    const genericTitles = requireSnapshot(snapshot, "generic-failure-titles");
+    if (genericTitles.count !== EXPECTED_GENERIC_FAILURE_TITLES) {
+      failures.push(
+        `generic-failure-titles counted ${genericTitles.count}, expected ${EXPECTED_GENERIC_FAILURE_TITLES}`,
       );
     }
 

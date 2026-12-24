@@ -16,6 +16,9 @@ const WEB_BASE_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
 const API_BASE_URL = process.env["E2E_API_URL"] ?? "http://localhost:3001";
 const IS_CI = process.env["CI"] !== undefined;
 const OUTPUT_DIR = "test-results/local-run";
+// Fails the run for a listed scenario without its one passed test, so a run of
+// a few files needs `--reporter=list`.
+const SCENARIO_REPORTER = ["./local-run/reporter.ts"] as const;
 
 export default defineConfig({
   testDir: "./local-run",
@@ -39,8 +42,9 @@ export default defineConfig({
               ".cache/playwright-timings.json",
           },
         ],
+        SCENARIO_REPORTER,
       ]
-    : [["list"], ["html", { open: "never" }]],
+    : [["list"], ["html", { open: "never" }], SCENARIO_REPORTER],
   timeout: 90_000,
   expect: { timeout: 15_000 },
 

@@ -367,6 +367,7 @@ const InlineEditor = ({
         currency={content?.type === "int" ? content.currency : null}
         displayVariant={displayVariant}
         onDiscardRefused={discardRefused}
+        property={property}
         onSave={(value, currency) =>
           // An int has no empty value, so a cleared cell sends null content.
           save(
@@ -503,6 +504,7 @@ const InlineSelectEditor = (props: InlineSelectEditorProps) => {
     const select = (
       <FieldValueSelect
         defaultOpen
+        label={property.name}
         onChange={props.onChange}
         onOpenChange={onOpenChange}
         options={props.options}
@@ -521,6 +523,7 @@ const InlineSelectEditor = (props: InlineSelectEditorProps) => {
   const select = (
     <FieldValueSelect
       defaultOpen
+      label={property.name}
       onChange={props.onChange}
       onOpenChange={onOpenChange}
       options={props.options}
@@ -718,6 +721,7 @@ const InlineTextEditor = ({
 
   return (
     <Textarea
+      aria-label={property.name}
       // A reopened draft must not take focus from the cell being edited now.
       autoFocus={local.status === "editing"}
       className="min-w-0"
@@ -784,9 +788,11 @@ const InlineIntEditor = ({
   displayVariant,
   onDiscardRefused,
   onSave,
+  property,
   refusedDraft,
   stopPropagation,
 }: {
+  property: WorkspaceProperty;
   /** What the last save sent when it was refused; the editor stays open on it. */
   refusedDraft: string | null;
   onDiscardRefused: () => void;
@@ -857,6 +863,7 @@ const InlineIntEditor = ({
   return (
     <span className="flex min-w-0 flex-col gap-1">
       <Input
+        aria-label={property.name}
         aria-invalid={state.invalid}
         // A reopened draft must not take focus from the cell being edited now.
         autoFocus={local.status === "editing"}

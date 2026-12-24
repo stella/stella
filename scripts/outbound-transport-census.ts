@@ -168,7 +168,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "third-party",
     reason:
       "Requests identity assertions from the configured identity service.",
-    transports: ["module:@stll/fetch", "module:jose"],
+    transports: ["module:jose"],
   },
 
   {
@@ -630,6 +630,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "operator-configured-infrastructure",
     reason:
       "Sends the session read from an inline document script to the configured API, bounded by the auth request budget.",
+    transports: ["global:fetch"],
+  },
+  {
+    path: "apps/web/src/tear/chat-approvals.tear.ts",
+    class: "package-owned-client",
+    reason:
+      "Replaces the pages' fetch with the model's server for one run; it sends none.",
     transports: ["global:fetch"],
   },
   {
@@ -1109,6 +1116,11 @@ export type OutboundPermitGrantOwner = {
 
 /** Direct request boundaries allowed to create outbound permits. */
 export const OUTBOUND_PERMIT_GRANT_OWNERS = [
+  {
+    path: "apps/api/src/agent-auth/id-jag.ts",
+    reason:
+      "Reads the signing keys of a trusted issuer for an assertion presented to the token endpoint.",
+  },
   {
     path: "apps/api/src/lib/auth.ts",
     reason:

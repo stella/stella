@@ -130,7 +130,7 @@ const mount = () => {
 const startRename = () => {
   fireEvent.doubleClick(screen.getByText(BASE_NAME));
   const field = screen.getByRole("textbox", {
-    name: englishMessages.common.rename,
+    name: englishMessages.common.name,
   });
   if (!(field instanceof HTMLInputElement)) {
     return panic("The rename field must be a text input");

@@ -134,7 +134,7 @@ const FIRST_ANSWERS = {
 /** Opens a form whose first request is not confirmed; every later one is. */
 const openForm = async (
   name: FormName,
-  firstAnswer: keyof typeof FIRST_ANSWERS = "lost",
+  firstAnswer: () => Response | Promise<Response> = FIRST_ANSWERS.lost,
 ) => {
   const { component, dateField, openLabel, sendLabel } = FORMS[name];
   const sent: { key: string | null; date: string }[] = [];
@@ -147,7 +147,7 @@ const openForm = async (
         date: v.parse(v.string(), body[dateField]),
       });
       if (sent.length === 1) {
-        return FIRST_ANSWERS[firstAnswer]();
+        return await firstAnswer();
       }
       return Response.json({ id: DRAFT, replacementInvoiceId: DRAFT });
     },
@@ -174,13 +174,18 @@ const openForm = async (
     path: "/",
     component,
   });
+  const elsewhere = router.createRoute({
+    getParentRoute: () => root,
+    path: "/elsewhere",
+    component: () => null,
+  });
   const invoice = router.createRoute({
     getParentRoute: () => root,
     path: "/workspaces/$workspaceId/invoices/$invoiceId",
     component: () => null,
   });
   const appRouter = router.createRouter({
-    routeTree: root.addChildren([page, invoice]),
+    routeTree: root.addChildren([page, elsewhere, invoice]),
     history: router.createMemoryHistory({ initialEntries: ["/"] }),
     isServer: false,
   });
@@ -210,16 +215,28 @@ const openForm = async (
   const press = async (label: string) =>
     fireEvent.click(await screen.findByRole("button", { name: label }));
   await press(openLabel);
+  const formGone = async () =>
+    await waitFor(() =>
+      expect(screen.queryAllByRole("button", { name: sendLabel }).length).toBe(
+        0,
+      ),
+    );
   return {
     sent,
     send: async () => await press(sendLabel),
+    sendButton: async () =>
+      await screen.findByRole("button", { name: sendLabel }),
     reopen: async () => {
       await press(messages.common.cancel);
-      await waitFor(() =>
-        expect(
-          screen.queryAllByRole("button", { name: sendLabel }).length,
-        ).toBe(0),
-      );
+      await formGone();
+      await press(openLabel);
+    },
+    leavePage: async () => {
+      await act(async () => appRouter.history.push("/elsewhere"));
+      await formGone();
+    },
+    returnToPage: async () => {
+      await act(async () => appRouter.history.push("/"));
       await press(openLabel);
     },
     leaveOut: async (line: string) => {
@@ -295,7 +312,10 @@ test("a different credit note after an unconfirmed one has the current day", asy
 test.each([{ name: "credit" }, { name: "correction" }] as const)(
   "a refused $name keeps its day and key when repeated after midnight",
   async ({ name }) => {
-    const { path, reopen, send, sent } = await openForm(name, "refused");
+    const { path, reopen, send, sent } = await openForm(
+      name,
+      FIRST_ANSWERS.refused,
+    );
     await send();
     await waitFor(() => expect(toast).toHaveBeenCalled());
     setSystemTime(AFTER_MIDNIGHT);
@@ -306,5 +326,44 @@ test.each([{ name: "credit" }, { name: "correction" }] as const)(
     );
     expect(sent.at(0)?.date).toBe("2026-01-05");
     expect(sent.at(1)).toEqual(sent.at(0));
+  },
+);
+
+// A credit note keeps its dialog open while it is sent, so only its page can be
+// left; a correction can be closed as well.
+test.each([
+  { name: "correction", left: "dialog" },
+  { name: "correction", left: "page" },
+  { name: "credit", left: "page" },
+] as const)(
+  "a $name whose $left was left while it was sent is one request, also on the next day",
+  async ({ name, left }) => {
+    const answer = Promise.withResolvers<Response>();
+    const form = await openForm(name, async () => await answer.promise);
+    await form.send();
+    await waitFor(() => expect(form.sent).toHaveLength(1));
+
+    if (left === "dialog") {
+      setSystemTime(AFTER_MIDNIGHT);
+      await form.reopen();
+    } else {
+      await form.leavePage();
+      setSystemTime(AFTER_MIDNIGHT);
+      await form.returnToPage();
+    }
+    await form.send();
+    expect(form.sent).toHaveLength(1);
+
+    await act(async () => answer.reject(new TypeError("The answer was lost")));
+    await waitFor(async () =>
+      expect((await form.sendButton()).hasAttribute("disabled")).toBe(false),
+    );
+    await form.send();
+    await waitFor(() =>
+      expect(form.path()).toBe(`/workspaces/${WORKSPACE}/invoices/${DRAFT}`),
+    );
+    expect(form.sent).toHaveLength(2);
+    expect(form.sent.at(0)?.date).toBe("2026-01-05");
+    expect(form.sent.at(1)).toEqual(form.sent.at(0));
   },
 );

@@ -173,6 +173,7 @@ export { default as indexes_chat_turns_org_run_id_uidx } from "./online-migratio
 export { default as indexes_chat_turns_org_user_active_idx } from "./online-migration-entries/indexes-chat-turns-org-user-active-idx";
 export { default as indexes_chat_turns_thread_ordinal_uidx } from "./online-migration-entries/indexes-chat-turns-thread-ordinal-uidx";
 export { default as indexes_client_invoice_unique_indexes } from "./online-migration-entries/indexes-client-invoice-unique-indexes";
+export { default as indexes_contact_extraction_uploads_expiry_idx } from "./online-migration-entries/indexes-contact-extraction-uploads-expiry-idx";
 export { default as indexes_contacts_data_box_ids_idx } from "./online-migration-entries/indexes-contacts-data-box-ids-idx";
 export { default as indexes_contacts_org_id_unique } from "./online-migration-entries/indexes-contacts-org-id-unique";
 export { default as indexes_corpus_address_holds_created_idx } from "./online-migration-entries/indexes-corpus-address-holds-created-idx";

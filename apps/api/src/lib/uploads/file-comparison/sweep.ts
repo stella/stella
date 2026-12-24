@@ -5,26 +5,17 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { fileComparisonUploads } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { errorTag } from "@/api/lib/errors/error-tag";
-import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { logger } from "@/api/lib/observability/logger";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
-import { withTimeout } from "@/api/lib/with-timeout";
+import { deleteStagedObject } from "@/api/lib/uploads/staged-object-deletion";
+import type { DeleteStagedObject } from "@/api/lib/uploads/staged-object-deletion";
 
 /** One sweep tick clears at most this many rows, across every organization. */
 export const FILE_COMPARISON_SWEEP_LIMIT = 50;
 
-const FILE_COMPARISON_DELETE_TIMEOUT_MS = 30 * 1000;
-
-type DeleteObject = (
-  key: string,
-  signal: AbortSignal,
-) => Promise<
-  Awaited<ReturnType<typeof deleteOrganizationFileWithSignal>> | undefined
->;
-
 type SweepOptions = {
-  deleteObject?: DeleteObject;
+  deleteObject?: DeleteStagedObject;
   limit?: number;
   safeDb: SafeDb;
   signal?: AbortSignal | undefined;
@@ -87,7 +78,7 @@ type ExpiredRow = {
  * several ticks rather than in one long sweep.
  */
 export const sweepExpiredFileComparisonUploads = async ({
-  deleteObject = deleteOrganizationFileWithSignal,
+  deleteObject,
   limit = FILE_COMPARISON_SWEEP_LIMIT,
   safeDb,
   signal,
@@ -133,21 +124,11 @@ export const sweepExpiredFileComparisonUploads = async ({
         organizationId: row.organizationId,
         uploadId: row.id,
       });
-      const deleted = await Result.tryPromise({
-        try: async () =>
-          await withTimeout(
-            async (operationSignal) => await deleteObject(key, operationSignal),
-            {
-              label: "file-comparison.sweep.delete",
-              signal,
-              timeoutMs: FILE_COMPARISON_DELETE_TIMEOUT_MS,
-            },
-          ),
-        catch: (cause) => cause,
+      const deletion = await deleteStagedObject({
+        deleteObject,
+        key,
+        signal,
       });
-      const deletion = Result.flatten(
-        deleted.map((value) => value ?? Result.ok(undefined)),
-      );
       if (Result.isError(deletion)) {
         // The row stays, so the next tick retries this key.
         reportSweepFailure({

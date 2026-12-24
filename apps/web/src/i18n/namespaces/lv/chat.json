@@ -218,6 +218,10 @@
       "placeholder": "Jūsu atbilde",
       "replyPlaceholder": "Atbildiet vai izvēlieties variantu augstāk",
       "rerun": "Palaist no šejienes vēlreiz",
+      "rerunRefused": "Jūsu jaunā atbilde netika pieņemta. Tērzēšanā tagad redzams saglabātais stāvoklis; mēģiniet vēlreiz.",
+      "rerunRefusedHistoryChanged": "Tērzēšana mainījās, kamēr jaunā atbilde tika sūtīta. Tagad tajā redzams saglabātais stāvoklis; nosūtiet atbildi vēlreiz.",
+      "rerunRefusedTargetMissing": "Šī jautājuma tērzēšanā vairs nav, tāpēc uz to nevar atbildēt vēlreiz.",
+      "rerunRefusedTurnRunning": "Jauno atbildi nevar nosūtīt, kamēr tērzēšanā tiek veidota atbilde. Mēģiniet vēlreiz, kad tā būs pabeigta.",
       "submit": "Iesniegt atbildes",
       "waitsForOthers": "Gaida pārējās jūsu atbildes"
     },

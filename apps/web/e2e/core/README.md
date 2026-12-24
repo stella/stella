@@ -36,9 +36,10 @@ verify the values read or identify a file from a signed download.
 
 `areas/area.ts` describes what an area registers: the request patterns, the
 capability domain, and where identifiers come from. `creates` takes a new
-object's ID from the create response. `accepts` refuses a read that does not
-show the changed resource. A journey may use kinds that another area registers;
-two areas may not register the same request.
+object's ID from the create response, and `moves` counts a batch only when its
+response gives the bound entry the expected status. `accepts` refuses a read
+that does not show the changed resource. A journey may use kinds that another
+area registers; two areas may not register the same request.
 
 `asks` names a browser request that saves nothing, such as a search or a public
 page, for a journey that begins with one. It covers no domain.
@@ -73,3 +74,13 @@ Run `bun apps/api/scripts/chat-mutation-matrix.ts --only docx-last-slot-leave`
 in an isolated checkout to exercise the save boundary. The matrix runs on
 demand. PR checks validate the targets and the owning test runner
 checks that the registered scenario ran when its file was selected.
+
+## Runs on the member's computer
+
+`local-run/scenarios.ts` lists what such a run can do: per agent the test that
+proves it, or a gap with its reason and last day. A new action, tool or
+capability fails the type check until it has an entry. Tag each test in
+`local-run/` with `localRunTags`; the suite's reporter fails a listed scenario
+without one first-attempt success, and a test the list does not name. The
+nightly verdict fails once a gap is past its last day. For a run of a few
+files, pass `--reporter=list`.

@@ -309,6 +309,7 @@ const MatterNumberingCardBody = ({
         isCustom && (
           <Field>
             <Input
+              aria-label={t("organization.matterNumber.pattern")}
               disabled={saving}
               onChange={(e) => {
                 // Typing a preset's own pattern keeps the field open.

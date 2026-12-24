@@ -359,7 +359,11 @@ const FilterEditBody = ({
           }}
           value={operator}
         >
-          <SelectTrigger className="h-7 min-h-0 w-full" size="sm">
+          <SelectTrigger
+            aria-label={t("templates.conditionOperator")}
+            className="h-7 min-h-0 w-full"
+            size="sm"
+          >
             <SelectValue>
               {() => t(operatorLabelKey(field.valueType, operator))}
             </SelectValue>
@@ -443,7 +447,7 @@ const ValueEditor = ({
         // A year or a registry number reads without grouping, and the
         // filter compares the digits as typed.
         format={{ maximumFractionDigits: 20, useGrouping: false }}
-        inputProps={{ autoFocus: true }}
+        inputProps={{ "aria-label": field.label, autoFocus: true }}
         onValueChange={(next) => emit(next === null ? "" : String(next))}
         size="sm"
         value={leafNumberValue(leafValueString(node))}
@@ -465,6 +469,7 @@ const ValueEditor = ({
 
   return (
     <Input
+      aria-label={field.label}
       autoFocus
       className="h-7! w-full text-xs"
       onChange={(e) => emit(e.currentTarget.value)}

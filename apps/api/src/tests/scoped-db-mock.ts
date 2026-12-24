@@ -34,14 +34,29 @@ const statementText = (statement: SQLWrapper | string): string =>
 const inSnapshot = (transaction: Transaction): Transaction =>
   new Proxy(transaction, {
     get: (target, key) => {
-      if (key !== "execute") {
-        const value: unknown = Reflect.get(target, key);
+      if (key === "execute") {
+        return (statement: SQLWrapper | string): unknown =>
+          ISOLATION_QUERY.test(statementText(statement))
+            ? Promise.resolve([{ isolation: "repeatable read" }])
+            : target.execute(statement);
+      }
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== "function") {
         return value;
       }
-      return (statement: SQLWrapper | string): unknown =>
-        ISOLATION_QUERY.test(statementText(statement))
-          ? Promise.resolve([{ isolation: "repeatable read" }])
-          : target.execute(statement);
+      if (key === "transaction") {
+        // A savepoint reads the snapshot of the transaction around it.
+        return async (run: (savepoint: Transaction) => Promise<unknown>) => {
+          const result: unknown = await Reflect.apply(value, target, [
+            async (savepoint: Transaction) => await run(inSnapshot(savepoint)),
+          ]);
+          return result;
+        };
+      }
+      return (...args: readonly unknown[]) => {
+        const result: unknown = Reflect.apply(value, target, args);
+        return result;
+      };
     },
   });
 

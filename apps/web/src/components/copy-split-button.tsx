@@ -13,6 +13,9 @@ import type { CopyControlState } from "@/components/copy-control";
 
 /** The button whose press copies, inside its `[data-copy-trigger]`. */
 export const COPY_TRIGGER_SELECTOR = "[data-copy-trigger] button";
+/** The chevron that opens the formats, beside it. */
+export const COPY_MENU_TRIGGER_SELECTOR =
+  "[data-copy-trigger] button[aria-expanded]";
 
 type CopySplitButtonProps = {
   control: CopyControlState;
@@ -20,6 +23,8 @@ type CopySplitButtonProps = {
   modes: readonly [ReaderCopyMode, ...ReaderCopyMode[]];
   onCopy: (mode: ReaderCopyMode) => void;
   menu: ReactNode;
+  /** The menu's id, where it is portalled out of the surface. */
+  menuId?: string | undefined;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   /** Who runs the menu: a popover, or the surface itself. */
@@ -33,6 +38,7 @@ type CopySplitButtonProps = {
 export const CopySplitButton = ({
   control,
   menu,
+  menuId,
   modes,
   onCopy,
   onOpenChange,
@@ -54,7 +60,7 @@ export const CopySplitButton = ({
     </>
   );
   return (
-    <div className="inline-flex" data-copy-trigger="">
+    <div aria-owns={menuId} className="inline-flex" data-copy-trigger="">
       {modes.length === 1 ? (
         <Button
           aria-describedby={descriptionId}

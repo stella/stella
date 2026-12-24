@@ -30,13 +30,6 @@ const PROVISIONS_LINKING_PAGE_LIMIT = 20;
  * more is read in several requests at once rather than left partly unlinked.
  */
 const STATUTES_RESOLVE_CHUNK_SIZE = 200;
-/**
- * Consolidations read in one request, the endpoint's own maximum. An act
- * amended more times than this leaves its oldest versions unread, and a
- * reference to one of those does not link at all: an unresolved version is a
- * missing link, never a link to different wording.
- */
-const STATUTE_VERSIONS_PAGE_SIZE = 200;
 
 const decisionProvisionKeys = {
   all: ["case-law-decisions", "provisions"],
@@ -49,12 +42,6 @@ const decisionProvisionKeys = {
     "statutes",
     "resolve",
     works.map(({ asOf, country, eli }) => ({ asOf, country, eli })),
-  ],
-  statuteVersions: (documentId: string) => [
-    ...decisionProvisionKeys.all,
-    "statute",
-    documentId,
-    "versions",
   ],
 };
 
@@ -282,30 +269,3 @@ export const statutesResolveOptions = (works: readonly CitedWorkAtDate[]) => {
     staleTime: ROUTE_QUERY_STALE_TIME_MS,
   });
 };
-
-/**
- * Every consolidation of the work a document belongs to, newest first.
- *
- * Read only when a reference states a version the current consolidation does
- * not cover: a citation to the wording still in force needs no second read.
- */
-export const statuteVersionsOptions = (documentId: string) =>
-  queryOptions({
-    queryKey: decisionProvisionKeys.statuteVersions(documentId),
-    queryFn: async ({ signal }) => {
-      const response = await api.law
-        .statutes({ documentId: toSafeId<"legislationDocument">(documentId) })
-        .versions.get({
-          query: { limit: STATUTE_VERSIONS_PAGE_SIZE },
-          fetch: { signal },
-        });
-
-      const data = unwrapPublicLawResponse(
-        response,
-        "listPublicStatuteVersionsForProvision",
-      );
-
-      return data.items;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });

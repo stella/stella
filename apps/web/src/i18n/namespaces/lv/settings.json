@@ -639,6 +639,7 @@
       "disconnectSuccess": "{clientName} atvienots",
       "integrationsDescription": "Ārējie pakalpojumi, ko AI var izmantot jūsu vietā, piemēram, dokumentu krātuve.",
       "integrationsEmpty": "Pievienojiet pirmo pakalpojumu",
+      "integrationsOverLimit": "Ir pievienots pārāk daudz pakalpojumu. AI izmanto tikai pirmo {max} rīkus; atvienojiet nevajadzīgu pakalpojumu, lai atbrīvotu vietu citam.",
       "integrationsTitle": "Pievienotie pakalpojumi",
       "mcpAnonymizedLabel": "Anonimizēts galapunkts",
       "mcpAnonymizedShortNote": "Tie paši rīki, personas dati maskēti.",

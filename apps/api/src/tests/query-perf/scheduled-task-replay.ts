@@ -56,11 +56,11 @@ const rollbackMeasurement = async ({
   if (Result.isError(outcome) && Panic.is(outcome.error)) {
     throw outcome.error;
   }
-  if (
-    Result.isOk(outcome) ||
-    !(outcome.error instanceof TransactionRollbackError)
-  ) {
-    panic("A measurement must finish by rolling its transaction back", outcome);
+  if (Result.isOk(outcome)) {
+    panic("A measurement must finish by rolling its transaction back");
+  }
+  if (!(outcome.error instanceof TransactionRollbackError)) {
+    panic(`A measured run failed: ${String(outcome.error)}`, outcome.error);
   }
 };
 

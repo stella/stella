@@ -61,6 +61,8 @@ type ExpenseFormProps = {
   timezoneId: string;
   defaultValues?: Partial<ExpenseFormValues>;
   onSubmit: (values: ExpenseFormValues) => Promise<void>;
+  /** The same expense is still being saved, by a form closed since. */
+  busy?: boolean;
   onCancel?: () => void;
   submitLabel?: string;
   contextState?: "available" | "unavailable";
@@ -104,6 +106,7 @@ export const ExpenseForm = ({
   timezoneId,
   defaultValues,
   onSubmit,
+  busy = false,
   onCancel,
   submitLabel,
   contextState = "available",
@@ -206,6 +209,7 @@ export const ExpenseForm = ({
   );
 
   const submission = useBlockingSubmission({
+    busy,
     onSubmit: async () => await form.handleSubmit(),
   });
   const currentCurrency = useSelector(form.store, (s) => s.values.currency);

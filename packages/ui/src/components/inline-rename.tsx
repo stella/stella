@@ -8,8 +8,10 @@ import { cn } from "../lib/utils";
 
 type InlineRenameInputProps = Omit<
   ComponentProps<"input">,
-  "value" | "onChange" | "onKeyDown" | "size"
+  "aria-label" | "value" | "onChange" | "onKeyDown" | "size"
 > & {
+  /** The field takes the place of the text it renames, so nothing names it. */
+  "aria-label": string;
   value: string;
   onValueChange: (value: string) => void;
   onCommit: () => void;

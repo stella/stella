@@ -16,6 +16,7 @@ import {
 } from "../helpers/docx";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
+import { openVersionHistory } from "../helpers/version-history";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 import { CORE_WORKFLOW } from "./workflows";
@@ -94,19 +95,10 @@ test(
       });
       await open({ present: revisionText, absent: originalText });
       const bar = pane.locator('[data-slot="inspector-facet-bar"]:visible');
-      const history = bar.getByRole("tab", { name: "Version history" });
-      const overflow = bar.locator(
-        '[data-slot="inspector-facet-overflow-trigger"]',
-      );
-      await history.or(overflow).first().click(ready);
-      const menu = page.getByRole("menuitem", { name: "Version history" });
+      await openVersionHistory(page, ready);
       const currentVersion = pane.getByRole("button", {
         name: /^v2\s+Current/u,
       });
-      await expect(menu.or(currentVersion).first()).toBeVisible(ready);
-      if (await menu.isVisible()) {
-        await menu.click(ready);
-      }
       await expect(currentVersion).toBeVisible(ready);
       await pane
         .getByRole("button", { name: /^v1\b/u })

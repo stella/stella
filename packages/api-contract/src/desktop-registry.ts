@@ -6,7 +6,7 @@ import type {
   BusinessRegistrySearchCapabilities,
   BusinessRegistrySlug,
 } from "./business-registries";
-import desktopAccountPolicy from "./desktop-account-policy.json";
+import desktopAccountPolicy from "./desktop-account-policy.json" with { type: "json" };
 
 export const DESKTOP_ACCOUNT_POLICY = desktopAccountPolicy;
 

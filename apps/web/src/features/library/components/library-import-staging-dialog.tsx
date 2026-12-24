@@ -522,7 +522,9 @@ const StagingDestinationSection = ({
                 }}
                 value={targetEditionId}
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  aria-label={t("internalLibrary.targetEditionLabel")}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
