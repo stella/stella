@@ -28,7 +28,7 @@ test("work counts until it settles, whichever way", async () => {
   expect(pageWorkUnderWay()).toEqual(new Set());
 });
 
-test("a file prepared for the disk stores nothing, and loses nothing", async () => {
+test("a file prepared for the disk stores nothing", async () => {
   const before = pageWorkFailures();
   const file = Promise.withResolvers<undefined>();
   const preparing = duringPageWork("download", async () => await file.promise);

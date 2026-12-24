@@ -16,7 +16,7 @@ import type { useUnsavedWork } from "@/hooks/use-unsaved-work";
 
 type LeaveGuardProps = {
   blocker: ReturnType<typeof useUnsavedWork>;
-  /** What leaving may lose; an editor asks about its own changes. */
+  /** The unfinished work; an editor asks about its own changes. */
   risk?: LeaveRisk;
 };
 

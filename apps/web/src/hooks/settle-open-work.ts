@@ -54,7 +54,7 @@ export const registerOpenWork = (work: OpenWork): (() => void) => {
   };
 };
 
-/** What leaving now may lose, which the question names. */
+/** The unfinished work of the page, which the question names. */
 export type LeaveRisk =
   /** Changes nobody has saved yet. */
   | "unsaved-changes"
@@ -225,8 +225,8 @@ const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
 };
 
 /** Lets the saves and transfers of the page finish before its session goes. A
- *  file still being prepared for the person is not asked about: nothing of
- *  theirs is lost with it. */
+ *  file still being prepared for the person is not asked about: it can be
+ *  prepared again. */
 const waitForPageWork = async (
   change: SessionChangeKind,
 ): Promise<LeaveAnswer> => {
