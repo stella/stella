@@ -668,6 +668,7 @@ const DocumentCitationsPanelSection = ({
       entityId: entity.entityId,
       cursor,
     });
+  const readAgain = async () => await retryCitations.mutateAsync();
   return (
     <DocumentCitations
       citations={entity.citations}
@@ -677,9 +678,7 @@ const DocumentCitationsPanelSection = ({
       key={entity.entityId}
       nextCursor={entity.nextCitationsCursor ?? null}
       onLoadMore={loadMoreCitations}
-      onRetry={async () => {
-        await retryCitations.mutateAsync();
-      }}
+      onRetry={readAgain}
     />
   );
 };

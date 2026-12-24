@@ -142,7 +142,8 @@ export const DocumentCitations = ({
           status: "idle",
         };
 
-  const allCitations = [...(citations ?? []), ...pages.items];
+  const allCitations =
+    citations === undefined ? pages.items : [...citations, ...pages.items];
   const isLoadingMore = pages.status === "loading";
 
   const handleLoadMore = async () => {
