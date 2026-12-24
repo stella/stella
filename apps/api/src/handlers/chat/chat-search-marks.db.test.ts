@@ -56,10 +56,9 @@ import { resolveTruncationTarget } from "@/api/handlers/chat/history-window";
 import acceptMessageRevision from "@/api/handlers/chat/messages/revisions/accept";
 import revertMessageRevision from "@/api/handlers/chat/messages/revisions/revert";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
-import {
-  adoptEmptyThread,
-  loadThread,
-} from "@/api/handlers/chat/send-message-thread";
+import { loadThread } from "@/api/handlers/chat/send-message-thread";
+import { applySendThreadSettingsOnTx } from "@/api/handlers/chat/send-thread-settings";
+import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
 import renameThread from "@/api/handlers/chat/threads/rename";
 import {
   authorArtefact,
@@ -323,6 +322,13 @@ const say = async (
     }),
   });
 
+/** A send that changes nothing of its thread. */
+const KEPT_SETTINGS: SendThreadSettings = {
+  adoption: null,
+  matters: { type: "created" },
+  runTarget: { requested: undefined, resumed: false },
+};
+
 /** Rewrites the member's question, which removes the answer behind it. */
 const rewriteQuestion: Edit = async ({ chat: { threadId }, database }) => {
   const question = saved(
@@ -373,10 +379,7 @@ const rewriteQuestion: Edit = async ({ chat: { threadId }, database }) => {
     recordAuditEvent,
     safeDb: database,
     threadId,
-    threadSettings: {
-      matters: { type: "created" },
-      runTarget: { requested: undefined, resumed: false },
-    },
+    threadSettings: KEPT_SETTINGS,
     turnAcceptance: createChatTurnAcceptance({
       organizationId: ids.orgA,
       source: { type: "member" },
@@ -489,11 +492,10 @@ const cases: readonly EditCase[] = [
   {
     name: "an empty chat its first message named",
     form: "empty",
-    edit: async ({ chat, database }) => {
+    edit: async ({ chat: { threadId }, database }) => {
       const send = {
-        organizationId: ids.orgA,
         recordAuditEvent,
-        safeDb: database,
+        threadId,
         userId: ids.userA1,
         workspaceId: null,
       };
@@ -502,12 +504,22 @@ const cases: readonly EditCase[] = [
           ...send,
           initialContextMatterIds: undefined,
           initialDataWorkspaceIds: [],
+          organizationId: ids.orgA,
+          safeDb: database,
           subjectDecisionId: null,
-          threadId: chat.threadId,
           title: "Notice period",
         }),
       );
-      return await adoptEmptyThread({ ...send, thread });
+      const { adoption } =
+        thread.type === "existing" ? thread : panic("The chat is stored");
+      return await database(
+        async (tx) =>
+          await applySendThreadSettingsOnTx({
+            ...send,
+            settings: { ...KEPT_SETTINGS, adoption },
+            tx,
+          }),
+      );
     },
     stored: { title: "Notice period", text: "" },
   },
@@ -560,6 +572,34 @@ test.each([...cases])(
     expect(await owed()).toEqual([]);
   },
 );
+
+test("matters a send changes leave no mark: no search document holds them", async () => {
+  const chat = await prepareChat({ form: "answered" });
+  saved(
+    await safeDb(
+      async (tx) =>
+        await applySendThreadSettingsOnTx({
+          recordAuditEvent,
+          settings: {
+            ...KEPT_SETTINGS,
+            matters: { type: "named", matterIds: [ids.wsA1] },
+          },
+          threadId: chat.threadId,
+          tx,
+          userId: ids.userA1,
+          workspaceId: null,
+        }),
+    ),
+  );
+
+  expect(
+    await testDb
+      .select({ contextMatterIds: chatThreads.contextMatterIds })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, chat.threadId)),
+  ).toEqual([{ contextMatterIds: [ids.wsA1] }]);
+  expect(await owed()).toEqual([]);
+});
 
 test("an answer whose turn the server ends is marked in the same transaction", async () => {
   const chat = await prepareChat({
