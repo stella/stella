@@ -40,6 +40,7 @@ import {
   TANSTACK_TOOL_CALL_STATE_LIFECYCLE,
   TANSTACK_TOOL_RESULT_STATE_LIFECYCLE,
 } from "@/api/handlers/chat/tanstack-chat-lifecycle";
+import { isSameButForKeyOrder } from "@/api/handlers/chat/tool-json-key-order";
 import {
   retainToolResultsInMessages,
   retainToolResultsInParts,
@@ -2328,7 +2329,11 @@ const encodeChatPart = ({
       content = deepEquals(part.content, output)
         ? { type: "paired-output-parts" }
         : persistedToolResultContentFromChatContent(part.content);
-    } else if (part.content !== stringifyPersistedJsonValue(output)) {
+    } else if (
+      // Text that only orders the output's keys another way says nothing the
+      // output does not: it is left out, and written from the output on read.
+      !isSameButForKeyOrder(part.content, stringifyPersistedJsonValue(output))
+    ) {
       content = { type: "text", value: part.content };
     }
     return {

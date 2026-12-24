@@ -4,6 +4,7 @@ import {
   StreamProcessor,
   uiMessagesToWire,
 } from "@tanstack/ai";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -62,6 +63,8 @@ import type {
 import { toSafeId } from "@/api/lib/branded-types";
 import { CHAT_REF_ENCODING } from "@/api/lib/chat/ref-token";
 import { LIMITS } from "@/api/lib/limits";
+import { isRecord } from "@/api/lib/type-guards";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { richChatParts, unsafeScriptUrl } from "./__fixtures__/rich-chat-parts";
 
@@ -97,6 +100,67 @@ const budgetPropertyPartFromKind = (kind: number): ChatPart => {
     default:
       return createChatTextPart(String(kind));
   }
+};
+
+type KeyOrder = (left: string, right: string) => number;
+
+/** The order a jsonb column gives keys back in: by length, then by bytes. */
+const jsonbKeyOrder: KeyOrder = (left, right) => {
+  const [a, b] = [Buffer.from(left), Buffer.from(right)];
+  return a.length - b.length || a.compare(b);
+};
+
+/** `value` with the keys of every object in `order`. */
+const withKeysOrdered = (value: unknown, order: KeyOrder): unknown => {
+  if (Array.isArray(value)) {
+    return value.map((item) => withKeysOrdered(item, order));
+  }
+  return isRecord(value)
+    ? Object.fromEntries(
+        Object.keys(value)
+          .toSorted(order)
+          .map((key) => [key, withKeysOrdered(value[key], order)]),
+      )
+    : value;
+};
+
+const toolOutput = fc.dictionary(
+  fc.string(),
+  fc.json().map((text): unknown => JSON.parse(text)),
+);
+
+/** A result with this text beside its call's output: its part of the row, and
+ *  its text once the row was read back. */
+const storedResultOf = ({
+  content,
+  output,
+}: {
+  content: string;
+  output: unknown;
+}) => {
+  const persisted = toPersistedChatMessageContentV3({
+    data: [
+      {
+        arguments: "{}",
+        id: "call-1",
+        input: {},
+        metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
+        name: "mcp__external__search",
+        output,
+        state: "complete",
+        type: "tool-call",
+      },
+      { content, state: "complete", toolCallId: "call-1", type: "tool-result" },
+    ],
+  });
+  const row = asTestRaw<typeof persisted>(
+    withKeysOrdered(persisted, jsonbKeyOrder),
+  );
+  const result = normalizePersistedChatMessageContent(row).parts.at(1);
+  return {
+    loaded: result?.type === "tool-result" ? result.content : undefined,
+    stored: persisted.data.at(1),
+  };
 };
 
 describe("persisted chat message parts", () => {
@@ -356,6 +420,75 @@ describe("persisted chat message parts", () => {
     });
     expect(normalizePersistedChatMessageContent(persisted).parts).toEqual(
       parts,
+    );
+  });
+
+  test("stores a result that orders its output's keys another way as the output alone", () => {
+    assertProperty(
+      "stores a result that orders its output's keys another way as the output alone",
+      fc.property(
+        toolOutput,
+        fc.compareFunc(),
+        fc.compareFunc(),
+        (output, inOutput, inText) => {
+          const { loaded, stored } = storedResultOf({
+            content: JSON.stringify(withKeysOrdered(output, inText)),
+            output: withKeysOrdered(output, inOutput),
+          });
+
+          expect(stored).toEqual({
+            state: "complete",
+            toolCallId: "call-1",
+            type: "tool-result",
+          });
+          expect(loaded).toBe(
+            JSON.stringify(withKeysOrdered(output, jsonbKeyOrder)),
+          );
+        },
+      ),
+    );
+  });
+
+  test("keeps any other text of a result letter for letter", () => {
+    assertProperty(
+      "keeps any other text of a result letter for letter",
+      fc.property(
+        toolOutput.map((output) => ({ ...output, status: "found" })),
+        fc.oneof(
+          fc.record({ says: fc.constant("prose" as const), text: fc.string() }),
+          fc.record({
+            says: fc.constantFrom("indented" as const, "a key twice" as const),
+          }),
+          fc.record({
+            says: fc.constant("another value" as const),
+            other: fc.jsonValue(),
+          }),
+        ),
+        (output, told) => {
+          const textOf = () => {
+            switch (told.says) {
+              case "prose":
+                return told.text;
+              case "indented":
+                return JSON.stringify(output, null, 2);
+              case "a key twice":
+                return `{"status":"missing",${JSON.stringify(output).slice(1)}`;
+              case "another value":
+                return JSON.stringify({ other: told.other });
+              default:
+                told satisfies never;
+                return panic("Unhandled text");
+            }
+          };
+          const content = textOf();
+          const { loaded, stored } = storedResultOf({ content, output });
+
+          expect(stored).toMatchObject({
+            content: { type: "text", value: content },
+          });
+          expect(loaded).toBe(content);
+        },
+      ),
     );
   });
 

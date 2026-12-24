@@ -55,6 +55,13 @@ export const withSortedJsonKeys = (text: string): string => {
 };
 
 /**
+ * Whether two texts are the same but for the order of their JSON's keys. Text
+ * `withSortedJsonKeys` leaves alone is the same only letter for letter.
+ */
+export const isSameButForKeyOrder = (left: string, right: string): boolean =>
+  left === right || withSortedJsonKeys(left) === withSortedJsonKeys(right);
+
+/**
  * A tool call's arguments with every object's keys sorted and no whitespace,
  * when they are JSON at all. The thread stores the parsed arguments and writes
  * them again with `JSON.stringify`, so the model's own spelling does not
