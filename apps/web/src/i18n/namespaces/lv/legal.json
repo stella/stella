@@ -912,6 +912,7 @@
       "accessEdit": "Var rediģēt",
       "accessHelp": "Ir spēkā augstākais līmenis, kas personai ir. Kas var skatīt, var izmantot prasmi un ierosināt izmaiņas. Kas var rediģēt, var to mainīt un publicēt. Administratori pārvalda piekļuvi. Organizācijas īpašniekiem un administratoriem vienmēr ir administratora tiesības.",
       "accessInherited": "Mantots no visām prasmēm",
+      "accessNotChanged": "Piekļuvi neizdevās mainīt",
       "accessView": "Var skatīt",
       "availabilityClient": "Viens klients",
       "availabilityClientBadgeHelp": "Pieejama tikai viena klienta lietās.",

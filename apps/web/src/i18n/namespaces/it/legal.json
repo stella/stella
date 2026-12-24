@@ -912,6 +912,7 @@
       "accessEdit": "Può modificare",
       "accessHelp": "Si applica il livello più alto di ogni persona. Chi può visualizzare può usare la skill e proporre modifiche. Chi può modificare può cambiarla e pubblicarla. Gli amministratori gestiscono gli accessi. I proprietari e gli amministratori dell’organizzazione hanno sempre i diritti di amministrazione.",
       "accessInherited": "Ereditato da tutte le skill",
+      "accessNotChanged": "Impossibile modificare l’accesso",
       "accessView": "Può visualizzare",
       "availabilityClient": "Un cliente",
       "availabilityClientBadgeHelp": "Disponibile solo nelle pratiche di un cliente.",

@@ -5003,6 +5003,7 @@
   "knowledge.agentSkills.accessEdit": "Can edit",
   "knowledge.agentSkills.accessHelp": "The highest level a person has applies. People who can view can use the skill and propose changes. People who can edit can change and publish it. Admins manage access. Organization owners and admins always have admin access.",
   "knowledge.agentSkills.accessInherited": "Inherited from all skills",
+  "knowledge.agentSkills.accessNotChanged": "Access could not be changed",
   "knowledge.agentSkills.accessView": "Can view",
   "knowledge.agentSkills.availabilityClient": "One client",
   "knowledge.agentSkills.availabilityClientBadgeHelp": "Available only in one client's matters.",

@@ -912,6 +912,7 @@
       "accessEdit": "Edycja",
       "accessHelp": "Obowiązuje najwyższy poziom, jaki ma dana osoba. Odczyt pozwala używać umiejętności i proponować zmiany, Edycja pozwala ją zmieniać i publikować, Admin zarządza dostępem. Właściciele i administratorzy organizacji zawsze mają poziom Admin.",
       "accessInherited": "Dostęp odziedziczony ze wszystkich umiejętności",
+      "accessNotChanged": "Nie udało się zmienić dostępu",
       "accessView": "Odczyt",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostępna tylko w sprawach jednego klienta.",

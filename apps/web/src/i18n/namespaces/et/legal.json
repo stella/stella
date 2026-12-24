@@ -912,6 +912,7 @@
       "accessEdit": "Muutmine",
       "accessHelp": "Kehtib inimese kõrgeim tase. Vaatamine lubab oskust kasutada ja muudatusi soovitada, Muutmine lubab seda muuta ja avaldada, Haldur haldab juurdepääsu. Organisatsiooni omanikel ja halduritel on alati halduri tase.",
       "accessInherited": "Päritud kõigilt oskustelt",
+      "accessNotChanged": "Juurdepääsu ei õnnestunud muuta",
       "accessView": "Vaatamine",
       "availabilityClient": "Üks klient",
       "availabilityClientBadgeHelp": "Saadaval ainult ühe kliendi toimikutes.",

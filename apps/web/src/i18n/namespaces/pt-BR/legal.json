@@ -912,6 +912,7 @@
       "accessEdit": "Pode editar",
       "accessHelp": "Vale o nível mais alto que a pessoa tem. Quem pode visualizar pode usar a habilidade e propor alterações. Quem pode editar pode alterá-la e publicá-la. Administradores gerenciam o acesso. Proprietários e administradores da organização sempre têm acesso de administrador.",
       "accessInherited": "Herdado de todas as habilidades",
+      "accessNotChanged": "Não foi possível alterar o acesso",
       "accessView": "Pode visualizar",
       "availabilityClient": "Um cliente",
       "availabilityClientBadgeHelp": "Disponível apenas nos casos de um cliente.",

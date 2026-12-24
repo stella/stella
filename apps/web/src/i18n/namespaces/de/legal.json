@@ -912,6 +912,7 @@
       "accessEdit": "Kann bearbeiten",
       "accessHelp": "Es gilt die höchste Stufe, die eine Person hat. Wer lesen darf, kann den Skill nutzen und Änderungen vorschlagen. Wer bearbeiten darf, kann ihn ändern und veröffentlichen. Admins verwalten den Zugriff. Inhaber und Admins der Organisation haben immer Adminrechte.",
       "accessInherited": "Von allen Skills geerbt",
+      "accessNotChanged": "Der Zugriff konnte nicht geändert werden",
       "accessView": "Kann lesen",
       "availabilityClient": "Ein Klient",
       "availabilityClientBadgeHelp": "Nur in den Akten eines Klienten verfügbar.",
