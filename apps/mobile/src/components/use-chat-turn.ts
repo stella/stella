@@ -5,6 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { fetch as streamingFetch } from "expo/fetch";
 import { AppState } from "react-native";
 
+import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import type { ChatLocalRunRequestAnswer } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_LOCAL_RUN_STEER_SOURCE,
@@ -170,6 +171,7 @@ export const useChatTurn = ({
   activeTurnId,
   activeTurnSteering,
   anonymized,
+  commands,
   matterId,
   onDraftAccepted,
   onSettled,
@@ -181,6 +183,8 @@ export const useChatTurn = ({
   activeTurnSteering: ChatTurnSteering;
   /** The thread has sent anonymized text, so a message sent now is anonymized too. */
   anonymized: boolean;
+  /** The thread's sends and answers whose outcome is open. */
+  commands: ChatCommandLedger;
   matterId: string | undefined;
   onDraftAccepted: () => void;
   onSettled: () => Promise<boolean>;
@@ -221,7 +225,10 @@ export const useChatTurn = ({
       return "failed";
     }
     setSendError(undefined);
-    const messageId = randomUUID();
+    const command = commands.say(JSON.stringify([draft.text, draft.files]));
+    // Every try of a send adds the same message, also through the queue.
+    const messageId = command.id;
+    command.adds(messageId);
     const opened = turn.open(
       sentEntry({ createdAt: nowIso(), draft, messageId }),
     );
@@ -232,7 +239,7 @@ export const useChatTurn = ({
           ...thread,
           ...draft,
           anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
-          commandId: randomUUID(),
+          command,
           fetch: streamingFetch,
           messageId,
           onEvent: turn.applyEvent,
@@ -275,6 +282,7 @@ export const useChatTurn = ({
       return false;
     }
     setSendError(undefined);
+    const command = commands.say(JSON.stringify([pending.messageId, settles]));
     const opened = turn.open(undefined, {
       type: "continues",
       messageId: pending.messageId,
@@ -285,7 +293,7 @@ export const useChatTurn = ({
         const read = await continueChatTurn({
           ...thread,
           anonymized,
-          commandId: randomUUID(),
+          command,
           continuation: {
             messageId: pending.messageId,
             parentRunId: pending.parentRunId,
@@ -305,7 +313,7 @@ export const useChatTurn = ({
         // Leaving the thread ends the read without an error.
         if (opened.turnId === undefined) {
           onNotTaken?.(
-            Result.isError(read) && !mayHaveArrived(read.error.error)
+            Result.isError(read) && read.error.undelivered === "not_sent"
               ? "reply-not-sent"
               : "reply-unconfirmed",
           );

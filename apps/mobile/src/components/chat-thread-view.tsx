@@ -6,6 +6,7 @@ import { GlassView } from "expo-glass-effect";
 import { Platform, RefreshControl, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
+import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MEMBER_SEND_ACTION,
@@ -22,6 +23,7 @@ import type {
 } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { Text } from "@stll/ui/text";
@@ -66,6 +68,7 @@ import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { ArrowDownIcon } from "@/icons.gen";
+import { getChatCommands } from "@/native/chat-commands";
 import type { Load } from "@/state/api-request";
 import { steersDraft } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
@@ -181,6 +184,7 @@ const ThreadVisit = ({
   }
   return (
     <ThreadDrafts
+      commands={getChatCommands().of(session, threadId)}
       destination={{
         session: {
           signInId: session.signInId,
@@ -390,8 +394,10 @@ const ThreadMessages = ({
     self,
     shared,
   } = useThreadSeat({ firstPage, source });
+  const { accepted, commands } = useThreadDrafts();
   const { cursor, entries, loadOlder, older, setEntries, showLatest } =
     useLoadedMessages({
+      commands,
       firstPage,
       matterId,
       onOlder: readOlder,
@@ -406,8 +412,8 @@ const ThreadMessages = ({
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const listHandle = useRef<ReadingAnchoredListHandle>(null);
   const startRead = useNewestRead();
-  const { accepted } = useThreadDrafts();
   const turn = useChatTurn({
+    commands,
     onDraftAccepted: accepted,
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
@@ -821,12 +827,15 @@ const ThreadBottom = ({
  * nothing loaded is known to come before it.
  */
 const useLoadedMessages = ({
+  commands,
   firstPage,
   matterId,
   onOlder,
   source,
   threadId,
 }: {
+  /** Hears which messages the server stores. */
+  commands: ChatCommandLedger;
   firstPage: ChatMessagesPage;
   matterId: string | undefined;
   /** Hears who each older page names. */
@@ -839,7 +848,15 @@ const useLoadedMessages = ({
   const [cursor, setCursor] = useState(firstPage.olderCursor);
   const [older, setOlder] = useState<PagingState>("idle");
 
+  const hearStored = (page: ChatMessagesPage) => {
+    commands.stored(new Set(page.entries.map(({ id }) => id)));
+  };
+  useMountEffect(() => {
+    hearStored(firstPage);
+  });
+
   const showLatest = (page: ChatMessagesPage) => {
+    hearStored(page);
     // The entries' update runs before the cursor's, as its hook comes
     // first, so the cursor's reads whether the page stands alone.
     let standalone = false;

@@ -5,8 +5,8 @@ import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
-  chatRequestOutcomeOf,
 } from "@stll/api-contract/chat-command";
+import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import {
   CHAT_CONTEXT_NOTICE_EVENTS,
   CHAT_CONTEXT_NOTICE_METADATA_KEY,
@@ -53,6 +53,7 @@ import {
   cancelChatTurn,
   chatRegenerateBody,
   chatSendBody,
+  continueChatTurn,
   createSseParser,
   EMPTY_ANSWER,
   joinChatTurn,
@@ -105,6 +106,8 @@ const MESSAGE_ID = "00000000-0000-7000-8000-000000000001";
 const ANSWER_ID = "00000000-0000-7000-8000-000000000003";
 const TURN_ID = "00000000-0000-7000-8000-000000000004";
 const COMMAND_ID = "00000000-0000-4000-8000-000000000005";
+
+const newCommand = () => createChatCommandLedger(() => COMMAND_ID).say("Hello");
 
 /** The shape of a recorded run: text, a tool, more text, then the end. */
 const RUN_EVENTS = [
@@ -1040,7 +1043,7 @@ describe("sending a message", () => {
     );
     const sent = await sendChatMessage({
       anonymized: false,
-      commandId: COMMAND_ID,
+      command: newCommand(),
       fetch,
       matterId: undefined,
       messageId: MESSAGE_ID,
@@ -1090,7 +1093,7 @@ describe("sending a message", () => {
     );
     const sent = await sendChatMessage({
       anonymized: false,
-      commandId: COMMAND_ID,
+      command: newCommand(),
       fetch,
       matterId: undefined,
       messageId: MESSAGE_ID,
@@ -1113,7 +1116,7 @@ describe("sending a message", () => {
     const { fetch } = streamingFetch(() => new Response("{}", { status: 409 }));
     const sent = await sendChatMessage({
       anonymized: false,
-      commandId: COMMAND_ID,
+      command: newCommand(),
       fetch,
       matterId: undefined,
       messageId: MESSAGE_ID,
@@ -1145,7 +1148,7 @@ describe("sending a message", () => {
     );
     const sent = await sendChatMessage({
       anonymized: false,
-      commandId: COMMAND_ID,
+      command: newCommand(),
       fetch,
       matterId: undefined,
       messageId: MESSAGE_ID,
@@ -1166,7 +1169,7 @@ describe("sending a message", () => {
       const { fetch } = streamingFetch(() => response);
       const sent = await sendChatMessage({
         anonymized: false,
-        commandId: COMMAND_ID,
+        command: newCommand(),
         fetch,
         matterId: undefined,
         messageId: MESSAGE_ID,
@@ -1214,7 +1217,7 @@ describe("sending a message", () => {
     const deltas: string[] = [];
     const sent = await sendChatMessage({
       anonymized: false,
-      commandId: COMMAND_ID,
+      command: newCommand(),
       fetch,
       matterId: undefined,
       messageId: MESSAGE_ID,
@@ -1253,7 +1256,7 @@ describe("a send whose response is lost", () => {
   const send = async (fetch: StreamFetch, onTurn = (_turnId: string) => {}) =>
     await sendChatMessage({
       anonymized: false,
-      commandId: COMMAND_ID,
+      command: newCommand(),
       fetch,
       matterId: undefined,
       messageId: MESSAGE_ID,
@@ -1307,17 +1310,7 @@ describe("a send whose response is lost", () => {
       named.push(turnId);
     });
     expect(named).toEqual([TURN_ID]);
-    expect(
-      Result.isError(sent) && sent.error.error._tag === "ApiRequestError"
-        ? chatRequestOutcomeOf({
-            code: sent.error.error.code,
-            commandId: COMMAND_ID,
-            notAccepted: null,
-            status: sent.error.error.status ?? 0,
-            turnId: named[0] ?? null,
-          })
-        : undefined,
-    ).toEqual({ type: "replayed", turnId: TURN_ID });
+    expect(Result.isError(sent) && sent.error.undelivered).toBeNull();
   });
 
   test("is not sent again once a refusal arrived", async () => {
@@ -1349,6 +1342,188 @@ describe("a send whose response is lost", () => {
       threadId: THREAD_ID,
     });
     expect(calls[0]?.headers[CHAT_COMMAND_ID_HEADER]).toBeUndefined();
+  });
+});
+
+describe("what a command that failed is known to have come to", () => {
+  type Attempt = (call: Call) => Response;
+
+  /** A phone's sends of the same words, each answered as `attempts` say. */
+  const openPhone = (attempts: readonly Attempt[]) => {
+    const { calls, fetch } = streamingFetch((call) => {
+      const attempt = attempts[calls.length - 1];
+      return attempt === undefined ? lost() : attempt(call);
+    });
+    let ids = 0;
+    const commands = createChatCommandLedger(() => {
+      ids += 1;
+      return `command-${String(ids)}`;
+    });
+    const thread = {
+      anonymized: false,
+      fetch,
+      matterId: undefined,
+      onEvent: () => {},
+      runId: "run-1",
+      source: sourceFor(),
+      threadId: THREAD_ID,
+    };
+    const send = async () => {
+      const sent = await sendChatMessage({
+        ...thread,
+        command: commands.say("Hello"),
+        messageId: MESSAGE_ID,
+        onTurn: () => {},
+        signal: new AbortController().signal,
+        text: "Hello",
+      });
+      return Result.isError(sent) ? sent.error.undelivered : null;
+    };
+    const commandIds = () =>
+      calls.map(({ headers }) => headers[CHAT_COMMAND_ID_HEADER]);
+    return { commandIds, commands, send, thread };
+  };
+
+  const lost = (): never => {
+    throw new TypeError("Network request failed");
+  };
+  const refused =
+    (status: number): Attempt =>
+    () =>
+      new Response("{}", { status });
+  const refusedWithoutReceipt =
+    (status: number): Attempt =>
+    ({ headers }) =>
+      new Response("{}", {
+        headers: {
+          [CHAT_RESPONSE_HEADER.commandNotAccepted]:
+            headers[CHAT_COMMAND_ID_HEADER] ?? "",
+        },
+        status,
+      });
+
+  test.each([
+    {
+      name: "refused",
+      attempts: [refused(429)],
+      undelivered: "not_sent",
+      next: "another",
+    },
+    {
+      name: "failed by a server that holds no receipt",
+      attempts: [refusedWithoutReceipt(500)],
+      undelivered: "not_sent",
+      next: "another",
+    },
+    {
+      name: "answered by a gateway",
+      attempts: [refused(504)],
+      undelivered: "unknown",
+      next: "the same",
+    },
+    {
+      name: "lost, then refused",
+      attempts: [lost, refused(409)],
+      undelivered: "unknown",
+      next: "the same",
+    },
+    {
+      name: "lost, then refused by a server that holds no receipt yet",
+      attempts: [lost, refusedWithoutReceipt(409)],
+      undelivered: "unknown",
+      next: "the same",
+    },
+    {
+      name: "never answered",
+      attempts: [lost, lost, lost],
+      undelivered: "unknown",
+      next: "the same",
+    },
+  ] as const)(
+    "$name is $undelivered, and the next try goes out under $next id",
+    async ({ attempts, next, undelivered }) => {
+      const { commandIds, send } = openPhone([...attempts, refused(409)]);
+      expect(await send()).toBe(undelivered);
+      await send();
+      const ids = commandIds();
+      expect(ids).toHaveLength(attempts.length + 1);
+      expect(new Set(ids.slice(0, attempts.length)).size).toBe(1);
+      expect(ids.at(-1) === ids[0]).toBe(next === "the same");
+    },
+  );
+
+  test("a request refused for its access token was not sent by that one", async () => {
+    const { commandIds, send } = openPhone([refused(401), refused(409)]);
+    expect(await send()).toBe("not_sent");
+    expect(commandIds()).toEqual(["command-1", "command-1"]);
+  });
+
+  test("a send the member leaves before its answer keeps its id", async () => {
+    const { commands, thread } = openPhone([]);
+    const leaving = new AbortController();
+    const posted = Promise.withResolvers<undefined>();
+    const command = commands.say("Hello");
+    const sent = sendChatMessage({
+      ...thread,
+      command,
+      fetch: async () => {
+        posted.resolve(undefined);
+        return await Promise.withResolvers<Response>().promise;
+      },
+      messageId: MESSAGE_ID,
+      onTurn: () => {},
+      signal: leaving.signal,
+      text: "Hello",
+    });
+    await posted.promise;
+    leaving.abort();
+    expect((await sent).isOk()).toBe(true);
+    expect(commands.say("Hello").id).toBe(command.id);
+  });
+
+  test("an answer the turn gave back names no turn and was not sent", async () => {
+    const inTurn =
+      (kept?: string): Attempt =>
+      () =>
+        new Response("{}", {
+          headers: {
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
+            ...(kept === undefined
+              ? {}
+              : { [CHAT_RESPONSE_HEADER.interruptsCommitted]: kept }),
+          },
+          status: 429,
+        });
+    const { commandIds, commands, thread } = openPhone([
+      inTurn(),
+      inTurn("approval_save"),
+    ]);
+    const answer = async () => {
+      const named: string[] = [];
+      const read = await continueChatTurn({
+        ...thread,
+        command: commands.say("Approve"),
+        continuation: {
+          messageId: MESSAGE_ID,
+          parentRunId: null,
+          parts: [],
+          resume: [{ interruptId: "approval_save" }],
+        },
+        onTurn: (turnId) => {
+          named.push(turnId);
+        },
+        runTarget: undefined,
+        signal: new AbortController().signal,
+      });
+      return {
+        named,
+        undelivered: Result.isError(read) && read.error.undelivered,
+      };
+    };
+    expect(await answer()).toEqual({ named: [], undelivered: "not_sent" });
+    expect(await answer()).toEqual({ named: [TURN_ID], undelivered: null });
+    // The turn took the first id, so the answer given again needs its own.
+    expect(commandIds()).toEqual(["command-1", "command-2"]);
   });
 });
 

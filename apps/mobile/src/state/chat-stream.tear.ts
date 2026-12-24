@@ -11,6 +11,8 @@ import {
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
 } from "@stll/api-contract/chat-command";
+import type { ChatUndelivered } from "@stll/api-contract/chat-command";
+import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
 import {
@@ -68,6 +70,7 @@ type ChatStreamHarness = {
   nextEventNum: number;
   totalRequests: number;
   failedRequests: number;
+  refusedRequests: number;
   badCommandHeaders: number;
   pendingRequests: PendingRequest[];
   activeStreams: ActiveStream[];
@@ -86,7 +89,7 @@ type ChatStreamHarness = {
 type Act =
   | { op: "failFetch"; reqId: number }
   | { op: "respondStream"; reqId: number; turnId: string }
-  | { op: "respondRefusal"; reqId: number; turnId: string }
+  | { op: "respondRefusal"; reqId: number; turnId: string | null }
   | { op: "emitChunk"; streamId: number; split: boolean }
   | { op: "closeStream"; streamId: number }
   | { op: "errorStream"; streamId: number }
@@ -99,6 +102,7 @@ type Snap = {
   abortedBeforeResponse: boolean;
   totalRequests: number;
   failedRequests: number;
+  refusedRequests: number;
   badCommandHeaders: number;
   pendingReqIds: number[];
   activeStreams: {
@@ -122,6 +126,7 @@ type Snap = {
         kind: "err";
         lastEventId: string | undefined;
         status: number | undefined;
+        undelivered: ChatUndelivered | null;
       }
     | null;
 };
@@ -142,6 +147,7 @@ const summarizeOutcome = (
     lastEventId: outcome.error.lastEventId,
     status:
       "status" in outcome.error.error ? outcome.error.error.status : undefined,
+    undelivered: outcome.error.undelivered,
   };
 };
 
@@ -188,6 +194,7 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
       nextEventNum: 1,
       totalRequests: 0,
       failedRequests: 0,
+      refusedRequests: 0,
       badCommandHeaders: 0,
       pendingRequests: [],
       activeStreams: [],
@@ -237,7 +244,7 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
 
     const run = sendChatMessage({
       anonymized: false,
-      commandId: COMMAND_ID,
+      command: createChatCommandLedger(() => COMMAND_ID).say("Review"),
       fetch: fakeFetch,
       matterId: undefined,
       messageId: "msg-1",
@@ -310,11 +317,16 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
         h.failedRequests += 1;
         req.reject(new TypeError("network lost"));
       } else if (a.op === "respondRefusal") {
+        if (a.turnId === null) {
+          h.refusedRequests += 1;
+        }
         const res = new Response(JSON.stringify({ code: "conflict" }), {
           status: 409,
           headers: {
             "Content-Type": "application/json",
-            [CHAT_RESPONSE_HEADER.turnId]: a.turnId,
+            ...(a.turnId === null
+              ? {}
+              : { [CHAT_RESPONSE_HEADER.turnId]: a.turnId }),
           },
         });
         req.resolve(res);
@@ -403,6 +415,7 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
     abortedBeforeResponse: h.abortedBeforeResponse,
     totalRequests: h.totalRequests,
     failedRequests: h.failedRequests,
+    refusedRequests: h.refusedRequests,
     badCommandHeaders: h.badCommandHeaders,
     pendingReqIds: h.pendingRequests.map((r) => r.reqId),
     activeStreams: h.activeStreams.map((s) => ({
@@ -461,6 +474,7 @@ export default test<
           2,
         ),
       );
+      out.push(choice<Act>({ op: "respondRefusal", reqId, turnId: null }, 2));
     }
     for (const s of snap.activeStreams) {
       if (!s.closed && !s.cancelled) {
@@ -510,6 +524,21 @@ export default test<
       "at-most-one-turn",
       `onTurn fired ${snap.turnIds.length} times`,
     );
+
+    if (snap.outcome?.kind === "err") {
+      const { undelivered } = snap.outcome;
+      assert(
+        undelivered !== "not_sent" ||
+          snap.refusedRequests === snap.totalRequests,
+        "not-sent-only-when-every-request-was-refused",
+        `${snap.refusedRequests} of ${snap.totalRequests} requests were refused`,
+      );
+      assert(
+        (undelivered === null) === snap.turnIds.length > 0,
+        "delivered-once-a-turn-is-named",
+        `undelivered is ${String(undelivered)} with ${snap.turnIds.length} turns named`,
+      );
+    }
 
     if (snap.settled && snap.outcome !== null) {
       const expectedLastId = snap.deliveredEventIds.at(-1);
