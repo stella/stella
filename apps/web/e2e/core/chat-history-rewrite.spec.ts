@@ -163,9 +163,8 @@ test(
       // The last question again, right after stopping a later reply: the
       // answer before it stays, and the later message goes.
       await ask(page, MOCK_CHAT_PROMPT.continuous);
-      await expect(
-        transcript.getByText("This mock reply streams back"),
-      ).toBeVisible(ready);
+      const stoppedReply = transcript.getByText("This mock reply streams back");
+      await expect(stoppedReply).toBeVisible(ready);
       const stop = page.getByRole("button", { name: "Stop", exact: true });
       await stop.click(ready);
       await expect(stop).toBeHidden(ready);
@@ -194,6 +193,7 @@ test(
             0,
           );
         }
+        await expect(stoppedReply).toHaveCount(0);
         await expect(
           transcript.getByRole("button", { name: "Edit answers" }),
         ).toHaveCount(2, ready);
@@ -298,11 +298,12 @@ test(
     const after = await expectSavedTextTurns(page.request, thread, questions);
     expect(after.slice(0, -1)).toEqual(before.slice(0, -1));
 
-    await expect(retryOf(page, latest)).toBeVisible(ready);
-    await page.reload({ waitUntil: "commit" });
-    await expect(retryOf(page, latest)).toBeVisible(ready);
     const messageOf = (id: string) =>
       page.locator(`[data-chat-message-id="${id}"]`);
+    await expect(retryOf(page, latest)).toBeVisible(ready);
+    await expect(messageOf(replaced.id)).toHaveCount(0, ready);
+    await page.reload({ waitUntil: "commit" });
+    await expect(retryOf(page, latest)).toBeVisible(ready);
     for (const { id, text } of after) {
       await expect(messageOf(id)).toContainText(text);
     }
