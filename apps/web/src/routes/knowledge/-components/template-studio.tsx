@@ -1117,6 +1117,11 @@ const TemplateStudioSurface = ({
       if (!save.isCurrent()) {
         return false;
       }
+      // The editor calls its changes saved once it has written the bytes; the
+      // template stays unsaved until the server has stored them.
+      if (hasUnsavedEditorChanges(editor)) {
+        studio.getState().markDirty();
+      }
       const bytes = await editor.save();
       if (!bytes) {
         notifyUserProblem("template-save", t("templates.saveFailed"));
@@ -1197,7 +1202,10 @@ const TemplateStudioSurface = ({
   // dialog never appears in the Studio; with nothing to save it does nothing,
   // which is what the header's Save affordance does by disappearing.
   useHotkey("Mod+S", () => {
-    if (!studio.getState().isDirty) {
+    if (
+      !studio.getState().isDirty &&
+      !hasUnsavedEditorChanges(editorRef.current)
+    ) {
       return;
     }
     detached(handleSave(), "template-studio.save");
