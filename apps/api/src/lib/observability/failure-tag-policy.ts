@@ -334,6 +334,8 @@ export const TAGGED_FAILURE_REASON = {
   GithubWriteError: "tagged_failure",
   GoldenQueryFileError: "tagged_failure",
   GotenbergError: "tagged_failure",
+  // The Graph session answers a call with the refusal it carries.
+  GraphAccessRefused: "tagged_failure",
   HandlerError: "tagged_failure",
   HandoffCompletionError: "tagged_failure",
   HarnessProbeError: "tagged_failure",

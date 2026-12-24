@@ -1319,6 +1319,47 @@ describe("who checks", () => {
     });
   });
 
+  test("a run that loses the connection holds its links off, as one that starts without it", async () => {
+    const linkIds: SafeId<"sharepointFileLink">[] = [];
+    for (const itemId of ["01LEASE", "01RENEWAL", "01NOTICE"]) {
+      graph.put(DRIVE_ID, itemId, TAGS.original);
+      // db-await-in-loop: seeds the three documents of one member.
+      linkIds.push(await seedLink({ itemId }));
+    }
+    let refused = 0;
+    const lapsing: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        if (graph.requests.length > 0) {
+          refused += 1;
+          return new Response(null, { status: 401 });
+        }
+        await testDb
+          .update(organizationSettings)
+          .set({ sharepointConnectionEnabled: false })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    expect(await runPoll(lapsing, at(0))).toMatchObject({
+      claimed: 3,
+      paused: 3,
+      failed: 0,
+    });
+
+    expect(refused).toBe(1);
+    for (const linkId of linkIds) {
+      expect(await readLink(linkId)).toMatchObject({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        checkFailures: 1,
+      });
+    }
+  });
+
   test("a file seen ahead is not pulled once the connection lapses", async () => {
     const linkId = await seedEditedLink("01LEASE");
     graph.refuseContent(DRIVE_ID, "01LEASE", { status: 500 });

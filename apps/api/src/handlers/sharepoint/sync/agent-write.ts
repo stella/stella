@@ -35,6 +35,7 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
+  ACCESS_REFUSED,
   type SharepointWriteRefusal,
   UPLOAD_FAILURE,
   uploadDriveItemContent,
@@ -525,7 +526,7 @@ export const clearLinkedAgentWrite = async ({
   }
 
   // Set when the edit may be in SharePoint. The call still fails with the
-  // refusal itself, so a revoked grant marks the connection for reconnect.
+  // refusal itself.
   const upload: { unconfirmed: SharepointWriteRefusal | null } = {
     unconfirmed: null,
   };
@@ -571,15 +572,13 @@ export const clearLinkedAgentWrite = async ({
           case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
           case SHAREPOINT_WRITE_REFUSAL.accessDenied:
           case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-          case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+          case ACCESS_REFUSED:
           case SHAREPOINT_WRITE_REFUSAL.throttled:
             break;
           default:
             refusal satisfies never;
             return panic("Unhandled SharePoint write refusal");
         }
-        // A refusal fails the call, so a revoked grant marks the connection
-        // for reconnect.
         return Result.err(writeRefusalError(refusal));
       }
       return Result.ok({
