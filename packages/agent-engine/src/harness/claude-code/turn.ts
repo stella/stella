@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -542,7 +542,16 @@ const interactionResult = (
 };
 
 /** A text block of a response: the message it is of, and what was written of it. */
-type TextBlock = { readonly messageId: string; text: string };
+type TextBlock = {
+  readonly responseId: string;
+  messageId: string;
+  text: string;
+};
+
+/** The CLI reported other words for a text block than it had streamed. */
+export class ClaudeTextRestated extends TaggedError("ClaudeTextRestated")<{
+  message: string;
+}> {}
 
 type ClaudeCodeTurnSessionOptions = {
   /** The run's folder, which the CLI works in. */
@@ -684,7 +693,7 @@ export class ClaudeCodeTurnSession {
   private readonly resolved = new Set<string>();
   /** Approved `ExitPlanMode` calls whose result has not arrived yet. */
   private readonly approvedPlans = new Set<string>();
-  /** The text blocks streamed per response, in block order. */
+  /** The text blocks streamed and not reported yet, by response, in order. */
   private readonly streamedTexts = new Map<string, TextBlock[]>();
   /** The streamed response's text blocks by content block index. */
   private readonly streamBlocks = new Map<number, TextBlock>();
@@ -1098,7 +1107,7 @@ export class ClaudeCodeTurnSession {
           return;
         }
         if (start.content_block.type !== "text") {
-          this.lifecycle.endMessage();
+          this.passText(responseId);
           return;
         }
         const block = this.textBlock(responseId);
@@ -1128,7 +1137,9 @@ export class ClaudeCodeTurnSession {
         return;
       }
       case "message_stop":
-        this.lifecycle.endMessage();
+        if (this.streamMessageId !== null) {
+          this.passText(this.streamMessageId);
+        }
         return;
       default:
         return;
@@ -1148,25 +1159,60 @@ export class ClaudeCodeTurnSession {
       open.responseId === responseId &&
       open.id === this.lifecycle.openMessage
     ) {
-      return { messageId: open.id, text: "" };
+      return { responseId, messageId: open.id, text: "" };
     }
-    this.textMessages += 1;
-    const id = `${responseId}:text-${String(this.textMessages)}`;
+    const id = this.nextTextMessage(responseId);
     this.textMessage = { id, responseId };
-    return { messageId: id, text: "" };
+    return { responseId, messageId: id, text: "" };
+  }
+
+  private nextTextMessage(responseId: string) {
+    this.textMessages += 1;
+    return `${responseId}:text-${String(this.textMessages)}`;
+  }
+
+  /**
+   * The response `responseId` went past its text. The CLI reports each block
+   * whole, as a rule before the stream goes on, but it may do so later, even
+   * after `message_stop`. So the message ends once all of its streamed blocks
+   * are reported.
+   */
+  private passText(responseId: string) {
+    this.textMessage = null;
+    if ((this.streamedTexts.get(responseId)?.length ?? 0) === 0) {
+      this.lifecycle.endMessage();
+    }
   }
 
   private write(block: TextBlock, delta: string) {
+    // Something else ended the message before the block was whole: the rest
+    // of the block is a message of its own.
+    if (this.lifecycle.hasEndedMessage(block.messageId)) {
+      block.messageId = this.nextTextMessage(block.responseId);
+    }
     block.text += delta;
     this.emit({ type: "text.delta", messageId: block.messageId, delta });
   }
 
   /** Write what the stream left out of a text block: all of it, if unstreamed. */
   private completeText(responseId: string, text: string) {
-    const block =
-      this.streamedTexts.get(responseId)?.shift() ?? this.textBlock(responseId);
-    if (text.length > block.text.length && text.startsWith(block.text)) {
+    const streamed = this.streamedTexts.get(responseId)?.shift();
+    const block = streamed ?? this.textBlock(responseId);
+    if (!text.startsWith(block.text)) {
+      // The member read the streamed words, so they stay.
+      this.detached(
+        Promise.reject(
+          new ClaudeTextRestated({
+            message: "The harness restated a text with other words.",
+          }),
+        ),
+        "claude-turn.completeText",
+      );
+    } else if (text !== block.text) {
       this.write(block, text.slice(block.text.length));
+    }
+    if (streamed !== undefined && this.textMessage === null) {
+      this.passText(responseId);
     }
   }
 
