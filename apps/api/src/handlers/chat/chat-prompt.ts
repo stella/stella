@@ -278,7 +278,6 @@ import {
   sanitizeForPrompt,
   sanitizePromptJsonText,
   sanitizePromptLine,
-  truncateAtUtf16Boundary,
   untrustedText,
 } from "@/api/lib/prompt-safety";
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
@@ -815,7 +814,7 @@ const truncatePromptDescription = (text: string, maxLength: number) => {
   if (text.length <= maxLength) {
     return text;
   }
-  const cut = truncateAtUtf16Boundary(text, maxLength - 1);
+  const cut = headOf(text, maxLength - 1);
   const wordEnd = cut.lastIndexOf(" ");
   return `${(wordEnd > maxLength / 2 ? cut.slice(0, wordEnd) : cut).trimEnd()}…`;
 };
@@ -3330,7 +3329,7 @@ const clipAnchoredDecisionText = (
     clipped: true,
     // A first passage longer than the whole budget has no boundary to cut at;
     // it is one paragraph, so its anchor survives a character-level cut.
-    text: truncateAtUtf16Boundary(text, boundary === -1 ? maxChars : boundary),
+    text: headOf(text, boundary === -1 ? maxChars : boundary),
   };
 };
 
