@@ -66,9 +66,9 @@ export const createReconcileAbsorptionHoldsTask =
           catch: (cause) => cause,
         });
         if (Result.isOk(settled)) {
-          return {
-            type: settled.value.type === "deferred" ? "moved-back" : "worked",
-          };
+          return settled.value.type === "deferred"
+            ? { type: "moved-back" }
+            : { type: "worked", nextDueAt: null };
         }
         const deferred = await Result.tryPromise({
           try: async () =>

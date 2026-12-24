@@ -113,6 +113,8 @@ export const startRemovalRetryTx = async (
 /**
  * Move the retries whose payload is invalid behind the others, in one
  * statement. The rows stay, payload included, and stay counted as pending.
+ * While two versions run side by side, the older one also counts an attempt on
+ * a payload only the newer one knows: that retry comes later, never not at all.
  */
 export const moveBackInvalidRetriesTx = async (
   tx: Pick<Transaction, "update">,
