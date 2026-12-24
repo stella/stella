@@ -261,7 +261,7 @@ test(
         .getByRole("button", { name: "Remove member", exact: true })
         .click(ready);
       await page
-        .getByRole("dialog", { name: "Remove member" })
+        .getByRole("alertdialog", { name: "Remove member" })
         .getByRole("button", { name: "Remove member", exact: true })
         .click(ready);
       // The server stops answering at once, whatever their screen still does.
