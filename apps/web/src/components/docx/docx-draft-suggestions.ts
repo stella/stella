@@ -61,11 +61,22 @@ type TakenOut = {
   rows: readonly ReviewSuggestion[];
 };
 
+/** One copy of the document that may still become the stored draft. */
+type DraftCopy = {
+  /** Every suggestion whose text it has, the ones without a row included. */
+  holds: ReadonlySet<string>;
+  /** Only a copy that was sent can be stored once its editor is gone. */
+  stage: "taken" | "sent";
+};
+
 type DraftStatus = {
   /** Moves with every change to what the next save names. */
   revision: number;
-  /** What the server's copy of the draft may hold. */
-  saved: ReadonlySet<string>;
+  /** The suggestions whose text the copy the server confirmed has. */
+  stored: ReadonlySet<string>;
+  /** The copies the editor gave since, in that order. Each is known by the
+   *  very list that goes with it. */
+  copies: ReadonlyMap<readonly DraftSuggestion[], DraftCopy>;
   /** Saves that ended without storing the draft. */
   failedSaves: number;
   /** Acceptances refused for the session's end that nobody has acted on yet. */
@@ -81,15 +92,16 @@ export const useDocxDraftStore = create<State>()(() => ({
 
 /** Reads the editor's committed version, `load:changes`; null without one. */
 type ReadVersion = () => string | null;
+const NO_CHANGES = ":0";
 
 /**
  * The person's own edits of one draft, as opposed to the ones the review list
- * makes for them. The document's version is the one count of changes: it moves
- * at once with every change of text, table, note, header or comment.
+ * makes for them. The document's version tells of every change: it moves at once
+ * with a change of text, table, note, header or comment.
  */
 type OwnEdits = {
   /** The version up to which changes are counted. */
-  seen: { load: string; changes: number } | null;
+  seen: string | null;
   made: number;
   /** `made` in the newest copy the server confirmed. */
   stored: number;
@@ -119,6 +131,9 @@ type DraftContent = {
   /** Settles once every finish begun so far has. */
   finishing: Promise<unknown>;
   version: DraftVersion | null;
+  /** The suggestions whose text stayed behind when the draft ended: in its
+   *  version, in the stored draft, or in the document opened again. */
+  leftBehind: ReadonlySet<string>;
 };
 
 /** Outside the store because it moves with every keystroke. */
@@ -135,33 +150,31 @@ const readAccepted = ({ applies, resumed }: DraftContent) =>
     applies.filter(isInDocument).flatMap(({ suggestions }) => suggestions),
   );
 
-const readSeen = ({ readVersion }: DraftContent): OwnEdits["seen"] => {
-  const version = readVersion?.() ?? null;
-  if (version === null) {
-    return null;
-  }
-  const split = version.indexOf(":");
-  return {
-    load: version.slice(0, split),
-    changes: Number(version.slice(split + 1)),
-  };
-};
+const readSeen = ({ readVersion }: DraftContent): OwnEdits["seen"] =>
+  readVersion?.() ?? null;
 
-/** The changes since the last call. A newly loaded document starts at none. */
-const takeChanges = (content: DraftContent): number => {
+const loadOf = (version: string) => version.slice(0, version.indexOf(":"));
+
+/** Whether the document changed since the last call. A newly loaded one starts
+ *  without changes. */
+const takeChanges = (content: DraftContent): boolean => {
   const { edits } = content;
+  const before = edits.seen;
   const now = readSeen(content);
   if (now === null) {
-    return 0;
+    return false;
   }
-  const before = edits.seen?.load === now.load ? edits.seen.changes : 0;
   edits.seen = now;
-  return now.changes - before;
+  return before !== null && loadOf(before) === loadOf(now)
+    ? before !== now
+    : !now.endsWith(NO_CHANGES);
 };
 
 /** The person's own edits, counted up to now. */
 const countOwnEdits = (content: DraftContent): OwnEdits => {
-  content.edits.made += takeChanges(content);
+  if (takeChanges(content)) {
+    content.edits.made += 1;
+  }
   return content.edits;
 };
 
@@ -207,12 +220,21 @@ const changeStatus = (
 const noteListChanged = (draft: DocxDraft) =>
   changeStatus(draft, ({ revision }) => ({ revision: revision + 1 }));
 
-/** Adds a suggestion the server took after a save of it was refused. */
+/** Adds a suggestion the server took after a save of it was refused, unless the
+ *  person has rejected it since. */
 export const addDraftSuggestion = (
   suggestion: AcceptedSuggestion,
   apply: DraftApply,
 ) => {
-  if (apply.suggestions.some(({ id }) => id === suggestion.id)) {
+  const { sessions } = useReviewStore.getState();
+  const live = findLiveSuggestion(
+    sessions[apply.draft.entityId],
+    suggestion.id,
+  );
+  if (
+    live?.status === "rejected" ||
+    apply.suggestions.some(({ id }) => id === suggestion.id)
+  ) {
     return;
   }
   apply.suggestions = [...apply.suggestions, suggestion];
@@ -245,8 +267,23 @@ export const nameStoredSuggestions = (
   entityId: string,
   refToId: Readonly<Record<string, string>>,
 ) => {
-  const applies = [...useDocxDraftStore.getState().drafts.keys()]
-    .filter((draft) => draft.entityId === entityId)
+  const drafts = [...useDocxDraftStore.getState().drafts.keys()].filter(
+    (draft) => draft.entityId === entityId,
+  );
+  const rename = (ids: ReadonlySet<string>): ReadonlySet<string> =>
+    new Set([...ids].map((id) => refToId[id] ?? id));
+  for (const draft of drafts) {
+    changeStatus(draft, ({ copies, stored }) => ({
+      stored: rename(stored),
+      copies: new Map(
+        [...copies].map(([list, copy]) => [
+          list,
+          { ...copy, holds: rename(copy.holds) },
+        ]),
+      ),
+    }));
+  }
+  const applies = drafts
     .flatMap((draft) => contentOf(draft).applies)
     .filter(({ suggestions }) =>
       suggestions.some(({ id }) => refToId[id] !== undefined),
@@ -262,14 +299,50 @@ export const nameStoredSuggestions = (
   }
 };
 
-/** A save is on its way; until it is answered both sets may be stored. */
-export const noteDraftSent = (draft: DocxDraft, ids: readonly string[]) =>
-  changeStatus(draft, ({ saved }) => ({ saved: new Set([...saved, ...ids]) }));
+const idsOf = (suggestions: readonly DraftSuggestion[]) =>
+  suggestions.map(({ id }) => id);
 
-export const noteDraftSaved = (draft: DocxDraft, ids: readonly string[]) => {
-  const recorded = new Set(ids);
+/** A copy is on its way; until it is answered the server may have stored it. */
+export const noteDraftSent = (
+  draft: DocxDraft,
+  list: readonly DraftSuggestion[],
+) =>
+  changeStatus(draft, ({ copies }) => ({
+    copies: new Map(copies).set(list, {
+      holds: copies.get(list)?.holds ?? new Set(idsOf(list)),
+      stage: "sent",
+    }),
+  }));
+
+/** This copy will not be stored any more. */
+export const dropDraftCopy = (
+  draft: DocxDraft,
+  list: readonly DraftSuggestion[],
+) =>
+  changeStatus(draft, ({ copies }) => {
+    const left = new Map(copies);
+    left.delete(list);
+    return { copies: left };
+  });
+
+/** The server stored this copy, so none taken before it can follow. It did not
+ *  record the refused ones, which have their place elsewhere. */
+export const noteDraftSaved = (
+  draft: DocxDraft,
+  list: readonly DraftSuggestion[],
+  refused: ReadonlySet<string>,
+) => {
+  const recorded = new Set(idsOf(list).filter((id) => !refused.has(id)));
   contentOf(draft).recorded = recorded;
-  changeStatus(draft, () => ({ saved: recorded }));
+  changeStatus(draft, ({ copies }) => {
+    const taken = [...copies];
+    const place = taken.findIndex(([copy]) => copy === list);
+    const holds = copies.get(list)?.holds ?? recorded;
+    return {
+      stored: new Set([...holds].filter((id) => !refused.has(id))),
+      copies: new Map(taken.slice(place + 1)),
+    };
+  });
 };
 
 /** A save ended without storing the draft: refused, unanswered or offline. */
@@ -295,44 +368,77 @@ export const takeSessionEnded = (draft: DocxDraft): boolean => {
 /** The longest a decision waits for a save that may never start. */
 const LEAVE_SAVED_DRAFT_WAIT_MS = 15_000;
 
+/** Everything the stored draft may have, now or once a copy arrives. */
+const mayStore = ({ copies, stored }: DraftStatus): ReadonlySet<string> =>
+  new Set([
+    ...stored,
+    ...[...copies.values()].flatMap(({ holds }) => [...holds]),
+  ]);
+
+/** Whether another decision on a suggestion may be sent, or why not. */
+export type SavedDraftsAnswer =
+  /** No stored draft has its text, and none will. */
+  | "left"
+  /** The person left the document while its stored draft may have the text. */
+  | "held_in_draft"
+  /** A version has the text. */
+  | "decided"
+  /** A save failed, or none came. */
+  | "failed";
+
 /**
- * Whether the saved drafts let go of these suggestions. Until they do, the
- * server refuses any other decision: publishing the draft as it is stored
- * would publish their text. Waits for the save that leaves them out or for the
- * draft's end; false once a save fails instead, none comes, or a version takes
- * their text along.
+ * Whether the saved drafts let go of these suggestions. Until they do, no other
+ * decision is sent: publishing the draft as it is stored would publish their
+ * text. A copy counts from the step in which the editor gave it. Waits for the
+ * save that leaves them out or for the draft's end.
  */
 export const leftSavedDrafts = async (
   ids: readonly string[],
-): Promise<boolean> => {
-  const holding = ({ drafts }: State) =>
-    [...drafts].filter(([, { saved }]) => ids.some((id) => saved.has(id)));
-  const failures = (state: State) =>
-    holding(state).reduce((sum, [, { failedSaves }]) => sum + failedSaves, 0);
+): Promise<SavedDraftsAnswer> => {
+  const isAnyIn = (held: ReadonlySet<string> | undefined) =>
+    ids.some((id) => held?.has(id));
   const start = useDocxDraftStore.getState();
-  const holders = holding(start).map(([draft]) => draft);
+  const holders = [...start.drafts].flatMap(([draft, status]) =>
+    isAnyIn(mayStore(status)) ? [draft] : [],
+  );
   if (holders.length === 0) {
-    return true;
+    return "left";
   }
+  // A draft opened meanwhile is not waited for: what the document has then is
+  // left behind by the one it replaces.
+  const holding = ({ drafts }: State) =>
+    holders.flatMap((draft) => {
+      const status = drafts.get(draft);
+      return status !== undefined && isAnyIn(mayStore(status)) ? [status] : [];
+    });
+  const failures = (state: State) =>
+    holding(state).reduce((sum, { failedSaves }) => sum + failedSaves, 0);
   const failedBefore = failures(start);
-  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const { promise, resolve } = Promise.withResolvers<"ended" | "failed">();
   const unsubscribe = useDocxDraftStore.subscribe((state) => {
     if (holding(state).length === 0) {
-      resolve(true);
+      resolve("ended");
     } else if (failures(state) > failedBefore) {
-      resolve(false);
+      resolve("failed");
     }
   });
-  const timeout = setTimeout(() => resolve(false), LEAVE_SAVED_DRAFT_WAIT_MS);
-  const left = await promise;
+  const timeout = setTimeout(
+    () => resolve("failed"),
+    LEAVE_SAVED_DRAFT_WAIT_MS,
+  );
+  const outcome = await promise;
   clearTimeout(timeout);
   unsubscribe();
-  return (
-    left &&
-    !holders.some((draft) =>
-      ids.some((id) => contentOf(draft).version?.accepted.has(id)),
-    )
-  );
+  if (outcome === "failed") {
+    return "failed";
+  }
+  const ended = holders.map(contentOf);
+  if (ended.some(({ version }) => isAnyIn(version?.accepted))) {
+    return "decided";
+  }
+  return ended.some(({ leftBehind }) => isAnyIn(leftBehind))
+    ? "held_in_draft"
+    : "left";
 };
 
 /** What this tab's open draft of the document contains; null without one. */
@@ -358,6 +464,8 @@ export type DraftCapture = {
   suggestions: readonly DraftSuggestion[];
   /** The server confirmed that very copy. */
   noteStored: () => void;
+  /** Its save has ended: a copy that was never sent will not be stored. */
+  dropUnsent: () => void;
 };
 
 /** Belongs in the step in which the editor takes the document. */
@@ -365,11 +473,22 @@ export const captureDraft = (draft: DocxDraft): DraftCapture => {
   const content = contentOf(draft);
   const { made } = countOwnEdits(content);
   const applies = new Set(content.applies.filter(isInDocument));
+  const suggestions = readDraftSuggestions(draft);
+  const holds = new Set(readAccepted(content).map(({ id }) => id));
+  changeStatus(draft, ({ copies }) => ({
+    copies: new Map(copies).set(suggestions, { holds, stage: "taken" }),
+  }));
   return {
-    suggestions: readDraftSuggestions(draft),
+    suggestions,
     noteStored: () => {
       content.edits.stored = Math.max(content.edits.stored, made);
       content.stored = applies;
+    },
+    dropUnsent: () => {
+      const status = useDocxDraftStore.getState().drafts.get(draft);
+      if (status?.copies.get(suggestions)?.stage === "taken") {
+        dropDraftCopy(draft, suggestions);
+      }
     },
   };
 };
@@ -395,10 +514,17 @@ const releaseDraftRows = ({
   const ended = [...drafts.keys()].filter(
     (draft) => draft.entityId === entityId,
   );
+  for (const draft of ended) {
+    const content = contentOf(draft);
+    content.leftBehind = new Set([...content.leftBehind, ...accepted]);
+  }
   const drafted = new Set(
-    ended.flatMap((draft) =>
-      readAccepted(contentOf(draft)).map(({ id }) => id),
-    ),
+    ended.flatMap((draft) => {
+      const content = contentOf(draft);
+      return [...content.leftBehind].concat(
+        readAccepted(content).map(({ id }) => id),
+      );
+    }),
   );
   let released = false;
   useReviewStore.getState().replaceSuggestions(entityId, (row) => {
@@ -417,13 +543,17 @@ const releaseDraftRows = ({
     ) {
       return row;
     }
+    // The version has its text, but was stored before the server had its row:
+    // the decision stands, and is recorded with the row.
+    const { draftApply } = row;
+    if (
+      draftApply?.suggestions.some(({ id }) => id === row.id) === true &&
+      published.has(draftApply)
+    ) {
+      return { ...row, draftApply: undefined };
+    }
     // A row the server never stored has nothing to be read again from.
     if (!isPersisted(row)) {
-      // Its decision is recorded once the row is stored, and stands if a
-      // version already holds the text.
-      if (row.draftApply !== undefined && published.has(row.draftApply)) {
-        return { ...row, draftApply: undefined };
-      }
       return {
         ...row,
         status: "pending",
@@ -502,11 +632,13 @@ export const openDocxDraft = ({
     readVersion: null,
     finishing: Promise.resolve(),
     version: null,
+    leftBehind: new Set(),
   });
   useDocxDraftStore.setState(({ drafts }) => ({
     drafts: new Map(drafts).set(draft, {
       revision: 0,
-      saved: ids,
+      stored: ids,
+      copies: new Map(),
       failedSaves: 0,
       endedReports: 0,
     }),
@@ -563,13 +695,20 @@ export const readDraftVersion = async (
 
 /**
  * Ends the draft of an editor that left the page. A finish under way goes on
- * without the editor and decides first. Returns what `closeDocxDraft` does.
+ * without the editor and decides first. What the stored draft may have by now
+ * stays in it. Returns what `closeDocxDraft` does.
  */
 export const leaveDocxDraft = async (
   draft: DocxDraft,
   lastUpload: Promise<unknown>,
 ): Promise<boolean> => {
-  await Promise.allSettled([lastUpload, contentOf(draft).finishing]);
+  const content = contentOf(draft);
+  await Promise.allSettled([lastUpload, content.finishing]);
+  const status = useDocxDraftStore.getState().drafts.get(draft);
+  if (status !== undefined) {
+    const sent = [...status.copies].filter(([, { stage }]) => stage === "sent");
+    content.leftBehind = mayStore({ ...status, copies: new Map(sent) });
+  }
   return closeDocxDraft(draft, "no_changes");
 };
 
@@ -674,27 +813,24 @@ export const noteDraftApply = (
 
 /** The text left the document, so its suggestions are open again. */
 const takeOut = (apply: DraftApply) => {
-  const { entityId } = apply.draft;
-  const { replaceSuggestions, sessions } = useReviewStore.getState();
-  apply.takenOut = {
-    rows: (sessions[entityId] ?? []).filter(
-      ({ draftApply }) => draftApply === apply,
-    ),
-  };
+  const rows: ReviewSuggestion[] = [];
+  apply.takenOut = { rows };
   noteListChanged(apply.draft);
-  replaceSuggestions(entityId, (row) =>
-    row.draftApply === apply
-      ? {
-          ...row,
-          status: "pending",
-          revisionIds: null,
-          undoHandle: null,
-          readAppliedEditor: undefined,
-          applyMode: null,
-          draftApply: undefined,
-        }
-      : row,
-  );
+  useReviewStore.getState().replaceSuggestions(apply.draft.entityId, (row) => {
+    if (row.draftApply !== apply) {
+      return row;
+    }
+    rows.push(row);
+    return {
+      ...row,
+      status: "pending",
+      revisionIds: null,
+      undoHandle: null,
+      readAppliedEditor: undefined,
+      applyMode: null,
+      draftApply: undefined,
+    };
+  });
 };
 
 /** The text is back in the document, and its suggestions are accepted again,

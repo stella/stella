@@ -56,11 +56,16 @@ export const prepareSnapshot = ({
     owner.retryAfter = null;
   }
   return async (editor) => {
-    const result = await storeEditorDocument({
+    const taken: { copy: DraftCapture | null } = { copy: null };
+    const storing = storeEditorDocument({
       editor,
       record,
       wasChanged: () => revision !== changeRevision.current,
-      captureContent,
+      captureContent: () => {
+        const copy = captureContent();
+        taken.copy = copy;
+        return copy;
+      },
       upload: async (buffer, { noteStored, suggestions }) => {
         if (owner !== connection.current) {
           return null;
@@ -82,6 +87,7 @@ export const prepareSnapshot = ({
         return checkpoint;
       },
     });
+    const result = await storing.finally(() => taken.copy?.dropUnsent());
     if (result.type === "superseded") {
       setAutosaveStatus("pending");
     }

@@ -36,8 +36,11 @@ const {
   finishDocxDraft,
   hasUnstoredOwnEdits,
   createDraftHistory,
+  leaveDocxDraft,
   leftSavedDrafts,
+  nameStoredSuggestions,
   noteDraftApply,
+  noteDraftRevert,
   noteDraftSaved,
   noteDraftSaveFailed,
   noteDraftSent,
@@ -45,6 +48,8 @@ const {
   readDraftSuggestions,
   readDraftVersion,
 } = await import("./docx-draft-suggestions");
+const { acceptedDirectly, openTestDraft } =
+  await import("./docx-draft-suggestions.test-fixtures");
 const { createDocumentRecord } = await import("./editor-snapshot");
 const { useDraftHistory } = await import("./use-draft-history");
 const englishMessages = await loadLocaleMessages("en");
@@ -348,40 +353,111 @@ test("a step moves its own changes only, back and forth", () => {
   expect(history.follow("redo")).toEqual([]);
 });
 
-test("another decision waits until no saved draft holds the suggestion", async () => {
-  const waiting = () => {
-    let left = false;
-    const settled = leftSavedDrafts(["term"]).then((result) => {
-      left = result;
-      return result;
-    });
-    return { hasLeft: () => left, settled };
+/** A decision on a suggestion, and what it has been told so far. */
+const decideOn = (id: string) => {
+  const told: { answer: Awaited<ReturnType<typeof leftSavedDrafts>> | null } = {
+    answer: null,
   };
-  const { draft } = openDocxDraft({
-    sessionId: SESSION_ID,
-    entityId: ENTITY_ID,
-    held: [{ id: "term", appliedMode: "direct" }],
+  const answer = leftSavedDrafts([id]).then((given) => {
+    told.answer = given;
+    return given;
   });
-  const undone = waiting();
-  noteDraftSent(draft, ["other"]);
+  return { answer, told };
+};
+const NONE: ReadonlySet<string> = new Set();
+const termIn = (sessionId: string, isHeld: boolean) =>
+  openDocxDraft({
+    sessionId,
+    entityId: ENTITY_ID,
+    held: isHeld ? [{ id: "term", appliedMode: "direct" }] : [],
+  }).draft;
+
+test("another decision waits until no saved draft holds the suggestion", async () => {
+  const draft = termIn(SESSION_ID, true);
+  const other = [acceptedDirectly("other")];
+  const undone = decideOn("term");
+  noteDraftSent(draft, other);
   await Promise.resolve();
-  expect(undone.hasLeft()).toBe(false);
-  noteDraftSaved(draft, ["other"]);
-  expect(await undone.settled).toBe(true);
+  expect(undone.told.answer).toBeNull();
+  noteDraftSaved(draft, other, NONE);
+  expect(await undone.answer).toBe("left");
 
   // An unanswered save may have been stored, so it counts as well.
-  noteDraftSent(draft, ["term"]);
-  const ended = waiting();
+  noteDraftSent(draft, [acceptedDirectly("term")]);
+  const unanswered = decideOn("term");
   await Promise.resolve();
-  expect(ended.hasLeft()).toBe(false);
+  expect(unanswered.told.answer).toBeNull();
   // The save failed: nothing waits for one that may never come.
   noteDraftSaveFailed(draft);
-  expect(await ended.settled).toBe(false);
+  expect(await unanswered.answer).toBe("failed");
 
-  const closed = waiting();
+  // The session is over, and nothing of its draft can be published.
+  const ended = decideOn("term");
   closeDocxDraft(draft, "no_changes");
-  expect(await closed.settled).toBe(true);
-  expect(await leftSavedDrafts(["term"])).toBe(true);
+  expect(await ended.answer).toBe("left");
+  expect(await leftSavedDrafts(["term"])).toBe("left");
+});
+
+test("a copy counts from the step in which the editor gave it", async () => {
+  const { apply, draft } = openTestDraft({ entityId: ENTITY_ID });
+  const accepted = apply(acceptedDirectly("term"));
+  const copy = captureDraft(draft);
+  noteDraftRevert([accepted]);
+  const next = captureDraft(draft);
+  const waiting = decideOn("term");
+  await Promise.resolve();
+  expect(waiting.told.answer).toBeNull();
+  noteDraftSent(draft, copy.suggestions);
+  copy.dropUnsent();
+  noteDraftSaved(draft, copy.suggestions, NONE);
+  await Promise.resolve();
+  expect(waiting.told.answer).toBeNull();
+  noteDraftSaved(draft, next.suggestions, NONE);
+  expect(await waiting.answer).toBe("left");
+});
+
+test("a copy that was never sent holds nothing", async () => {
+  const { apply, draft } = openTestDraft({ entityId: ENTITY_ID });
+  const accepted = apply(acceptedDirectly("term"));
+  const copy = captureDraft(draft);
+  noteDraftRevert([accepted]);
+  const waiting = decideOn("term");
+  await Promise.resolve();
+  expect(waiting.told.answer).toBeNull();
+  copy.dropUnsent();
+  expect(await waiting.answer).toBe("left");
+});
+
+test("a copy holds a suggestion whose row came after it", async () => {
+  const { apply, draft } = openTestDraft({ entityId: ENTITY_ID });
+  const accepted = apply({ ...acceptedDirectly("local"), persisted: false });
+  const { suggestions } = captureDraft(draft);
+  expect(suggestions).toEqual([]);
+  nameStoredSuggestions(ENTITY_ID, { local: "term" });
+  noteDraftRevert([accepted]);
+  noteDraftSaved(draft, suggestions, NONE);
+  const waiting = decideOn("term");
+  await leaveDocxDraft(draft, Promise.resolve());
+  expect(await waiting.answer).toBe("held_in_draft");
+});
+
+test("a decision that still waits when its draft ends is told where the text is", async () => {
+  const left = termIn(SESSION_ID, true);
+  const leaving = decideOn("term");
+  await leaveDocxDraft(left, Promise.resolve());
+  expect(await leaving.answer).toBe("held_in_draft");
+
+  const published = termIn(SESSION_ID, true);
+  const publishing = decideOn("term");
+  closeDocxDraft(published, "finalized");
+  expect(await publishing.answer).toBe("decided");
+
+  for (const isHeld of [true, false]) {
+    termIn(SESSION_ID, true);
+    const replacing = decideOn("term");
+    termIn(SESSION_ID, isHeld);
+    expect(await replacing.answer).toBe(isHeld ? "held_in_draft" : "left");
+  }
 });
 
 test("a draft's version is known once every finish of it has ended", async () => {

@@ -601,7 +601,11 @@ test.each([
     const fetch = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
         async () => {
-          noteDraftSaved(draft, names ? [suggestionId] : []);
+          noteDraftSaved(
+            draft,
+            names ? [acceptedDirectly(suggestionId)] : [],
+            new Set(),
+          );
           closeDocxDraft(draft, "finalized");
           return Response.json({ updated: false, reason: "decided" });
         },

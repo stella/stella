@@ -511,7 +511,8 @@ export const useReviewActions = ({
   const surfaceBatchResolveToast = useLatestCallback(
     (results: readonly ReviewFeedback[]) => {
       results
-        .flatMap((result) => noticeFor(result) ?? [])
+        .map(noticeFor)
+        .filter((notice) => notice !== null)
         .toSorted((a, b) => a.rank - b.rank)
         .at(0)
         ?.show();

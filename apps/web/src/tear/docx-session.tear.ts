@@ -190,6 +190,7 @@ const open = () => {
       captureContent: () => ({
         suggestions: [],
         noteStored: () => undefined,
+        dropUnsent: () => undefined,
       }),
       saveCheckpoint: async (buffer) => {
         uploadsOfRun++;

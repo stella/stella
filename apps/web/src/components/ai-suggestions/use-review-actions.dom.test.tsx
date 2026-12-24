@@ -138,7 +138,7 @@ const heldBy = (text: string) =>
 
 type StoredSave = {
   draft: DocxDraft;
-  listed: readonly string[];
+  list: readonly DraftSuggestion[];
   /** Decided before the editor took the document of this save. */
   rejectedBefore: ReadonlySet<string>;
 };
@@ -234,7 +234,8 @@ const createServer = () => {
         ),
       ),
     /** One stored save; what it refuses leaves the draft, as the page does. */
-    store: ({ draft, listed, rejectedBefore }: StoredSave) => {
+    store: ({ draft, list, rejectedBefore }: StoredSave) => {
+      const listed = list.map(({ id }) => id);
       const refused = listed.filter((id) => places.get(id) === "rejected");
       // The page has heard of that already, and must not be told once more.
       if (!isRetried) {
@@ -245,10 +246,7 @@ const createServer = () => {
           places.set(id, listed.includes(id) ? "held" : "free");
         }
       }
-      noteDraftSaved(
-        draft,
-        listed.filter((id) => !refused.includes(id)),
-      );
+      noteDraftSaved(draft, list, new Set(refused));
       refuseInDraft(new Set(refused), draft);
     },
     held: () =>
@@ -405,10 +403,7 @@ const mountReview = async () => {
       wasChanged: () => false,
       captureContent: () => captureDraft(saved),
       upload: async (buffer, { noteStored, suggestions }) => {
-        noteDraftSent(
-          saved,
-          suggestions.map(({ id }) => id),
-        );
+        noteDraftSent(saved, suggestions);
         sent.resolve({ buffer, suggestions });
         await answer.promise;
         noteStored();
@@ -430,7 +425,7 @@ const mountReview = async () => {
               named.includes(id) || !(rejected.has(id) || withoutRow.has(id)),
           ),
         );
-        server.store({ draft: saved, listed: named, rejectedBefore });
+        server.store({ draft: saved, list: suggestions, rejectedBefore });
         answer.resolve(undefined);
         await stored;
       },

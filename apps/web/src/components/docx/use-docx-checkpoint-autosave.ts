@@ -38,6 +38,7 @@ const MAX_CHECKPOINT_WAIT_MS = 10_000;
 const EMPTY_CAPTURE: DraftCapture = {
   suggestions: [],
   noteStored: () => undefined,
+  dropUnsent: () => undefined,
 };
 
 type UseDocxCheckpointAutosaveOptions = {

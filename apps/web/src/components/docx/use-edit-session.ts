@@ -38,6 +38,7 @@ import {
   closeDocxDraft,
   type DocxDraft,
   type DraftSuggestion,
+  dropDraftCopy,
   finishDocxDraft,
   hasUnstoredOwnEdits,
   leaveDocxDraft,
@@ -371,8 +372,7 @@ export const useEditSession = ({
 
   const sendCheckpoint = async (upload: Upload, session: OpenSession) => {
     const { draft } = session;
-    const listed = upload.suggestions.map(({ id }) => id);
-    noteDraftSent(draft, listed);
+    noteDraftSent(draft, upload.suggestions);
     // A request that never gets an answer still has a cause to report.
     const sent = await Result.tryPromise(async () => {
       const answered = await api["desktop-edit-sessions"]({
@@ -399,6 +399,9 @@ export const useEditSession = ({
       )
         ? upload
         : null;
+      if (unanswered.current === null) {
+        dropDraftCopy(draft, upload.suggestions);
+      }
       return resolveCheckpointFailure(toAPIError(response.error));
     }
 
@@ -412,12 +415,11 @@ export const useEditSession = ({
     sessionRef.current = { ...session, sessionToken };
     const recorded = recordedIn(response.data);
     const refused = new Set<string>(
-      recorded.type === "recorded" ? recorded.refusedIds : listed,
+      recorded.type === "recorded"
+        ? recorded.refusedIds
+        : upload.suggestions.map(({ id }) => id),
     );
-    noteDraftSaved(
-      draft,
-      listed.filter((id) => !refused.has(id)),
-    );
+    noteDraftSaved(draft, upload.suggestions, refused);
     refuseSuggestions(draft, refused);
     return { type: "stored" } as const;
   };

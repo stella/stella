@@ -1,8 +1,9 @@
 /**
  * The page and the server over every order of what a person, the editor and
  * the network do: a save names exactly the suggestions its bytes contain, the
- * version that ends a session accepts exactly the ones it contains, and the
- * review list ends where the server is.
+ * version that ends a session accepts exactly the ones it contains, a
+ * suggestion is rejected only while the stored draft is without its text, and
+ * the review list ends where the server is.
  */
 
 import { useImperativeHandle, useRef, useState } from "react";
@@ -111,11 +112,13 @@ const textOf = (id: string): Text =>
   TEXTS.find((text) => SERVER_IDS[text] === id) ??
   panic(`Unknown suggestion ${id}`);
 
-/** One written document: its text, and the suggestions the page knew the
- *  server to have a row for when the editor took it. */
+/** One written document: its text, the suggestions the page knew the server to
+ *  have a row for when the editor took it, and the texts the person had put
+ *  back themselves after rejecting their suggestion. */
 const writtenSchema = v.object({
   content: v.array(v.string()),
   stored: v.array(v.string()),
+  own: v.array(v.string()),
 });
 type Written = v.InferOutput<typeof writtenSchema>;
 const encode = (written: Written) =>
@@ -125,7 +128,10 @@ const decode = (json: string): Written =>
 
 const listSchema = v.array(v.object({ id: v.string() }));
 const finishSchema = v.object({ sessionToken: v.string() });
-const decisionSchema = v.object({ editSessionId: v.optional(v.string()) });
+const decisionSchema = v.object({
+  status: v.picklist(["accepted", "rejected"]),
+  editSessionId: v.optional(v.string()),
+});
 
 /** What waits for the network or for the editor's writer, in any order. */
 const createGates = () => {
@@ -151,11 +157,13 @@ const createGates = () => {
 };
 type Gates = ReturnType<typeof createGates>;
 
-type Place = "free" | "claimed" | "held" | "accepted";
+type Place = "free" | "claimed" | "held" | "accepted" | "rejected";
 type ServerSession = {
   id: string;
   token: string;
   draft: Written | null;
+  /** The editor that may write to it. */
+  editor: number;
 };
 const REFUSED = {
   takenOver: () =>
@@ -163,8 +171,8 @@ const REFUSED = {
       { code: "desktop_edit_session_taken_over", message: "Session moved." },
       { status: 409 },
     ),
-  sessionEnded: () =>
-    Response.json({ updated: false, reason: "session_ended" }),
+  decision: (reason: "session_ended" | "held_in_draft" | "decided") =>
+    Response.json({ updated: false, reason }),
 };
 
 /** The rules of the server for one person's document. */
@@ -185,15 +193,37 @@ const createServer = (gates: Gates) => {
   const lostAcceptances = new Set<Text>();
   const listIs = (place: Place) =>
     TEXTS.filter((text) => places.get(text) === place);
-  /** The suggestions whose text only this content has. */
-  const suggestedIn = (content: readonly string[]) =>
-    TEXTS.filter((text) => content.includes(text) && !published.includes(text));
+  const isDecided = (text: Text) =>
+    places.get(text) === "accepted" || places.get(text) === "rejected";
+  /** The suggestions whose text only this document has. */
+  const suggestedIn = ({ content, own }: Written) =>
+    TEXTS.filter(
+      (text) =>
+        content.includes(text) &&
+        !own.includes(text) &&
+        !published.includes(text),
+    );
+  let editors = 0;
+  /** The rejected ones whose text the stored draft has. One the server had no
+   *  row for goes unnamed, and only the editor that wrote it knows of it. */
+  const rejectedInDraft = () => {
+    const draft = session?.draft ?? null;
+    return draft === null
+      ? []
+      : suggestedIn(draft).filter(
+          (text) =>
+            places.get(text) === "rejected" &&
+            (draft.stored.includes(text) || session?.editor === editors),
+        );
+  };
 
   const open = () => {
+    editors += 1;
     session = {
       id: session?.id ?? mint(),
       token: mint(),
       draft: session?.draft ?? null,
+      editor: editors,
     };
     return Response.json({
       sessionId: session.id,
@@ -225,21 +255,26 @@ const createServer = (gates: Gates) => {
     const named = TEXTS.filter((text) =>
       list.some(({ id }) => id === SERVER_IDS[text]),
     );
-    const inBytes = suggestedIn(written.content).filter((text) =>
+    const inBytes = suggestedIn(written).filter((text) =>
       written.stored.includes(text),
     );
     if (!Bun.deepEquals(named, inBytes)) {
       mismatches.push({ save: { named, inBytes } });
     }
     for (const text of places.keys()) {
-      if (places.get(text) !== "accepted") {
+      if (!isDecided(text)) {
         places.set(text, named.includes(text) ? "held" : "free");
       }
     }
     session = { ...session, token: mint(), draft: written };
     return Response.json({
       rotatedSessionToken: session.token,
-      suggestions: { type: "recorded", refusedIds: [] },
+      suggestions: {
+        type: "recorded",
+        refusedIds: named
+          .filter((text) => places.get(text) !== "held")
+          .map((text) => SERVER_IDS[text]),
+      },
     });
   };
   const finalize = (sessionId: string, body: unknown) => {
@@ -252,15 +287,15 @@ const createServer = (gates: Gates) => {
     const { draft } = session;
     session = null;
     const accepted = draft === null ? [] : listIs("held");
-    for (const [text, place] of places) {
-      if (place !== "accepted") {
+    for (const text of places.keys()) {
+      if (!isDecided(text)) {
         places.set(text, accepted.includes(text) ? "accepted" : "free");
       }
     }
     if (draft === null) {
       return Response.json({ outcome: "no_changes" });
     }
-    const unnamed = suggestedIn(draft.content).filter(
+    const unnamed = suggestedIn(draft).filter(
       (text) => draft.stored.includes(text) !== accepted.includes(text),
     );
     if (unnamed.length > 0) {
@@ -275,20 +310,26 @@ const createServer = (gates: Gates) => {
       versionNumber: 2,
     });
   };
-  const accept = (text: Text, body: unknown) => {
-    const named = v.parse(decisionSchema, body).editSessionId;
+  const decide = (text: Text, body: unknown) => {
+    const { editSessionId: named, status } = v.parse(decisionSchema, body);
+    if (isDecided(text)) {
+      return REFUSED.decision("decided");
+    }
+    if (status === "rejected") {
+      if (places.get(text) === "held") {
+        return REFUSED.decision("held_in_draft");
+      }
+      places.set(text, "rejected");
+      return Response.json({ updated: true });
+    }
     if (named !== undefined) {
       if (session?.id !== named) {
-        return REFUSED.sessionEnded();
+        return REFUSED.decision("session_ended");
       }
       if (places.get(text) === "free") {
         places.set(text, "claimed");
       }
-      return Response.json(
-        places.get(text) === "accepted"
-          ? { updated: false, reason: "decided" }
-          : { updated: true },
-      );
+      return Response.json({ updated: true });
     }
     // One that names no session is decided at once, so a version has its text.
     if (!published.includes(text)) {
@@ -313,7 +354,7 @@ const createServer = (gates: Gates) => {
         const [, id] = /\/suggestion\/([^/]+)\/resolve$/u.exec(pathname) ?? [];
         return id === undefined
           ? panic(`Unexpected request ${pathname}`)
-          : accept(textOf(id), await request.json());
+          : decide(textOf(id), await request.json());
       }
     }
   };
@@ -322,7 +363,7 @@ const createServer = (gates: Gates) => {
       const request = new Request(input, init);
       if (request.url === DOWNLOAD_URL) {
         return new Response(
-          encode(session?.draft ?? { content: published, stored: [] }),
+          encode(session?.draft ?? { content: published, stored: [], own: [] }),
         );
       }
       if (request.url.endsWith("/desktop-edit-sessions/open")) {
@@ -343,6 +384,11 @@ const createServer = (gates: Gates) => {
   );
   return {
     mismatches,
+    rejectedInDraft,
+    /** The editor left the page; what it knew of its document is gone. */
+    leave: () => {
+      editors += 1;
+    },
     placeOf: (text: Text) => places.get(text),
     /** The page's own proposal gets its row. */
     create: (text: Text) => {
@@ -378,6 +424,7 @@ const createWordEditor = (
   let changes = 0;
   let writtenChanges = 0;
   let isShown = true;
+  const own = new Set<Text>();
   const { noteApply, onCanonicalHistory } = createDraftHistoryFollower(
     () => draft,
   );
@@ -411,7 +458,11 @@ const createWordEditor = (
     save: async () => {
       const taken = content();
       const takenChanges = changes;
-      const bytes = encode({ content: taken, stored: taken.filter(isStored) });
+      const bytes = encode({
+        content: taken,
+        stored: taken.filter(isStored),
+        own: [...own],
+      });
       await gates.pass();
       if (changes === takenChanges) {
         writtenChanges = takenChanges;
@@ -424,7 +475,16 @@ const createWordEditor = (
     content,
     load: (next: DocxDraft, buffer: ArrayBuffer) => {
       draft = next;
-      opened = decode(new TextDecoder().decode(buffer)).content;
+      const document = decode(new TextDecoder().decode(buffer));
+      opened = document.content;
+      own.clear();
+      for (const text of opened.filter(isSuggested)) {
+        // Nobody can tell where a text came from once the editor that wrote it
+        // unnamed is gone.
+        if (document.own.includes(text) || !document.stored.includes(text)) {
+          own.add(text);
+        }
+      }
       done = [];
       undone = [];
       return followOwnEdits(next, () => `document:${String(changes)}`);
@@ -437,8 +497,18 @@ const createWordEditor = (
     },
     undo: () => move("undo"),
     redo: () => move("redo"),
+    /** Text the person put back although its suggestion is rejected. */
+    noteOwn: (isRejected: (text: Text) => boolean) => {
+      for (const text of TEXTS) {
+        if (content().includes(text) && isRejected(text)) {
+          own.add(text);
+        }
+      }
+    },
+    isOwn: (text: Text) => own.has(text),
     /** Puts a suggestion's text in, as one step that carries it. */
     apply: (suggestion: AcceptedSuggestion, text: Text): AppliedFields => {
+      own.delete(text);
       const step = change((words) => [...words, text]);
       const draftApply = noteApply([suggestion]) ?? panic("No draft is open");
       step.apply = draftApply;
@@ -479,6 +549,8 @@ type WordEditor = ReturnType<typeof createWordEditor>;
 type PageHandle = {
   open: () => Promise<boolean>;
   draft: DocxDraft | null;
+  /** Whether the person can edit: not while the draft is being finished. */
+  isEditable: boolean;
   words: WordEditor;
 } & Pick<
   ReturnType<typeof useDocxCheckpointAutosave>,
@@ -527,18 +599,19 @@ const Page = ({ createWords, ref }: PageProps) => {
       draft === null || buffer === null ? undefined : words.load(draft, buffer),
     [buffer, draft, words],
   );
+  const autosave = useDocxCheckpointAutosave({
+    draft,
+    editorRef,
+    hasSessionChangesRef,
+    isCollaborativeEditing: false,
+    isUnlocked: state.status === "editing",
+    record: editSession.record,
+    saveCheckpoint: editSession.saveCheckpoint,
+    setAutosaveStatus: () => undefined,
+    timingSurface: "inspector",
+  });
   const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
-    useDocxCheckpointAutosave({
-      draft,
-      editorRef,
-      hasSessionChangesRef,
-      isCollaborativeEditing: false,
-      isUnlocked: state.status === "editing",
-      record: editSession.record,
-      saveCheckpoint: editSession.saveCheckpoint,
-      setAutosaveStatus: () => undefined,
-      timingSurface: "inspector",
-    });
+    autosave;
   const { handleFinalize } = useDocxSessionFinish({
     finishAfterCheckpoints,
     collaboration: {
@@ -562,6 +635,7 @@ const Page = ({ createWords, ref }: PageProps) => {
   useImperativeHandle(ref, () => ({
     open: editSession.open,
     draft,
+    isEditable: state.status === "editing" && !autosave.isClosing,
     words,
     flushPendingChanges,
     handleChange,
@@ -623,6 +697,7 @@ const showServerList = (server: Server) => {
             : row(text, { status: "pending" }),
         ];
       case "accepted":
+      case "rejected":
       case undefined:
         return [];
       default:
@@ -640,6 +715,7 @@ type Step =
       isLost: boolean;
       mode: "direct" | "tracked-changes";
     }
+  | { do: "reject"; text: Text }
   | { do: "arrive"; which: number }
   | {
       do:
@@ -711,6 +787,7 @@ const createReviewList = (server: Server, queryClient: Client) => {
     const { words } = page;
     if (
       page.draft === null ||
+      !page.isEditable ||
       member?.status !== "pending" ||
       words.content().includes(text)
     ) {
@@ -727,6 +804,38 @@ const createReviewList = (server: Server, queryClient: Client) => {
       void trackReviewSessionWrite(ENTITY_ID, sendAcceptance(member, applied));
     }
   };
+  /** The rejection as the review list sends it, and takes it back. */
+  const reject = (text: Text) => {
+    const member = rowOf(text);
+    if (member?.status !== "pending") {
+      return;
+    }
+    updateSuggestion(member.id, { status: "rejected" });
+    if (member.persisted !== true) {
+      return;
+    }
+    const sent = settleChangeResolutions({
+      resolutions: [
+        {
+          member,
+          resolve: async () =>
+            await resolveDocxSuggestionRequest({
+              ...target,
+              suggestionId: member.id,
+              status: "rejected",
+              appliedMode: null,
+              draftApply: undefined,
+            }),
+          undo: async () => await Promise.resolve("synced"),
+        },
+      ],
+      stands: (result) => result === "synced",
+      run,
+      rollback: () => updateSuggestion(member.id, { status: "pending" }),
+      settleRefused: (refused) => settleRefusedSuggestions(ENTITY_ID, refused),
+    }).then(() => undefined);
+    void trackReviewSessionWrite(ENTITY_ID, sent);
+  };
   /** The server has a row for the page's own proposal from now on. */
   const createRow = () => {
     if (server.placeOf(LOCAL.text) !== undefined) {
@@ -739,19 +848,20 @@ const createReviewList = (server: Server, queryClient: Client) => {
       createdAt: new Date(0),
     });
     const created = rowOf(LOCAL.text);
-    if (created?.status !== "accepted") {
+    if (created?.status !== "accepted" && created?.status !== "rejected") {
       return;
     }
+    const { status } = created;
     void trackReviewSessionWrite(
       ENTITY_ID,
       replayResolvedSuggestions({
         entityId: ENTITY_ID,
-        rows: [{ ...created, status: "accepted" }],
+        rows: [{ ...created, status }],
         resolve: async ({ applyMode, draftApply, id }) =>
           await resolveDocxSuggestionRequest({
             ...target,
             suggestionId: id,
-            status: "accepted",
+            status,
             appliedMode: applyMode,
             draftApply,
           }),
@@ -762,7 +872,7 @@ const createReviewList = (server: Server, queryClient: Client) => {
       }).then(() => undefined),
     );
   };
-  return { accept, createRow };
+  return { accept, createRow, reject };
 };
 
 /** The list and the open document agree with the server on every one. */
@@ -771,11 +881,18 @@ const expectAgreement = (
   page: PageHandle | null,
   hasReplacedEditor: boolean,
 ) => {
-  const content =
+  const words =
     page !== null && page.draft !== null && isDraftOpen(page.draft)
-      ? page.words.content()
-      : [];
+      ? page.words
+      : null;
+  const content = (words?.content() ?? []).filter(
+    (text) => !(isSuggested(text) && words?.isOwn(text)),
+  );
   for (const text of TEXTS) {
+    if (server.placeOf(text) === "rejected") {
+      expect(["rejected", undefined]).toContain(rowOf(text)?.status);
+      continue;
+    }
     const isAccepted =
       server.placeOf(text) === "accepted" ||
       (content.includes(text) && !server.published().includes(text)) ||
@@ -837,7 +954,7 @@ const start = async () => {
       act(() => showServerList(server));
     }
   };
-  const { accept, createRow } = createReviewList(server, queryClient);
+  const { accept, createRow, reject } = createReviewList(server, queryClient);
   const show = () => {
     pageRef.current?.words.leave();
     act(() => view.rerender(tree()));
@@ -863,6 +980,7 @@ const start = async () => {
     }
     if (next.do === "leave") {
       generation = 0;
+      server.leave();
       show();
       await flush();
       return;
@@ -877,14 +995,18 @@ const start = async () => {
             accept(page, next);
           }
           break;
+        case "reject":
+          reject(next.text);
+          break;
         case "arrive":
           gates.open(next.which);
           break;
         case "undo":
         case "redo":
         case "type":
-          if (page !== null && page.draft !== null) {
+          if (page?.isEditable === true) {
             page.words[next.do]();
+            page.words.noteOwn((text) => rowOf(text)?.status === "rejected");
             page.handleChange();
           }
           break;
@@ -901,7 +1023,7 @@ const start = async () => {
           jest.advanceTimersByTime(LONG_WAIT_MS);
           break;
         default:
-          next satisfies never;
+          next.do satisfies never;
           panic("Unhandled step");
       }
     });
@@ -952,6 +1074,13 @@ const anyStep: fc.Arbitrary<Step> = fc.oneof(
     }),
   },
   {
+    weight: 3,
+    arbitrary: fc.record({
+      do: fc.constant("reject" as const),
+      text: anyText,
+    }),
+  },
+  {
     weight: 8,
     arbitrary: fc.record({
       do: fc.constant("arrive" as const),
@@ -988,21 +1117,40 @@ const anyStep: fc.Arbitrary<Step> = fc.oneof(
 
 const runSteps = async (steps: readonly Step[]) => {
   const page = await start();
+  const expectRules = () => {
+    expect(page.server.mismatches).toEqual([]);
+    expect(page.server.rejectedInDraft()).toEqual([]);
+  };
   try {
     for (const next of steps) {
       await page.step(next);
-      expect(page.server.mismatches).toEqual([]);
+      expectRules();
     }
     // The page's own proposal gets its row in the end, and its decision with it.
     await page.settle();
+    expectRules();
     await page.step({ do: "create row" });
     await page.settle();
-    expect(page.server.mismatches).toEqual([]);
+    expectRules();
     page.expectAgreement();
   } finally {
     page.end();
   }
 };
+
+/** The person leaves once a copy from before the undo has been stored. */
+const REJECTED_WHILE_A_COPY_IS_WRITTEN: Step[] = [
+  { do: "accept", text: "term", mode: "direct", isLost: false },
+  { do: "arrive", which: 0 },
+  { do: "arrive", which: 0 },
+  { do: "save" },
+  { do: "undo" },
+  { do: "reject", text: "term" },
+  { do: "arrive", which: 1 },
+  { do: "arrive", which: 0 },
+  { do: "arrive", which: 0 },
+  { do: "leave" },
+];
 
 test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every order", async () => {
   await assertProperty(
@@ -1011,6 +1159,6 @@ test("a save names the suggestions in its bytes, and a version accepts the ones 
       fc.array(anyStep, { minLength: 6, maxLength: 24 }),
       runSteps,
     ),
-    { numRuns: 60 },
+    { numRuns: 500, examples: [[REJECTED_WHILE_A_COPY_IS_WRITTEN]] },
   );
 });

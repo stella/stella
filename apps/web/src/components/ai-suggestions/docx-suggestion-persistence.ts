@@ -308,8 +308,11 @@ export const resolveDocxSuggestionRequest = async ({
   // owns a fresh receipt, shared only by its transport retry.
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
-  if (body.status === "rejected" && !(await leftSavedDrafts([suggestionId]))) {
-    return "failed";
+  if (body.status === "rejected") {
+    const saved = await leftSavedDrafts([suggestionId]);
+    if (saved !== "left") {
+      return saved;
+    }
   }
   const { result } = await sendWithReceipt(
     { queryClient, workspaceId, entityId },
@@ -387,8 +390,9 @@ export const revertDocxSuggestionRequest = async ({
   entityId,
   suggestion,
 }: RevertDocxSuggestionRequestArgs): Promise<DocxRevertResult> => {
-  if (!(await leftSavedDrafts([suggestion.id]))) {
-    return "failed";
+  const saved = await leftSavedDrafts([suggestion.id]);
+  if (saved !== "left") {
+    return saved;
   }
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
@@ -456,7 +460,7 @@ export const rejectPendingDocxSuggestionsRequest = async ({
     UnhandledException | SavedDraftHoldsSuggestionError
   >
 > => {
-  if (!(await leftSavedDrafts(suggestionIds))) {
+  if ((await leftSavedDrafts(suggestionIds)) !== "left") {
     return Result.err(
       new SavedDraftHoldsSuggestionError({
         message: "The open draft was not saved without the suggestions.",
