@@ -115,8 +115,6 @@
   "screen:/time": "money",
   "screen:/time/approvals": "money",
   "screen:/time/report": "money",
-  "screen:/tools": "chat",
-  "screen:/tools/$slug": "chat",
   "screen:/tools/contribute": "chat",
   "screen:/unsubscribe": "email",
   "screen:/verify/$code": "legal",
