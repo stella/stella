@@ -160,7 +160,6 @@ import {
   withQueuedMessageMoved,
   withQueuedMessageRemoved,
 } from "@/features/chat/chat-queue.logic";
-import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
 import {
   type ChatRuntime,
   type ChatSendMessageOptions,
@@ -181,6 +180,8 @@ import {
   showStoredChatThread,
   useHeldChatSnapshot,
 } from "@/features/chat/chat-runtime-registry";
+import { notifyChatNotSent } from "@/features/chat/chat-send-notice";
+import type { ChatSendRefusalAction } from "@/features/chat/chat-send-notice";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   chatToolGrantsOptions,
@@ -234,7 +235,6 @@ import type {
 import { detached } from "@/lib/detached";
 import {
   APIError,
-  chatRefusal,
   internalToolErrorMessage,
   toAPIError,
   unwrapApiResponse,
@@ -274,10 +274,6 @@ type CreateDocumentMatterSuccess = Extract<
 >;
 
 /** The way out a refused send offers on its notice, if the refusal has one. */
-export type ChatSendRefusalAction = (
-  refusal: APIError,
-) => { label: string; onClick: () => void } | undefined;
-
 type UseChatSessionOptions = {
   exceptionScope: HandlerExceptionScope;
   /**
@@ -1114,41 +1110,14 @@ export const useChatSession = ({
     [draftManager, threadRef],
   );
 
-  /**
-   * Say why a message was not sent, while the composer holds it again: in the
-   * words the thread used for a failed request. A refusal of one that may have
-   * arrived all the same says that too.
-   */
   const notifySendRefused = useCallback(
-    (refused: Error, undelivered?: ChatUndelivered) => {
-      const unconfirmed =
-        undelivered === "unknown"
-          ? { description: t("chat.replyKept.messageUnconfirmed") }
-          : {};
-      // The server's refusal is found beneath the transport's wrapping: its
-      // message, as the thread showed it, unless a notice of its own (an
-      // expired session, an admission refusal) says more.
-      const refusal = chatRefusal(refused);
-      const copy = chatErrorTranslationKey(refused);
-      if (refusal !== null) {
-        const action = sendRefusalAction?.(refusal);
-        notifyUserError(
-          refusal,
-          refusal.message,
-          action === undefined
-            ? unconfirmed
-            : {
-                ...unconfirmed,
-                action: { label: action.label, onClick: action.onClick },
-              },
-        );
-      } else if (copy === "chat.sendError") {
-        notifyUserError(refused, t(copy), unconfirmed);
-      } else {
-        notifyUserProblem("chat-send", t(copy));
-      }
-    },
-    [sendRefusalAction, t],
+    (refused: Error, undelivered?: ChatUndelivered) =>
+      notifyChatNotSent({
+        error: refused,
+        refusalAction: sendRefusalAction,
+        undelivered,
+      }),
+    [sendRefusalAction],
   );
 
   // A new chat's first message was sent before the page existed (the landing

@@ -1236,6 +1236,39 @@ test.each([
   },
 );
 
+test("a message whose every answer is lost may have arrived, as its notice says", async () => {
+  const words = "Compare it with the harbour lease";
+  serveSavedBuilder({ thread: coworkThread() });
+  const served = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (request.method === "POST" && pathname.endsWith("/v1/chat")) {
+        throw new TypeError("Failed to fetch");
+      }
+      return await served(request);
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  draftPrompt(words);
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
+  await testing.waitFor(() =>
+    expect(isDisabledControl(sendButton)).toBe(false),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(sendButton);
+  });
+
+  await testing.screen.findByText(messages.chat.sendErrorConnectionFailed);
+  testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
+  await ui.findByText(words);
+  await testing.act(async () => stellaToast.dismiss());
+  expect(unexpected).toEqual([]);
+});
+
 /** The signed-in member as a shared thread names them. */
 const SELF_PERSON = {
   type: "member" as const,
