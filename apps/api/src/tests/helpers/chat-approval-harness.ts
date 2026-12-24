@@ -130,7 +130,7 @@ import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { rootPoolConnectionCount } from "@/api/tests/test-database-environment";
-import { API_TEST_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+import { API_TEST_WAIT_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 // A real chat round trip: the production `send-message` handler and
 // `streamChat` pipeline, with a scripted model behind the adapter seam, one
@@ -301,6 +301,12 @@ export type HarnessModel = Pick<
   | "takeFindings"
   | "takeRequests"
 >;
+
+const expectNoViolations = (violations: readonly OracleViolation[]): void => {
+  if (violations.length > 0) {
+    panic(`The thread breaks an invariant: ${JSON.stringify(violations)}`);
+  }
+};
 
 export const createApprovalHarness = ({
   compactMessages = compactMessagesForContext,
@@ -843,6 +849,18 @@ export const createApprovalHarness = ({
     );
   };
 
+  /** The turns on `threadId` still accepted or running, as stored. */
+  const readLiveTurns = async (threadId: SafeId<"chatThread">) =>
+    await testDb
+      .select({ id: chatTurns.id, status: chatTurns.status })
+      .from(chatTurns)
+      .where(
+        and(
+          eq(chatTurns.threadId, threadId),
+          inArray(chatTurns.status, [...LIVE_TURN_STATUSES]),
+        ),
+      );
+
   /**
    * Barrier: resolves once no turn on `threadId` is still accepted or
    * running. Completion notifications wake a fresh persisted-state read;
@@ -853,7 +871,7 @@ export const createApprovalHarness = ({
     threadId: SafeId<"chatThread">,
   ): Promise<OracleViolation[]> =>
     await measure("settlement", async () => {
-      const deadline = performance.now() + API_TEST_TIMEOUT_MS;
+      const deadline = performance.now() + API_TEST_WAIT_TIMEOUT_MS;
       while (true) {
         // Subscribe before reading: settlement can finish during the query.
         const changed = Promise.withResolvers();
@@ -865,15 +883,7 @@ export const createApprovalHarness = ({
         );
         try {
           profile?.recordCounter("turnBarrierReads");
-          const live = await testDb
-            .select({ id: chatTurns.id, status: chatTurns.status })
-            .from(chatTurns)
-            .where(
-              and(
-                eq(chatTurns.threadId, threadId),
-                inArray(chatTurns.status, [...LIVE_TURN_STATUSES]),
-              ),
-            );
+          const live = await readLiveTurns(threadId);
           if (turnSettlementFailures.has(threadId)) {
             return panic(
               "The chat turn run failed to release its ownership",
@@ -1741,6 +1751,15 @@ export const createApprovalHarness = ({
       bufferedViews.delete(threadId);
       return await createWebChatClient({
         context,
+        // A page keeps rejoining a turn that is still live.
+        explainBusy: async () => {
+          expectNoViolations(
+            violationsOf(
+              CHAT_ORACLE.persistedTurnSettles,
+              await readLiveTurns(threadId),
+            ),
+          );
+        },
         profile,
         inFlight: () => inFlight,
         subscribeInFlight: (listener) => {
@@ -1856,10 +1875,7 @@ export const createApprovalHarness = ({
     threadId: SafeId<"chatThread">;
     view?: "fresh" | "buffered";
   }): Promise<void> => {
-    const violations = await checkWebClient(options);
-    if (violations.length > 0) {
-      panic(`The thread breaks an invariant: ${JSON.stringify(violations)}`);
-    }
+    expectNoViolations(await checkWebClient(options));
   };
 
   /**
@@ -1868,10 +1884,7 @@ export const createApprovalHarness = ({
    * for callers that do not run every oracle through `checkWebClient`.
    */
   const expectStableRefs = (threadId: SafeId<"chatThread">): void => {
-    const violations = refLedger.findingsOf(threadId);
-    if (violations.length > 0) {
-      panic(`The thread breaks an invariant: ${JSON.stringify(violations)}`);
-    }
+    expectNoViolations(refLedger.findingsOf(threadId));
   };
 
   const lastAssistant = async (threadId: SafeId<"chatThread">) => {

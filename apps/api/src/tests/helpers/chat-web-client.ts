@@ -1,6 +1,6 @@
 import type { ContentPart } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { fileURLToPath } from "node:url";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -12,7 +12,7 @@ import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-n
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatHarnessProfile } from "@/api/tests/helpers/chat-harness-profile";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { API_TEST_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+import { API_TEST_WAIT_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 // The browser side of a chat thread is the web app's own code, loaded from
 // `apps/web`: `createChatRuntime` (TanStack's `ChatClient` over its SSE
@@ -482,6 +482,7 @@ let openedTabs = 0;
  */
 export const createWebChatClient = async ({
   context,
+  explainBusy,
   inFlight,
   profile,
   subscribeInFlight,
@@ -489,6 +490,8 @@ export const createWebChatClient = async ({
 }: {
   /** What the composer adds to every request; none by default. */
   context?: WebChatContext | undefined;
+  /** Throws the finding that keeps the page from going idle, if there is one. */
+  explainBusy: () => Promise<void>;
   inFlight: () => number;
   profile?: ChatHarnessProfile | undefined;
   subscribeInFlight: (listener: () => void) => () => void;
@@ -594,55 +597,67 @@ export const createWebChatClient = async ({
       },
       {
         label: "The live view reaching the awaited state",
-        timeoutMs: API_TEST_TIMEOUT_MS,
+        timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
       },
     );
 
-  /** Waits until no request is open and the runtime is idle. */
-  const waitForIdle = async () =>
-    await withTimeout(
-      async (signal) => {
-        let quiet = 0;
-        while (!signal.aborted) {
-          const { isLoading, status } = runtime().getSnapshot();
-          const busy =
-            inFlight() > 0 ||
-            queryClient.isFetching() > 0 ||
-            isLoading ||
-            status === "submitted" ||
-            status === "streaming";
-          if (busy) {
-            quiet = 0;
-            profile?.recordCounter("webIdleBusyWaits");
-            await waitForChange(signal);
-            continue;
-          }
-          // Keep the same quiet-stability barrier after the last notification.
-          await nextTick();
-          profile?.recordCounter("webIdleQuietTicks");
-          const snapshot = runtime().getSnapshot();
-          if (
-            inFlight() > 0 ||
-            queryClient.isFetching() > 0 ||
-            snapshot.isLoading ||
-            snapshot.status === "submitted" ||
-            snapshot.status === "streaming"
-          ) {
-            quiet = 0;
-            continue;
-          }
-          quiet += 1;
-          if (quiet >= QUIET_TICKS) {
-            profile?.recordCounter("webIdleTransitions");
-            return;
-          }
-        }
-      },
-      {
-        label: "The web chat runtime settling",
-        timeoutMs: API_TEST_TIMEOUT_MS,
-      },
-    );
+  /**
+   * Waits until no request is open and the runtime is idle. A page that never
+   * gets there fails with what keeps it busy, when the harness can tell.
+   */
+  const waitForIdle = async () => {
+    const idle = await Result.tryPromise({
+      try: async () =>
+        await withTimeout(
+          async (signal) => {
+            let quiet = 0;
+            while (!signal.aborted) {
+              const { isLoading, status } = runtime().getSnapshot();
+              const busy =
+                inFlight() > 0 ||
+                queryClient.isFetching() > 0 ||
+                isLoading ||
+                status === "submitted" ||
+                status === "streaming";
+              if (busy) {
+                quiet = 0;
+                profile?.recordCounter("webIdleBusyWaits");
+                await waitForChange(signal);
+                continue;
+              }
+              // Keep the same quiet-stability barrier after the last notification.
+              await nextTick();
+              profile?.recordCounter("webIdleQuietTicks");
+              const snapshot = runtime().getSnapshot();
+              if (
+                inFlight() > 0 ||
+                queryClient.isFetching() > 0 ||
+                snapshot.isLoading ||
+                snapshot.status === "submitted" ||
+                snapshot.status === "streaming"
+              ) {
+                quiet = 0;
+                continue;
+              }
+              quiet += 1;
+              if (quiet >= QUIET_TICKS) {
+                profile?.recordCounter("webIdleTransitions");
+                return;
+              }
+            }
+          },
+          {
+            label: "The web chat runtime settling",
+            timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
+          },
+        ),
+      catch: (cause) => cause,
+    });
+    if (Result.isError(idle)) {
+      await explainBusy();
+      throw idle.error;
+    }
+  };
   const settle = async () =>
     profile === undefined
       ? await waitForIdle()
@@ -693,7 +708,7 @@ export const createWebChatClient = async ({
         },
         {
           label: "The thread page loading its thread",
-          timeoutMs: API_TEST_TIMEOUT_MS,
+          timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
         },
       ),
   );

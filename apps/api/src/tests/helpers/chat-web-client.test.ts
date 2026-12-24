@@ -43,6 +43,7 @@ test("an idle page waits for server completion and releases its subscription on 
   // The stub goes back whatever happens, opening the page included.
   try {
     const client = await createWebChatClient({
+      explainBusy: async () => await Promise.resolve(),
       inFlight: () => requests,
       subscribeInFlight: (listener) => {
         listeners.add(listener);

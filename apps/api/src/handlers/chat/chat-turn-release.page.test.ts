@@ -571,6 +571,7 @@ describe("a page loaded just before a handed-over turn ends", () => {
       const server = serveEndingTurn(handedOver);
       installed = installTestFetch(server.fetch);
       const client = await createWebChatClient({
+        explainBusy: async () => await Promise.resolve(),
         inFlight: server.inFlight,
         subscribeInFlight: server.subscribeInFlight,
         threadId: THREAD_ID,
