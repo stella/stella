@@ -345,6 +345,16 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming document-mask-worker.js apps/api/src/lib/files/document-mask-worker.ts",
+    bootCheck: {
+      type: "none",
+      reason:
+        "This operator or worker entrypoint is packaged for runtime dispatch and is not booted by CI.",
+    },
+  },
+  {
+    file: "apps/api/Dockerfile",
+    command:
       "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming office-evidence-worker.js apps/api/src/lib/files/office-evidence-worker.ts",
     bootCheck: {
       type: "none",

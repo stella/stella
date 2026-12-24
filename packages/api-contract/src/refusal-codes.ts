@@ -403,6 +403,7 @@ export type StructuralApiRefusalCode =
   | "dictation_vocabulary_full"
   | "document_encrypted"
   | "document_format_unsupported"
+  | "document_mask_over_limit"
   | "domain_already_exists"
   | "domain_not_found"
   | "domain_verified_elsewhere"
