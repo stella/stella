@@ -1281,6 +1281,7 @@
       "scrollState",
       "wheelDeltaPixels"
     ],
+    "./icon-row": ["IconRow"],
     "./icons": [
       "AccessibilityIcon",
       "ActivityIcon",
@@ -1976,6 +1977,26 @@
       "SettingsSection",
       "settingsRowIds"
     ],
+    "./setup-arrival": ["SetupArrival"],
+    "./setup-choice": ["ChoiceCard", "ChoiceGroup"],
+    "./setup-cover": ["SetupCover"],
+    "./setup-frame": ["SETUP_FOOTER_CLASS_NAME", "SetupHeading", "SetupStage"],
+    "./setup-screen": ["SetupActionButton", "SetupFooter"],
+    "./setup-screen-checks": [
+      "findBrokenClauses",
+      "findCoveredWords",
+      "findHiddenField",
+      "findLooseParts",
+      "findSetupFaults",
+      "readMainActionPlace"
+    ],
+    "./setup-stage": [
+      "SetupDocument",
+      "SetupDone",
+      "SetupFocus",
+      "SetupScene",
+      "SetupSurface"
+    ],
     "./sheet": [
       "Sheet",
       "SheetBackdrop",
@@ -2554,6 +2575,10 @@
     "SettingsRow.depth": ["nested", "top"],
     "SettingsRow.interaction": ["label", "none"],
     "SettingsSection.tone": ["default", "destructive"],
+    "SetupActionButton.kind": ["back", "primary", "secondary"],
+    "SetupActionButton.size": ["default", "lg"],
+    "SetupDocument.clauseFocus": ["gone", "hidden", "shown"],
+    "SetupFocus.focus": ["gone", "hidden", "shown"],
     "SheetContent.side": [
       "block-end",
       "block-start",
