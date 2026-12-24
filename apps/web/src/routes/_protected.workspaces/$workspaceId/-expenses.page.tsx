@@ -1,8 +1,9 @@
 import { Suspense, useState } from "react";
 
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Navigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -16,6 +17,7 @@ import {
 } from "@/lib/relative-time";
 import { getExpensesWeekRange } from "@/lib/workspaces/queries/expenses";
 import { ExpenseListView } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/expense-list-view";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import { ExpenseListSkeleton, ExpensesShell } from "./-expenses.pending";
 
@@ -104,13 +106,28 @@ export function ExpensesPage() {
         />
       }
     >
-      <Suspense fallback={<ExpenseListSkeleton />}>
-        <ExpenseListView
-          dateFrom={dateFrom}
-          dateTo={dateTo}
-          workspaceId={workspaceId}
-        />
-      </Suspense>
+      <PermissionGate
+        denied={
+          <Navigate
+            params={{ workspaceId }}
+            replace
+            to="/workspaces/$workspaceId"
+          />
+        }
+        pending={<ExpenseListSkeleton />}
+        permissions={BILLING_MATTER_READ_PERMISSION}
+      >
+        {(grant) => (
+          <Suspense fallback={<ExpenseListSkeleton />}>
+            <ExpenseListView
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              grant={grant}
+              workspaceId={workspaceId}
+            />
+          </Suspense>
+        )}
+      </PermissionGate>
     </ExpensesShell>
   );
 }

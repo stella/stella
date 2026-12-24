@@ -38,6 +38,7 @@ import { useScreenAction } from "@/lib/capabilities/screen-actions";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { queryView } from "@/lib/query-view.logic";
 import { ratesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -49,7 +50,12 @@ import { hourlyArrangementSchema } from "./billing-arrangement-editor.logic";
 
 const arrangementKeys = { all: ratesQueryRoot };
 
-const arrangementOptions = (workspaceId: string) =>
+type ArrangementOptions = { workspaceId: string };
+
+const arrangementOptions = (
+  grant: BillingReadGrant,
+  { workspaceId }: ArrangementOptions,
+) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: [...arrangementKeys.all(workspaceId), "arrangement"],
@@ -57,7 +63,7 @@ const arrangementOptions = (workspaceId: string) =>
         unwrapApiResponse(
           await api
             .rates({ workspaceId: toSafeId<"workspace">(workspaceId) })
-            .arrangement.get({ fetch: { signal } }),
+            .arrangement.get({ grant, fetch: { signal } }),
         ),
     }),
     {
@@ -76,17 +82,16 @@ type Arrangement =
     : never;
 
 export const BillingArrangementEditor = ({
+  grant,
   workspaceId,
-}: {
-  workspaceId: string;
-}) => {
+}: ArrangementOptions & { grant: BillingReadGrant }) => {
   const t = useTranslations();
   const [open, setOpen] = useState(false);
   // Pin the original revision, including an empty configuration, on first edit.
   // A refresh may replace the entire form with a flat-fee notice.
   const [draft, setDraft] = useState<{ arrangement: Arrangement } | null>(null);
   const view = queryView(
-    useQuery({ ...arrangementOptions(workspaceId), enabled: open }),
+    useQuery({ ...arrangementOptions(grant, { workspaceId }), enabled: open }),
   );
   const latest = view.type === "items" ? view.items : null;
   const source = draft ?? latest;
@@ -121,6 +126,7 @@ export const BillingArrangementEditor = ({
               <HourlyArrangementForm
                 key={source.arrangement?.revision ?? "initial"}
                 arrangement={source.arrangement}
+                grant={grant}
                 stale={
                   latest !== null &&
                   source.arrangement?.revision !== latest.arrangement?.revision
@@ -146,11 +152,13 @@ export const BillingArrangementEditor = ({
 
 const HourlyArrangementForm = ({
   arrangement,
+  grant,
   stale,
   onDirtyChange,
   workspaceId,
 }: {
   arrangement: Arrangement;
+  grant: BillingReadGrant;
   stale: boolean;
   onDirtyChange: (dirty: boolean) => void;
   workspaceId: string;
@@ -192,7 +200,7 @@ const HourlyArrangementForm = ({
       ),
     onSuccess: (saved) => {
       queryClient.setQueryData(
-        arrangementOptions(workspaceId).queryKey,
+        arrangementOptions(grant, { workspaceId }).queryKey,
         (current) =>
           current?.arrangement && current.arrangement.revision >= saved.revision
             ? current
@@ -203,7 +211,7 @@ const HourlyArrangementForm = ({
     onError: async (error) => {
       if (APIError.is(error) && error.code === "billing_arrangement_stale") {
         await queryClient.invalidateQueries({
-          queryKey: arrangementOptions(workspaceId).queryKey,
+          queryKey: arrangementOptions(grant, { workspaceId }).queryKey,
         });
       }
       analytics.captureError(error, {

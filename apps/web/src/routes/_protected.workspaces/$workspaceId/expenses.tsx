@@ -6,7 +6,10 @@ import { Temporal } from "@stll/time";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
 import { getFormattingLocale } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { ensureMemberPermission } from "@/lib/auth-queries";
+import {
+  ensureMemberPermission,
+  ensurePermissionGrant,
+} from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { entitySummariesOptions } from "@/lib/workspaces/queries/entities";
@@ -38,7 +41,14 @@ export const Route = createFileRoute(
       });
     }
   },
-  loader: ({ context, params }) => {
+  loader: async ({ context, params }) => {
+    const grant = await ensurePermissionGrant({
+      queryClient: context.queryClient,
+      permissions: BILLING_MATTER_READ_PERMISSION,
+    });
+    if (grant === null) {
+      return;
+    }
     // Prefetch the current week's expenses using the exact same range
     // derivation (`getExpensesWeekRange`) the page component uses on mount,
     // so both compute an identical `expensesOptions` cache key and the fetch
@@ -53,7 +63,10 @@ export const Route = createFileRoute(
     detached(
       prefetchRouteQuery(
         context.queryClient,
-        expensesOptions(params.workspaceId, { dateFrom, dateTo }),
+        expensesOptions(grant, {
+          workspaceId: params.workspaceId,
+          filters: { dateFrom, dateTo },
+        }),
         (error: unknown) => {
           getAnalytics().captureError(error, {
             fingerprintKey: "workspaces.workspaceId.expenses.loader:failure",
