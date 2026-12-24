@@ -221,6 +221,12 @@ const advisoryAcquisitions = () => {
         id: { organizationId },
         tx,
       }),
+    chatThreadSearchRebuild: async (tx: AggregateAcquireTransaction) =>
+      await withAggregateLock({
+        aggregate: "chatThreadSearchRebuild",
+        id: createSafeId<"chatThread">(),
+        tx,
+      }),
     dictationVocabularyCapacity: async (tx: AggregateAcquireTransaction) =>
       await withAggregateLock({
         aggregate: "dictationVocabularyCapacity",

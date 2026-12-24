@@ -11,6 +11,7 @@ import { parsePlainDate } from "@stll/time";
 import {
   isEligibleLegislationExpression,
   LEGISLATION_EXPRESSION_KIND_APPLIES,
+  legislationWindowEnd,
 } from "./legislation-expression";
 import type { LegislationExpressionEligibility } from "./legislation-expression";
 import { provisionVersionAsOf } from "./provision-version-basis";
@@ -121,22 +122,28 @@ export const lastDayBefore = (end: string): string =>
  * The day a consolidation's text is read for, when the reader asks about
  * `day`: that day while the version covers it, else the nearest day the
  * version does cover. An old version never reads as if a change after its own
- * end had taken effect, nor a coming one as if it had not begun.
+ * end had taken effect, nor a coming one as if it had not begun. A version
+ * that ended on no stated day is known to cover only the day it opened.
  */
 export const wordingDayOf = (
   {
     versionValidFrom,
-    versionValidTo,
-  }: Pick<StatuteVersionWindow, "versionValidFrom" | "versionValidTo">,
+    ...window
+  }: Pick<StatuteVersionWindow, "versionValidFrom"> &
+    Parameters<typeof legislationWindowEnd>[0],
   day: string,
 ): string => {
   if (versionValidFrom !== null && day < versionValidFrom) {
     return versionValidFrom;
   }
-  if (versionValidTo === null || day < versionValidTo) {
+  const end = legislationWindowEnd(window);
+  if (end.type === "not-stated") {
+    return versionValidFrom ?? day;
+  }
+  if (end.type === "open" || day < end.on) {
     return day;
   }
-  const lastDay = lastDayBefore(versionValidTo);
+  const lastDay = lastDayBefore(end.on);
   return versionValidFrom !== null && lastDay < versionValidFrom
     ? versionValidFrom
     : lastDay;

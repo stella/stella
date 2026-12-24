@@ -63,7 +63,7 @@ const models = {
     scope: "global",
     threadId: toChatThreadId("thread-query-state"),
   },
-  state: "ready",
+  state: { type: "ready" },
   selectedModel: "provider::explicit-model",
   selectedReasoningEffort: null,
   selectModel: () => {},

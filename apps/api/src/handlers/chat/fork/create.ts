@@ -95,8 +95,11 @@ import {
   type S3PresignError,
 } from "@/api/lib/s3-presign";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { indexNewChatThreadAfterCommit } from "@/api/lib/search/index-chat";
-import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  flushChatThreadSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { parseUserFileId, toUserFileUrl } from "@/api/lib/user-files/types";
 
 const config = {
@@ -759,14 +762,14 @@ const rollbackCopiedS3Keys = async (
 export const createForkThread = ({
   control,
   fileUsageDb,
-  indexChatThread,
+  flushSearchRepairs = flushChatThreadSearchRepairs,
 }: {
   /** The gateway control that copies stored step content; the process's own by default. */
   control?: () => Pick<DesktopRunnerControl, "copyStepContents">;
   fileUsageDb?: Parameters<typeof copyOrganizationFilesForPublication>[0]["db"];
   /** Search-index write, which runs on the root database; supplied by the
    *  focused integration test, whose fixture only stands up a scoped one. */
-  indexChatThread?: typeof upsertChatThreadSearchDocument | undefined;
+  flushSearchRepairs?: typeof flushChatThreadSearchRepairs;
 } = {}) =>
   createSafeRootHandler(
     config,
@@ -1328,6 +1331,7 @@ export const createForkThread = ({
             },
             items: prefix,
           });
+          await enqueueChatThreadSearchRepairs(tx, [newThreadId]);
 
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.CREATE,
@@ -1405,10 +1409,10 @@ export const createForkThread = ({
         steps,
       });
 
-      indexNewChatThreadAfterCommit({
-        index: indexChatThread,
-        threadId: newThreadId,
-        context: handlerErrorContext("createForkThread.indexChatThread"),
+      flushSearchRepairsAfterCommit({
+        flush: flushSearchRepairs,
+        ids: [newThreadId],
+        context: handlerErrorContext("createForkThread.flushSearchRepairs"),
       });
 
       return Result.ok({

@@ -12,6 +12,7 @@ import {
 } from "@/components/inspector/file-download-service.logic";
 import { UNSCANNED_CONTENT_MESSAGE } from "@/components/inspector/unscanned-content-notice";
 import { getTranslator } from "@/i18n/i18n-store";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
@@ -69,11 +70,11 @@ const fetchBuiltFile = async ({
   const request = BUILT_RENDITION_REQUEST[rendition];
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(
+      await sessionFetch(
         apiUrl(
           `/files/${encodeURIComponent(workspaceId)}/${request.path}/${encodeURIComponent(fieldId)}${request.query}`,
         ),
-        { credentials: "include", timeoutMs: DOWNLOAD_TIMEOUT_MS },
+        { timeoutMs: DOWNLOAD_TIMEOUT_MS },
       ),
   );
   if (Result.isError(responseResult)) {

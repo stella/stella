@@ -8,7 +8,6 @@ import { useTranslations } from "use-intl";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import {
   AiActionIcon,
@@ -59,6 +58,7 @@ import {
 import { FilterChips } from "@/components/workspaces/view-toolbar-filters";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import type { ViewLayoutPatch } from "@/lib/api-contract";
@@ -71,10 +71,7 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportBaseName, getExportFileName } from "@/lib/export-download";
-import {
-  PLAYBOOK_PICKER_LIMIT,
-  playbooksOptions,
-} from "@/lib/knowledge/queries";
+import { playbooksOptions } from "@/lib/knowledge/queries";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -545,8 +542,7 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
       );
       url.searchParams.set("format", format);
 
-      const response = await fetchWithTimeout(url, {
-        credentials: "include",
+      const response = await sessionFetch(url, {
         headers: {
           "Accept-Language": locale,
         },
@@ -688,7 +684,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     isLoading,
     isError,
   } = useQuery({
-    ...playbooksOptions(activeOrganizationId, PLAYBOOK_PICKER_LIMIT),
+    ...playbooksOptions(activeOrganizationId),
     enabled: open,
   });
   const playbooks =

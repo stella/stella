@@ -27,7 +27,7 @@ const DIRECT_API_ORIGIN = new URL(
 // no usage entitlement row, no AI provider config. Regressions that
 // only appear in that state must fail here, not in front of a user.
 
-// RequireAIKey legitimately replaces the composer with this gate. Keep every
+// The AI provider dialog may legitimately cover the composer. Keep every
 // staging chat smoke on one readiness contract so new assertions cannot drift.
 const chatReadySurface = (page: Page) => {
   const composer = page.getByRole("textbox", {

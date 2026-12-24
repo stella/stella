@@ -11,6 +11,7 @@ import {
   mergeHistory,
   timelineWindows,
   versionWording,
+  windowEndLabel,
 } from "./model";
 import type { ProvisionVersion, StatuteTimelineHistory } from "./parse";
 import { parseStatuteTimelineHistory } from "./parse";
@@ -60,11 +61,53 @@ describe("statute timeline model", () => {
       "2024-07-01",
     );
 
-    expect(windows.rows[0]).toMatchObject({ openStart: true, openEnd: false });
-    expect(windows.rows[1]).toMatchObject({ openStart: false, openEnd: true });
+    expect(windows.rows[0]).toMatchObject({
+      openStart: true,
+      endType: "ended",
+    });
+    expect(windows.rows[1]).toMatchObject({
+      openStart: false,
+      endType: "open",
+    });
     expect(windows.rows[0]?.start).toEqual(windows.domain[0]);
     expect(windows.rows[1]?.end).toEqual(windows.domain[1]);
   });
+
+  test.each(["2024-01-22", "2030-01-01"])(
+    "a version from %s whose end is not stated is neither open, nor current, nor drawn on",
+    (versionValidFrom) => {
+      const ended = version({
+        documentId: "version-2",
+        versionValidFrom,
+        versionValidTo: null,
+        windowDisposition: "invalid-window",
+        windowDispositionBasis: "missing-end",
+      });
+      const words = {
+        date: (value: string) => value,
+        t: (key: string) => key,
+      };
+      expect(windowEndLabel(ended, words)).toBe("timelineEndNotStated");
+      expect(windowEndLabel(version(), words)).toBe("timelineOpenEnd");
+      for (const today of [versionValidFrom, "2024-01-23", "2031-01-01"]) {
+        expect(isCurrentVersion(ended, today)).toBe(false);
+        const { rows } = timelineWindows(
+          [version({ versionValidFrom: "2000-01-01" }), ended],
+          today,
+        );
+        expect(rows[1]).toMatchObject({
+          current: false,
+          eligible: false,
+          endType: "not-stated",
+        });
+        const [open, stub] = rows.map(
+          ({ start, end }) => end.getTime() - start.getTime(),
+        );
+        expect(stub).toBeGreaterThan(0);
+        expect(stub).toBeLessThan((open ?? 0) / 10);
+      }
+    },
+  );
 
   test("marks a version current only inside an effective half-open window", () => {
     const bounded = version({

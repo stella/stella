@@ -2,9 +2,14 @@ import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect } from "bun:test";
 import * as v from "valibot";
 
-import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT } from "@stll/api-contract/legislation-expression";
+import {
+  LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
+  legislationWindowEnd,
+} from "@stll/api-contract/legislation-expression";
+import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
 import type { ProvisionVersionBasis } from "@stll/api-contract/provision-version-basis";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
 import { citedStatute } from "@/features/case-law/queries/cited-statute.fixture";
@@ -51,7 +56,9 @@ type ResolveRequest = v.InferOutput<typeof resolveRequestSchema>;
  * statute `answer` names for its ELI, or null, and records every body sent.
  */
 const mockResolve = (
-  answer: (eli: string) => typeof statute | null,
+  answer: (
+    eli: string,
+  ) => Omit<typeof statute, "windowDispositionBasis"> | null,
   unresolvedReason: (eli: string) => string | null = () => null,
 ) => {
   const bodies: ResolveRequest[] = [];
@@ -170,6 +177,56 @@ describe("cited statute resolution", () => {
       }),
     ]);
     expect(statuteByCitedWork(resolved).size).toBe(1);
+  });
+
+  // API and web revisions overlap during a rolling deploy, so an answer may
+  // lack the basis. Remove once it is part of the minimum supported API.
+  test("reads an answer without a window basis as one that states none", async () => {
+    const work = { asOf: "2011-03-22", country: "CZE", eli: LISTINA_ELI };
+    const readingOf = async (answer: Parameters<typeof mockResolve>[0]) => {
+      mockResolve(answer);
+      const resolved = await newQueryClient().query(
+        statutesResolveOptions([work]),
+      );
+      return [...statuteByCitedWork(resolved).values()].map((read) => ({
+        statesBasis: "windowDispositionBasis" in read,
+        end: legislationWindowEnd(read),
+        days: ["1990-01-01", "2011-03-22", "2020-01-01"].map((day) =>
+          wordingDayOf(read, day),
+        ),
+      }));
+    };
+
+    const cases: {
+      versionValidTo: string | null;
+      reading: { end: LegislationWindowEnd; days: string[] };
+    }[] = [
+      {
+        versionValidTo: null,
+        reading: {
+          end: { type: "open" },
+          days: ["1993-01-01", "2011-03-22", "2020-01-01"],
+        },
+      },
+      {
+        versionValidTo: "2012-01-01",
+        reading: {
+          end: { type: "ended", on: "2012-01-01" },
+          days: ["1993-01-01", "2011-03-22", "2011-12-31"],
+        },
+      },
+    ];
+    for (const { versionValidTo, reading } of cases) {
+      const stated = { ...statute, versionValidTo };
+      const { windowDispositionBasis: _basis, ...former } = stated;
+
+      expect(await readingOf(() => stated)).toEqual([
+        { statesBasis: true, ...reading },
+      ]);
+      expect(await readingOf(() => former)).toEqual([
+        { statesBasis: false, ...reading },
+      ]);
+    }
   });
 
   test("names the same set of works by one key, whatever their order", () => {

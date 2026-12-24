@@ -1,6 +1,6 @@
 import { LIMITS } from "@/api/lib/limits";
 
-const WORK_POOLS = [
+export const WORK_POOLS = [
   "heavy-sidecar",
   "file-scan",
   "pdf-render",

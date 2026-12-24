@@ -992,14 +992,16 @@ describe("organization SSO", () => {
         browserSession(ownerSession?.session.id),
       ),
     ).toBe("sign_in_required");
-    // Another person's SSO session id proves nothing for this account.
-    expect(
-      await ssoAccessFor(
-        required.id,
-        owner.userId,
-        browserSession(ssoSession?.session.id),
-      ),
-    ).toBe("sign_in_required");
+    // Another person's session names no member of this account.
+    for (const organization of [required, open]) {
+      expect(
+        await ssoAccessFor(
+          organization.id,
+          owner.userId,
+          browserSession(ssoSession?.session.id),
+        ),
+      ).toBeUndefined();
+    }
     expect(
       await ssoAccessFor(
         open.id,

@@ -37,6 +37,27 @@ export type ComputerAIAvailability =
   /** It could not be read; nothing is known about the member's computers. */
   | { status: "unreadable" };
 
+/**
+ * What the server does with a chat turn sent to the member's computer in each
+ * state. It takes one whose computer cannot run it now, and ends it saying
+ * what to do there; it refuses one while turns may not run there at all.
+ */
+export const CHAT_TURN_ON_COMPUTER = {
+  ready: "taken",
+  needs_login: "taken",
+  limited: "taken",
+  harness_unavailable: "taken",
+  offline: "taken",
+  none: "taken",
+  organization_off: "refused",
+  feature_off: "refused",
+  not_permitted: "refused",
+  unreadable: "unknown",
+} as const satisfies Record<
+  ComputerAIAvailability["status"],
+  "taken" | "refused" | "unknown"
+>;
+
 /** Member-visible AI availability, without provider credentials or configuration. */
 export type OrganizationAIAvailability = {
   /**

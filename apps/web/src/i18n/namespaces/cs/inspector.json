@@ -521,18 +521,18 @@
   },
   "inspector": {
     "anonymization": {
-      "addPlaceholder": "Výraz k anonymizaci",
+      "addPlaceholder": "Jméno nebo slovo k anonymizaci",
       "blackoutAction": "Stáhnout PDF se začerněnými stránkami",
       "blackoutHint": "Tyto stránky obsahují obrázky nebo kresby, u kterých nelze ověřit, zda neobsahují citlivý text. Můžete si stáhnout kopii, ve které budou všechny uvedené stránky celé začerněné.",
       "contextMenuAddAction": "Anonymizovat výběr",
-      "deleteAction": "Smazat výraz",
+      "deleteAction": "Odebrat ze seznamu",
       "deleteConsequence": "V tomto spisu se už nebude anonymizovat, dokud ho znovu nepřidáte.",
       "detectedHeading": "Nalezeno v dokumentu ({count})",
       "detectingMatches": "Vyhledávání údajů v tomto dokumentu…",
       "downloadAction": "Stáhnout anonymizované PDF",
       "downloadHint": "Exportuje uloženou verzi jako PDF s textem, který nelze vybrat.",
-      "emptyState": "Slovníček je zatím prázdný. Přidejte první výraz výše.",
-      "enterTerm": "Zadejte výraz k anonymizaci.",
+      "emptyState": "Seznam je zatím prázdný. Přidejte první jméno nebo slovo výše.",
+      "enterTerm": "Zadejte jméno nebo slovo, které se má anonymizovat.",
       "ignoreAction": "Ignorovat v tomto dokumentu",
       "ignoreScopeMatter": "Ignorovat v rámci tohoto spisu",
       "ignoreScopeMenuAriaLabel": "Rozsah ignorování",
@@ -540,9 +540,9 @@
       "labelPickerEmpty": "Žádný odpovídající štítek.",
       "labelPickerPlaceholder": "Štítek",
       "matchCount": "{count, plural, one {V tomto dokumentu je zvýrazněn # údaj.} few {V tomto dokumentu jsou zvýrazněny # údaje.} many {V tomto dokumentu je zvýrazněno # údajů.} other {V tomto dokumentu je zvýrazněno # údajů.}}",
-      "matchedOrganizationTermsHeading": "Výrazy organizace nalezené v dokumentu ({count})",
-      "matchedWorkspaceTermsHeading": "Výrazy ze slovníčku nalezené v dokumentu ({count})",
-      "noMatchesInDocument": "Žádný výraz ze slovníčku se v tomto dokumentu nevyskytuje.",
+      "matchedOrganizationTermsHeading": "Vždy anonymizovat v celé organizaci ({count})",
+      "matchedWorkspaceTermsHeading": "Vždy anonymizovat v tomto spisu ({count})",
+      "noMatchesInDocument": "Nic ze seznamu pro tento spis se v dokumentu nevyskytuje.",
       "noText": "V tomto dokumentu není text k anonymizaci. Pokud jde o sken, nejprve na něm spusťte rozpoznávání textu.",
       "openFullViewHint": "Otevřete soubor v plném zobrazení – uvidíte všechny nálezy zvýrazněné v textu a jejich počty.",
       "organizationException": "Ignorováno v celé organizaci",
@@ -550,12 +550,12 @@
       "removeDocumentException": "Odebrat výjimku pro dokument",
       "removeMatterException": "Odebrat výjimku pro spis",
       "scanFailed": "Kontrola selhala. Opakujte ji a vyhledejte shody.",
-      "termAddedToast": "Výraz „{value}“ přidán do slovníčku pro anonymizaci.",
+      "termAddedToast": "„{value}“ se teď bude v tomto spisu vždy anonymizovat.",
       "termMatchCountAriaLabel": "V tomto dokumentu nalezeno {count, plural, one {#×} few {#×} many {#×} other {#×}}.",
-      "title": "Slovníček pro anonymizaci",
+      "title": "Co se má anonymizovat",
       "unsupportedVisualContent": "Tento soubor obsahuje obrázky nebo vektorovou grafiku, u kterých nelze ověřit citlivý text. Export není k dispozici.",
       "waitForMatches": "Počkejte na dokončení kontroly pro anonymizaci.",
-      "workspaceTermsHeading": "Slovníček pro anonymizaci ({count})"
+      "workspaceTermsHeading": "Vždy anonymizovat v tomto spisu ({count})"
     },
     "audioUnplayable": "Tento záznam zde nelze přehrát. Stáhněte si ho a poslechněte.",
     "closeAllTabs": "Zavřít {count, plural, one {# kartu} few {všechny # karty} many {# karty} other {všech # karet}}",
@@ -642,6 +642,19 @@
         "downloaded": "Staženo",
         "file": "Adresa souboru",
         "page": "Staženo z"
+      },
+      "citations": {
+        "failed": "Některé citace se teď nepodařilo ověřit.",
+        "itemStates": {
+          "ambiguous": "Není jasné, který předpis",
+          "notChecked": "Neověřeno",
+          "unresolved": "Nenalezeno v knihovně"
+        },
+        "loadMoreFailed": "Další citace se nepodařilo načíst.",
+        "loadingMore": "Načítání dalších citací…",
+        "maximumReached": "Seznam nemusí být úplný: dokument má více textu nebo citací, než stella dokáže zkontrolovat.",
+        "noneFound": "V tomto dokumentu nebyly nalezeny žádné právní citace.",
+        "notIndexed": "Citace u tohoto dokumentu zatím nebyly zkontrolovány."
       },
       "documentProperties": {
         "empty": "Tento soubor neobsahuje žádné vlastní vlastnosti",
