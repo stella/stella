@@ -37,6 +37,7 @@ import { useOpenLibraryCitation } from "@/features/library/library-citation-anch
 import {
   formatByteSize,
   formatStatuteEliChip,
+  libraryJurisdictionName,
   WORK_KIND_LABELS,
 } from "@/features/library/library-presentation";
 import {
@@ -46,7 +47,6 @@ import {
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { optionalArray } from "@/lib/arrays";
-import { caseLawCountryName } from "@/lib/case-law-route";
 import { queryView } from "@/lib/query-view.logic";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 
@@ -247,7 +247,7 @@ const BookDetailsTab = ({
         <div className="flex items-center gap-1.5">
           <Badge>{t(WORK_KIND_LABELS[work.workKind])}</Badge>
           {work.jurisdiction ? (
-            <Badge>{caseLawCountryName(format, work.jurisdiction)}</Badge>
+            <Badge>{libraryJurisdictionName(format, work.jurisdiction)}</Badge>
           ) : null}
         </div>
         <h3 className="text-sm leading-snug font-semibold">{work.title}</h3>

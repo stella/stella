@@ -31,11 +31,11 @@ import {
 } from "@/features/library/library-collection-style";
 import {
   formatStatuteEliChip,
+  libraryJurisdictionName,
   presentLibraryEditionStatus,
   WORK_KIND_LABELS,
 } from "@/features/library/library-presentation";
 import { useFormatter } from "@/i18n/formatting-context";
-import { caseLawCountryName } from "@/lib/case-law-route";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 export type LibraryInspectorWork = {
@@ -121,7 +121,9 @@ export const LibraryWorkInspector = ({
               <div className="flex items-center gap-1.5">
                 <Badge>{t(WORK_KIND_LABELS[work.workKind])}</Badge>
                 {showJurisdiction && work.jurisdiction ? (
-                  <Badge>{caseLawCountryName(format, work.jurisdiction)}</Badge>
+                  <Badge>
+                    {libraryJurisdictionName(format, work.jurisdiction)}
+                  </Badge>
                 ) : null}
               </div>
               <h2 className="pt-0.5 text-sm leading-snug font-semibold">

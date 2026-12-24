@@ -1,12 +1,15 @@
 import { panic } from "better-result";
 
+import { normalizeCountry } from "@stll/agent-input/country";
 import type {
   LibraryCitationStatus,
   LibraryParseStatus,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
 
+import type { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { caseLawCountryName } from "@/lib/case-law-route";
 
 type LibraryStatusPresentation = {
   markStatus: "pending" | "running" | "done" | "failed";
@@ -115,6 +118,25 @@ export const formatStatuteEliChip = (
     }
   }
   return eli.replace(/^https?:\/\/[^/]+\//iu, "");
+};
+
+/**
+ * A book's jurisdiction as a reader names it. It is entered by hand, so it can
+ * be any country, not only one with case law here; a value that names none stays
+ * as entered.
+ */
+export const libraryJurisdictionName = (
+  format: ReturnType<typeof useFormatter>,
+  jurisdiction: string,
+): string => {
+  const country = normalizeCountry(jurisdiction);
+  if (!country.ok) {
+    return jurisdiction;
+  }
+  const { alpha2, alpha3 } = country.value;
+  return alpha2 === null
+    ? caseLawCountryName(format, alpha3)
+    : format.displayName(alpha2, { type: "region" });
 };
 
 /** One wording for each kind of book, wherever the Library names it. */

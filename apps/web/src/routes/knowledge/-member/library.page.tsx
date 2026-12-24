@@ -129,6 +129,7 @@ import {
 } from "@/features/library/library-collection-style";
 import {
   formatStatuteEliChip,
+  libraryJurisdictionName,
   presentLibraryEditionStatus,
   WORK_KIND_LABELS,
 } from "@/features/library/library-presentation";
@@ -153,7 +154,6 @@ import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { caseLawCountryName } from "@/lib/case-law-route";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
@@ -803,7 +803,7 @@ const LibraryWorkRow = ({
               <TruncatedText className="text-muted-foreground hidden w-24 text-end text-xs sm:inline-block">
                 {work.jurisdiction === null
                   ? ""
-                  : caseLawCountryName(format, work.jurisdiction)}
+                  : libraryJurisdictionName(format, work.jurisdiction)}
               </TruncatedText>
             ) : null}
           </div>
@@ -1323,7 +1323,7 @@ const LibraryBooksFilterBar = ({
   const format = useFormatter();
   const compareName = compareByLocale(useFormattingLocale());
   const namedJurisdictions = jurisdictions
-    .map((code) => ({ code, name: caseLawCountryName(format, code) }))
+    .map((code) => ({ code, name: libraryJurisdictionName(format, code) }))
     .toSorted((a, b) => compareName(a.name, b.name));
   const shelfLabel = (shelf: LibraryWorkShelf) => {
     const name = t(SHELF_LABELS[shelf]);
