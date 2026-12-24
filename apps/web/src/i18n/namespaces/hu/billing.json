@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Az ügy első díjtáblázata az alapértelmezett.",
       "hourlyRate": "Óradíj",
       "logNonBillable": "Rögzítés nem számlázhatóként",
-      "manageRateCards": "Díjszabások kezelése",
       "noRateCards": "Még nincsenek díjszabások",
       "noRateEntries": "Még nincsenek díjtételek",
       "noRateFound": "Nincs beállított díjszabás",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Az eladó számlái áfát számítanak fel. Kapcsolja ki olyan nyilvántartott személynél, akinek van áfaazonosítója, de nem áfaalany.",
       "vatPayerRequiresVatId": "Adja meg az áfaazonosítót, hogy áfaalanyként állíthasson ki számlát."
     },
-    "settingsTitle": "Számlázás",
     "split": {
       "addSplit": "Megosztás hozzáadása",
       "percentValue": "{value}%",
@@ -624,17 +622,13 @@
       "addSlovakia": "Szlovákiai kulcsok hozzáadása",
       "archiveConfirm": "Archiválja ezt az áfakulcsot? Új bizonylatokhoz többé nem lesz elérhető.",
       "code": "Áfakulcs kódja",
-      "current": "Jelenlegi áfakulcs",
       "description": "A számlákon használható áfakulcsok.",
       "edit": "Áfakulcs szerkesztése",
       "empty": "Adja hozzá az országában szokásos áfakulcsokat, vagy vegyen fel sajátokat.",
-      "future": "Jövőbeli áfakulcs",
       "invalidPeriod": "Válasszon érvényes dátumokat, ahol a záró dátum későbbi a kezdő dátumnál.",
       "invalidRate": "Adjon meg nem negatív százalékot legfeljebb két tizedesjeggyel.",
       "name": "Áfakulcs megnevezése",
-      "openEnded": "Nincs záró dátum",
       "overlap": "Az azonos áfakulcskódhoz tartozó érvényességi időszakok nem fedhetik egymást.",
-      "past": "Korábbi áfakulcs",
       "period": {
         "current": "Érvényes ettől: {from}",
         "ending": "Érvényes ettől: {from}, már nem érvényes ettől: {to}",

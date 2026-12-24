@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Le premier barème du dossier est son barème par défaut.",
       "hourlyRate": "Taux horaire",
       "logNonBillable": "Enregistrer comme non facturable",
-      "manageRateCards": "Gérer les grilles tarifaires",
       "noRateCards": "Aucune grille tarifaire",
       "noRateEntries": "Aucune entrée tarifaire",
       "noRateFound": "Aucun tarif configuré",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Les factures de ce vendeur facturent la TVA. Désactivez pour une personne identifiée qui a un numéro de TVA sans être assujettie.",
       "vatPayerRequiresVatId": "Saisissez le numéro de TVA pour facturer en tant qu’assujetti à la TVA."
     },
-    "settingsTitle": "Facturation",
     "split": {
       "addSplit": "Ajouter une répartition",
       "percentValue": "{value} %",
@@ -624,17 +622,13 @@
       "addSlovakia": "Ajouter les taux de Slovaquie",
       "archiveConfirm": "Archiver ce taux de TVA ? Il ne sera plus disponible pour les nouveaux documents.",
       "code": "Code du taux",
-      "current": "Taux actuel",
       "description": "Les taux de TVA que vous pouvez appliquer sur une facture.",
       "edit": "Modifier le taux de TVA",
       "empty": "Ajoutez les taux habituels de votre pays ou saisissez les vôtres.",
-      "future": "Taux à venir",
       "invalidPeriod": "Choisissez des dates valides avec une fin postérieure au début.",
       "invalidRate": "Saisissez un pourcentage positif ou nul avec au maximum deux décimales.",
       "name": "Libellé du taux",
-      "openEnded": "Sans date de fin",
       "overlap": "Les périodes de validité d’un même code de taux ne peuvent pas se chevaucher.",
-      "past": "Ancien taux",
       "period": {
         "current": "S’applique depuis le {from}",
         "ending": "S’applique depuis le {from}, cesse de s’appliquer le {to}",

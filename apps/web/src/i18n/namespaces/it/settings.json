@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Esporta registro attività",
     "auditArchiveRequestNew": "Esporta di nuovo il registro attività",
     "auditArchiveWorking": "Preparazione dell’archivio del registro attività…",
-    "billingProfiles": "Profili di fatturazione",
     "deleteDescription": "Elimina definitivamente questa organizzazione e i suoi dati. Questa azione non può essere annullata.",
     "deleteOrganization": "Elimina organizzazione",
     "deleteRefusedSubscription": "Questa organizzazione ha un abbonamento con rinnovo. Annullalo prima in Piano e utilizzo, poi elimina l’organizzazione.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Imposta l’arrotondamento del tempo, i limiti di modifica e i blocchi mensili.",
         "editWindow": "Giorni in cui una registrazione è ancora modificabile",
         "editWindowHelp": "Si contano dal giorno del lavoro. Con 0, solo in quello stesso giorno.",
         "invalidEditWindow": "Inserisci un numero intero di giorni, pari o superiore a zero.",

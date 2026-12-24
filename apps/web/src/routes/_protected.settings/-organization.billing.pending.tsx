@@ -15,7 +15,7 @@ export const BillingSettingsShell = ({ children }: { children: ReactNode }) => (
   <>
     <SettingsPageHeader
       title={<PendingText id="admin.timeAndBilling" />}
-      width="column"
+      layout="sections"
     />
     {children}
   </>

@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Eksportēt darbību žurnālu",
     "auditArchiveRequestNew": "Eksportēt darbību žurnālu vēlreiz",
     "auditArchiveWorking": "Notiek darbību žurnāla arhīva sagatavošana…",
-    "billingProfiles": "Norēķinu profili",
     "deleteDescription": "Neatgriezeniski dzēsiet šo organizāciju un tās datus. Šo darbību nevar atsaukt.",
     "deleteOrganization": "Dzēst organizāciju",
     "deleteRefusedSubscription": "Šai organizācijai ir abonements, kas tiek atjaunots. Vispirms atceliet to sadaļā Plāns un lietojums, pēc tam izdzēsiet organizāciju.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Iestatiet laika noapaļošanu, rediģēšanas termiņus un mēnešu bloķēšanu.",
         "editWindow": "Cik dienas ierakstu vēl var mainīt",
         "editWindowHelp": "Skaita no darba veikšanas dienas. Ja norādīts 0, tikai tajā pašā dienā.",
         "invalidEditWindow": "Ievadiet veselu dienu skaitu, kas ir nulle vai lielāks.",

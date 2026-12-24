@@ -475,7 +475,6 @@
       "firstTableIsDefault": "První tabulka sazeb ve spisu je výchozí.",
       "hourlyRate": "Hodinová sazba",
       "logNonBillable": "Zaznamenat jako nefakturovatelný",
-      "manageRateCards": "Spravovat sazebníky",
       "noRateCards": "Zatím žádné sazebníky",
       "noRateEntries": "Zatím žádné sazby",
       "noRateFound": "Není nastavena žádná sazba",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Faktury tohoto dodavatele účtují DPH. Vypněte u identifikované osoby, která má DIČ, ale není plátcem DPH.",
       "vatPayerRequiresVatId": "Pro vystavování faktur jako plátce DPH zadejte DIČ."
     },
-    "settingsTitle": "Fakturace",
     "split": {
       "addSplit": "Přidat rozdělení",
       "percentValue": "{value}%",
@@ -624,17 +622,13 @@
       "addSlovakia": "Přidat sazby pro Slovensko",
       "archiveConfirm": "Archivovat tuto sazbu DPH? Nebude již dostupná pro nové doklady.",
       "code": "Kód sazby",
-      "current": "Aktuální sazba",
       "description": "Sazby DPH, které můžete použít na faktuře.",
       "edit": "Upravit sazbu DPH",
       "empty": "Přidejte obvyklé sazby pro svou zemi, nebo zadejte vlastní.",
-      "future": "Budoucí sazba",
       "invalidPeriod": "Vyberte platná data s koncem po začátku.",
       "invalidRate": "Zadejte nezápornou procentní sazbu s nejvýše dvěma desetinnými místy.",
       "name": "Označení sazby",
-      "openEnded": "Bez koncového data",
       "overlap": "Období platnosti pro stejný kód sazby se nesmějí překrývat.",
-      "past": "Dřívější sazba",
       "period": {
         "current": "Platí od {from}",
         "ending": "Platí od {from}, od {to} už ne",

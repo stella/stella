@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Exporter le journal d’activité",
     "auditArchiveRequestNew": "Exporter à nouveau le journal d’activité",
     "auditArchiveWorking": "Préparation de l’archive du journal d’activité…",
-    "billingProfiles": "Profils de facturation",
     "deleteDescription": "Supprimez définitivement cette organisation et ses données. Cette action est irréversible.",
     "deleteOrganization": "Supprimer l’organisation",
     "deleteRefusedSubscription": "Cette organisation a un abonnement qui se renouvelle. Résiliez-le d’abord dans Offre et utilisation, puis supprimez l’organisation.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Définissez les arrondis du temps, les délais de modification et les verrouillages mensuels.",
         "editWindow": "Jours pendant lesquels une saisie reste modifiable",
         "editWindowHelp": "À compter du jour du travail. Avec 0, uniquement ce jour-là.",
         "invalidEditWindow": "Saisissez un nombre entier de jours, supérieur ou égal à zéro.",

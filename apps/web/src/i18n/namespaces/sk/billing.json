@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Prvá tabuľka sadzieb v spise je predvolená.",
       "hourlyRate": "Hodinová sadzba",
       "logNonBillable": "Zaznamenať ako nefakturovateľný",
-      "manageRateCards": "Spravovať sadzobníky",
       "noRateCards": "Zatiaľ žiadne sadzobníky",
       "noRateEntries": "Zatiaľ žiadne sadzby",
       "noRateFound": "Sadzba nie je nakonfigurovaná",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Faktúry tohto dodávateľa účtujú DPH. Vypnite pri registrovanej osobe, ktorá má IČ DPH, ale nie je platiteľom DPH.",
       "vatPayerRequiresVatId": "Na vystavovanie faktúr ako platiteľ DPH zadajte IČ DPH."
     },
-    "settingsTitle": "Fakturácia",
     "split": {
       "addSplit": "Pridať rozdelenie",
       "percentValue": "{value} %",
@@ -624,17 +622,13 @@
       "addSlovakia": "Pridať sadzby pre Slovensko",
       "archiveConfirm": "Archivovať túto sadzbu DPH? Nebude už dostupná pre nové doklady.",
       "code": "Kód sadzby",
-      "current": "Aktuálna sadzba",
       "description": "Sadzby DPH, ktoré môžete použiť na faktúre.",
       "edit": "Upraviť sadzbu DPH",
       "empty": "Pridajte obvyklé sadzby pre svoju krajinu alebo zadajte vlastné.",
-      "future": "Budúca sadzba",
       "invalidPeriod": "Vyberte platné dátumy s koncom po začiatku.",
       "invalidRate": "Zadajte nezápornú percentuálnu sadzbu s najviac dvoma desatinnými miestami.",
       "name": "Označenie sadzby",
-      "openEnded": "Bez koncového dátumu",
       "overlap": "Obdobia platnosti pre rovnaký kód sadzby sa nesmú prekrývať.",
-      "past": "Predchádzajúca sadzba",
       "period": {
         "current": "Platí od {from}",
         "ending": "Platí od {from}, od {to} už nie",

@@ -475,7 +475,6 @@
       "firstTableIsDefault": "A primeira tabela de taxas do caso é a padrão.",
       "hourlyRate": "Valor por hora",
       "logNonBillable": "Registrar como não faturável",
-      "manageRateCards": "Gerenciar tarifários",
       "noRateCards": "Ainda não há tarifários",
       "noRateEntries": "Ainda não há entradas de taxas",
       "noRateFound": "Nenhuma taxa configurada",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "As faturas deste vendedor cobram IVA. Desative para uma pessoa registrada que tem número de IVA, mas não é contribuinte.",
       "vatPayerRequiresVatId": "Informe o número de IVA para emitir faturas como contribuinte de IVA."
     },
-    "settingsTitle": "Faturamento",
     "split": {
       "addSplit": "Adicionar divisão",
       "percentValue": "{value}%",
@@ -624,17 +622,13 @@
       "addSlovakia": "Adicionar alíquotas da Eslováquia",
       "archiveConfirm": "Arquivar esta alíquota de IVA? Ela não estará mais disponível para novos documentos.",
       "code": "Código da alíquota",
-      "current": "Alíquota vigente",
       "description": "As alíquotas de IVA que você pode usar em uma fatura.",
       "edit": "Editar alíquota de IVA",
       "empty": "Adicione as alíquotas usuais do seu país ou crie as suas.",
-      "future": "Alíquota futura",
       "invalidPeriod": "Escolha datas válidas com a data final posterior à inicial.",
       "invalidRate": "Insira um percentual não negativo com no máximo duas casas decimais.",
       "name": "Nome da alíquota",
-      "openEnded": "Sem data final",
       "overlap": "Os períodos de validade do mesmo código de alíquota não podem se sobrepor.",
-      "past": "Alíquota anterior",
       "period": {
         "current": "Em vigor desde {from}",
         "ending": "Em vigor desde {from}, deixa de valer em {to}",

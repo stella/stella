@@ -244,7 +244,7 @@ export const SettingsContent = ({ children }: { children: ReactNode }) => (
   <section className="flex min-w-0 flex-col">
     {/* RowsPage owns its own width and insets. A page of sections whose
         header asks for the reading column gets it; tables keep the wide one. */}
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-6 has-[>[data-settings-width=column]]:max-w-(--rows-max-width) has-[>[data-settings-width=column]]:gap-8 has-[>[data-settings-width=column]]:px-4 has-[>[data-slot=rows-page]]:px-0 has-[>[data-slot=rows-page]]:pt-4 has-[>[data-slot=rows-page]]:pb-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-6 has-[>[data-settings-layout=sections]]:max-w-(--rows-max-width) has-[>[data-settings-layout=sections]]:gap-8 has-[>[data-settings-layout=sections]]:px-4 has-[>[data-slot=rows-page]]:px-0 has-[>[data-slot=rows-page]]:pt-4 has-[>[data-slot=rows-page]]:pb-0">
       {children}
     </div>
   </section>

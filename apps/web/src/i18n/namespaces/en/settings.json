@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Export activity log",
     "auditArchiveRequestNew": "Export activity log again",
     "auditArchiveWorking": "Preparing the activity log archive…",
-    "billingProfiles": "Billing profiles",
     "deleteDescription": "Permanently delete this organization and its data. This cannot be undone.",
     "deleteOrganization": "Delete organization",
     "deleteRefusedSubscription": "This organization has a subscription that renews. Cancel it in Plan and usage first, then delete the organization.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Set time rounding, editing limits and monthly locks.",
         "editWindow": "Days people can still change an entry",
         "editWindowHelp": "Counted from the day of the work. With 0, only on that same day.",
         "invalidEditWindow": "Enter a whole number of days, zero or more.",

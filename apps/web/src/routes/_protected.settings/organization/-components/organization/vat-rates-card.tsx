@@ -265,10 +265,12 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
             actions={[
               {
                 label: t("common.edit"),
+                disabled: mutation.isPending,
                 onClick: () => open({ type: "edit", rate }),
               },
               {
                 label: t("common.archive"),
+                disabled: mutation.isPending,
                 onClick: () => open({ type: "archive", rate }),
                 separatorBefore: true,
                 variant: "destructive",
@@ -276,19 +278,27 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
             ]}
             key={rate.id}
             label={t("common.actions")}
-            render={<ListItem />}
+            render={<ListItem className="relative" surface="pressable" />}
           >
             <ListItemContent>
-              <ListItemTitle>
-                <BidiText>{rate.name}</BidiText>
-              </ListItemTitle>
+              <Button
+                className="static min-w-0 justify-start after:absolute after:inset-0"
+                disabled={mutation.isPending}
+                disabledReason={t("common.saving")}
+                onClick={() => open({ type: "edit", rate })}
+                variant="plain"
+              >
+                <ListItemTitle>
+                  <BidiText>{rate.name}</BidiText>
+                </ListItemTitle>
+              </Button>
               <ListItemDescription>
                 {today.type === "items" && (
                   <VatRatePeriod date={today.items} rate={rate} />
                 )}
               </ListItemDescription>
             </ListItemContent>
-            <ListItemActions>
+            <ListItemActions className="relative z-10">
               <span className="text-sm font-medium">
                 <VatRatePercentage rateBps={rate.rateBps} />
               </span>

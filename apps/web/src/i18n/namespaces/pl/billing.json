@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Pierwsza tabela stawek w sprawie jest domyślna.",
       "hourlyRate": "Stawka godzinowa",
       "logNonBillable": "Zapisz jako niepodlegający rozliczeniu",
-      "manageRateCards": "Zarządzaj cennikami",
       "noRateCards": "Brak cenników",
       "noRateEntries": "Brak wpisów stawek",
       "noRateFound": "Brak skonfigurowanej stawki",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Faktury tego sprzedawcy naliczają VAT. Wyłącz dla osoby zarejestrowanej, która ma numer VAT, ale nie jest czynnym podatnikiem.",
       "vatPayerRequiresVatId": "Podaj numer VAT, aby wystawiać faktury jako czynny podatnik VAT."
     },
-    "settingsTitle": "Rozliczenia",
     "split": {
       "addSplit": "Dodaj podział",
       "percentValue": "{value}%",
@@ -624,17 +622,13 @@
       "addSlovakia": "Dodaj stawki dla Słowacji",
       "archiveConfirm": "Zarchiwizować tę stawkę VAT? Nie będzie już dostępna dla nowych dokumentów.",
       "code": "Kod stawki",
-      "current": "Bieżąca stawka",
       "description": "Stawki VAT, których możesz używać na fakturach.",
       "edit": "Edytuj stawkę VAT",
       "empty": "Dodaj stawki stosowane w Twoim kraju albo wpisz własne.",
-      "future": "Przyszła stawka",
       "invalidPeriod": "Wybierz prawidłowe daty z końcem późniejszym niż początek.",
       "invalidRate": "Wprowadź nieujemną wartość procentową z najwyżej dwoma miejscami po przecinku.",
       "name": "Etykieta stawki",
-      "openEnded": "Bez daty końcowej",
       "overlap": "Okresy obowiązywania tego samego kodu stawki nie mogą się nakładać.",
-      "past": "Poprzednia stawka",
       "period": {
         "current": "Obowiązuje od {from}",
         "ending": "Obowiązuje od {from}, od {to} już nie",

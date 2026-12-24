@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Exportovať záznam aktivít",
     "auditArchiveRequestNew": "Znova exportovať záznam aktivít",
     "auditArchiveWorking": "Pripravuje sa archív záznamu aktivít…",
-    "billingProfiles": "Fakturačné profily",
     "deleteDescription": "Natrvalo vymažete túto organizáciu a jej údaje. Túto akciu nemožno vrátiť späť.",
     "deleteOrganization": "Vymazať organizáciu",
     "deleteRefusedSubscription": "Táto organizácia má predplatné, ktoré sa obnovuje. Najprv ho zrušte v sekcii Tarifa a využitie, potom organizáciu vymažte.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Nastavte zaokrúhľovanie času, obmedzenia úprav a uzamykanie mesiacov.",
         "editWindow": "Koľko dní možno záznam ešte upraviť",
         "editWindowHelp": "Počíta sa odo dňa, keď bola práca vykonaná. Pri hodnote 0 len v ten istý deň.",
         "invalidEditWindow": "Zadajte celé nezáporné číslo udávajúce počet dní.",

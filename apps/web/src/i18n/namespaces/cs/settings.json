@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Uložit záznam aktivit",
     "auditArchiveRequestNew": "Znovu uložit záznam aktivit",
     "auditArchiveWorking": "Připravuje se archiv záznamu aktivit…",
-    "billingProfiles": "Fakturační profily",
     "deleteDescription": "Trvale smažete tuto organizaci a její data. Tuto akci nelze vrátit zpět.",
     "deleteOrganization": "Smazat organizaci",
     "deleteRefusedSubscription": "Tato organizace má předplatné, které se obnovuje. Nejprve ho zrušte v sekci Tarif a využití, poté organizaci smažte.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Nastavte zaokrouhlování času, omezení úprav a uzamykání měsíců.",
         "editWindow": "Kolik dní lze záznam ještě upravit",
         "editWindowHelp": "Počítá se ode dne, kdy byla práce provedena. Při hodnotě 0 jen v tentýž den.",
         "invalidEditWindow": "Zadejte celé nezáporné číslo udávající počet dnů.",

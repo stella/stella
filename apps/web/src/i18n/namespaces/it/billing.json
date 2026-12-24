@@ -475,7 +475,6 @@
       "firstTableIsDefault": "La prima tabella tariffaria della pratica è quella predefinita.",
       "hourlyRate": "Tariffa oraria",
       "logNonBillable": "Registra come non fatturabile",
-      "manageRateCards": "Gestisci listini tariffe",
       "noRateCards": "Ancora nessun listino tariffe",
       "noRateEntries": "Ancora nessuna voce tariffaria",
       "noRateFound": "Nessuna tariffa configurata",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Le fatture di questo emittente applicano l’IVA. Disattiva per un soggetto registrato che ha una partita IVA ma non è soggetto passivo IVA.",
       "vatPayerRequiresVatId": "Inserisci la partita IVA per emettere fatture come soggetto passivo IVA."
     },
-    "settingsTitle": "Fatturazione",
     "split": {
       "addSplit": "Aggiungi suddivisione",
       "percentValue": "{value}%",
@@ -624,17 +622,13 @@
       "addSlovakia": "Aggiungi aliquote per la Slovacchia",
       "archiveConfirm": "Archiviare questa aliquota IVA? Non sarà più disponibile per i nuovi documenti.",
       "code": "Codice aliquota",
-      "current": "Aliquota corrente",
       "description": "Le aliquote IVA che puoi applicare in fattura.",
       "edit": "Modifica aliquota IVA",
       "empty": "Aggiungi le aliquote in uso nel tuo Paese o inserisci le tue.",
-      "future": "Aliquota futura",
       "invalidPeriod": "Scegli date valide, con la fine successiva all’inizio.",
       "invalidRate": "Inserisci una percentuale non negativa con al massimo due cifre decimali.",
       "name": "Etichetta aliquota",
-      "openEnded": "Nessuna data di fine",
       "overlap": "I periodi di validità dello stesso codice aliquota non possono sovrapporsi.",
-      "past": "Aliquota passata",
       "period": {
         "current": "In vigore dal giorno {from}",
         "ending": "In vigore dal giorno {from}, non più dal giorno {to}",

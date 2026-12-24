@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Tevékenységnapló exportálása",
     "auditArchiveRequestNew": "Tevékenységnapló újbóli exportálása",
     "auditArchiveWorking": "A tevékenységnapló archívumának előkészítése…",
-    "billingProfiles": "Számlázási profilok",
     "deleteDescription": "Véglegesen törli ezt a szervezetet és az adatait. Ez a művelet nem vonható vissza.",
     "deleteOrganization": "Szervezet törlése",
     "deleteRefusedSubscription": "Ennek a szervezetnek megújuló előfizetése van. Először mondja le a Csomag és használat oldalon, majd törölje a szervezetet.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Állítsa be az idő kerekítését, a szerkesztési határidőket és a hónapok zárolását.",
         "editWindow": "Hány napig módosítható még egy bejegyzés",
         "editWindowHelp": "A munkavégzés napjától számítva. 0 esetén csak aznap.",
         "invalidEditWindow": "Adjon meg egy nulla vagy nagyobb egész számot a napok számához.",

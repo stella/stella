@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Pirmoji bylos įkainių lentelė yra numatytoji.",
       "hourlyRate": "Valandinis įkainis",
       "logNonBillable": "Registruoti kaip neapmokestinamą",
-      "manageRateCards": "Tvarkyti įkainių sąrašus",
       "noRateCards": "Įkainių sąrašų dar nėra",
       "noRateEntries": "Įkainių įrašų dar nėra",
       "noRateFound": "Įkainis nesukonfigūruotas",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Šio pardavėjo sąskaitose taikomas PVM. Išjunkite registruotam asmeniui, kuris turi PVM mokėtojo kodą, bet nėra PVM mokėtojas.",
       "vatPayerRequiresVatId": "Įveskite PVM mokėtojo kodą, kad galėtumėte išrašyti sąskaitas kaip PVM mokėtojas."
     },
-    "settingsTitle": "Atsiskaitymas",
     "split": {
       "addSplit": "Pridėti padalijimą",
       "percentValue": "{value}%",
@@ -624,17 +622,13 @@
       "addSlovakia": "Pridėti Slovakijos tarifus",
       "archiveConfirm": "Archyvuoti šį PVM tarifą? Jis nebebus prieinamas naujiems dokumentams.",
       "code": "Tarifo kodas",
-      "current": "Dabartinis tarifas",
       "description": "PVM tarifai, kuriuos galite naudoti sąskaitose.",
       "edit": "Redaguoti PVM tarifą",
       "empty": "Pridėkite įprastus savo šalies tarifus arba įveskite savus.",
-      "future": "Būsimas tarifas",
       "invalidPeriod": "Pasirinkite galiojančias datas, kurių pabaiga yra vėlesnė už pradžią.",
       "invalidRate": "Įveskite neneigiamą procentinę reikšmę su ne daugiau kaip dviem skaitmenimis po kablelio.",
       "name": "Tarifo pavadinimas",
-      "openEnded": "Be pabaigos datos",
       "overlap": "To paties tarifo kodo galiojimo laikotarpiai negali persidengti.",
-      "past": "Ankstesnis tarifas",
       "period": {
         "current": "Galioja nuo {from}",
         "ending": "Galioja nuo {from}, nuo {to} nebegalioja",

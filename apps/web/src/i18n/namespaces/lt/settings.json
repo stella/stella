@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Eksportuoti veiklos žurnalą",
     "auditArchiveRequestNew": "Eksportuoti veiklos žurnalą iš naujo",
     "auditArchiveWorking": "Ruošiamas veiklos žurnalo archyvas…",
-    "billingProfiles": "Atsiskaitymo profiliai",
     "deleteDescription": "Visam laikui ištrinkite šią organizaciją ir jos duomenis. Šio veiksmo negalima atšaukti.",
     "deleteOrganization": "Ištrinti organizaciją",
     "deleteRefusedSubscription": "Ši organizacija turi atsinaujinančią prenumeratą. Pirmiausia ją atšaukite skiltyje Planas ir naudojimas, tada ištrinkite organizaciją.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Nustatykite laiko apvalinimą, redagavimo terminus ir mėnesių užrakinimą.",
         "editWindow": "Kiek dienų dar galima keisti įrašą",
         "editWindowHelp": "Skaičiuojama nuo darbo atlikimo dienos. Jei 0, tik tą pačią dieną.",
         "invalidEditWindow": "Įveskite sveikąjį dienų skaičių, lygų nuliui arba didesnį.",

@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Exportar registro de actividad",
     "auditArchiveRequestNew": "Volver a exportar el registro de actividad",
     "auditArchiveWorking": "Preparando el archivo del registro de actividad…",
-    "billingProfiles": "Perfiles de facturación",
     "deleteDescription": "Elimina permanentemente esta organización y sus datos. Esta acción no se puede deshacer.",
     "deleteOrganization": "Eliminar organización",
     "deleteRefusedSubscription": "Esta organización tiene una suscripción que se renueva. Cancélala primero en Plan y uso y, después, elimina la organización.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Configura el redondeo del tiempo, los límites de edición y los bloqueos mensuales.",
         "editWindow": "Días en que aún se puede cambiar un registro",
         "editWindowHelp": "Se cuentan desde el día del trabajo. Con 0, solo ese mismo día.",
         "invalidEditWindow": "Introduce un número entero de días, igual o mayor que cero.",

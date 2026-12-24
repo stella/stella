@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Aktivitätsprotokoll exportieren",
     "auditArchiveRequestNew": "Aktivitätsprotokoll erneut exportieren",
     "auditArchiveWorking": "Archiv des Aktivitätsprotokolls wird vorbereitet…",
-    "billingProfiles": "Abrechnungsprofile",
     "deleteDescription": "Diese Organisation und ihre Daten werden dauerhaft gelöscht. Dies kann nicht rückgängig gemacht werden.",
     "deleteOrganization": "Organisation löschen",
     "deleteRefusedSubscription": "Diese Organisation hat ein Abonnement, das sich verlängert. Kündigen Sie es zuerst unter Tarif und Nutzung und löschen Sie dann die Organisation.",
@@ -1258,7 +1257,6 @@
         }
       },
       "timePolicy": {
-        "description": "Legen Sie Zeitrundung, Bearbeitungsfristen und Monatssperren fest.",
         "editWindow": "Tage, an denen ein Eintrag noch geändert werden kann",
         "editWindowHelp": "Gezählt ab dem Tag der Arbeit. Bei 0 nur an diesem Tag selbst.",
         "invalidEditWindow": "Geben Sie eine ganze Anzahl von Tagen ein, mindestens null.",

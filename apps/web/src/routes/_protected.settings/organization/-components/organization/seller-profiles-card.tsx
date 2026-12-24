@@ -125,7 +125,9 @@ const SellerProfileRow = ({
         </ListItemDescription>
       </ListItemContent>
       <ListItemActions className="relative z-10">
-        <EntityActionsButton />
+        <EntityActionsButton
+          disabledReason={busy ? t("common.saving") : undefined}
+        />
       </ListItemActions>
     </EntityActions>
   );

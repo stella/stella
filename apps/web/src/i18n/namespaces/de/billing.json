@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Die erste Tariftabelle der Akte ist ihre Standardtabelle.",
       "hourlyRate": "Stundensatz",
       "logNonBillable": "Als nicht abrechenbar erfassen",
-      "manageRateCards": "Tariflisten verwalten",
       "noRateCards": "Noch keine Tariflisten",
       "noRateEntries": "Noch keine Tarifeinträge",
       "noRateFound": "Kein Tarif konfiguriert",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Rechnungen dieses Verkäufers weisen Umsatzsteuer aus. Ausschalten für eine registrierte Person, die eine Umsatzsteuer-ID hat, aber nicht umsatzsteuerpflichtig ist.",
       "vatPayerRequiresVatId": "Geben Sie die Umsatzsteuer-ID an, um als umsatzsteuerpflichtiger Verkäufer Rechnungen auszustellen."
     },
-    "settingsTitle": "Abrechnung",
     "split": {
       "addSplit": "Aufteilung hinzufügen",
       "percentValue": "{value}%",
@@ -624,17 +622,13 @@
       "addSlovakia": "Sätze für die Slowakei hinzufügen",
       "archiveConfirm": "Diesen Umsatzsteuersatz archivieren? Er steht dann für neue Belege nicht mehr zur Verfügung.",
       "code": "Steuersatzcode",
-      "current": "Aktueller Steuersatz",
       "description": "Die Umsatzsteuersätze, die Sie auf Rechnungen verwenden können.",
       "edit": "Umsatzsteuersatz bearbeiten",
       "empty": "Fügen Sie die üblichen Sätze Ihres Landes hinzu oder legen Sie eigene an.",
-      "future": "Künftiger Steuersatz",
       "invalidPeriod": "Wählen Sie gültige Daten mit einem Enddatum nach dem Anfangsdatum.",
       "invalidRate": "Geben Sie einen nicht negativen Prozentsatz mit höchstens zwei Nachkommastellen ein.",
       "name": "Steuersatzbezeichnung",
-      "openEnded": "Kein Enddatum",
       "overlap": "Gültigkeitszeiträume mit demselben Steuersatzcode dürfen sich nicht überschneiden.",
-      "past": "Früherer Steuersatz",
       "period": {
         "current": "Gilt seit {from}",
         "ending": "Gilt seit {from}, ab {to} nicht mehr",
