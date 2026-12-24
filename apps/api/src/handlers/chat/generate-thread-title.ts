@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { CHAT_TITLE_SOURCE } from "@/api/db/schema";
+import type { IndexChatThread } from "@/api/handlers/chat/chat-message-persistence";
 import { readThreadTitleInput } from "@/api/handlers/chat/thread-title-input";
 import {
   buildThreadTitlePrompt,
@@ -44,7 +45,6 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 const TITLE_GENERATION_TIMEOUT_MS = 10_000;
@@ -72,7 +72,7 @@ const TITLE_ADMISSION_FAILED = failureSink({
 type GenerateThreadTitleProps = {
   /** Refreshes the thread's search document once the title changed; the
    *  caller supplies it so the title's database access stays with its own. */
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
   initialTitle: string;
   messages: [ChatMessage, ChatMessage]; // [userMessage, AIMessage]
   organizationId: SafeId<"organization">;

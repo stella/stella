@@ -17,6 +17,11 @@ export default {
     kind: "import",
     specifiers: ["@/api/lib/search/projection-repair-flush"],
     allowed: [
+      "apps/api/src/handlers/chat/messages/revisions/accept.ts",
+      "apps/api/src/handlers/chat/messages/revisions/revert.ts",
+      "apps/api/src/handlers/chat/send-message.ts",
+      "apps/api/src/handlers/chat/threads/rename.ts",
+      "apps/api/src/handlers/chat/turns/adopt.ts",
       "apps/api/src/handlers/contacts/bulk/delete.ts",
       "apps/api/src/handlers/contacts/create.ts",
       "apps/api/src/handlers/contacts/delete.ts",

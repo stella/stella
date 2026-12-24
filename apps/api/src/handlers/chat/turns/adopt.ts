@@ -11,6 +11,7 @@ import {
   type AnswerQuoteChecker,
   createTurnAnswerQuoteChecker,
 } from "@/api/handlers/chat/answer-quote-checks";
+import type { IndexChatThread } from "@/api/handlers/chat/chat-message-persistence";
 import { extractTitle } from "@/api/handlers/chat/chat-prompt";
 import { createChatTurnBudget } from "@/api/handlers/chat/chat-turn-budget";
 import { adoptHandedOverChatTurn } from "@/api/handlers/chat/chat-turn-persistence";
@@ -58,7 +59,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
 /** Turns one sweep visits; a larger backlog continues on the next sweep. */
 const SWEEP_BATCH_SIZE = 25;
@@ -90,7 +91,7 @@ const ADOPTED_TURN_FOLLOW_UPS_FAILED = failureSink({
 type ChatTurnAdoptionDependencies = {
   /** Ends adoption when this process stops: a stopping task adopts nothing. */
   signal: AbortSignal;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
   /** Who tracks the adopted runs; the process by default. */
   ownership?: ChatTurnOwnership | undefined;
   /** The gateway control; the process's own by default. */
@@ -679,7 +680,9 @@ export const startChatTurnAdopter = (): (() => void) => {
   const stopping = new AbortController();
   const adopter = createChatTurnAdopter({
     signal: stopping.signal,
-    indexThread: upsertChatThreadSearchDocument,
+    indexThread: async (threadId) => {
+      await flushChatThreadSearchRepairs([threadId]);
+    },
   });
   let sweeping = false;
   const timer = setInterval(() => {

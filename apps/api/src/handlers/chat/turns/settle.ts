@@ -17,6 +17,7 @@ import {
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
 import { finalizeAssistantTurn } from "@/api/handlers/chat/chat-message-persistence";
+import type { IndexChatThread } from "@/api/handlers/chat/chat-message-persistence";
 import {
   chatRefsWrittenIn,
   toolCallIdsOf,
@@ -70,7 +71,6 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 
 /**
  * Everything storing a streamed turn's answer reads, as explicit inputs. The
@@ -119,7 +119,7 @@ export type StreamedTurnSettlementContext = {
     | { ownership: Extract<ChatToolCallOwnership, "harness"> };
   /** The member the turn is stored as. */
   member: { recordAuditEvent: AuditRecorder; safeDb: SafeDb };
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
 };
 
 /** No registry tool describes a call a harness ran. */
@@ -548,7 +548,7 @@ export const loadStoredTurnSettlement = async ({
     retiredRefs: readonly string[],
   ) => ChatRefRegistry;
   execution: ChatTurnExecution;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
   /** The turn's member, proved again for this work. */
   member: Pick<
     SessionMemberCaller,

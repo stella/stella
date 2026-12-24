@@ -92,7 +92,10 @@ import {
   persistTerminalAssistantTurn,
   withoutSettlementRefusal,
 } from "@/api/handlers/chat/chat-message-persistence";
-import type { StoredContinuationAnswers } from "@/api/handlers/chat/chat-message-persistence";
+import type {
+  IndexChatThread,
+  StoredContinuationAnswers,
+} from "@/api/handlers/chat/chat-message-persistence";
 import {
   appendAnonymizedModeHintToChatSafePrompt,
   buildChatPromptCacheKey,
@@ -453,7 +456,7 @@ import {
   extractFileTextResult,
   resolveExtractionMimeType,
 } from "@/api/lib/search/extract-content";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { memberSessionStreamBinding } from "@/api/lib/sse";
 import { validateTanStackDevModelOverride } from "@/api/lib/tanstack-ai-models";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
@@ -653,7 +656,7 @@ type ClaimedChatTurnOwnership =
 type ChatSendLifecycleOptions = {
   ownership?: ChatTurnOwnership;
   startAdmission?: typeof startExecutionAdmission;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
   externalMcpToolsLoader: LazyExternalMcpToolsLoader;
   /** The boundary mode the turn's settlement is counted under. */
   mode: ChatTurnObservation["mode"];
@@ -1688,7 +1691,7 @@ type AcceptIncomingTurnOptions = {
   userId: SafeId<"user">;
   validationThreadState: ThreadValidationState;
   workspaceId: SafeId<"workspace"> | null;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
   /** The member's command the request carries, its receipt already read. */
   command: ChatCommand | undefined;
 };
@@ -2734,7 +2737,7 @@ export type SendMessageDependencies = {
   startAdmission?: typeof startExecutionAdmission;
   compactMessagesForContext: typeof compactMessagesForContext;
   createRefRegistry: typeof createChatRefRegistry;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
   loadExternalMcpTools: typeof loadExternalMcpToolsForUser;
   loadWebSearchProviders: typeof loadWebSearchProvidersForOrg;
   /**
@@ -2766,7 +2769,9 @@ export type SendMessageDependencies = {
 const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: upsertChatThreadSearchDocument,
+  indexThread: async (threadId) => {
+    await flushChatThreadSearchRepairs([threadId]);
+  },
   loadExternalMcpTools: loadExternalMcpToolsForUser,
   loadWebSearchProviders: loadWebSearchProvidersForOrg,
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,

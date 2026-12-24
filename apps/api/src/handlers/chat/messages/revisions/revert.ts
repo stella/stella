@@ -13,8 +13,9 @@ import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
 const config = {
   effect: "write",
@@ -71,17 +72,20 @@ const revertMessageRevision = createSafeRootHandler(
       ),
     );
     if (result.type === "ok") {
-      detached(
-        async () =>
-          upsertChatThreadSearchDocument(threadId).catch(
-            createErrorCapture(
-              handlerErrorContext(
-                "revertMessageRevision.upsertChatThreadSearchDocument",
+      afterCommit(() => {
+        // recovered-by: search.repairProjections
+        detached(
+          async () =>
+            flushChatThreadSearchRepairs([threadId]).catch(
+              createErrorCapture(
+                handlerErrorContext(
+                  "revertMessageRevision.flushChatThreadSearchRepairs",
+                ),
               ),
             ),
-          ),
-        "message-revision-revert.index-thread",
-      );
+          "message-revision-revert.flush-search-repairs",
+        );
+      });
     }
     return revisionResult(result);
   },

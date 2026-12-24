@@ -457,6 +457,7 @@ export const deleteEntitiesHandler = async function* ({
 
   // The items' own search documents went with their rows.
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         flushSearchRepairs([workspaceId]).catch(

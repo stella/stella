@@ -1,16 +1,19 @@
 // A chat's title and the text of its messages are searchable, and the search
-// documents are written after the edit. Each edit here commits and starts
-// nothing afterwards; the scheduled repair alone must bring them up to date.
+// documents are written after the edit: it marks the chat in its own
+// transaction and flushes that mark after the commit. What the flush leaves
+// behind, the scheduled repair brings up to date.
 
 import { panic, Result } from "better-result";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import type { Mock } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { rootDb } from "@/api/db/root";
+import type { rootDb, Transaction } from "@/api/db/root";
+import { abortTransaction, safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   CHAT_TITLE_SOURCE,
@@ -26,14 +29,14 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import { persistMessage } from "@/api/handlers/chat/chat-message-persistence";
 import { createFileChatThread } from "@/api/handlers/chat/file-thread-shared";
-import { writeChatMessageRevisionOnTx } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
-import type { ChatMessageRevisionChange } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
+import acceptMessageRevision from "@/api/handlers/chat/messages/revisions/accept";
+import revertMessageRevision from "@/api/handlers/chat/messages/revisions/revert";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import {
   adoptEmptyThread,
   loadThread,
 } from "@/api/handlers/chat/send-message-thread";
-import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
+import renameThread from "@/api/handlers/chat/threads/rename";
 import {
   authorArtefact,
   writeThreadArtefactTitle,
@@ -41,7 +44,18 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import * as flushModule from "@/api/lib/search/projection-repair-flush";
+import {
+  createSearchProjectionRepairDeps,
+  enqueueChatThreadSearchRepairs,
+  flushSearchRepairs,
+  SEARCH_PROJECTION_KIND,
+} from "@/api/lib/search/projection-repair-queue";
+import type { SearchProjectionRepairOutcome } from "@/api/lib/search/projection-repair-queue";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   executeRowsDatabase,
   executeRowsSafeDb,
@@ -61,6 +75,10 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let db: typeof rootDb;
 let safeDb: SafeDb;
+let flush: Mock<typeof flushModule.flushChatThreadSearchRepairs>;
+
+/** The process ends before the search documents are refreshed. */
+const flushNothing = async () => ({ failed: 0, repaired: 0 });
 
 // A database per test: the repair reads every owed row, also another test's.
 // timeout: the first test initializes the PGlite schema
@@ -70,9 +88,15 @@ beforeEach(async () => {
   safeDb = executeRowsSafeDb(
     createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
+  flush = spyOn(flushModule, "flushChatThreadSearchRepairs").mockImplementation(
+    flushNothing,
+  );
 }, 120_000);
 
-afterEach(releaseRlsFixture);
+afterEach(async () => {
+  mock.restore();
+  await releaseRlsFixture();
+});
 
 const recordAuditEvent: AuditRecorder = async () => undefined;
 
@@ -136,199 +160,201 @@ const seedChat = async (form: ChatForm): Promise<Chat> => {
   return { answerId, threadId };
 };
 
+type EditOptions = {
+  chat: Chat;
+  database: SafeDb;
+};
+
+/** An edit by the member; an error is a refusal. */
+type Edit = (options: EditOptions) => Promise<Result<unknown, unknown>>;
+
 type EditCase = {
   name: string;
   form: ChatForm;
   /** What the chat went through before the edit under test. */
-  prepare?: (chat: Chat) => Promise<void>;
-  edit: (chat: Chat) => Promise<void>;
+  prepare?: Edit;
+  edit: Edit;
   stored: { title: string; text: string };
 };
 
 const persist = async (
-  { threadId }: Chat,
+  { chat: { threadId }, database }: EditOptions,
   persistencePlan: MessagePersistencePlan,
-): Promise<void> => {
-  saved(
-    await persistMessage({
-      // The process ends before the search documents are refreshed.
-      indexThread: async () => undefined,
-      persistencePlan,
-      recordAuditEvent,
-      safeDb,
-      threadId,
-      userId: ids.userA1,
-      workspaceId: null,
+) =>
+  await persistMessage({
+    indexThread: async (id) => {
+      await flushModule.flushChatThreadSearchRepairs([id]);
+    },
+    persistencePlan,
+    recordAuditEvent,
+    safeDb: database,
+    threadId,
+    userId: ids.userA1,
+    workspaceId: null,
+  });
+
+const requestOf = (database: SafeDb) => ({
+  audit: recordAuditEvent,
+  getWorkspaceAccess: async () => null,
+  memberRole: sessionMemberRole("owner"),
+  safeDb: database,
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: ids.userA1 },
+});
+
+const accept: Edit = async ({ chat, database }) => {
+  const answer = await acceptMessageRevision.handler(
+    createTestHandlerContext<
+      Parameters<typeof acceptMessageRevision.handler>[0]
+    >({
+      ...requestOf(database),
+      body: {
+        baseRevision: 0,
+        content: textContent("**Rent** of the office"),
+        edit: {
+          type: CHAT_MESSAGE_EDIT_TYPE.format,
+          format: "bold",
+          start: 0,
+          end: 4,
+        },
+        selectedTextHash: sha256Hex("Rent"),
+      },
+      params: { messageId: chat.answerId, threadId: chat.threadId },
     }),
   );
+  return "revision" in answer ? Result.ok(answer) : Result.err(answer);
 };
 
-const revise = async (
-  { answerId, threadId }: Chat,
-  change: ChatMessageRevisionChange,
-): Promise<void> => {
-  const written = saved(
-    await safeDb(
-      async (tx) =>
-        await writeChatMessageRevisionOnTx({
-          change,
-          getWorkspaceAccess: async (id) => ({ id, status: "active" }),
-          messageId: answerId,
-          organizationId: ids.orgA,
-          recordAuditEvent,
-          threadId,
-          tx,
-          userId: ids.userA1,
-        }),
-    ),
+const revert: Edit = async ({ chat, database }) => {
+  const answer = await revertMessageRevision.handler(
+    createTestHandlerContext<
+      Parameters<typeof revertMessageRevision.handler>[0]
+    >({
+      ...requestOf(database),
+      body: { baseRevision: 1 },
+      params: {
+        messageId: chat.answerId,
+        revision: 0,
+        threadId: chat.threadId,
+      },
+    }),
   );
-  if (written.type !== "ok") {
-    panic("The revision was refused", written);
-  }
+  return "revision" in answer ? Result.ok(answer) : Result.err(answer);
 };
 
-const ACCEPTED = {
-  type: "accept",
-  baseRevision: 0,
-  content: textContent("**Rent** of the office"),
-  edit: {
-    type: CHAT_MESSAGE_EDIT_TYPE.format,
-    format: "bold",
-    start: 0,
-    end: 4,
-  },
-  selectedTextHash: sha256Hex("Rent"),
-} as const satisfies ChatMessageRevisionChange;
+const rename: Edit = async ({ chat, database }) => {
+  const answer = await renameThread.handler(
+    createTestHandlerContext<Parameters<typeof renameThread.handler>[0]>({
+      ...requestOf(database),
+      body: { title: "Warehouse lease" },
+      params: { threadId: chat.threadId },
+      query: {},
+    }),
+  );
+  return "title" in answer ? Result.ok(answer) : Result.err(answer);
+};
 
-const cases: readonly EditCase[] = [
+/** The edits that flush their own mark. */
+const flushingCases: readonly EditCase[] = [
   {
     name: "a new message",
     form: "answered",
-    edit: async (chat) => {
-      await persist(chat, {
+    edit: async (options) =>
+      await persist(options, {
         type: "insert",
         message: toPersistableChatMessage({
           id: createSafeId<"chatMessage">(),
           parts: [{ type: "text", content: "Who pays the deposit?" }],
           role: "user",
         }),
-      });
-    },
+      }),
     stored: { title: TITLE, text: `${ANSWER} Who pays the deposit?` },
   },
   {
     name: "a replaced message",
     form: "answered",
-    edit: async (chat) => {
-      await persist(chat, {
+    edit: async (options) =>
+      await persist(options, {
         type: "update",
-        messageId: chat.answerId,
+        messageId: options.chat.answerId,
         message: toPersistableChatMessage({
-          id: chat.answerId,
+          id: options.chat.answerId,
           parts: [{ type: "text", content: "Rent of the warehouse" }],
           role: "assistant",
         }),
-      });
-    },
+      }),
     stored: { title: TITLE, text: "Rent of the warehouse" },
   },
   {
     name: "an accepted edit of an answer",
     form: "answered",
-    edit: async (chat) => {
-      await revise(chat, ACCEPTED);
-    },
+    edit: accept,
     stored: { title: TITLE, text: "**Rent** of the office" },
   },
   {
     name: "a reverted edit of an answer",
     form: "answered",
-    prepare: async (chat) => {
-      await revise(chat, ACCEPTED);
-    },
-    edit: async (chat) => {
-      await revise(chat, { type: "revert", baseRevision: 1, toRevision: 0 });
-    },
+    prepare: accept,
+    edit: revert,
     stored: { title: TITLE, text: ANSWER },
   },
   {
     name: "a renamed chat",
     form: "answered",
-    edit: async ({ threadId }) => {
-      saved(
-        await safeDb(
-          async (tx) =>
-            await writeThreadSettings(
-              tx,
-              {
-                organizationId: ids.orgA,
-                recordAuditEvent,
-                scope: { scope: "global" },
-                threadId,
-                userId: ids.userA1,
-              },
-              { type: "rename", title: "Warehouse lease" },
-            ),
-        ),
-      );
-    },
+    edit: rename,
     stored: { title: "Warehouse lease", text: ANSWER },
   },
+];
+
+const cases: readonly EditCase[] = [
+  ...flushingCases,
   {
     name: "a title written for the chat",
     form: "answered",
-    edit: async ({ threadId }) => {
-      const written = saved(
-        await safeDb(
-          async (tx) =>
-            await writeThreadArtefactTitle({
-              artefact: authorArtefact("Office rent"),
-              expected: { title: TITLE, source: CHAT_TITLE_SOURCE.DEFAULT },
-              recordAuditEvent,
-              threadId,
-              tx,
-            }),
-        ),
-      );
-      expect(written).toBe(true);
-    },
+    edit: async ({ chat, database }) =>
+      await database(
+        async (tx) =>
+          await writeThreadArtefactTitle({
+            artefact: authorArtefact("Office rent"),
+            expected: { title: TITLE, source: CHAT_TITLE_SOURCE.DEFAULT },
+            recordAuditEvent,
+            threadId: chat.threadId,
+            tx,
+          }),
+      ),
     stored: { title: "Office rent", text: ANSWER },
   },
   {
     name: "a chat that became a file's",
     form: "file",
-    edit: async ({ threadId }) => {
-      const created = saved(
-        await safeDb(
-          async (tx) =>
-            await createFileChatThread({
-              input: {
-                entityId: ids.entityA1,
-                fieldId: ids.fileFieldA1,
-                organizationId: ids.orgA,
-                userId: ids.userA1,
-                workspaceId: ids.wsA1,
-              },
-              orgAIConfig: null,
-              recordAuditEvent,
-              requestedThreadId: threadId,
-              tx,
-              webSearchAvailable: false,
-            }),
-        ),
-      );
-      expect(created).toMatchObject({ ok: true, chatThreadId: threadId });
-    },
+    edit: async ({ chat, database }) =>
+      await database(
+        async (tx) =>
+          await createFileChatThread({
+            input: {
+              entityId: ids.entityA1,
+              fieldId: ids.fileFieldA1,
+              organizationId: ids.orgA,
+              userId: ids.userA1,
+              workspaceId: ids.wsA1,
+            },
+            orgAIConfig: null,
+            recordAuditEvent,
+            requestedThreadId: chat.threadId,
+            tx,
+            webSearchAvailable: false,
+          }),
+      ),
     stored: { title: "agreement-a.docx", text: "" },
   },
   {
     name: "an empty chat its first message named",
     form: "empty",
-    edit: async ({ threadId }) => {
+    edit: async ({ chat, database }) => {
       const send = {
         organizationId: ids.orgA,
         recordAuditEvent,
-        safeDb,
+        safeDb: database,
         userId: ids.userA1,
         workspaceId: null,
       };
@@ -338,39 +364,191 @@ const cases: readonly EditCase[] = [
           initialContextMatterIds: undefined,
           initialDataWorkspaceIds: [],
           subjectDecisionId: null,
-          threadId,
+          threadId: chat.threadId,
           title: "Notice period",
         }),
       );
-      saved(await adoptEmptyThread({ ...send, thread }));
+      return await adoptEmptyThread({ ...send, thread });
     },
     stored: { title: "Notice period", text: "" },
   },
 ];
 
+const markChats = async (threadIds: readonly SafeId<"chatThread">[]) => {
+  await db.transaction(async (tx) => {
+    await enqueueChatThreadSearchRepairs(tx, threadIds);
+  });
+};
+
+/** The case's chat, ready for its edit, with current search documents. */
+const prepareChat = async ({ form, prepare }: EditCase): Promise<Chat> => {
+  const chat = await seedChat(form);
+  if (prepare !== undefined) {
+    saved(await prepare({ chat, database: safeDb }));
+  }
+  await markChats([chat.threadId]);
+  await runScheduledSearchRepair(db);
+  expect(await owed()).toEqual([]);
+  flush.mockClear();
+  return chat;
+};
+
+const markOf = ({ threadId }: Chat) => ({
+  kind: "chat-thread" as const,
+  sourceId: threadId,
+});
+
 test.each([...cases])(
   "the scheduled repair alone indexes $name",
-  async ({ form, prepare, edit, stored }) => {
-    const chat = await seedChat(form);
-    await prepare?.(chat);
-    await db.transaction(
-      async (tx) => await enqueueChatThreadSearchRepairs(tx, [chat.threadId]),
-    );
-    await runScheduledSearchRepair(db);
+  async (editCase) => {
+    const chat = await prepareChat(editCase);
     const before = await indexed(chat.threadId);
-    expect(before).not.toEqual(stored);
-    expect(await owed()).toEqual([]);
+    expect(before).not.toEqual(editCase.stored);
 
-    await edit(chat);
+    saved(await editCase.edit({ chat, database: safeDb }));
 
     expect(await indexed(chat.threadId)).toEqual(before);
-    expect(await owed()).toEqual([
-      { kind: "chat-thread", sourceId: chat.threadId },
-    ]);
+    expect(await owed()).toEqual([markOf(chat)]);
 
     await runScheduledSearchRepair(db);
 
-    expect(await indexed(chat.threadId)).toEqual(stored);
+    expect(await indexed(chat.threadId)).toEqual(editCase.stored);
+    expect(await owed()).toEqual([]);
+  },
+);
+
+/** Runs each flush over the test database; answers their outcomes once done. */
+const settleFlushes = () => {
+  const started: Promise<SearchProjectionRepairOutcome>[] = [];
+  flush.mockImplementation(async (sourceIds) => {
+    const outcome = flushSearchRepairs({
+      deps: createSearchProjectionRepairDeps(db),
+      kind: SEARCH_PROJECTION_KIND["chat-thread"],
+      sourceIds,
+    });
+    started.push(outcome);
+    return await outcome;
+  });
+  return async () => await Promise.all(started);
+};
+
+/** The edit as one step of a transaction its caller still holds open. */
+const editInside = async (tx: Transaction, edit: Edit, chat: Chat) =>
+  saved(
+    await edit({
+      chat,
+      database: safeDbFromScoped(async (run) => await run(tx)),
+    }),
+  );
+
+test.each([...flushingCases])(
+  "$name is flushed only once the edit has committed",
+  async (editCase) => {
+    const chat = await prepareChat(editCase);
+
+    saved(
+      await withDeferredCommitEffects(
+        async () =>
+          await safeDb(async (tx) => {
+            await editInside(tx, editCase.edit, chat);
+            expect(flush).not.toHaveBeenCalled();
+          }),
+        Result.isOk,
+      ),
+    );
+
+    expect(flush.mock.calls).toEqual([[[chat.threadId]]]);
+  },
+);
+
+test.each([...flushingCases])(
+  "$name is neither marked nor flushed when the edit rolls back",
+  async (editCase) => {
+    const chat = await prepareChat(editCase);
+
+    const outcome = await withDeferredCommitEffects(
+      async () =>
+        await safeDb(async (tx) => {
+          await editInside(tx, editCase.edit, chat);
+          return abortTransaction(
+            new HandlerError({ status: 409, message: "A later step refused" }),
+          );
+        }),
+      Result.isOk,
+    );
+
+    expect(Result.isError(outcome)).toBe(true);
+    expect(flush).not.toHaveBeenCalled();
+    expect(await owed()).toEqual([]);
+  },
+);
+
+test.each([...flushingCases])(
+  "the flush after $name settles that chat's mark and no other",
+  async (editCase) => {
+    const chat = await prepareChat(editCase);
+    const other = await seedChat("answered");
+    await markChats([other.threadId]);
+    const flushed = settleFlushes();
+
+    saved(await editCase.edit({ chat, database: safeDb }));
+
+    expect(await flushed()).toEqual([{ failed: 0, repaired: 1 }]);
+    expect(await indexed(chat.threadId)).toEqual(editCase.stored);
+    expect(await owed()).toEqual([markOf(other)]);
+  },
+);
+
+test.each([...flushingCases])(
+  "$name changes, marks and indexes nothing in another member's chat",
+  async ({ edit }) => {
+    const threadId = ids.chatThreadWorkspaceA1UserA2;
+    const stored = async () => ({
+      messages: await testDb
+        .select()
+        .from(chatMessages)
+        .where(eq(chatMessages.threadId, threadId)),
+      threads: await testDb
+        .select()
+        .from(chatThreads)
+        .where(eq(chatThreads.id, threadId)),
+    });
+    const before = await stored();
+    const flushed = settleFlushes();
+
+    await edit({
+      chat: { answerId: ids.chatMessageWorkspaceA1UserA2, threadId },
+      database: safeDb,
+    });
+    await flushed();
+
+    expect(await stored()).toEqual(before);
+    expect(await owed()).toEqual([]);
+    expect(
+      await testDb
+        .select()
+        .from(chatThreadSearchDocuments)
+        .where(eq(chatThreadSearchDocuments.threadId, threadId)),
+    ).toEqual([]);
+  },
+);
+
+test.each([...flushingCases])(
+  "a failing flush after $name keeps the edit and leaves the mark to the schedule",
+  async (editCase) => {
+    const chat = await prepareChat(editCase);
+    flush.mockImplementation(async () => {
+      throw new DatabaseError({ message: "The flush lost its connection" });
+    });
+
+    saved(await editCase.edit({ chat, database: safeDb }));
+
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(await owed()).toEqual([markOf(chat)]);
+
+    await runScheduledSearchRepair(db);
+
+    expect(await indexed(chat.threadId)).toEqual(editCase.stored);
     expect(await owed()).toEqual([]);
   },
 );

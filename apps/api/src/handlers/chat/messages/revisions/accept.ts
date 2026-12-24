@@ -11,8 +11,9 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
 export const revisionParams = v.object({
   threadId: resourceIdSchema("chatThread"),
@@ -148,17 +149,20 @@ const acceptMessageRevision = createSafeRootHandler(
       ),
     );
     if (result.type === "ok") {
-      detached(
-        async () =>
-          upsertChatThreadSearchDocument(threadId).catch(
-            createErrorCapture(
-              handlerErrorContext(
-                "acceptMessageRevision.upsertChatThreadSearchDocument",
+      afterCommit(() => {
+        // recovered-by: search.repairProjections
+        detached(
+          async () =>
+            flushChatThreadSearchRepairs([threadId]).catch(
+              createErrorCapture(
+                handlerErrorContext(
+                  "acceptMessageRevision.flushChatThreadSearchRepairs",
+                ),
               ),
             ),
-          ),
-        "message-revision-accept.index-thread",
-      );
+          "message-revision-accept.flush-search-repairs",
+        );
+      });
     }
     return revisionResult(result);
   },

@@ -9,8 +9,9 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
 const config = {
   effect: "write",
@@ -94,18 +95,20 @@ const renameThread = createSafeRootHandler(
       );
     }
 
-    // Re-index so global search finds the thread by its new title. Fire-and-
-    // forget after the rename commits: indexing must never block or fail the
-    // rename. Mirrors generate-thread-title.ts and send-message.ts.
-    detached(
-      async () =>
-        upsertChatThreadSearchDocument(params.threadId).catch(
-          createErrorCapture(
-            handlerErrorContext("renameThread.upsertChatThreadSearchDocument"),
+    // Acceleration only: the rename committed its search mark, and the
+    // standing drain repairs whatever a lost flush leaves behind.
+    afterCommit(() => {
+      // recovered-by: search.repairProjections
+      detached(
+        async () =>
+          flushChatThreadSearchRepairs([params.threadId]).catch(
+            createErrorCapture(
+              handlerErrorContext("renameThread.flushChatThreadSearchRepairs"),
+            ),
           ),
-        ),
-      "thread-rename.index-thread",
-    );
+        "thread-rename.flush-search-repairs",
+      );
+    });
 
     return Result.ok({ title });
   },

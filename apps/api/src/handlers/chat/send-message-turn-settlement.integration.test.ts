@@ -13,7 +13,12 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatThreads, chatTurns } from "@/api/db/schema";
+import {
+  chatThreads,
+  chatThreadSearchDocuments,
+  chatTurns,
+  searchProjectionRepairQueue,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import {
   attachTerminalTurnOutcome,
@@ -38,7 +43,13 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  createSearchProjectionRepairDeps,
+  flushSearchRepairs,
+  SEARCH_PROJECTION_KIND,
+} from "@/api/lib/search/projection-repair-queue";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   asTestConnectorTools,
   asTestRaw,
@@ -135,10 +146,21 @@ const loadExternalMcpToolsForTest = async () => {
   };
 };
 
+/** The flush each stored message starts, over the test database. */
+const flushes: Promise<unknown>[] = [];
+
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async () => undefined,
+  indexThread: async (threadId) => {
+    const flush = flushSearchRepairs({
+      deps: createSearchProjectionRepairDeps(executeRowsDatabase(testDb)),
+      kind: SEARCH_PROJECTION_KIND["chat-thread"],
+      sourceIds: [threadId],
+    });
+    flushes.push(flush);
+    await flush;
+  },
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async () => ({
     urlFetcher: null,
@@ -333,6 +355,49 @@ describe("settling a turn whose generation fails after the stream opened", () =>
       status: "failed",
     });
     expect(turns.at(0)?.settledAt).not.toBeNull();
+  });
+});
+
+describe("a completed send", () => {
+  test("leaves no search mark behind and is searchable by both messages", async () => {
+    const threadId = await seedEmptyThread();
+    flushes.splice(0);
+    streamChatMock.mockImplementationOnce(
+      streamChatFinishing([
+        { content: "Two months from the first day.", type: "text" },
+      ]),
+    );
+
+    await sendMessage.handler(
+      createContext({
+        message: {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          parts: [{ content: "How long is the notice period?", type: "text" }],
+          role: "user",
+        },
+        threadId,
+      }),
+    );
+    expect(await finishFailure).toBeNull();
+    // One flush for the question and one for the answer.
+    expect(flushes).toHaveLength(2);
+    await Promise.all(flushes);
+
+    expect(
+      await testDb
+        .select({ sourceId: searchProjectionRepairQueue.sourceId })
+        .from(searchProjectionRepairQueue)
+        .where(eq(searchProjectionRepairQueue.sourceId, threadId)),
+    ).toEqual([]);
+    const indexed = await testDb
+      .select({ text: chatThreadSearchDocuments.searchableText })
+      .from(chatThreadSearchDocuments)
+      .where(eq(chatThreadSearchDocuments.threadId, threadId));
+    expect(indexed).toEqual([
+      {
+        text: "How long is the notice period? Two months from the first day.",
+      },
+    ]);
   });
 });
 

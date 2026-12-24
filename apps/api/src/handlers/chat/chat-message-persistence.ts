@@ -121,11 +121,11 @@ import {
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { HandlerError, TelemetryError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { isThreadMemoryEnabled } from "@/api/lib/memory/memory-access";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 
 type InsertMessagesProps = {
@@ -515,6 +515,9 @@ const insertMessages = async ({
   });
 };
 
+/** Brings a chat's search documents up to its committed messages and title. */
+export type IndexChatThread = (threadId: SafeId<"chatThread">) => Promise<void>;
+
 export type PersistMessageProps = {
   acceptedSendMode?: ChatSendMode | null;
   dataScopeExpansion?: ChatDataScopeExpansion | undefined;
@@ -529,7 +532,7 @@ export type PersistMessageProps = {
   workspaceId: SafeId<"workspace"> | null;
   persistencePlan: MessagePersistencePlan;
   /** Refreshes the thread's search document once its messages changed. */
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
 };
 
 export const persistMessage = async (props: PersistMessageProps) => {
@@ -541,21 +544,23 @@ export const persistMessage = async (props: PersistMessageProps) => {
         pings,
       }),
   );
-  // Refresh the thread's global-search document whenever its messages
-  // actually changed. Fire-and-forget: indexing must never block or
-  // fail a chat turn.
+  // Acceleration only: a changed message committed its thread's search mark,
+  // and the standing drain repairs whatever a lost flush leaves behind.
   if (Result.isOk(result) && props.persistencePlan.type !== "none") {
-    detached(
-      async () =>
-        props
-          .indexThread(props.threadId)
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("persistMessage.props_indexThread"),
+    afterCommit(() => {
+      // recovered-by: search.repairProjections
+      detached(
+        async () =>
+          props
+            .indexThread(props.threadId)
+            .catch(
+              createErrorCapture(
+                handlerErrorContext("persistMessage.props_indexThread"),
+              ),
             ),
-          ),
-      "chat-message-persistence.index-thread",
-    );
+        "chat-message-persistence.index-thread",
+      );
+    });
   }
   return result;
 };
@@ -787,7 +792,7 @@ export const finalizeAssistantTurn = async ({
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  indexThread: IndexChatThread;
 }) => {
   const persistResult = await settleHonouringStop(async (stopped) => {
     // The run streamed: it may have started any approved call.
@@ -1858,19 +1863,22 @@ export const persistAcceptedMessageWithClaim = async ({
   if (Result.isError(result.value)) {
     return Result.err(result.value.error);
   }
-  detached(
-    async () =>
-      persistenceProps
-        .indexThread(persistenceProps.threadId)
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "persistAcceptedMessageWithClaim.persistenceProps_indexThread",
+  afterCommit(() => {
+    // recovered-by: search.repairProjections
+    detached(
+      async () =>
+        persistenceProps
+          .indexThread(persistenceProps.threadId)
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "persistAcceptedMessageWithClaim.persistenceProps_indexThread",
+              ),
             ),
           ),
-        ),
-    "chat-message-persistence.index-thread",
-  );
+      "chat-message-persistence.index-thread",
+    );
+  });
   return Result.ok(result.value.value);
 };
 
@@ -1934,19 +1942,22 @@ export const persistClaimedReplayMessage = async ({
       ? Result.ok(NOT_CLAIMED)
       : Result.err(receipted.value);
   }
-  detached(
-    async () =>
-      persistenceProps
-        .indexThread(persistenceProps.threadId)
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "persistClaimedReplayMessage.persistenceProps_indexThread",
+  afterCommit(() => {
+    // recovered-by: search.repairProjections
+    detached(
+      async () =>
+        persistenceProps
+          .indexThread(persistenceProps.threadId)
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "persistClaimedReplayMessage.persistenceProps_indexThread",
+              ),
             ),
           ),
-        ),
-    "chat-message-persistence.index-thread",
-  );
+      "chat-message-persistence.index-thread",
+    );
+  });
   return Result.ok({
     answers: new StoredContinuationAnswers(answeredInterrupts.interruptIds),
     execution: result.value.execution,

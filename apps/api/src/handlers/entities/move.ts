@@ -270,6 +270,7 @@ export const moveEntityHandler = async function* ({
   yield* moved;
 
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         flushSearchRepairs([workspaceId]).catch(
