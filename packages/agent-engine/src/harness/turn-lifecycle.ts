@@ -164,6 +164,11 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     return this.message?.id ?? null;
   }
 
+  /** Whether the message ended; nothing more is written of it. */
+  hasEndedMessage(messageId: string): boolean {
+    return this.endedMessages.has(messageId);
+  }
+
   attach(client: TClient) {
     this.attached = client;
   }

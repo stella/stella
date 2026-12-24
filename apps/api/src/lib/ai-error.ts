@@ -30,6 +30,7 @@ import {
   CHAT_RUN_LOG_REFUSAL_KIND,
   ChatRunLogRefusedError,
 } from "@/api/lib/chat/run-log-refusal";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import {
   HTTP_SERVER_ERROR_MIN,
   ModelDeadlineExceededError,
@@ -899,8 +900,10 @@ const aiKindHandlerError = (
         }),
         AI_ERROR_KIND_FAILURE_REASON[kind],
       );
-    // A computer's run and a turn's delivery limit end a chat turn, never a
-    // request this maps; the code still names the reason for whoever reads one.
+    // A computer's run and a turn's delivery limit end a chat turn. A request
+    // whose computer gave no answer fails with an `ActionUnavailableError`,
+    // which this never maps; the code still names the reason for whoever reads
+    // one of the rest.
     case "local_runner_needs_login":
     case "local_runner_limit_reached":
     case "local_runner_unavailable":
@@ -946,6 +949,10 @@ export const aiHandlerError = (
   error: unknown,
   fallback: AIHandlerErrorFallback,
 ): HandlerError => {
+  // It already says what the member can do, which the fallback does not.
+  if (error instanceof ActionUnavailableError) {
+    return error;
+  }
   // Raised before any model call, so no provider failure kind describes it.
   if (DocumentTooLargeError.is(error)) {
     return new HandlerError({
@@ -991,11 +998,16 @@ export const aiHandlerError = (
 
 type AIErrorStatusBody = {
   status: HandlerErrorStatusCode;
-  body: {
-    code: AIFailureCode;
-    message: string;
-    providerDiagnostic?: ProviderDiagnostic;
-  };
+  body:
+    | {
+        code: AIFailureCode;
+        message: string;
+        providerDiagnostic?: ProviderDiagnostic;
+      }
+    | Pick<
+        ActionUnavailableError,
+        "code" | "hint" | "message" | "retryable" | "retryAfterMs"
+      >;
 };
 
 /**
@@ -1009,6 +1021,12 @@ export const aiErrorStatusBody = (
   fallback: { status: HandlerErrorStatusCode; message: string },
 ): AIErrorStatusBody => {
   const handlerError = aiHandlerError(error, fallback);
+  // Its code may be none of the AI failure codes, and it knows when to retry.
+  if (handlerError instanceof ActionUnavailableError) {
+    const { code, hint, message, retryable, retryAfterMs, status } =
+      handlerError;
+    return { status, body: { code, message, hint, retryable, retryAfterMs } };
+  }
   return {
     status: handlerError.status,
     body: {

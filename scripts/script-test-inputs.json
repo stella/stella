@@ -242,6 +242,7 @@
     "scripts/core-journeys-playwright.test.ts": ["**"],
     "scripts/core-journeys.test.ts": [
       ".github/workflows/core-journeys.yml",
+      ".github/workflows/local-run-e2e.yml",
       "docs/capability-coverage.md"
     ],
     "scripts/create-release-manifest.test.sh": ["**"],

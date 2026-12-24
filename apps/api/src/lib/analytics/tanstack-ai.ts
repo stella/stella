@@ -40,6 +40,7 @@ import {
   finishReasonOf,
   type TanStackTextFinishReason,
 } from "@/api/lib/chat/tanstack-chat-runtime";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { sanitizeHandoffDiagnosticText } from "@/api/lib/errors/handoff-diagnostics";
 import {
   deadlineCutOf,
@@ -1241,6 +1242,11 @@ const createFamilyMember = (
   // sent nothing: it is recorded once, and named by that request from here,
   // so a second report of it, or of an error wrapping it, records nothing.
   const captureCaughtError = (error: unknown) => {
+    // Nothing could run the action, so no model was asked: the state of the
+    // member's computer is no failed request.
+    if (error instanceof ActionUnavailableError) {
+      return;
+    }
     if (providerRequestOf(error) !== undefined) {
       return;
     }

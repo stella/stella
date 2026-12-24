@@ -9,6 +9,7 @@ import type { authorizeHandlerRunSize } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { enqueueFlowStep } from "@/api/lib/flows/flow-run-queue";
 import type {
   FlowDefinitionSnapshot,
@@ -50,6 +51,14 @@ export class FlowRunStartError extends TaggedError("FlowRunStartError")<{
   }
 }
 
+type RunSizeAuthorization =
+  Awaited<ReturnType<typeof authorizeHandlerRunSize>> extends Result<
+    infer TAuthorization,
+    unknown
+  >
+    ? TAuthorization
+    : never;
+
 export type StartFlowRunOptions = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
@@ -73,12 +82,13 @@ export type StartFlowRunOptions = {
   /**
    * Runs once the definition is loaded and before any row is written.
    * A checked authorization admits execution; a refusal returns
-   * `admission-refused` with the checking error as its cause; the manual entry point uses this for the
-   * whole-run usage pre-flight, which needs the definition's steps.
+   * `admission-refused` with the checking error as its cause; the manual entry
+   * point uses this for what needs the definition's steps: whether anything can
+   * run its AI steps now, and the whole-run usage pre-flight.
    */
   admit: (definition: {
     steps: FlowStep[];
-  }) => ReturnType<typeof authorizeHandlerRunSize>;
+  }) => Promise<Result<RunSizeAuthorization, HandlerError>>;
   enqueueStep?: typeof enqueueFlowStep;
   kickoff?: typeof runQueuedKickoff;
 };

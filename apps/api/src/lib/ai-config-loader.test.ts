@@ -74,6 +74,7 @@ describe("createOrgAISettingsGetter", () => {
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       promptCachingEnabled: false,
       managedAIResidency: "eu",
+      desktopAIActions: "preferred",
     } satisfies OrgSettingsForAuth;
     const load = mock(async () => settings);
     const getSettings = createOrgAISettingsGetter(load);
@@ -95,6 +96,7 @@ describe("createOrgAISettingsGetter", () => {
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
       promptCachingEnabled: null,
       managedAIResidency: null,
+      desktopAIActions: null,
     } as const;
     const loadUnreadable = mock(async () => unreadable);
     const getUnreadable = createOrgAISettingsGetter(loadUnreadable);
@@ -121,12 +123,14 @@ describe("createOrgAISettingsGetter", () => {
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       promptCachingEnabled: false,
       managedAIResidency: "eu" as const,
+      desktopAIActions: "preferred" as const,
     }));
     const loadSecond = mock(async () => ({
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       promptCachingEnabled: true,
       managedAIResidency: "us" as const,
+      desktopAIActions: "preferred" as const,
     }));
     const getFirst = createOrgAISettingsGetter(loadFirst);
     const getSecond = createOrgAISettingsGetter(loadSecond);
@@ -144,6 +148,7 @@ type SettingsRow = {
   aiConfigIv: Buffer | null;
   promptCachingEnabled: boolean;
   managedAIResidency: "eu";
+  desktopAIActions: "preferred";
 };
 
 const settingsReader = (row: SettingsRow) => {
@@ -235,6 +240,7 @@ describe("loadOrgAIConfig", () => {
               ...fixtures[reason],
               promptCachingEnabled: false,
               managedAIResidency: "eu" as const,
+              desktopAIActions: "preferred" as const,
             };
             const result = await load(settingsReader(row), {
               organizationId,

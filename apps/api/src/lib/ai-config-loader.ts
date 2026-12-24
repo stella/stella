@@ -13,6 +13,7 @@
 import { panic, Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
+import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import {
   AI_PROVIDER_CONFIGURATION,
   resolveAIProviderSettings,
@@ -33,6 +34,7 @@ import {
   ownAIKeyRequiredError,
   storedAIConfigUnreadableError,
 } from "@/api/lib/ai-config-response";
+import { desktopAIActionPolicyOf } from "@/api/lib/ai-execution/desktop-ai-actions";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -82,6 +84,7 @@ const queryAISettingsRow = async (
       aiConfigIv: sql<string | null>`${organizationSettings.aiConfigIv}::text`,
       promptCachingEnabled: organizationSettings.promptCachingEnabled,
       managedAIResidency: organizationSettings.managedAIResidency,
+      desktopAIActions: organizationSettings.desktopAIActions,
     })
     .from(organizationSettings)
     .where(eq(organizationSettings.organizationId, organizationId))
@@ -326,12 +329,15 @@ export type OrgSettingsForAuth =
       orgAIConfigStatus: Exclude<OrgAIConfigStatus, "unreadable">;
       promptCachingEnabled: boolean;
       managedAIResidency: ManagedAIResidency;
+      /** Whether the organization's AI actions may run on members' computers. */
+      desktopAIActions: DesktopAIActionPolicy;
     }
   | {
       orgAIConfig: null;
       orgAIConfigStatus: "unreadable";
       promptCachingEnabled: null;
       managedAIResidency: null;
+      desktopAIActions: null;
     };
 
 /**
@@ -352,6 +358,7 @@ export const loadOrgSettingsForAuth = async (
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
       promptCachingEnabled: null,
       managedAIResidency: null,
+      desktopAIActions: null,
     };
   }
   const { row } = settings;
@@ -363,18 +370,21 @@ export const loadOrgSettingsForAuth = async (
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
       promptCachingEnabled: null,
       managedAIResidency: null,
+      desktopAIActions: null,
     };
   }
   const orgAIConfig = configResult.value;
   const promptCachingEnabled = resolvePromptCachingPreference(row);
   const managedAIResidency =
     row?.managedAIResidency ?? DEFAULT_MANAGED_AI_RESIDENCY;
+  const desktopAIActions = desktopAIActionPolicyOf(row);
   if (!(await memberMayUseAI(db, organizationId, userId))) {
     return {
       orgAIConfig,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
       promptCachingEnabled,
       managedAIResidency,
+      desktopAIActions,
     };
   }
   const orgAIConfigStatus =
@@ -386,6 +396,7 @@ export const loadOrgSettingsForAuth = async (
     orgAIConfigStatus,
     promptCachingEnabled,
     managedAIResidency,
+    desktopAIActions,
   };
 };
 

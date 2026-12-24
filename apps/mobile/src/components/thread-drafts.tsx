@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 
+import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 
@@ -19,6 +20,7 @@ import type { DraftSnapshot } from "@/state/chat-drafts";
 
 const Context = createContext<
   | (DraftSnapshot & {
+      commands: ChatCommandLedger;
       refreshing: boolean;
       files: ReturnType<typeof useChatAttachments>;
     })
@@ -30,6 +32,8 @@ export const useThreadDrafts = () =>
 
 type Props = {
   children: ReactNode;
+  /** The thread's sends and answers whose outcome is open. */
+  commands: ChatCommandLedger;
   dictated: string | undefined;
   refreshing: boolean;
   shareId: string | undefined;
@@ -48,6 +52,7 @@ export const ThreadDrafts = ({
 
 const LoadedDrafts = ({
   children,
+  commands,
   dictated,
   refreshing,
   saved,
@@ -70,5 +75,9 @@ const LoadedDrafts = ({
     onFailed: files.shareFailed,
     shareId,
   });
-  return <Context value={{ ...saved, files, refreshing }}>{children}</Context>;
+  return (
+    <Context value={{ ...saved, commands, files, refreshing }}>
+      {children}
+    </Context>
+  );
 };

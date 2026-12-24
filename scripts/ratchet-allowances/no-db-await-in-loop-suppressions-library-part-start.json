@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/library/assemble-revision.ts",
+  "delta": 1,
+  "reason": "Each file of a book says when its own reading begins, which others tell a running reading by; the files are read one after another, so the writes cannot be one query."
+}

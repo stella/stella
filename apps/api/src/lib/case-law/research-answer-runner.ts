@@ -104,7 +104,7 @@ import {
   planSystemOneAnswers,
 } from "@/api/lib/workflow/decisions/answer-questions";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
-import type { DecisionGenerationOptions } from "@/api/lib/workflow/decisions/decide";
+import type { CloudOnlyDecisionGeneration } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 
 const ANSWER_TIMEOUT_MS = 120_000;
@@ -977,7 +977,7 @@ type SystemOnePassOptions = {
   generation: (
     prompt: string,
     questionCount: number,
-  ) => Extract<DecisionGenerationOptions, { dataClass: "customer" }>;
+  ) => CloudOnlyDecisionGeneration;
   caseLawDb: CaseLawPublicReadDb;
   decisionModel: DecisionModel | null | undefined;
   usageMetering: AIUsageMetering;

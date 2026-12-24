@@ -83,7 +83,7 @@ for (const rowCount of [10, 100]) {
       reloadDocumentAt: () => undefined,
     });
     client.setQueryData(rootKeys.session, session);
-    const ai = aiAvailabilityOptions({ organizationId: caller.organizationId });
+    const ai = aiAvailabilityOptions(caller);
     const navigationOptions = workspacesNavigationOptions(caller);
     const history = groupedChatThreadsOptions({
       activeOrganizationId: caller.organizationId,

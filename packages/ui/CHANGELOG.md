@@ -1,5 +1,26 @@
 # @stll/ui
 
+## 0.132.0
+
+### Minor Changes
+
+- [#12361](https://github.com/stella/stella/pull/12361) [`2f7b89c`](https://github.com/stella/stella/commit/2f7b89cc459f3e614556f7d6c3d364a441c46b11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ScrollAreaContent` tells a scroll area when its content grows, so its fading edge and its thumb follow.
+
+- [#12441](https://github.com/stella/stella/pull/12441) [`8ca627f`](https://github.com/stella/stella/commit/8ca627fcace54af72830584b4d3bf7ae8fb13ef5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the parts every setup screen is built from: `setup-frame` (the title with its reason, and the brand's glass a picture stands on), `setup-screen` (a footer with one main action), `setup-choice` (one question with a few answers that each say what they mean), `setup-stage` (the pieces of a picture of the product), `setup-cover` and `setup-arrival` (the first screen of a narrow surface and its picture, on the web and in React Native), `icon-row` (the one row for features, apps and permissions) and `setup-screen-checks`, which measures a rendered setup screen in a Playwright test.
+
+  Removed from `./icons`: `CornerDownLeftIcon` and `TerminalIcon`.
+
+- [#12422](https://github.com/stella/stella/pull/12422) [`eeff341`](https://github.com/stella/stella/commit/eeff341ad807b3d07c78bbba4c6ffedbfd71f042) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `InlineRenameInput` requires an `aria-label`: it replaces the text it renames,
+  so nothing else names the field.
+
+- [#12457](https://github.com/stella/stella/pull/12457) [`b645657`](https://github.com/stella/stella/commit/b645657d7b084771530f1a94c82e2200b311305f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ReviewCommentNote` takes a `quote` shown above its text, and sets the text in the foreground colour.
+
+### Patch Changes
+
+- [#12442](https://github.com/stella/stella/pull/12442) [`8d115af`](https://github.com/stella/stella/commit/8d115af0b106fa37929a527bbda04fff3019af79) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let `useKeyedState` start over for any replaced resource, not only a ref
+
+- [#12458](https://github.com/stella/stella/pull/12458) [`7a416de`](https://github.com/stella/stella/commit/7a416debc675bc74f867596c6f48d0a11d3b3a7f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep every line of a dialog title clear of the close button in the corner
+
 ## 0.131.0
 
 ### Minor Changes

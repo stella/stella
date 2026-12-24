@@ -8634,6 +8634,8 @@ const config = {
         "apps/api/src/tests/helpers/test-fetch.ts",
         // The process-wide guard that restores fetch after every test.
         "apps/api/src/tests/fetch-global-guard.ts",
+        // The process-wide guard that keeps requests on this machine.
+        "apps/api/src/tests/network-guard.ts",
       ],
       rules: {
         "no-global-fetch-replacement/no-global-fetch-replacement": "error",

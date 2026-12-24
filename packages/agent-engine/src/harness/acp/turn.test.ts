@@ -835,6 +835,32 @@ describe("AcpTurnSession stop reasons, compaction and notices", () => {
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 
+  test("a thought ends the message once it says something, and blanks in one do not", async () => {
+    const { update, stop } = plainSession();
+    const chunk = (kind: string, text: string) => {
+      update({ sessionUpdate: kind, content: { type: "text", text } });
+    };
+    chunk("agent_message_chunk", "| Lease | Te");
+    chunk("agent_thought_chunk", "");
+    chunk("agent_thought_chunk", " \n");
+    chunk("agent_message_chunk", "rm |");
+    chunk("agent_thought_chunk", "\n");
+    chunk("agent_thought_chunk", "The annex");
+    chunk("agent_message_chunk", "It ends in 2027.");
+    const events = await stop("end_turn");
+    expect(
+      events.flatMap((event) =>
+        event.type === "text.completed" || event.type === "reasoning.completed"
+          ? [[event.type, event.text]]
+          : [],
+      ),
+    ).toEqual([
+      ["text.completed", "| Lease | Term |"],
+      ["reasoning.completed", "The annex"],
+      ["text.completed", "It ends in 2027."],
+    ]);
+  });
+
   test("a context compaction is bookkeeping: none of it becomes answer text", async () => {
     const { update, stop } = plainSession();
     update({

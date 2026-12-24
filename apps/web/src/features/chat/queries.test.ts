@@ -57,7 +57,10 @@ import {
   acquireChatRuntime,
   showReadChatMessages,
 } from "@/features/chat/chat-runtime-registry";
-import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import {
+  commandRefusal,
+  UNREAD_APPROVAL_CEILING,
+} from "@/features/chat/chat-test-fixtures";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import {
   applyChatModelChange,
@@ -1908,7 +1911,13 @@ describe("chat runtime", () => {
             code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
             message: "This request cannot cross the configured AI boundary",
           }),
-          { headers: { "Content-Type": "application/json" }, status: 422 },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              [CHAT_RESPONSE_HEADER.turnId]: "turn-refused-at-boundary",
+            },
+            status: 422,
+          },
         ),
     );
     const runtime = createChatRuntime({
@@ -1945,13 +1954,14 @@ describe("chat runtime", () => {
   const askUserAnswerCases = [
     {
       name: "a refused answer did not go out",
-      respond: () =>
-        new Response(
-          JSON.stringify({
+      respond: (init) =>
+        commandRefusal(
+          init,
+          {
             code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
             message: "Chat continuation does not match its awaited interaction",
-          }),
-          { headers: { "Content-Type": "application/json" }, status: 400 },
+          },
+          400,
         ),
       delivery: "not_sent",
       state: "input-complete",
@@ -1964,7 +1974,13 @@ describe("chat runtime", () => {
             code: CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
             message: "The turn could not be anonymized",
           }),
-          { headers: { "Content-Type": "application/json" }, status: 422 },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              [CHAT_RESPONSE_HEADER.turnId]: "turn-refused-at-boundary",
+            },
+            status: 422,
+          },
         ),
       delivery: "sent",
       state: "complete",
@@ -1979,7 +1995,12 @@ describe("chat runtime", () => {
       delivery: "sent",
       state: "complete",
     },
-  ] as const;
+  ] as const satisfies readonly {
+    delivery: ChatAnswerDelivery;
+    name: string;
+    respond: (init: RequestInit | undefined) => Response;
+    state: string;
+  }[];
   for (const { name, respond, delivery, state } of askUserAnswerCases) {
     test(`an ask-user card hears whether its answers were taken: ${name}`, async () => {
       const input = {
@@ -1988,7 +2009,7 @@ describe("chat runtime", () => {
           { question: "When is the deadline?", reason: "Sets the schedule." },
         ],
       };
-      globalThis.fetch = createFetchMock(async () => respond());
+      globalThis.fetch = createFetchMock(async (_input, init) => respond(init));
       const failed = Promise.withResolvers<undefined>();
       const errors: Error[] = [];
       const runtime = createChatRuntime({
@@ -3637,7 +3658,10 @@ describe("chat runtime", () => {
   /** A page on a turn that waits for two approvals, which go together; every
    *  later request of the page is answered with `respond`. */
   const openTwoApprovals = async (
-    respond: (runId: string) => Response | Promise<Response>,
+    respond: (
+      runId: string,
+      init: RequestInit | undefined,
+    ) => Response | Promise<Response>,
   ) => {
     const threadId = toChatThreadId("thread-two-approvals");
     const requests: unknown[] = [];
@@ -3666,7 +3690,7 @@ describe("chat runtime", () => {
       const runId = parseChatRequestRunId(init);
       requests.push(parseJsonRequestBody(init));
       if (requests.length > 1) {
-        return await respond(runId);
+        return await respond(runId, init);
       }
       return createSseResponse([
         { type: "RUN_STARTED", threadId, runId },
@@ -3765,12 +3789,23 @@ describe("chat runtime", () => {
   const TWO_APPROVALS_ENDS = {
     "that the server takes are sent": [finishedRun, "sent", 1],
     "that another tab decided meanwhile are not sent": [
-      () =>
-        Response.json(
+      (_runId, init) =>
+        commandRefusal(
+          init,
           { code: CHAT_CONTINUATION_REJECTED_ERROR_CODE, message: "Decided" },
-          { status: 400 },
+          400,
         ),
       "not_sent",
+      1,
+    ],
+    "refused before the server looked for them are not sent": [
+      () => Response.json({ message: "Too many requests" }, { status: 429 }),
+      "not_sent",
+      1,
+    ],
+    "that a gateway gave up on may have arrived": [
+      () => new Response("Gateway timeout", { status: 504 }),
+      "unknown",
       1,
     ],
     "to a turn settled meanwhile are closed": [
@@ -3791,7 +3826,11 @@ describe("chat runtime", () => {
     ],
   } as const satisfies Record<
     string,
-    readonly [(runId: string) => Response, ChatAnswerDelivery, number]
+    readonly [
+      (runId: string, init: RequestInit | undefined) => Response,
+      ChatAnswerDelivery,
+      number,
+    ]
   >;
   for (const [name, [respond, delivery, attempts]] of Object.entries(
     TWO_APPROVALS_ENDS,
@@ -3994,7 +4033,7 @@ describe("chat runtime", () => {
   });
 
   // A refused chat request must not reach the user as the connection
-  // adapter's opaque `HTTP error! status: 400`. chatFetchClient reads the body
+  // adapter's opaque `HTTP error! status: 400`. `postChatRequest` reads the body
   // while the response is whole and rejects with an APIError; TanStack wraps
   // that rejection in its own StreamReadError, so the API's status and code
   // survive on the cause the error reporter walks, not on the top-level error.

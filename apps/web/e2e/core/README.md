@@ -113,6 +113,12 @@ checks that the registered scenario ran when its file was selected.
 proves it, or a gap with its reason and last day. A new action, tool or
 capability fails the type check until it has an entry. Tag each test in
 `local-run/` with `localRunTags`; the suite's reporter fails a listed scenario
-without one first-attempt success, and a test the list does not name. The
-nightly verdict fails once a gap is past its last day. For a run of a few
-files, pass `--reporter=list`.
+without one first-attempt success, and a test the list does not name. For a run
+of a few files, pass `--reporter=list`.
+
+`local-run-e2e.yml` is the only workflow that runs the suite. A pull request or
+a push to main runs it whole and judges it there. `core-journeys.yml` calls it
+every night with `set: full`, which runs it in parts that share one build of the
+stand-in computer; the verdict judges their merged reports and names each
+scenario and agent that is not proven. A suite without a complete report is
+unknown, and a gap past its last day fails too: both fail the night.

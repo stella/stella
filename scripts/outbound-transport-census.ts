@@ -634,6 +634,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:fetch"],
   },
   {
+    path: "apps/web/src/tear/chat-post-delivery.tear.ts",
+    class: "package-owned-client",
+    reason:
+      "Replaces the client's fetch with the model's server for one run; it sends none.",
+    transports: ["global:fetch"],
+  },
+  {
     path: "apps/web/src/tear/chat-question-answers.tear.ts",
     class: "package-owned-client",
     reason:

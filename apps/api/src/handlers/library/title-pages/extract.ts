@@ -6,14 +6,13 @@ import { LIBRARY_TITLE_PAGE_UNREADABLE_CODE } from "@stll/api-contract/library";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerObjectDeps,
   customerObjectDeps,
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -22,6 +21,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema } from "@/api/lib/custom-schema";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import {
@@ -30,7 +30,6 @@ import {
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import { statedOnTitlePage, titlePageOutputSchema } from "./stated-people";
 import type { TitlePageProposal } from "./stated-people";
@@ -95,16 +94,7 @@ export const createExtractLibraryTitlePage = (
       user,
     }) {
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-        await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
+        aiWorkSettings(await getOrgAISettings());
 
       const format = yield* validateLibrarySourceFormat(body.file);
       const scanned = yield* Result.await(scanLibrarySourceFile(body.file));
@@ -152,6 +142,7 @@ export const createExtractLibraryTitlePage = (
                 admission,
                 task: "short-text",
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 organizationId,
                 tenantWorkspaceIds: [],
@@ -171,6 +162,9 @@ export const createExtractLibraryTitlePage = (
             ),
           catch: (cause) => {
             analytics.captureError(cause);
+            if (cause instanceof ActionUnavailableError) {
+              return cause;
+            }
             return new HandlerError({
               status: 502,
               code: "upstream_unavailable",

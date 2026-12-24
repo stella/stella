@@ -458,6 +458,8 @@ describe("reading a thread", () => {
     expect(
       older.isOk() ? older.value.entries.map(({ id }) => id) : older.error._tag,
     ).toEqual(["m0"]);
+    // Its messages arrived, so none of their sends is open any more.
+    expect(older.isOk() ? older.value.shown : null).toEqual(new Set(["m0"]));
     // It says who wrote it, so the thread knows those people too.
     expect(older.isOk() ? older.value.authorship : null).toEqual({
       type: "owner",
