@@ -16,7 +16,7 @@ import { assertProperty } from "@stll/property-testing";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { AUTH_REQUEST_TIMEOUT_MS } from "@/boot-prefetch";
-import { setPageMember } from "@/lib/account/page-member";
+import { claimPage, setPageHost } from "@/lib/account/page-document";
 import type { PageMember } from "@/lib/account/page-member";
 import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
 
@@ -31,9 +31,19 @@ const originalFetch = globalThis.fetch;
 const pathOf = (input: string | URL | Request) =>
   new URL(input instanceof Request ? input.url : input).pathname;
 
+/** A document of `member`, whose session is read elsewhere. */
+const openPageOf = (member: PageMember) => {
+  setPageHost({
+    readSession: async () => await Promise.resolve(),
+    authFlowStep: () => null,
+    openDocument: async () => await Promise.resolve(),
+  });
+  claimPage(member);
+};
+
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  setPageMember(null);
+  setPageHost(null);
   Reflect.deleteProperty(navigator, "locks");
 });
 
@@ -186,7 +196,7 @@ type RunOptions = {
 
 /** Sends the writes and one change of the session in whatever order. */
 const runChange = async ({ scheduler, change, writes }: RunOptions) => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   const network = installNetwork(scheduler, change);
   const answers = new Map<string, Response>();
   let sessionRead: Response | undefined;
@@ -314,7 +324,7 @@ const endSession = async () => {
 };
 
 test("requests refused together read the session once", async () => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   const { sends, sessionReads } = await endSession();
 
   const answers = await Promise.all(
@@ -334,7 +344,7 @@ test("a visitor's request, and one without the cookie, keep their refusal", asyn
   expect((await write("/visitor")).status).toBe(401);
   expect(visitor.sessionReads()).toBe(0);
 
-  setPageMember(ADA);
+  openPageOf(ADA);
   const anonymous = await endSession();
   const answer = await sessionFetch(`${ORIGIN}/anonymous`, {
     credentials: "omit",
@@ -345,7 +355,7 @@ test("a visitor's request, and one without the cookie, keep their refusal", asyn
 });
 
 test("a refusal the server did not mark is left alone", async () => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   let requests = 0;
   globalThis.fetch = Object.assign(
     async () => {
@@ -360,7 +370,7 @@ test("a refusal the server did not mark is left alone", async () => {
 });
 
 test("a session that cannot be read fails the request instead of ending it", async () => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   let closed = 0;
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request) =>
@@ -392,7 +402,7 @@ test.each(["with Web Locks", "on plain HTTP"])(
     if (origin === "with Web Locks") {
       installWebLocks();
     }
-    setPageMember(ADA);
+    openPageOf(ADA);
     const { sessionReads } = await endSession();
     const network = globalThis.fetch;
     const change = Promise.withResolvers<Response>();
@@ -429,7 +439,7 @@ test.each(["with Web Locks", "on plain HTTP"])(
 
 /** The page's request is refused; the member is still signed in. */
 const refuseOnce = ({ onRead }: { onRead: () => Promise<unknown> }) => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   const sent: { path: string; init: RequestInit | undefined }[] = [];
   let closed = 0;
   globalThis.fetch = Object.assign(
@@ -570,7 +580,7 @@ test("a Request is copied only while a second send can need its body", async () 
   const withBody = { method: "POST", body: "text" };
 
   expect(await send(withBody)).toBe(0);
-  setPageMember(ADA);
+  openPageOf(ADA);
   expect(await send({ method: "POST" })).toBe(0);
   expect(await send(withBody)).toBe(1);
   expect(sends.get("/write")).toHaveLength(3);

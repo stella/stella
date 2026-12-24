@@ -12,11 +12,16 @@ import {
   documentPresentationSnapshot,
   restoreHydratedDocumentPresentation,
 } from "@/i18n/document-presentation";
+import {
+  openDocument,
+  reloadDocument,
+  startDocument,
+} from "@/lib/account/document-load";
 import { installUserScopedStorage } from "@/lib/account/install-user-scoped-storage";
 import {
   endPageHoldOnNavigation,
-  installPageHold,
-} from "@/lib/account/page-hold-install";
+  installPageDocument,
+} from "@/lib/account/page-document-install";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { readRequestPresentationPrefs } from "@/lib/account/presentation-prefs/server";
 import { installSessionChangeListener } from "@/lib/account/session-change-listener";
@@ -57,17 +62,15 @@ export function getRouter() {
   const isAuthFlowPage = () => isAuthFlowPathname(window.location.pathname);
   installSessionCacheGuard(queryClient, {
     isAuthFlowPage,
-    reloadDocument: () => {
-      window.location.reload();
-    },
-    reloadDocumentAt: (href) => {
-      window.history.replaceState(window.history.state, "", href);
-      window.location.reload();
-    },
+    reloadDocument,
+    reloadDocumentAt: startDocument,
   });
   if (typeof window !== "undefined") {
     installSessionExpiredNotice(queryClient);
-    installPageHold(queryClient, { isAuthFlowPage });
+    installPageDocument(queryClient, {
+      authFlowStep: () => (isAuthFlowPage() ? window.location.pathname : null),
+      openDocument,
+    });
     installPageHeldNotice(queryClient);
     installUserScopedStorage(queryClient);
     installSessionChangeListener(queryClient, {
@@ -85,9 +88,7 @@ export function getRouter() {
           document.removeEventListener("visibilitychange", onChange);
         };
       },
-      reloadDocument: () => {
-        window.location.reload();
-      },
+      reloadDocument,
     });
   }
   let readCaughtRouteTemplate = () => "unknown";

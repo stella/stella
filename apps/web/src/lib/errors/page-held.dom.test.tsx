@@ -101,9 +101,11 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
 const { QueryClientProvider } = await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
-const { leaveHeldPage } = await import("@/lib/account/page-hold");
-const { installPageHold } = await import("@/lib/account/page-hold-install");
-const { setPageMember } = await import("@/lib/account/page-member");
+const { registerOpenWork, registerOpenWorkQuestion } =
+  await import("@/hooks/settle-open-work");
+const { leaveHeldPage } = await import("@/lib/account/page-document");
+const { claimPageForSession, installPageDocument } =
+  await import("@/lib/account/page-document-install");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { useCreateContact } = await import("@/lib/contacts/mutations");
 const { installPageHeldNotice } =
@@ -119,6 +121,12 @@ const WAY_BACK = texts.unsavedUntilSwitchBack.replace(
   "{organization}",
   () => SHOWN.name,
 );
+
+const STILL_SHOWN = texts.stillShown.replace(
+  "{organization}",
+  () => SHOWN.name,
+);
+const CONTINUE = texts.continueIn.replace("{organization}", () => OTHER.name);
 
 const ContactForm = () => {
   const createContact = useCreateContact();
@@ -142,6 +150,8 @@ const ContactForm = () => {
 };
 
 let uninstall: (() => void)[] = [];
+/** The documents the page asked for. */
+let opened: string[] = [];
 
 afterEach(async () => {
   await act(async () => stellaToast.dismiss());
@@ -150,7 +160,7 @@ afterEach(async () => {
     remove();
   }
   uninstall = [];
-  setPageMember(null);
+  opened = [];
   server.open = SHOWN.id;
   server.switchAnswer = "opened";
   server.saved = [];
@@ -185,9 +195,16 @@ const openForm = ({ organizations = [SHOWN, OTHER] }: OpenFormOptions = {}) => {
       reloadDocumentAt: () => undefined,
     }),
     installSessionExpiredNotice(queryClient),
-    installPageHold(queryClient, { isAuthFlowPage: () => false }),
+    installPageDocument(queryClient, {
+      authFlowStep: () => null,
+      openDocument: async (href) => {
+        await Promise.resolve();
+        opened.push(href);
+      },
+    }),
     installPageHeldNotice(queryClient),
   ];
+  claimPageForSession(queryClient);
   render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -201,7 +218,12 @@ const openForm = ({ organizations = [SHOWN, OTHER] }: OpenFormOptions = {}) => {
     fireEvent.click(screen.getByText(messages.common.save));
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
   };
-  return { save };
+  const readSession = async () => {
+    await act(
+      async () => await queryClient.query({ ...sessionOptions, staleTime: 0 }),
+    );
+  };
+  return { readSession, save };
 };
 
 const switchBack = () => fireEvent.click(screen.getByText(texts.switchBack));
@@ -335,4 +357,53 @@ test("the notice goes with the page", async () => {
   act(() => leaveHeldPage());
 
   await expectNoNotice();
+});
+
+test("a page nothing was saved on says whose it still is", async () => {
+  const { readSession, save } = openForm();
+  server.open = OTHER.id;
+  await readSession();
+
+  expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+  expect(screen.queryByText(WAY_BACK)).toBeNull();
+  expectTypedText();
+
+  await save();
+  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  expect(screen.queryByText(STILL_SHOWN)).toBeNull();
+  expectTypedText();
+});
+
+test("continuing in the other organization opens a new document", async () => {
+  const { readSession } = openForm();
+  server.open = OTHER.id;
+  await readSession();
+
+  fireEvent.click(screen.getByText(CONTINUE));
+
+  await waitFor(() => expect(opened).toEqual(["/"]));
+  expect(server.switches).toEqual([]);
+});
+
+test("whoever stays with open work keeps the page and its notice", async () => {
+  uninstall.push(
+    registerOpenWork({ asks: "with-the-rest", isUnsaved: () => true }),
+    registerOpenWorkQuestion({
+      ask: async () => await Promise.resolve("stay" as const),
+      prepare: () => undefined,
+    }),
+  );
+  const taken = uninstall;
+  const { readSession } = openForm();
+  uninstall.push(...taken);
+  server.open = OTHER.id;
+  await readSession();
+
+  fireEvent.click(screen.getByText(CONTINUE));
+  await act(async () => await Promise.resolve());
+
+  expect(opened).toEqual([]);
+  expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+  expect(screen.getByText(CONTINUE)).toBeDefined();
+  expectTypedText();
 });

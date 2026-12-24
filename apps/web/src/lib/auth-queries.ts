@@ -9,13 +9,12 @@ import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import type { PermissionInput } from "@stll/permissions";
 
-import { AUTH_REQUEST_TIMEOUT_MS } from "@/boot-prefetch";
 import {
   bindAuthQueryOwner,
   isAuthBootstrapQuery,
 } from "@/lib/account/auth-query-owner";
 import type { BoundAuthQueryOwner } from "@/lib/account/auth-query-owner";
-import { readSessionForPage } from "@/lib/account/page-hold";
+import { readSessionForPage } from "@/lib/account/page-document";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { STALE_TIME } from "@/lib/consts";
 import type { toAuthClientError } from "@/lib/errors/auth";
@@ -75,7 +74,8 @@ type FetchedSession = Awaited<ReturnType<typeof fetchSession>>;
 
 /**
  * Reads the session this page goes by: the browser's, or the page's own while
- * it is held (`page-hold.ts`). The one read behind `sessionOptions`.
+ * the browser has another organization open (`page-document.ts`). The one read
+ * behind `sessionOptions`.
  */
 export const readPageSession = async (
   queryClient: QueryClient,
@@ -84,7 +84,6 @@ export const readPageSession = async (
   await readSessionForPage({
     read: async () => await fetchSession(options),
     shown: () => queryClient.getQueryData(sessionOptions.queryKey),
-    waitLimitMs: AUTH_REQUEST_TIMEOUT_MS,
   });
 
 /**

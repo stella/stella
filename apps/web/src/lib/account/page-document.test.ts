@@ -16,20 +16,19 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import {
-  finishPageMove,
-  holdPageOnlyFor,
+  claimPage,
+  isNewDocumentAt,
+  isPageHeld,
   leaveHeldPage,
   memberOfSession,
-  readSessionForPage,
-  setHoldablePage,
-  subscribeToPageHold,
-} from "@/lib/account/page-hold";
-import type { PageHoldChange } from "@/lib/account/page-hold";
-import {
-  isSameMember,
+  openNextDocument,
   readPageMember,
-  setPageMember,
-} from "@/lib/account/page-member";
+  readSessionForPage,
+  setPageHost,
+  subscribeToPageHold,
+} from "@/lib/account/page-document";
+import type { PageHoldChange } from "@/lib/account/page-document";
+import { isSameMember } from "@/lib/account/page-member";
 import type { PageMember } from "@/lib/account/page-member";
 import { pageMoveFetch, sessionFetch } from "@/lib/account/session-fetch";
 
@@ -50,7 +49,6 @@ afterEach(() => {
     cleanup();
   }
   globalThis.fetch = originalFetch;
-  setPageMember(null);
 });
 
 const sessionOf = (member: PageMember) => ({
@@ -61,28 +59,27 @@ const sessionOf = (member: PageMember) => ({
 type OpenPageOptions = {
   /** Decides when a request arrives and when its answer is back. */
   travel?: (label: string) => Promise<void>;
-  isAuthFlowPage?: boolean;
-  waitLimitMs?: number;
 };
 
 /**
- * A page that shows `FIRST`, and the server's side of the browser's session.
+ * A page of `FIRST`, and the server's side of the browser's session.
  * `browser.member` changes as another tab opens another organization.
  */
 const openPage = ({
   travel = async () => await Promise.resolve(),
-  isAuthFlowPage = false,
-  waitLimitMs = 1000,
 }: OpenPageOptions = {}) => {
   const browser: { member: PageMember | null } = { member: FIRST };
+  const tab: { step: string | null; opened: string[] } = {
+    step: null,
+    opened: [],
+  };
   let shown: ReturnType<typeof sessionOf> | null = sessionOf(FIRST);
-  setPageMember(FIRST);
 
   let reading: Promise<void> | undefined;
   // One read at a time, which later callers join, as the query client has it.
   const readSession = async () => {
     reading ??= (async () => {
-      const session = await readSessionForPage({
+      shown = await readSessionForPage({
         read: async () => {
           await travel("the session read arrives");
           const { member } = browser;
@@ -90,37 +87,37 @@ const openPage = ({
           return member === null ? null : sessionOf(member);
         },
         shown: () => shown,
-        waitLimitMs,
       });
       reading = undefined;
-      shown = session;
-      const member = session === null ? null : memberOfSession(session);
-      if (member !== null) {
-        setPageMember(member);
-      }
-      holdPageOnlyFor(member);
     })();
     await reading;
   };
-  setHoldablePage({ readSession, isAuthFlowPage: () => isAuthFlowPage });
-
-  const changes: PageHoldChange["type"][] = [];
-  const stopListening = subscribeToPageHold(({ type }) => {
-    changes.push(type);
+  setPageHost({
+    readSession,
+    authFlowStep: () => tab.step,
+    openDocument: async (href) => {
+      await Promise.resolve();
+      tab.opened.push(href);
+    },
   });
-  cleanups.push(stopListening, () => setHoldablePage(null));
+  claimPage(FIRST);
 
-  const isHeld = () => changes.at(-1) === "held";
-  /** Each write that reached the server while the page was held. */
-  const sentWhileHeld: string[] = [];
+  const changes: PageHoldChange[] = [];
+  const stopListening = subscribeToPageHold((change) => {
+    changes.push(change);
+  });
+  cleanups.push(stopListening, () => setPageHost(null));
+
   const ranFor = new Map<string, PageMember>();
+  const namedBy = new Map<string, PageMember>();
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
-      const { headers, method, url } = new Request(input, init);
+      const { headers, url } = new Request(input, init);
       const { pathname } = new URL(url);
-      if (isHeld() && method !== "GET") {
-        sentWhileHeld.push(pathname);
-      }
+      namedBy.set(pathname, {
+        userId: headers.get(PAGE_USER_HEADER) ?? "",
+        organizationId: headers.get(PAGE_ORGANIZATION_HEADER),
+      });
       await travel(`${pathname} arrives`);
       const { member } = browser;
       const isNamed =
@@ -150,10 +147,11 @@ const openPage = ({
   return {
     browser,
     changes,
-    isHeld,
+    changeTypes: () => changes.map(({ type }) => type),
+    namedBy,
     ranFor,
     readSession,
-    sentWhileHeld,
+    tab,
     shownMember: () => (shown === null ? null : memberOfSession(shown)),
   };
 };
@@ -181,21 +179,14 @@ const runSteps = async (scheduler: Scheduler, steps: readonly Step[]) => {
   const page = openPage({
     travel: async (label) => await scheduler.schedule(Promise.resolve(), label),
   });
-  const answers: {
-    path: string;
-    named: PageMember | null;
-    status: number;
-    /** What the page showed when the caller had its answer. */
-    shown: PageMember | null;
-  }[] = [];
+  const answers: { path: string; status: number }[] = [];
   const started = steps.map(async (current, index) => {
     await scheduler.schedule(Promise.resolve(), `${current} starts`);
     switch (current) {
       case "save": {
         const path = `/save-${String(index)}`;
-        const named = readPageMember();
         const { status } = await save(path);
-        answers.push({ path, named, status, shown: page.shownMember() });
+        answers.push({ path, status });
         break;
       }
       case "load":
@@ -219,36 +210,48 @@ const runSteps = async (scheduler: Scheduler, steps: readonly Step[]) => {
   return { answers, page };
 };
 
-test("whatever else happens, a page stays until its saves are answered, and stays after a refused one", async () => {
+test("whatever happens, a page keeps its member, and its saves run for them or not at all", async () => {
   await assertProperty(
-    "whatever else happens, a page stays until its saves are answered, and stays after a refused one",
+    "whatever happens, a page keeps its member, and its saves run for them or not at all",
     fc.asyncProperty(
       fc.scheduler(),
       fc.array(step, { minLength: 1, maxLength: 7 }),
       async (scheduler, steps) => {
         const { answers, page } = await runSteps(scheduler, steps);
-        for (const { path, named, status, shown } of answers) {
-          expect(shown).toEqual(named);
-          // It ran for the member the page showed, or not at all.
+        for (const { path, status } of answers) {
+          expect(page.namedBy.get(path)).toEqual(FIRST);
           expect(page.ranFor.get(path) ?? null).toEqual(
-            status === REFUSED ? null : named,
+            status === REFUSED ? null : FIRST,
           );
         }
-        expect(page.sentWhileHeld).toEqual([]);
-        // A refused read alone never keeps the page.
-        if (page.changes.includes("held")) {
-          expect(answers.map(({ status }) => status)).toContain(REFUSED);
+        // Whoever hears that a save was refused hears it on a held page.
+        if (answers.some(({ status }) => status === REFUSED)) {
+          expect(page.changes).toContainEqual(
+            expect.objectContaining({ type: "held", reason: "save-refused" }),
+          );
+        }
+        // Until the page is reopened, it keeps saying that a save was refused.
+        for (const [index, change] of page.changes.entries()) {
+          const before = page.changes[index - 1];
+          if (before?.type === "held" && change.type === "held") {
+            expect([before.reason, change.reason]).not.toEqual([
+              "save-refused",
+              "elsewhere",
+            ]);
+          }
         }
 
         await scheduler.waitFor(page.readSession());
-        const shown = page.shownMember();
-        expect(isSameMember(shown, page.browser.member)).toBe(!page.isHeld());
+        expect(page.shownMember()).toEqual(FIRST);
+        expect(readPageMember()).toEqual(FIRST);
+        expect(isPageHeld()).toBe(!isSameMember(page.browser.member, FIRST));
 
         // Its own organization brings a held page back to life.
-        page.browser.member = shown;
+        page.browser.member = FIRST;
         await scheduler.waitFor(page.readSession());
-        expect(page.isHeld()).toBe(false);
+        expect(isPageHeld()).toBe(false);
         expect((await scheduler.waitFor(save("/after"))).status).toBe(200);
+        expect(page.tab.opened).toEqual([]);
         for (const cleanup of cleanups.splice(0)) {
           cleanup();
         }
@@ -258,65 +261,60 @@ test("whatever else happens, a page stays until its saves are answered, and stay
   );
 });
 
-test("a page without a refused request follows the browser", async () => {
+test("a page stays its member's when the browser opens another organization", async () => {
   const page = openPage();
   page.browser.member = SECOND;
   await page.readSession();
-  expect(page.shownMember()).toEqual(SECOND);
-  expect(page.changes).toEqual([]);
+  expect(page.shownMember()).toEqual(FIRST);
+  expect(page.changes).toEqual([
+    {
+      type: "held",
+      member: FIRST,
+      reason: "elsewhere",
+      otherOrganizationId: "second",
+    },
+  ]);
 });
 
 test.each([
   { how: "without a body", read: load },
   { how: "that sends its question", read: async () => await save(SEARCH) },
-])(
-  "a page whose read $how was refused follows the browser",
-  async ({ read }) => {
-    const page = openPage();
-    page.browser.member = SECOND;
-    expect((await read()).status).toBe(REFUSED);
-    expect(page.shownMember()).toEqual(SECOND);
-    expect((await read()).status).toBe(200);
-    expect(page.changes).toEqual([]);
-  },
-);
-
-test("a read refused on a held page leaves it as it is", async () => {
+])("a refused read $how holds the page, and no save", async ({ read }) => {
   const page = openPage();
   page.browser.member = SECOND;
-  await save();
-  expect((await load()).status).toBe(REFUSED);
+  expect((await read()).status).toBe(REFUSED);
   expect(page.shownMember()).toEqual(FIRST);
-  expect(page.changes).toEqual(["held"]);
+  expect(page.changes).toMatchObject([{ type: "held", reason: "elsewhere" }]);
 });
 
-test("a held page answers its own saves as the server would", async () => {
+test("a save refused on a held page is said once", async () => {
   const page = openPage();
   page.browser.member = SECOND;
-  const answers = [await save(), await save("/autosave")];
-  for (const answer of answers) {
-    expect(answer.status).toBe(REFUSED);
-    expect(answer.headers.get(SESSION_REFUSED_HEADER)).toBe(
-      SESSION_REFUSED_FOR_PAGE,
-    );
-    expect(await answer.json()).toMatchObject({
-      code: PAGE_MEMBER_CHANGED_CODE,
-    });
-  }
-  expect(page.sentWhileHeld).toEqual([]);
+  await page.readSession();
+  expect((await save()).status).toBe(REFUSED);
+  expect((await save("/autosave")).status).toBe(REFUSED);
+  expect((await load()).status).toBe(REFUSED);
+  expect(page.ranFor.size).toBe(0);
+  expect(page.changes).toMatchObject([
+    { type: "held", reason: "elsewhere" },
+    { type: "held", reason: "save-refused" },
+  ]);
 });
 
 /** The page's own request to open `member`, as the switcher sends it. */
 const openFromPage = async (
   { browser, readSession }: ReturnType<typeof openPage>,
   member: PageMember,
+  status = 200,
 ) => {
   const { fetch } = globalThis;
   globalThis.fetch = Object.assign(
     async () => {
       await Promise.resolve();
-      browser.member = member;
-      return Response.json({});
+      if (status === 200) {
+        browser.member = member;
+      }
+      return Response.json({}, { status });
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -333,66 +331,105 @@ test("a held page opens its organization again, and saves go out", async () => {
   page.browser.member = SECOND;
   await save();
   await openFromPage(page, FIRST);
-  expect(page.changes).toEqual(["held", "reopened"]);
+  expect(page.changeTypes()).toEqual(["held", "reopened"]);
   expect((await save()).status).toBe(200);
 });
 
-test("the organization a page opens itself never holds it", async () => {
+test("a held page that may not open its organization stays held", async () => {
+  const page = openPage();
+  page.browser.member = SECOND;
+  await save();
+  await openFromPage(page, FIRST, 403);
+  expect(page.changeTypes()).toEqual(["held"]);
+  expect(isPageHeld()).toBe(true);
+});
+
+test("the organization a page opens itself loads as a new document", async () => {
   const page = openPage();
   await openFromPage(page, SECOND);
-  expect(page.shownMember()).toEqual(SECOND);
+  expect(isNewDocumentAt("/")).toBe(true);
+  expect(readPageMember()).toEqual(FIRST);
+  expect(page.changes).toEqual([]);
+});
+
+test("a page that could not open another organization goes on", async () => {
+  const page = openPage();
+  await openFromPage(page, SECOND, 403);
+  expect(isNewDocumentAt("/")).toBe(false);
   expect((await save()).status).toBe(200);
   expect(page.changes).toEqual([]);
 });
 
-test("going on to another page follows the browser", async () => {
+test("another page after a held one is a new document", async () => {
   const page = openPage();
   page.browser.member = SECOND;
   await save();
+  expect(isNewDocumentAt("/")).toBe(false);
   leaveHeldPage();
-  await finishPageMove();
-  expect(page.shownMember()).toEqual(SECOND);
-  expect(page.changes).toEqual(["held", "left"]);
-  expect((await save()).status).toBe(200);
+  expect(isNewDocumentAt("/")).toBe(true);
+  expect(page.changeTypes()).toEqual(["held", "left"]);
 });
 
-test.each([
-  { who: "somebody else", member: OTHER_PERSON },
-  { who: "nobody", member: null },
-])("a held page ends once $who is signed in", async ({ member }) => {
+test("a document opened from a page ends it", async () => {
+  const page = openPage();
+  await openNextDocument("/next");
+  expect(page.tab.opened).toEqual(["/next"]);
+  expect(isNewDocumentAt("/")).toBe(true);
+});
+
+test("somebody else's session ends the page", async () => {
   const page = openPage();
   page.browser.member = SECOND;
   await save();
-  page.browser.member = member;
+  page.browser.member = OTHER_PERSON;
   await page.readSession();
-  expect(page.shownMember()).toEqual(member);
-  expect(page.changes).toEqual(["held", "left"]);
-});
-
-test("a sign-in or onboarding step is not held", async () => {
-  const page = openPage({ isAuthFlowPage: true });
-  page.browser.member = SECOND;
+  expect(page.shownMember()).toEqual(OTHER_PERSON);
+  expect(isNewDocumentAt("/")).toBe(true);
+  expect(page.changeTypes()).toEqual(["held", "left"]);
+  // Until the next document loads, requests still name the page's member.
   expect((await save()).status).toBe(REFUSED);
-  await page.readSession();
-  expect(page.shownMember()).toEqual(SECOND);
-  expect(page.changes).toEqual([]);
+  expect(page.namedBy.get("/save")).toEqual(FIRST);
 });
 
-test("a save without an answer keeps the page for a limited time", async () => {
-  const answer = Promise.withResolvers<undefined>();
-  const page = openPage({
-    travel: async (label) => {
-      if (label.startsWith("/save")) {
-        await answer.promise;
-      }
-    },
-    waitLimitMs: 20,
-  });
-  const saving = save();
+test("a page whose session ended waits for whoever signs in next", async () => {
+  const page = openPage();
+  page.browser.member = SECOND;
+  await save();
+  page.browser.member = null;
+  await page.readSession();
+  expect(page.shownMember()).toBeNull();
+  expect(isPageHeld()).toBe(false);
+  page.browser.member = SECOND;
+  await page.readSession();
+  expect(isPageHeld()).toBe(true);
+});
+
+test("a sign-in or onboarding step finishes in its page, and the next one is new", async () => {
+  const page = openPage();
+  page.tab.step = "/onboarding";
   page.browser.member = SECOND;
   await page.readSession();
   expect(page.shownMember()).toEqual(SECOND);
-  answer.resolve(undefined);
-  expect((await saving).status).toBe(REFUSED);
-  expect(page.changes).toEqual([]);
+  expect(isPageHeld()).toBe(false);
+  expect(isNewDocumentAt("/onboarding")).toBe(false);
+  expect(isNewDocumentAt("/")).toBe(true);
+});
+
+test("only the first member with an open organization claims a document", () => {
+  const page = openPage();
+  setPageHost(null);
+  setPageHost({
+    readSession: page.readSession,
+    authFlowStep: () => page.tab.step,
+    openDocument: async () => await Promise.resolve(),
+  });
+  claimPage({ userId: "ada", organizationId: null });
+  expect(readPageMember()).toBeNull();
+  page.tab.step = "/auth";
+  claimPage(FIRST);
+  expect(readPageMember()).toBeNull();
+  page.tab.step = null;
+  claimPage(FIRST);
+  claimPage(SECOND);
+  expect(readPageMember()).toEqual(FIRST);
 });

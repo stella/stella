@@ -4,12 +4,10 @@ import { stellaToast } from "@stll/ui/toast";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { reportErrorOnce } from "@/lib/analytics/reported-error";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, REPORTS_OWN_FAILURE } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import { checkSettingsOrganization } from "@/lib/organization/settings-write";
 import type { SettingsSaveOrder } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 
 type SuccessToast = { title: string; description?: string };
@@ -53,10 +51,9 @@ type UseSettingsMutationOptions<TVariables, TData> = {
  * while an earlier one is in flight waits (paused, `isPending`) until the
  * earlier one settles, whether it succeeded or failed.
  *
- * Settings requests carry no organization id. Each names the one the page
- * shows, and the server refuses it when the session has another open. A write
- * that waited while this tab opened another one is not sent: it fails with
- * `SettingsOrganizationChangedError` (error toast, `onError`).
+ * Settings requests carry no organization id. Each names the member of its
+ * document (`sessionFetch`), also one that waited, and the server refuses it
+ * while another organization is open.
  */
 export const useSettingsMutation = <TVariables = void, TData = unknown>(
   options: UseSettingsMutationOptions<TVariables, TData>,
@@ -73,11 +70,7 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
     idempotencyScope: activeOrganizationId,
     scope: { id: options.saveOrder },
     meta: REPORTS_OWN_FAILURE,
-    mutationFn: async (variables: TVariables, request) => {
-      // A changed organization rejects before the write is sent.
-      readQueryResult(checkSettingsOrganization(activeOrganizationId));
-      return await options.mutationFn(variables, request);
-    },
+    mutationFn: options.mutationFn,
     onSuccess: (data, variables) => {
       if (options.successToast) {
         stellaToast.add({

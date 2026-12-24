@@ -38,7 +38,9 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { useCreateContact } = await import("@/lib/contacts/mutations");
 const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
-const { setPageMember } = await import("@/lib/account/page-member");
+const { claimPage, memberOfSession, setPageHost } =
+  await import("@/lib/account/page-document");
+const { expectSession } = await import("@/lib/errors/session-expired");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { APIError } = await import("@/lib/errors/api");
 
@@ -72,6 +74,12 @@ const renderForm = ({ signedIn }: RenderOptions) => {
   const stopNotice = installSessionExpiredNotice(queryClient);
   if (signedIn) {
     queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    setPageHost({
+      readSession: async () => await Promise.resolve(),
+      authFlowStep: () => null,
+      openDocument: async () => await Promise.resolve(),
+    });
+    claimPage(memberOfSession(MEMBER_SESSION));
   }
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -97,7 +105,8 @@ const renderForm = ({ signedIn }: RenderOptions) => {
 afterEach(async () => {
   await act(async () => stellaToast.dismiss());
   cleanup();
-  setPageMember(null);
+  expectSession(false);
+  setPageHost(null);
   answer = sessionRejection;
   requests = 0;
   mock.restore();

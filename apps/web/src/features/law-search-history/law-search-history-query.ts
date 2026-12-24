@@ -10,7 +10,6 @@ import { useMatch } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { PageMember } from "@stll/api-contract/page-member";
 import type { SafeId } from "@stll/api-contract/safe-id";
 import {
   searchHistoryEntryMatch,
@@ -23,7 +22,6 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { useHydrated } from "@/hooks/use-hydrated";
 import { browserStateStorage } from "@/lib/account/browser-storage";
-import { pageMemberHeaders } from "@/lib/account/page-member";
 import { userStorageKey } from "@/lib/account/user-scoped-storage";
 import { api } from "@/lib/api";
 import { sessionOptions } from "@/lib/auth-query-options";
@@ -62,15 +60,10 @@ type LawHistoryScope = {
   userId: string | undefined;
   organizationId: string | null | undefined;
 };
-type LawHistoryOwner = PageMember & { readonly organizationId: string };
-
-/** Every history request names the account and organization it is for. */
-const historyRequest = (scope: LawHistoryOwner, signal?: AbortSignal) => ({
-  fetch: {
-    headers: pageMemberHeaders(scope),
-    ...(signal === undefined ? {} : { signal }),
-  },
-});
+type LawHistoryOwner = {
+  readonly userId: string;
+  readonly organizationId: string;
+};
 
 export const lawHistoryKeys = {
   owner: (scope: LawHistoryScope) => ["law-search-history", scope],
@@ -113,9 +106,7 @@ const importLocalLawHistory = async ({
     canRemove: () => !signal.aborted && isCurrentScope(),
     importEntries: async (entries) => {
       const clock = unwrapApiResponse(
-        await api["search-history"]["import-clock"].get(
-          historyRequest(scope, signal),
-        ),
+        await api["search-history"]["import-clock"].get({ fetch: { signal } }),
       );
       unwrapApiResponse(
         await api["search-history"].import.post(
@@ -126,7 +117,7 @@ const importLocalLawHistory = async ({
               fractionalSecondDigits: 3,
             }),
           },
-          historyRequest(scope, signal),
+          { fetch: { signal } },
         ),
       );
     },
@@ -268,24 +259,20 @@ const coordinateHistoryWrite = async ({
 };
 
 const sendHistoryWrite = async (write: HistoryWrite) => {
-  const request = historyRequest(write.scope);
   switch (write.type) {
     case "record":
-      unwrapApiResponse(await api["search-history"].post(write.entry, request));
+      unwrapApiResponse(await api["search-history"].post(write.entry));
       return;
     case "remove":
       unwrapApiResponse(
-        await api["search-history"]({ entryId: write.entry.id }).delete(
-          {},
-          request,
-        ),
+        await api["search-history"]({ entryId: write.entry.id }).delete(),
       );
       return;
     case "clear":
       unwrapApiResponse(
         await api["search-history"].delete(
           {},
-          { ...request, query: { country: write.country } },
+          { query: { country: write.country } },
         ),
       );
       return;
@@ -334,7 +321,7 @@ const useLawHistoryState = ({ filter, country }: LawHistoryList) => {
             ...(filter === "all" ? {} : { kind: filter }),
             ...(country === undefined ? {} : { country }),
           },
-          fetch: { headers: pageMemberHeaders(scope), signal },
+          fetch: { signal },
         }),
       );
       return items;

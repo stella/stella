@@ -27,6 +27,7 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyPageHeld } from "@/lib/errors/page-held";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import type { OrganizationDeparture } from "@/lib/next-document-notice";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -44,7 +45,8 @@ type OrganizationDangerZoneProps = {
   organizationId: string;
   organizationName: string;
   isOwner: boolean;
-  onSuccess: () => Promise<void>;
+  /** Awaited inside the mutation, so a failure reaches its error handling. */
+  onSuccess: (departure: OrganizationDeparture) => Promise<void>;
 };
 
 const SUBSCRIPTION_RENEWS_CODE = "organization_subscription_renews";
@@ -196,7 +198,7 @@ export const OrganizationDangerZone = ({
       mutation: "deleteOrganization",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async (action: "leave" | "delete") => {
+      mutationFn: async (action: OrganizationDeparture) => {
         setOutcome({ status: "active" });
         const result =
           action === "delete"
@@ -231,7 +233,7 @@ export const OrganizationDangerZone = ({
             ? t("admin.organizationLeft")
             : t("admin.organizationDeleted"),
         );
-        await onSuccess();
+        await onSuccess(action);
         return "completed" as const;
       },
     }),

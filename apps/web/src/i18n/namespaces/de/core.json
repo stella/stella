@@ -958,6 +958,8 @@
     "expired": "Ihre Sitzung ist abgelaufen",
     "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
     "otherOrganization": {
+      "continueIn": "In der Organisation {organization} fortfahren",
+      "stillShown": "Diese Seite gehört weiterhin zur Organisation {organization}. Ihre Eingaben bleiben hier erhalten. Um darin weiterzuarbeiten, wechseln Sie zurück.",
       "switchBack": "Zurückwechseln",
       "title": "In diesem Browser ist jetzt eine andere Organisation geöffnet",
       "unsaved": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten.",

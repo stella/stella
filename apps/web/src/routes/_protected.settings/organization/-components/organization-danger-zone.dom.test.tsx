@@ -307,7 +307,12 @@ test("a held page leaves the refusal to its notice", async () => {
   await screen.findByRole("button", {
     name: messages.admin.leaveOrganization,
   });
-  showPageHeldNotice({ organizationName: "Novak Legal", switchBack: null });
+  showPageHeldNotice({
+    reason: "save-refused",
+    organizationName: "Novak Legal",
+    switchBack: null,
+    continueInOther: null,
+  });
   await confirmLeaving();
   await waitFor(() => {
     expect(requests).toHaveLength(1);

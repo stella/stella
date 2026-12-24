@@ -958,6 +958,8 @@
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
     "otherOrganization": {
+      "continueIn": "Pokračovat v organizaci {organization}",
+      "stillShown": "Tato stránka stále patří organizaci {organization}. Co jste napsali, tu zůstává. Pokud v ní chcete pokračovat, přepněte zpět.",
       "switchBack": "Přepnout zpět",
       "title": "V tomto prohlížeči je teď otevřená jiná organizace",
       "unsaved": "Změna se neuložila. Co jste napsali, zůstává na této stránce.",

@@ -243,12 +243,6 @@ const createOrganizationCreationOwner = () => {
         true,
       );
     },
-    switched: () => {
-      if (state.getState().status !== "switching") {
-        panic("Organization switch completed without a pending switch");
-      }
-      state.setState({ status: "draft", name: "" }, true);
-    },
   };
 };
 

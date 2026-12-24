@@ -958,6 +958,8 @@
     "expired": "Sessione scaduta",
     "expiredDescription": "Accedi da una nuova scheda. Ciò che hai digitato resta in questa pagina.",
     "otherOrganization": {
+      "continueIn": "Continua in {organization}",
+      "stillShown": "Questa pagina mostra ancora l’organizzazione {organization}. Ciò che hai digitato resta qui. Per continuare a lavorarci, torna a quell’organizzazione.",
       "switchBack": "Torna all’organizzazione",
       "title": "Ora in questo browser è aperta un’altra organizzazione",
       "unsaved": "La modifica non è stata salvata. Ciò che hai digitato resta in questa pagina.",

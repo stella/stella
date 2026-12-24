@@ -13,7 +13,6 @@ import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
 
 const ORGANIZATION = "settings-org-a";
-const OTHER_ORGANIZATION = "settings-org-b";
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
@@ -36,9 +35,6 @@ const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { stellaToast } = await import("@stll/ui/toast");
-const { setPageMember } = await import("@/lib/account/page-member");
-const { SettingsOrganizationChangedError } =
-  await import("@/lib/organization/settings-write");
 const { resourceMutation } = await import("@/lib/workspace-realtime");
 const { resourceQueryOptions } =
   await import("@/lib/workspaces/resource-query-options");
@@ -49,7 +45,6 @@ afterEach(() => {
   testing.cleanup();
   mock.restore();
   resetUserErrorReportDedupeForTests();
-  setPageMember(null);
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -382,39 +377,3 @@ test.each([
     harness.client.clear();
   },
 );
-
-/** This tab reads that `organizationId` is open. */
-const showOrganization = (organizationId: string) => {
-  setPageMember({ userId: "user", organizationId });
-};
-
-test("a queued write is not sent once the page shows another organization", async () => {
-  showOrganization(ORGANIZATION);
-  const harness = mountSettingsMutation();
-  await harness.submit(0);
-  await harness.submit(1);
-  expect(harness.sent).toEqual([0]);
-  // The member switches organization while write 0 is in flight.
-  showOrganization(OTHER_ORGANIZATION);
-  await harness.settle(0, true);
-  // Write 0 was already sent for the submitting organization; write 1 is not.
-  expect(harness.sent).toEqual([0]);
-  expect(harness.applied).toEqual([0]);
-  expect(harness.inFlight).toEqual([]);
-  expect(harness.errors).toHaveLength(1);
-  expect(SettingsOrganizationChangedError.is(harness.errors[0])).toBe(true);
-  expect(harness.client.isMutating()).toBe(0);
-  harness.unmount();
-  harness.client.clear();
-});
-
-test("a write is not sent when the page moved on before its submission", async () => {
-  const harness = mountSettingsMutation();
-  showOrganization(OTHER_ORGANIZATION);
-  await harness.submit(0);
-  expect(harness.sent).toEqual([]);
-  expect(harness.errors).toHaveLength(1);
-  expect(SettingsOrganizationChangedError.is(harness.errors[0])).toBe(true);
-  harness.unmount();
-  harness.client.clear();
-});

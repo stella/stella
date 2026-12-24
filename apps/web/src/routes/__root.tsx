@@ -33,6 +33,7 @@ import { documentBootSessionPlaceholder } from "@/boot/session-read-attributes";
 import { documentBootSessionScript } from "@/boot/session-read-script";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
 import { OpenWorkQuestion } from "@/components/open-work-question";
+import { PreviousDocumentNotice } from "@/components/previous-document-notice";
 import {
   DefaultErrorComponent,
   DefaultNotFoundComponent,
@@ -60,7 +61,7 @@ import {
   resolveDocumentLanguage,
 } from "@/i18n/page-language";
 import { loadMcpHandoff, pendingHandoffPath } from "@/lib/account/mcp-handoff";
-import { finishPageMove } from "@/lib/account/page-hold";
+import { claimPageForSession } from "@/lib/account/page-document-install";
 import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import {
   getBrowserPresentationPrefs,
@@ -116,13 +117,18 @@ export const Route = createRootRouteWithContext<{
 }>()({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
   ssr: ({ location: routeLocation }) => isPublicSsrPath(routeLocation.pathname),
-  beforeLoad: async ({ context, location, matches }) => {
+  beforeLoad: async ({ context, location, matches, preload }) => {
     const handoffRedirect = await loadMcpHandoff();
     if (handoffRedirect) {
       redirect({ ...handoffRedirect.options, throw: true });
       panic("TanStack Router did not throw the handoff redirect.");
     }
-    await requireFreshDocument({ queryClient: context.queryClient, location });
+    if (!preload) {
+      await requireFreshDocument({
+        queryClient: context.queryClient,
+        location,
+      });
+    }
     // Public SSR has no browser session. Caching its anonymous response would
     // keep signed-in member actions hidden after hydration.
     if (import.meta.env.SSR) {
@@ -147,7 +153,7 @@ export const Route = createRootRouteWithContext<{
       }
       return { presentationPrefs };
     }
-    await finishPageMove();
+    claimPageForSession(context.queryClient);
     await requireProfessionalUseForSignedInRoute({
       queryClient: context.queryClient,
       location,
@@ -407,6 +413,7 @@ function RootApp() {
           <Outlet />
         </AppFrameHost>
         <OpenWorkQuestion />
+        <PreviousDocumentNotice />
         <StrayFileDropGuard />
         <TextSelectionDragGuard />
         {DevRoot ? (

@@ -958,6 +958,8 @@
     "expired": "Su sesión ha caducado",
     "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
     "otherOrganization": {
+      "continueIn": "Continuar en {organization}",
+      "stillShown": "Esta página sigue mostrando la organización {organization}. Lo que ha escrito se mantiene aquí. Para seguir trabajando en ella, vuelva a esa organización.",
       "switchBack": "Volver a la organización",
       "title": "Ahora hay otra organización abierta en este navegador",
       "unsaved": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página.",

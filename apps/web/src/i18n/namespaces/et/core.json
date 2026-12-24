@@ -958,6 +958,8 @@
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
     "otherOrganization": {
+      "continueIn": "Jätka organisatsioonis {organization}",
+      "stillShown": "See leht kuulub endiselt organisatsioonile {organization}. Sisestatud tekst jääb siia alles. Selles töö jätkamiseks vahetage tagasi.",
       "switchBack": "Vaheta tagasi",
       "title": "Selles brauseris on nüüd avatud teine organisatsioon",
       "unsaved": "Teie muudatust ei salvestatud. Sisestatud tekst jääb sellele lehele alles.",

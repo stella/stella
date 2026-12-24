@@ -958,6 +958,8 @@
     "expired": "Twoja sesja wygasła",
     "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
     "otherOrganization": {
+      "continueIn": "Kontynuuj w organizacji {organization}",
+      "stillShown": "Ta strona nadal należy do organizacji {organization}. Wpisana treść pozostaje tutaj. Aby dalej w niej pracować, przełącz się z powrotem.",
       "switchBack": "Przełącz z powrotem",
       "title": "W tej przeglądarce jest teraz otwarta inna organizacja",
       "unsaved": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie.",

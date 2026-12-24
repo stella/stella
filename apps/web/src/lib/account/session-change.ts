@@ -1,7 +1,11 @@
 import { panic, Result } from "better-result";
 
-import { leaveOpenWork } from "@/hooks/settle-open-work";
+import {
+  leaveOpenWork,
+  settleBeforeSessionChange,
+} from "@/hooks/settle-open-work";
 import type { SettledWork } from "@/hooks/settle-open-work";
+import { openNextDocument } from "@/lib/account/page-document";
 import { hideSessionDocument } from "@/lib/account/session-document";
 import {
   SESSION_CHANGE,
@@ -12,6 +16,10 @@ import {
   forgetUserStorage,
   releaseUserStorage,
 } from "@/lib/account/user-scoped-storage";
+import { toAuthClientError } from "@/lib/errors/auth";
+import type { AuthClientError } from "@/lib/errors/auth";
+import { confirmInNextDocument } from "@/lib/next-document-notice";
+import type { OrganizationDeparture } from "@/lib/next-document-notice";
 
 // The requests that take the page away from the person who works on it. Each
 // one needs the answer `settleBeforeSessionChange` gives for the open work.
@@ -32,6 +40,60 @@ export const changeActiveOrganization = async (
   assertSettled(left);
   const authClient = await loadAuthClient();
   return await authClient.organization.setActive({ organizationId });
+};
+
+type OpenOrganizationOptions = {
+  left: SettledWork;
+  organizationId: string;
+  /** Where its page starts, asked for once the organization is open. */
+  href: () => string;
+};
+
+/** Opens another organization and its page, which is a new document. */
+export const openOrganization = async ({
+  left,
+  organizationId,
+  href,
+}: OpenOrganizationOptions): Promise<Result<void, AuthClientError>> => {
+  const { error } = await changeActiveOrganization(left, organizationId);
+  if (error) {
+    return Result.err(toAuthClientError(error));
+  }
+  signalSessionChange(SESSION_CHANGE.updated);
+  left.endPage();
+  await openNextDocument(href());
+  return Result.ok();
+};
+
+/** Opens the organization of a held page again. The page stays, and with it
+ *  the open work, so nothing is asked. */
+export const reopenPageOrganization = async (organizationId: string) => {
+  const authClient = await loadAuthClient();
+  const { error } = await authClient.organization.setActive({ organizationId });
+  if (error) {
+    throw toAuthClientError(error);
+  }
+};
+
+/** Goes on from a held page to the organization the browser has open, unless
+ *  the person stays with the open work. */
+export const continueInOpenOrganization = async () =>
+  await settleBeforeSessionChange(async (left) => {
+    left.endPage();
+    await openNextDocument("/");
+  });
+
+/** Leaves the page of an organization the person has just left or deleted.
+ *  Open work has nothing left to be saved to, so nothing is asked. */
+export const leaveOrganizationPage = async (
+  departure: OrganizationDeparture,
+) => {
+  await leaveOpenWork(async (left) => {
+    signalSessionChange(SESSION_CHANGE.updated);
+    confirmInNextDocument(departure);
+    left.endPage();
+    await openNextDocument("/");
+  });
 };
 
 /**

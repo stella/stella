@@ -958,6 +958,8 @@
     "expired": "Votre session a expiré",
     "expiredDescription": "Reconnectez-vous dans un nouvel onglet. Votre saisie reste sur cette page.",
     "otherOrganization": {
+      "continueIn": "Continuer dans {organization}",
+      "stillShown": "Cette page affiche toujours l’organisation {organization}. Votre saisie reste ici. Pour continuer à y travailler, revenez à cette organisation.",
       "switchBack": "Revenir à l’organisation",
       "title": "Une autre organisation est maintenant ouverte dans ce navigateur",
       "unsaved": "Votre modification n’a pas été enregistrée. Votre saisie reste sur cette page.",

@@ -958,6 +958,8 @@
     "expired": "Session expired",
     "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
     "otherOrganization": {
+      "continueIn": "Continue in {organization}",
+      "stillShown": "This page still shows {organization}. What you typed stays here. To go on working in it, switch back.",
       "switchBack": "Switch back",
       "title": "Another organization is now open in this browser",
       "unsaved": "Your change was not saved. What you typed stays on this page.",

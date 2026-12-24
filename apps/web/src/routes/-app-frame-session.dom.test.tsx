@@ -32,7 +32,11 @@ const sessionIn = (activeOrganizationId: string | null) => ({
 /** What the server holds; the member's reads need an active organization. */
 let stored: ReturnType<typeof sessionIn> | null = sessionIn("org_1");
 let requests: string[] = [];
+/** The documents the page asked for. */
+let opened: string[] = [];
+const installed: (() => void)[] = [];
 /** Lets the server answer a note it has saved. */
+let noteSaves = 0;
 let answerNote: Promise<unknown> = Promise.resolve();
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
@@ -64,6 +68,7 @@ globalThis.fetch = Object.assign(
             },
           );
         }
+        noteSaves += 1;
         await answerNote;
         return Response.json({});
       default:
@@ -80,11 +85,11 @@ const { QueryClient, QueryClientProvider, useMutation, useQuery } =
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { detached } = await import("@/lib/detached");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { finishPageMove } = await import("@/lib/account/page-hold");
-const { endPageHoldOnNavigation, installPageHold } =
-  await import("@/lib/account/page-hold-install");
-const { setPageMember } = await import("@/lib/account/page-member");
+const { claimPageForSession, endPageHoldOnNavigation, installPageDocument } =
+  await import("@/lib/account/page-document-install");
+const { leaveOrganizationPage } = await import("@/lib/account/session-change");
 const { sessionFetch } = await import("@/lib/account/session-fetch");
 const { refreshAuthQueries, sessionOptions } =
   await import("@/lib/auth-queries");
@@ -92,7 +97,11 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
-const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
+const { isAuthFlowPathname } = await import("@/lib/redirect");
+const { showNoticeOfPreviousDocument } =
+  await import("@/lib/next-document-notice");
+const { installSessionCacheGuard, requireFreshDocument } =
+  await import("@/lib/session-cache-guard");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { APP_FRAME_SCOPE } = await import("@/routes/-app-frame-scope");
 const { OrganizationDangerZone } =
@@ -101,12 +110,16 @@ const { OrganizationDangerZone } =
 beforeEach(() => {
   stored = sessionIn("org_1");
   requests = [];
+  opened = [];
+  noteSaves = 0;
   answerNote = Promise.resolve();
 });
 afterEach(() => {
   stellaToast.dismiss();
   cleanup();
-  setPageMember(null);
+  for (const uninstall of installed.splice(0)) {
+    uninstall();
+  }
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -179,22 +192,36 @@ const mount = async () => {
     },
   });
   queryClient.setQueryData(sessionOptions.queryKey, sessionIn("org_1"));
-  const installed = [
+  const openDocument = (href: string) => {
+    opened.push(href);
+  };
+  installed.push(
     installSessionCacheGuard(queryClient, {
       isAuthFlowPage: () => false,
-      reloadDocument: () => undefined,
-      reloadDocumentAt: () => undefined,
+      reloadDocument: () => openDocument(PAGE),
+      reloadDocumentAt: openDocument,
     }),
     installSessionExpiredNotice(queryClient),
-    installPageHold(queryClient, { isAuthFlowPage: () => false }),
-  ];
-  const uninstallGuard = () => {
-    for (const uninstall of installed) {
-      uninstall();
-    }
-  };
+    installPageDocument(queryClient, {
+      authFlowStep: () => null,
+      openDocument: async (href) => {
+        await Promise.resolve();
+        openDocument(href);
+      },
+    }),
+  );
   const rootRoute = router.createRootRoute({
-    beforeLoad: finishPageMove,
+    beforeLoad: async ({ location }) => {
+      await requireFreshDocument({
+        queryClient,
+        // Named with a fragment, the address goes to `openDocument`.
+        location: { ...location, hash: "page" },
+      });
+      if (!isAuthFlowPathname(location.pathname)) {
+        await queryClient.query(sessionOptions);
+        claimPageForSession(queryClient);
+      }
+    },
     component: () => (
       <AppFrameHost frames={frames}>
         <router.Outlet />
@@ -235,10 +262,7 @@ const mount = async () => {
           isOwner
           organizationId="org_1"
           organizationName={ORGANIZATION_NAME}
-          onSuccess={async () => {
-            await refreshAuthQueries(queryClient);
-            await appRouter.navigate({ to: "/" });
-          }}
+          onSuccess={leaveOrganizationPage}
         />
       </>
     ),
@@ -287,16 +311,11 @@ const mount = async () => {
     expect(queryClient.isFetching()).toBe(0);
     expect(appRouter.state.status).toBe("idle");
   });
-  return { appRouter, queryClient, uninstallGuard };
+  return { appRouter, queryClient };
 };
 
-const nameYourTeam = async () =>
-  await screen.findByRole("heading", {
-    name: messages.onboarding.orgTitle,
-  });
-
 test("deleting the organization asks nothing more on its behalf", async () => {
-  const { uninstallGuard } = await mount();
+  await mount();
   fireEvent.click(
     screen.getByRole("button", { name: messages.admin.deleteOrganization }),
   );
@@ -311,13 +330,19 @@ test("deleting the organization asks nothing more on its behalf", async () => {
     }),
   );
 
-  await nameYourTeam();
-  expect(screen.getByText(messages.admin.organizationDeleted)).toBeDefined();
-  expect(requests).toEqual([
-    "/api/auth/organization/delete",
-    "/api/auth/get-session",
-  ]);
-  uninstallGuard();
+  await waitFor(() => expect(opened).toEqual(["/"]));
+  expect(requests).toEqual(["/api/auth/organization/delete"]);
+  // The document it opened confirms it, once.
+  showNoticeOfPreviousDocument();
+  await screen.findByText(messages.admin.organizationDeleted);
+  stellaToast.dismiss();
+  await waitFor(() =>
+    expect(
+      screen.queryByText(messages.admin.organizationDeleted) === null,
+    ).toBe(true),
+  );
+  showNoticeOfPreviousDocument();
+  expect(screen.queryByText(messages.admin.organizationDeleted)).toBeNull();
 });
 
 type Mounted = Awaited<ReturnType<typeof mount>>;
@@ -330,37 +355,40 @@ test.each([
     },
   },
   {
-    how: "chosen on this page",
+    how: "told of by another tab",
     change: async ({ appRouter, queryClient }: Mounted) => {
       await refreshAuthQueries(queryClient);
       await appRouter.invalidate();
     },
   },
-])("another organization $how brings its own frame", async ({ change }) => {
-  const mounted = await mount();
-  stored = sessionIn("org_2");
-  requests = [];
-  await change(mounted);
+])(
+  "another organization $how leaves the page and what was typed on it",
+  async ({ change }) => {
+    const mounted = await mount();
+    typeNote();
+    stored = sessionIn("org_2");
+    await change(mounted);
 
-  await screen.findByRole("navigation", { name: "org_2" });
-  expect(screen.queryByRole("navigation", { name: "org_1" })).toBeNull();
-  expect(requests.filter((path) => path === MEMBER_READ)).toHaveLength(1);
-  mounted.uninstallGuard();
-});
+    expect(screen.getByRole("navigation", { name: "org_1" })).toBeDefined();
+    expect(screen.queryByRole("navigation", { name: "org_2" })).toBeNull();
+    expect(screen.getByDisplayValue("Call the registry")).toBeDefined();
+    expect(opened).toEqual([]);
+  },
+);
 
 test("a session found without an organization leads to naming one", async () => {
-  const { queryClient, uninstallGuard } = await mount();
+  const { queryClient } = await mount();
   stored = sessionIn(null);
   requests = [];
   await queryClient.query({ ...sessionOptions, staleTime: 0 });
 
-  await nameYourTeam();
+  // The new document leads there; nothing is asked for on the way.
+  await waitFor(() => expect(opened.length).toBeGreaterThan(0));
   expect(requests).toEqual(["/api/auth/get-session"]);
-  uninstallGuard();
 });
 
 test("an expired session leaves the page and what was typed on it", async () => {
-  const { queryClient, uninstallGuard } = await mount();
+  const { queryClient } = await mount();
   fireEvent.change(screen.getByLabelText("Note"), {
     target: { value: "Call the registry" },
   });
@@ -369,7 +397,6 @@ test("an expired session leaves the page and what was typed on it", async () => 
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 
   expect(screen.getByDisplayValue("Call the registry")).toBeDefined();
-  uninstallGuard();
 });
 
 const typeNote = () => {
@@ -385,18 +412,7 @@ const rereadSession = async ({ queryClient }: Mounted) => {
   await queryClient.query({ ...sessionOptions, staleTime: 0 });
 };
 
-test("an open form goes with the organization it was opened in", async () => {
-  const mounted = await mount();
-  typeNote();
-  stored = sessionIn("org_2");
-  await rereadSession(mounted);
-
-  await screen.findByRole("navigation", { name: "org_2" });
-  expect(screen.getByLabelText("Note")).toHaveProperty("value", "");
-  mounted.uninstallGuard();
-});
-
-test("a refused save leaves the page, what was typed on it and nothing on its way", async () => {
+test("a refused save leaves the page and what was typed on it", async () => {
   const mounted = await mount();
   typeNote();
   stored = sessionIn("org_2");
@@ -406,8 +422,9 @@ test("a refused save leaves the page, what was typed on it and nothing on its wa
 
   await rereadSession(mounted);
   saveNote();
+  await waitFor(() => expect(noteWrites()).toBe(2));
   await waitFor(() => expect(mounted.queryClient.isMutating()).toBe(0));
-  expect(noteWrites()).toBe(1);
+  expect(noteSaves).toBe(0);
   expect(screen.getByRole("navigation", { name: "org_1" })).toBeDefined();
   expect(screen.getByDisplayValue("Call the registry")).toBeDefined();
 
@@ -416,39 +433,33 @@ test("a refused save leaves the page, what was typed on it and nothing on its wa
   await rereadSession(mounted);
   saveNote();
   await screen.findByText("Note saved");
-  expect(noteWrites()).toBe(2);
+  expect(noteSaves).toBe(1);
   expect(screen.getByDisplayValue("Call the registry")).toBeDefined();
-  mounted.uninstallGuard();
 });
 
-test("the page after a refused save shows the organization that is open", async () => {
+test("the page after a refused save is a new document", async () => {
   const mounted = await mount();
   stored = sessionIn("org_2");
   saveNote();
   await screen.findByText("Note refused");
   expect(screen.getByRole("navigation", { name: "org_1" })).toBeDefined();
 
-  await mounted.appRouter.navigate({ to: OTHER_PAGE });
-  await screen.findByRole("heading", { name: messages.common.members });
-  await screen.findByRole("navigation", { name: "org_2" });
-  expect(screen.queryByRole("navigation", { name: "org_1" })).toBeNull();
-  mounted.uninstallGuard();
+  detached(mounted.appRouter.navigate({ to: OTHER_PAGE }), "test.navigate");
+  await waitFor(() => expect(opened).toEqual([OTHER_PAGE]));
+  expect(screen.queryByRole("navigation", { name: "org_2" })).toBeNull();
 });
 
-test("a save that ran is shown as done before the page follows the browser", async () => {
+test("a save that ran is shown as done on the page that sent it", async () => {
   const mounted = await mount();
   const answer = Promise.withResolvers<undefined>();
   answerNote = answer.promise;
   saveNote();
   await waitFor(() => expect(noteWrites()).toBe(1));
   stored = sessionIn("org_2");
-  const reading = rereadSession(mounted);
-  await waitFor(() => expect(requests).toContain("/api/auth/get-session"));
+  await rereadSession(mounted);
   expect(screen.getByRole("navigation", { name: "org_1" })).toBeDefined();
 
   answer.resolve(undefined);
-  await reading;
   await screen.findByText("Note saved");
-  await screen.findByRole("navigation", { name: "org_2" });
-  mounted.uninstallGuard();
+  expect(screen.getByRole("navigation", { name: "org_1" })).toBeDefined();
 });

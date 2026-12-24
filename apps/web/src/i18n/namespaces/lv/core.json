@@ -958,6 +958,8 @@
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
     "otherOrganization": {
+      "continueIn": "Turpināt organizācijā {organization}",
+      "stillShown": "Šī lapa joprojām pieder organizācijai {organization}. Ievadītais paliek šeit. Lai turpinātu tajā strādāt, pārslēdzieties atpakaļ.",
       "switchBack": "Pārslēgties atpakaļ",
       "title": "Šajā pārlūkā tagad ir atvērta cita organizācija",
       "unsaved": "Jūsu izmaiņas netika saglabātas. Ievadītais paliek šajā lapā.",

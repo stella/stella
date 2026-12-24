@@ -3,35 +3,38 @@ import type { Query, QueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
 
 import {
-  holdPageOnlyFor,
+  claimPage,
   leaveHeldPage,
   memberOfSession,
-  setHoldablePage,
+  setPageHost,
   subscribeToPageHold,
-} from "@/lib/account/page-hold";
+} from "@/lib/account/page-document";
 import { readPageSession } from "@/lib/auth-queries";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-type InstallPageHoldOptions = {
-  /** Whether the page on screen is a sign-in or onboarding step. */
-  isAuthFlowPage: () => boolean;
+type InstallPageDocumentOptions = {
+  /** The path of a sign-in or onboarding step on screen; null elsewhere. */
+  authFlowStep: () => string | null;
+  /** Loads `href` as a new document in place of this one. */
+  openDocument: (href: string) => Promise<void>;
 };
 
 /**
- * Ties the page's hold to the session this client keeps. Apart from the hold
- * itself, so that sending a request stays free of the auth queries.
+ * Ties the document's member to the session this client keeps. Apart from the
+ * state itself, so that sending a request stays free of the auth queries.
  */
-export const installPageHold = (
+export const installPageDocument = (
   queryClient: QueryClient,
-  { isAuthFlowPage }: InstallPageHoldOptions,
+  { authFlowStep, openDocument }: InstallPageDocumentOptions,
 ) => {
   const sessionHash = hashKey(rootKeys.session);
   const isSession = ({ queryHash }: Pick<Query, "queryHash">) =>
     queryHash === sessionHash;
-  setHoldablePage({
-    isAuthFlowPage,
+  setPageHost({
+    authFlowStep,
+    openDocument,
     readSession: async () =>
       await queryClient.query(
         resourceQueryOptions(
@@ -45,12 +48,6 @@ export const installPageHold = (
         ),
       ),
   });
-  const stopWatchingSession = queryClient.getQueryCache().subscribe((event) => {
-    if (isSession(event.query)) {
-      const session = queryClient.getQueryData(sessionOptions.queryKey);
-      holdPageOnlyFor(session ? memberOfSession(session) : null);
-    }
-  });
   const stopListening = subscribeToPageHold(({ type }) => {
     if (type === "reopened") {
       // What the page read while it was held was refused.
@@ -58,20 +55,25 @@ export const installPageHold = (
         queryClient.invalidateQueries({
           predicate: (query) => !isSession(query),
         }),
-        "page-hold.reopen",
+        "page-document.reopen",
       );
     }
   });
   return () => {
-    stopWatchingSession();
     stopListening();
-    setHoldablePage(null);
+    setPageHost(null);
   };
 };
 
+/** Claims the document for the member a page is about to show. */
+export const claimPageForSession = (queryClient: QueryClient) => {
+  const session = queryClient.getQueryData(sessionOptions.queryKey);
+  claimPage(session ? memberOfSession(session) : null);
+};
+
 /**
- * Whoever goes on to another page leaves the held one. The root reads the
- * session (`finishPageMove`) before that page asks who is signed in.
+ * Whoever goes on to another page leaves the held one: that page loads as a
+ * new document (`requireFreshDocument`).
  */
 export const endPageHoldOnNavigation = (router: Pick<AnyRouter, "subscribe">) =>
   router.subscribe("onBeforeNavigate", ({ pathChanged }) => {

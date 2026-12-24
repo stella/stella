@@ -958,6 +958,8 @@
     "expired": "Jūsų sesija baigėsi",
     "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
     "otherOrganization": {
+      "continueIn": "Tęsti organizacijoje {organization}",
+      "stillShown": "Šis puslapis vis dar priklauso organizacijai {organization}. Tai, ką įvedėte, lieka čia. Norėdami toliau joje dirbti, persijunkite atgal.",
       "switchBack": "Persijungti atgal",
       "title": "Šioje naršyklėje dabar atidaryta kita organizacija",
       "unsaved": "Jūsų pakeitimas neišsaugotas. Tai, ką įvedėte, lieka šiame puslapyje.",
