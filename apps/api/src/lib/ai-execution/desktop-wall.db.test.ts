@@ -9,6 +9,7 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
 import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat-prompt-improvement";
+import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerHarnessReport,
@@ -422,6 +423,9 @@ const organization: { status: OrgAIConfigStatus } = {
   status: ORG_AI_CONFIG_STATUS.ok,
 };
 
+/** The computer the turns of every chat the proof seeds run on; null for none. */
+const seededChat: { runsOn: unknown } = { runsOn: null };
+
 /** An organization's settings that hold no key, as a request reads them. */
 const keylessSettings = (orgAIConfigStatus: OrgAIConfigStatus) =>
   orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable
@@ -571,6 +575,8 @@ const seedChatThread = async () => {
     organizationId: ids.orgA,
     userId: ids.userA1,
     title: SEEDED_THREAD_TITLE,
+    // The column also holds targets the contract read once.
+    chatLocalRunTarget: asTestRaw<ChatLocalRunTarget | null>(seededChat.runsOn),
   });
   await testDb.insert(chatMessages).values(
     messages.map((message, index) => ({
@@ -1625,6 +1631,66 @@ const COMPUTER_FAILURES: Record<
   },
 };
 
+/**
+ * What `kind` answers in every state of `COMPUTER_FAILURES`: the code its
+ * caller gets, null for none. No state may lead to a cloud model.
+ */
+const refusalsOf = async (kind: (typeof OWNED_COMPLETION_KINDS)[number]) => {
+  const told: Record<string, string | null> = {};
+  for (const [name, failure] of Object.entries(COMPUTER_FAILURES)) {
+    await setPolicy(failure.policy ?? "preferred");
+    await setAgents(failure.agents ?? "on");
+    const runBell = createLocalRunBell();
+    const binding = await connectComputer(failure.harness);
+    if (failure.neverConnected === true) {
+      await disconnect(binding.desktopId);
+    }
+    const bell = createComputerBell();
+    const computer = serveComputer(
+      binding,
+      failure.behaviour ?? { type: "answer", text: "never asked" },
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const leaving = (safeDb: SafeDb): ReturnType<ProofCompletionDeps> => {
+      const base = deps(safeDb);
+      return {
+        ...base,
+        control: {
+          ...base.control,
+          startCompletionRun: async (options) => {
+            await disconnect(binding.desktopId);
+            return await base.control.startCompletionRun(options);
+          },
+        },
+      };
+    };
+    const refused = await afterStopping(
+      computer,
+      rejectionOf(
+        OWNED_KIND_DRIVERS[kind](
+          failure.leavesAtStart === true ? leaving : deps,
+        ),
+      ),
+    );
+    told[name] = refused instanceof KindRefusedError ? refused.code : null;
+    expect(cloud.dispatches).toBe(0);
+    expect(computer.received.length > 0).toBe(failure.behaviour !== undefined);
+    if (refused instanceof KindRefusedError) {
+      expect(refused.text).not.toContain("not configured");
+    }
+    await disconnect(binding.desktopId);
+  }
+  await setPolicy("preferred");
+  await setAgents("on");
+  return told;
+};
+
+const FAILURE_CODES = Object.fromEntries(
+  Object.entries(COMPUTER_FAILURES).map(([name, { code }]) => [name, code]),
+);
+
 /** Runs in the background and loads the settings itself, not `organization`. */
 const LOADS_OWN_SETTINGS = "documents.describe";
 
@@ -1679,61 +1745,13 @@ describe("without an organization key, the member's computer alone answers", () 
 
     test(`${kind}: a computer that does not answer says why, and no cloud model is asked`, async () => {
       withoutKey();
-      const told: Record<string, string | null> = {};
-      const expected: Record<string, string | null> = {};
-      for (const [name, failure] of Object.entries(COMPUTER_FAILURES)) {
-        await setPolicy(failure.policy ?? "preferred");
-        await setAgents(failure.agents ?? "on");
-        const runBell = createLocalRunBell();
-        const binding = await connectComputer(failure.harness);
-        if (failure.neverConnected === true) {
-          await disconnect(binding.desktopId);
-        }
-        const bell = createComputerBell();
-        const computer = serveComputer(
-          binding,
-          failure.behaviour ?? { type: "answer", text: "never asked" },
-          runBell,
-          bell,
-        );
-        const { cloud, deps } = proofDeps(runBell, bell);
-        const leaving = (safeDb: SafeDb): ReturnType<ProofCompletionDeps> => {
-          const base = deps(safeDb);
-          return {
-            ...base,
-            control: {
-              ...base.control,
-              startCompletionRun: async (options) => {
-                await disconnect(binding.desktopId);
-                return await base.control.startCompletionRun(options);
-              },
-            },
-          };
-        };
-        const refused = await afterStopping(
-          computer,
-          rejectionOf(
-            OWNED_KIND_DRIVERS[kind](
-              failure.leavesAtStart === true ? leaving : deps,
-            ),
-          ),
-        );
-        told[name] = refused instanceof KindRefusedError ? refused.code : null;
-        expected[name] = KINDS_WITHOUT_A_RESPONSE.has(kind)
-          ? null
-          : failure.code;
-        expect(cloud.dispatches).toBe(0);
-        expect(computer.received.length > 0).toBe(
-          failure.behaviour !== undefined,
-        );
-        if (refused instanceof KindRefusedError) {
-          expect(refused.text).not.toContain("not configured");
-        }
-        await disconnect(binding.desktopId);
-      }
-      await setPolicy("preferred");
-      await setAgents("on");
-      expect(told).toEqual(expected);
+      expect(await refusalsOf(kind)).toEqual(
+        KINDS_WITHOUT_A_RESPONSE.has(kind)
+          ? Object.fromEntries(
+              Object.keys(COMPUTER_FAILURES).map((name) => [name, null]),
+            )
+          : FAILURE_CODES,
+      );
     });
 
     if (kind !== LOADS_OWN_SETTINGS) {
@@ -1795,6 +1813,84 @@ describe("without an organization key, the member's computer alone answers", () 
         }
       });
     }
+  }
+});
+
+describe("a chat on the member's computer keeps its follow-ups and skills off a usable cloud model", () => {
+  const LOCAL_TARGET = {
+    kind: "local",
+    harness: "claude-code",
+    model: "sonnet",
+    approvals: "ask",
+    reasoningEffort: null,
+  } as const satisfies ChatLocalRunTarget;
+  /** Every shape the column can hold: the contract's, and one it read once. */
+  const TARGETS = [LOCAL_TARGET, { ...LOCAL_TARGET, harness: "opencode" }];
+
+  const onComputer = async <T>(
+    target: unknown,
+    work: () => Promise<T>,
+  ): Promise<T> => {
+    seededChat.runsOn = target;
+    return await work().finally(() => {
+      seededChat.runsOn = null;
+    });
+  };
+
+  const withCloudModel = async () => {
+    testState.setConfig("USE_MOCK_AI", true);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    await setPolicy("preferred");
+  };
+
+  for (const kind of [
+    "chat.suggested-prompts",
+    "skills.draft-from-chat",
+  ] as const satisfies readonly (typeof OWNED_COMPLETION_KINDS)[number][]) {
+    test(`${kind}: the computer's answer is the result`, async () => {
+      await withCloudModel();
+      for (const target of TARGETS) {
+        const runBell = createLocalRunBell();
+        const binding = await connectComputer();
+        const nonce = `Reviewed the lease (${Bun.randomUUIDv7()}).`;
+        const bell = createComputerBell();
+        const computer = serveComputer(
+          binding,
+          { type: "answer", text: OWNED_KIND_ANSWERS[kind](nonce) },
+          runBell,
+          bell,
+        );
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const result = await afterStopping(
+          computer,
+          onComputer(target, async () => await OWNED_KIND_DRIVERS[kind](deps)),
+        );
+        expect(result.text).toContain(nonce);
+        expect(result.ranOn).toEqual({
+          target: "desktop",
+          harness: "claude-code",
+        });
+        expect(cloud.dispatches).toBe(0);
+        await disconnect(binding.desktopId);
+      }
+    });
+
+    test(`${kind}: a computer that does not answer says why, though the same model answers for a chat in the cloud`, async () => {
+      await withCloudModel();
+      const { cloud, deps } = proofDeps(
+        createLocalRunBell(),
+        createComputerBell(),
+      );
+      const inCloud = await OWNED_KIND_DRIVERS[kind](deps);
+      expect(inCloud.ranOn).toEqual({ target: "cloud" });
+      expect(cloud.dispatches).toBe(1);
+
+      for (const target of TARGETS) {
+        expect(
+          await onComputer(target, async () => await refusalsOf(kind)),
+        ).toEqual(FAILURE_CODES);
+      }
+    });
   }
 });
 

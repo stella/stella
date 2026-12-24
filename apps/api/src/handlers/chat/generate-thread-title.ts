@@ -17,8 +17,8 @@ import {
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
+import type { CallCloudOptions } from "@/api/lib/ai-execution/action-place";
 import {
-  type CloudCheck,
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerTextDeps,
@@ -120,7 +120,7 @@ export const generateAdmittedThreadTitle = async ({
   userId,
 }: GenerateThreadTitleProps & {
   /** Whether stella's models may write a title no computer writes. */
-  cloud: CloudCheck;
+  cloud: Pick<CallCloudOptions, "cloudRefusal" | "orgAIConfigStatus">;
   generateTextForTask?: typeof generateTanStackTextForTask;
   admissionSignal: AbortSignal;
   modelAdmission: ModelDispatchAdmission;

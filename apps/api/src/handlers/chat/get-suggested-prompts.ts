@@ -43,6 +43,7 @@ import {
   ownedActionMetering,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { chatCloudRefusal } from "@/api/lib/chat/run-target";
 import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -287,6 +288,40 @@ export const generateSuggestedPrompts = async (
   };
 };
 
+type SuggestionAnalyticsOptions = Pick<
+  Parameters<typeof authorizeHandlerUsage>[0],
+  "organizationId" | "orgAIConfig" | "safeDb" | "userId" | "workspaceId"
+> &
+  Pick<ModelDispatchAdmission, "modelTier">;
+
+/** The follow-ups' usage metering and analytics. */
+const suggestionAnalytics = ({
+  modelTier,
+  organizationId,
+  orgAIConfig,
+  safeDb,
+  userId,
+  workspaceId,
+}: SuggestionAnalyticsOptions) =>
+  createTanStackAIAnalyticsCallbacks({
+    dataClass: "customer",
+    usageMetering: {
+      actionType: "chat",
+      organizationId,
+      safeDb,
+      serviceTier: "standard",
+      userId,
+      workspaceId,
+    },
+    feature: "chat.suggested_prompts",
+    modelTask: "short-text",
+    organizationId,
+    orgAIConfig,
+    modelTier,
+    properties: workspaceId ? { workspace_id: workspaceId } : {},
+    traceId: Bun.randomUUIDv7(),
+  });
+
 /**
  * The handler, with where its completion runs supplied: the running service
  * passes `customerCompletionDeps`; a proof passes a fake computer.
@@ -369,15 +404,6 @@ export const createGetSuggestedPrompts = (
       return noPrompts(NOT_FOR_THIS_CHAT);
     }
 
-    // A thread whose turns run on the member's computer never reaches
-    // stella's cloud models for them, so its follow-ups are not written by one
-    // either: the member chose where the conversation goes. Any stored target
-    // counts, also one the contract no longer reads, since only a computer
-    // target is ever stored.
-    if (thread.chatLocalRunTarget !== null) {
-      return noPrompts(NOT_FOR_THIS_CHAT);
-    }
-
     const latestTurn = thread.turns.at(0);
     if (latestTurn !== undefined && latestTurn.status !== "completed") {
       return noPrompts(NOT_FOR_THIS_CHAT);
@@ -393,12 +419,14 @@ export const createGetSuggestedPrompts = (
     }
 
     const completion = completionDepsOfRequest(completionDeps);
+    const cloudRefusal = chatCloudRefusal(thread);
     const refusal = await refusalBeforeStart(completion(safeDb), {
       actionKind: "chat.suggested-prompts",
       userId: user.id,
       organizationId: session.activeOrganizationId,
       orgAIConfig,
       orgAIConfigStatus,
+      cloudRefusal,
       dataClass: "customer",
       task: "short-text",
     });
@@ -411,6 +439,7 @@ export const createGetSuggestedPrompts = (
         metering: { actionType: "chat", modelTask: "short-text" },
         orgAIConfig,
         orgAIConfigStatus,
+        cloudRefusal,
       }),
       organizationId: session.activeOrganizationId,
       orgAIConfig,
@@ -438,25 +467,9 @@ export const createGetSuggestedPrompts = (
           actionSignal: AbortSignal;
           modelAdmission: ModelDispatchAdmission;
         }): Promise<Result<SuggestedPromptsResult, never>> => {
-          const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-            dataClass: "customer",
-            usageMetering: {
-              actionType: "chat",
-              organizationId: checked.organizationId,
-              safeDb: checked.safeDb,
-              serviceTier: "standard",
-              userId: checked.userId,
-              workspaceId: checked.workspaceId,
-            },
-            feature: "chat.suggested_prompts",
-            modelTask: "short-text",
-            organizationId: checked.organizationId,
-            orgAIConfig: checked.orgAIConfig,
+          const aiAnalytics = suggestionAnalytics({
+            ...checked,
             modelTier: modelAdmission.modelTier,
-            properties: checked.workspaceId
-              ? { workspace_id: checked.workspaceId }
-              : {},
-            traceId: Bun.randomUUIDv7(),
           });
 
           try {
@@ -467,6 +480,7 @@ export const createGetSuggestedPrompts = (
                 dataClass: "customer",
                 orgAIConfig: checked.orgAIConfig,
                 orgAIConfigStatus: checked.orgAIConfigStatus,
+                cloudRefusal,
                 managedAIResidency: checked.managedAIResidency,
                 organizationId: checked.organizationId,
                 admission: modelAdmission,

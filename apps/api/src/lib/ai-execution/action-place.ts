@@ -237,7 +237,7 @@ export const readCloudSide = ({
  * spent budget. It takes away a model that would answer; what the settings say
  * about the member stands, so it admits nobody they keep out.
  */
-export const withoutCloudModel = (
+const withoutCloudModel = (
   cloud: CloudSide,
   refusal: HandlerError,
 ): CloudSide => {
@@ -252,6 +252,26 @@ export const withoutCloudModel = (
       cloud satisfies never;
       return panic("Unknown cloud side");
   }
+};
+
+/**
+ * What the cloud side of one call is read from: always the settings' status,
+ * which also says whether the member may start AI work. A caller that knows a
+ * reason why no cloud model may answer adds it; none can say that one may.
+ */
+export type CallCloudOptions = CloudSideOptions & {
+  cloudRefusal?: HandlerError | undefined;
+};
+
+/** The cloud side of one call: what the settings allow, less the caller's reason. */
+export const cloudSideOfCall = (
+  readCloud: typeof readCloudSide,
+  { cloudRefusal, ...options }: CallCloudOptions,
+): CloudSide => {
+  const cloud = readCloud(options);
+  return cloudRefusal === undefined
+    ? cloud
+    : withoutCloudModel(cloud, cloudRefusal);
 };
 
 const gapSide = <TGap extends ComputerGap>(gap: TGap) =>
@@ -463,7 +483,7 @@ type RefusalBeforeStartDeps = ActionPlaceDeps & {
   session: KeptComputer | null;
 };
 
-type RefusalBeforeStartOptions = CloudSideOptions &
+type RefusalBeforeStartOptions = CallCloudOptions &
   ActingMember & { actionKind: ActionKind };
 
 /**
@@ -480,10 +500,11 @@ export const refusalBeforeStart = async (
     ...cloudOptions
   }: RefusalBeforeStartOptions,
 ): Promise<ActionUnavailableError | null> => {
-  const cloud = await settleCloudSide(deps, deps.readCloud(cloudOptions), {
-    userId,
-    organizationId,
-  });
+  const cloud = await settleCloudSide(
+    deps,
+    cloudSideOfCall(deps.readCloud, cloudOptions),
+    { userId, organizationId },
+  );
   if (cloud.type === "usable") {
     return null;
   }

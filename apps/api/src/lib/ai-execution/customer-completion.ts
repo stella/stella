@@ -17,8 +17,9 @@ import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   type ActionPlaceDeps,
+  type CallCloudOptions,
   type CloudSide,
-  type CloudSideOptions,
+  cloudSideOfCall,
   type ComputerGap,
   type ComputerSide,
   decideActionPlace,
@@ -31,7 +32,6 @@ import {
   settleCloudSide,
   type SettledCloudSide,
   standingGap,
-  withoutCloudModel,
 } from "@/api/lib/ai-execution/action-place";
 import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
 import {
@@ -44,10 +44,7 @@ import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
-import {
-  DatabaseError,
-  type HandlerError,
-} from "@/api/lib/errors/tagged-errors";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -644,15 +641,6 @@ const runOnDesktop = async ({
   }
 };
 
-/**
- * What the cloud side is read from: always the settings' status, which also
- * says whether the member may start AI work. A caller that knows a reason why
- * no cloud model may answer adds it; none can say that one may.
- */
-export type CloudCheck = Pick<CloudSideOptions, "orgAIConfigStatus"> & {
-  cloudRefusal?: HandlerError | undefined;
-};
-
 type OwnedOptions = {
   admission: {
     userId: RunOwner["userId"] | null;
@@ -673,8 +661,7 @@ type OwnedOptions = {
   messages?: ModelMessage[] | undefined;
   prompt?: string | undefined;
   system?: string | undefined;
-} & CloudSideOptions &
-  CloudCheck;
+} & CallCloudOptions;
 
 /** The messages a completion answers, from the caller's prompt or messages. */
 const completionMessages = (options: OwnedOptions): ModelMessage[] =>
@@ -754,11 +741,7 @@ const startCall = async (
   budget: ReturnType<typeof completionBudget>;
   cloud: SettledCloudSide;
 }> => {
-  const read = deps.readCloud(options);
-  const cloud =
-    options.cloudRefusal === undefined
-      ? read
-      : withoutCloudModel(read, options.cloudRefusal);
+  const cloud = cloudSideOfCall(deps.readCloud, options);
   const budget = completionBudget(deps, options.deadlineMs, cloud);
   return {
     budget,

@@ -51,12 +51,15 @@ import type { RawParams, RouteContext } from "@/api/http/route-input";
 import { HttpStatusResponse, status, unwrapStatus } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
-import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   memberAssignmentRequiredError,
   orgAIConfigStatusError,
 } from "@/api/lib/ai-config-response";
-import { readCloudSide } from "@/api/lib/ai-execution/action-place";
+import {
+  type CallCloudOptions,
+  cloudSideOfCall,
+  readCloudSide,
+} from "@/api/lib/ai-execution/action-place";
 import { requireMemberAIAccess } from "@/api/lib/ai-execution/member-ai-access";
 import { isOwnedCompletionKind } from "@/api/lib/ai-execution/owned-kinds";
 import { captureObservedError } from "@/api/lib/analytics/capture";
@@ -1814,24 +1817,23 @@ const runUsagePreflight = async ({
   );
 };
 
-type OwnedActionMeteringOptions = {
+type OwnedActionMeteringOptions = Pick<
+  CallCloudOptions,
+  "cloudRefusal" | "orgAIConfig" | "orgAIConfigStatus"
+> & {
   metering: UsageMeteringConfig;
-  orgAIConfig: OrgAIConfig | null;
-  orgAIConfigStatus: OrgAIConfigStatus;
 };
 
 /**
  * What an action the member's computer may run can spend in the cloud: nothing
- * while no cloud model is usable for it, so there is no usage to check.
+ * while no cloud model may answer it, so there is no usage to check.
  */
 export const ownedActionMetering = ({
   metering,
-  orgAIConfig,
-  orgAIConfigStatus,
+  ...cloud
 }: OwnedActionMeteringOptions): UsageMeteringConfig | null =>
-  readCloudSide({
-    orgAIConfig,
-    orgAIConfigStatus,
+  cloudSideOfCall(readCloudSide, {
+    ...cloud,
     dataClass: "customer",
     task: metering.modelTask ?? "chat",
   }).type === "usable"

@@ -42,6 +42,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { chatCloudRefusal } from "@/api/lib/chat/run-target";
 import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
@@ -249,19 +250,6 @@ export const createDraftSkillFromChat = (
         scope,
       });
 
-      // A chat whose turns run on the member's computer never reaches stella's
-      // cloud models, so no skill is drafted from it by one either. Any stored
-      // target counts, also one the contract no longer reads.
-      if (thread.chatLocalRunTarget !== null) {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: SKILL_FROM_CHAT_REFUSAL_CODE.localRunThread,
-            message:
-              "This chat runs on the member's computer, so no cloud model drafts a skill from it",
-          }),
-        );
-      }
       if (thread.usedAnonymization) {
         return Result.err(anonymizedChat());
       }
@@ -323,6 +311,10 @@ export const createDraftSkillFromChat = (
               serviceTier: "flex",
               orgAIConfig,
               orgAIConfigStatus,
+              cloudRefusal: chatCloudRefusal(
+                thread,
+                SKILL_FROM_CHAT_REFUSAL_CODE.localRunThread,
+              ),
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
