@@ -118,19 +118,6 @@ const quoted = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const committedSince = (snapshot: string) =>
   `NOT pg_visible_in_snapshot(stored.xmin::text::xid8, ${quoted(snapshot)}::pg_snapshot)`;
 
-/** The snapshots around what someone else committed while the watch ran. */
-type Aside = { from: string; to: string };
-
-/** A row version committed since `snapshot`, by nobody named in `asides`. */
-const isWritten = (snapshot: string, asides: readonly Aside[]) =>
-  [
-    committedSince(snapshot),
-    ...asides.map(
-      ({ from, to }) =>
-        `(NOT ${committedSince(from)} OR ${committedSince(to)})`,
-    ),
-  ].join(" AND ");
-
 const rowCounts = async (read: DatabaseRead): Promise<KeptCounts> =>
   new Map(
     (
@@ -152,35 +139,40 @@ export const committedSnapshot = async (read: DatabaseRead) =>
 
 /**
  * Watches the whole database for rows a committed transaction adds, changes or
- * removes. A row version names the transaction that wrote it, so nothing is
- * copied and a transaction that rolled back leaves nothing to find; the row
- * counts of the start show what was only deleted. A row lock is no change.
- *
- * Where others committed meanwhile (`aside`), rows that were only deleted
- * cannot be told from theirs and are left out.
+ * removes, whoever ran it. A row version names the transaction that wrote it,
+ * so nothing is copied and a transaction that rolled back leaves nothing to
+ * find; the row counts of the start show what was only deleted. A row lock is
+ * no change.
  */
 export const watchCommittedWrites = async (database: WatchedDatabase) => {
   const kept = await database.keep(rowCounts);
-  const asides: Aside[] = [];
   const { read } = database;
+  const written = committedSince(kept.snapshot);
   let counted: Promise<KeptCounts> | undefined;
   return {
-    /** Runs what someone else commits meanwhile: no write of the watched work. */
-    aside: async <T>(work: () => Promise<T>): Promise<T> => {
-      const from = await committedSnapshot(read);
-      try {
-        return await work();
-      } finally {
-        asides.push({ from, to: await committedSnapshot(read) });
-      }
-    },
     release: kept.release,
+    /** Whether a transaction of `xids` wrote a row version `table` holds. */
+    holdsRowsOf: async (table: string, xids: readonly string[]) => {
+      if (xids.length === 0) {
+        return false;
+      }
+      const tables = (await filledTables(read)).filter(
+        ({ name }) => name === table,
+      );
+      const rows = await overTables(
+        read,
+        tables,
+        (name) => `
+          SELECT count(*)::text AS rows FROM ${name} stored
+          WHERE stored.xmin::text IN (${xids.map(quoted).join(", ")})`,
+      );
+      return rows.some((row) => countOf(row, "rows") > 0);
+    },
     writes: async (): Promise<TableWrites[]> => {
       if ((await committedSnapshot(read)) === kept.snapshot) {
         return [];
       }
       const tables = await filledTables(read);
-      const written = isWritten(kept.snapshot, asides);
       const stored = new Map(
         (
           await overTables(
@@ -188,7 +180,7 @@ export const watchCommittedWrites = async (database: WatchedDatabase) => {
             tables,
             (table) => `
               SELECT ${quoted(table)} AS name,
-                count(*) FILTER (WHERE NOT (${committedSince(kept.snapshot)}))::text AS untouched,
+                count(*) FILTER (WHERE NOT (${written}))::text AS untouched,
                 count(*) FILTER (WHERE ${written})::text AS written
               FROM ${table} stored`,
           )
@@ -207,10 +199,7 @@ export const watchCommittedWrites = async (database: WatchedDatabase) => {
         .map((table) => {
           const now = stored.get(table) ?? { untouched: 0, written: 0 };
           return {
-            replaced:
-              asides.length === 0
-                ? (counts.get(table) ?? 0) - now.untouched
-                : 0,
+            replaced: (counts.get(table) ?? 0) - now.untouched,
             table,
             written: now.written,
           };

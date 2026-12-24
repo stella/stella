@@ -136,23 +136,6 @@ if (!databaseUrl || !runPostgresTests) {
       );
     });
 
-    test("leaves out what someone else commits beside the watched work", async () => {
-      await withProbe(databaseUrl, async ({ commit, observe }) => {
-        await withWatch(observe, async (watch) => {
-          await watch.aside(async () => {
-            await commit(`INSERT INTO ${PROBE} VALUES (4, 1)`);
-            await commit(`UPDATE ${PROBE} SET value = 1 WHERE id = 1`);
-            await commit(`DELETE FROM ${PROBE} WHERE id = 2`);
-          });
-          expect(await watch.writes()).toEqual([]);
-          await commit(`UPDATE ${PROBE} SET value = 2 WHERE id IN (3, 4)`);
-          expect(await watch.writes()).toMatchObject([
-            { replaced: 0, table: PROBE, written: 2 },
-          ]);
-        });
-      });
-    });
-
     test("names every row version left by any series of statements", async () => {
       const id = fc.integer({ max: 6, min: 1 });
       await withProbe(databaseUrl, async ({ commit, observe, rollBack }) => {

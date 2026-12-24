@@ -4,35 +4,38 @@ import { committedSnapshot, watchCommittedWrites } from "./committed-writes";
 import type { TableWrites } from "./committed-writes";
 import { observedDatabases } from "./observed-database";
 import type { ObservedDatabase } from "./observed-database";
+import { listenToTransactions } from "./observed-transactions";
+import type { ObservedTransaction } from "./observed-transactions";
 
 type Watch = Awaited<ReturnType<typeof watchCommittedWrites>>;
 
 type Watched = { database: ObservedDatabase; watch: Watch };
 
-/**
- * What a request nested in this one is: a tool runs handlers as its own steps,
- * a handler runs none, so one inside it is a test's stand-in for a rival.
- */
 type RequestKind = "handler" | "tool";
+
+/** Whom the running work belongs to. */
+type Actor =
+  | { type: "rival"; parent: Actor | undefined }
+  | { type: RequestKind; parent: Actor | undefined };
 
 /** One request under way, from before its handler runs to its judgement. */
 type WatchedRequest = {
-  kind: RequestKind;
-  parent: WatchedRequest | undefined;
-  watched: readonly Watched[];
+  actor: Actor;
   /** Detached work it started that has not ended. */
   detached: Set<Promise<unknown>>;
-  /** Someone else may have committed meanwhile without being told apart. */
-  isShared: boolean;
+  own: ObservedTransaction[];
+  others: ObservedTransaction[];
+  /** Whether it, or someone else, wrote outside a transaction. */
+  unnamed: { own: boolean; others: boolean };
 };
 
 /**
  * What a refused request came to.
  *
- * - `clean`: every table as it was.
+ * - `clean`: every table as it was, or changed by others only.
  * - `left`: the request committed `writes`.
- * - `shared`: `writes` were committed while another request or its detached work ran
- *   beside this one, so they have no certain author.
+ * - `shared`: `writes` have no certain author: others wrote to the same table
+ *   meanwhile, or someone wrote outside a transaction.
  * - `unread`: no comparison: a transaction held the only session, or a read
  *   failed.
  */
@@ -45,57 +48,55 @@ export type RefusalVerdict =
     }
   | { status: "unread"; reason: string };
 
-const current = contextStore<WatchedRequest>("tests.refusal-watch");
+const current = contextStore<Actor>("tests.refusal-watch");
 const running = new Set<WatchedRequest>();
-/** Detached work of any request, or of none, that has not ended. */
-const detachedWork = new Set<Promise<unknown>>();
+const detachedWork = new WeakMap<Actor, Set<Promise<unknown>>>();
 
-const isWithin = (
-  request: WatchedRequest | undefined,
-  outer: WatchedRequest,
-): boolean =>
-  request !== undefined &&
-  (request === outer || isWithin(request.parent, outer));
+/**
+ * A tool runs handlers as its own steps. A handler runs none, so a request
+ * inside one is a test's stand-in for someone else, as a named rival is.
+ */
+const standsAlone = ({ parent, type }: Actor) =>
+  type === "rival" || (type === "handler" && parent?.type !== "tool");
 
-/** Marks the requests under way that `author` is no part of. */
-const shareWith = (author: WatchedRequest | undefined) => {
-  for (const request of running) {
-    if (!isWithin(author, request)) {
-      request.isShared = true;
-    }
+const actsFor = (actor: Actor | undefined, request: Actor): boolean =>
+  actor !== undefined &&
+  (actor === request ||
+    (!standsAlone(actor) && actsFor(actor.parent, request)));
+
+listenToTransactions(() => {
+  if (running.size === 0) {
+    return null;
   }
-};
+  const actor = current.getStore();
+  return {
+    committing: (transaction) => {
+      for (const request of running) {
+        (actsFor(actor, request.actor) ? request.own : request.others).push(
+          transaction,
+        );
+      }
+    },
+    unnamed: () => {
+      for (const { actor: requester, unnamed } of running) {
+        unnamed[actsFor(actor, requester) ? "own" : "others"] = true;
+      }
+    },
+  };
+});
 
 export const noteDetachedWork = (work: Promise<unknown>): void => {
-  const owner = current.getStore();
-  detachedWork.add(work);
-  owner?.detached.add(work);
-  shareWith(owner);
+  const actor = current.getStore();
+  const pending = actor === undefined ? undefined : detachedWork.get(actor);
+  if (pending === undefined) {
+    return;
+  }
+  pending.add(work);
   const ended = () => {
-    detachedWork.delete(work);
-    owner?.detached.delete(work);
+    pending.delete(work);
   };
   // Its owner captures a rejection; here only the end matters.
   Promise.allSettled([work]).then(ended).catch(ended);
-};
-
-const beside = async <T>(
-  request: WatchedRequest | undefined,
-  work: () => Promise<T>,
-): Promise<T> => {
-  if (request === undefined) {
-    return await work();
-  }
-  if (request.watched.some(({ database }) => database.isHeld())) {
-    request.isShared = true;
-    return await work();
-  }
-  let run = work;
-  for (const { watch } of request.watched) {
-    const inner = run;
-    run = async () => await watch.aside(inner);
-  }
-  return await beside(request.parent, run);
 };
 
 /**
@@ -104,13 +105,17 @@ const beside = async <T>(
  */
 export const besideWatchedRequest = async <T>(
   work: () => Promise<T>,
-): Promise<T> => await beside(current.getStore(), work);
+): Promise<T> =>
+  await current.run({ parent: current.getStore(), type: "rival" }, work);
 
 /** Reads that detached work may take to end before the tables are compared. */
 const SETTLING_READS = 50;
 
 /** A database read is the clock here: tests replace the timers. */
-const settleDetached = async ({ detached, watched }: WatchedRequest) => {
+const settleDetached = async (
+  { detached }: WatchedRequest,
+  watched: readonly Watched[],
+) => {
   for (let reads = 0; reads < SETTLING_READS && detached.size > 0; reads += 1) {
     for (const { database } of watched) {
       // db-await-in-loop: each read gives the work a turn; bounded above.
@@ -119,27 +124,85 @@ const settleDetached = async ({ detached, watched }: WatchedRequest) => {
   }
 };
 
-const judge = async (request: WatchedRequest): Promise<RefusalVerdict> => {
-  await settleDetached(request);
-  for (const { database, watch } of request.watched) {
-    if (database.isHeld()) {
-      return { reason: "held after the reply", status: "unread" };
-    }
+const tablesOf = (transactions: readonly ObservedTransaction[]) =>
+  new Set(transactions.flatMap(({ tables }) => tables));
+
+type Author = "others" | "own" | "uncertain";
+
+/** Who changed `table`, by what each transaction says it wrote. */
+const authorOf = async (
+  table: string,
+  { others, own, unnamed }: WatchedRequest,
+  watch: Watch,
+): Promise<Author> => {
+  if (others.length === 0 && !unnamed.others) {
+    return "own";
+  }
+  const isOthers = tablesOf(others).has(table);
+  if (tablesOf(own).has(table)) {
+    // Its transaction may have written there in a savepoint it rolled back.
+    return !isOthers ||
+      (await watch.holdsRowsOf(
+        table,
+        own.map(({ xid }) => xid),
+      ))
+      ? "own"
+      : "uncertain";
+  }
+  return isOthers && !unnamed.own ? "others" : "uncertain";
+};
+
+const judge = async (
+  request: WatchedRequest,
+  watched: readonly Watched[],
+): Promise<RefusalVerdict> => {
+  await settleDetached(request, watched);
+  for (const { database, watch } of watched) {
+    const left: TableWrites[] = [];
+    const uncertain: TableWrites[] = [];
     // db-await-in-loop: one database, or two in a suite that compares engines.
-    const writes = await watch.writes();
-    if (writes.length > 0) {
-      return {
-        engine: database.engine,
-        status: request.isShared ? "shared" : "left",
-        writes,
-      };
+    for (const writes of await watch.writes()) {
+      // db-await-in-loop: the few tables that changed.
+      const author = await authorOf(writes.table, request, watch);
+      if (author !== "others") {
+        (author === "own" ? left : uncertain).push(writes);
+      }
+    }
+    const { engine } = database;
+    if (left.length > 0) {
+      return { engine, status: "left", writes: left };
+    }
+    if (uncertain.length > 0) {
+      return { engine, status: "shared", writes: uncertain };
     }
   }
   return { status: "clean" };
 };
 
-const reasonOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const unread = (error: unknown): RefusalVerdict => ({
+  reason: error instanceof Error ? error.message : String(error),
+  status: "unread",
+});
+
+const watchAll = async (
+  databases: readonly ObservedDatabase[],
+): Promise<Watched[]> => {
+  const watched: Watched[] = [];
+  try {
+    for (const database of databases) {
+      // db-await-in-loop: one database, or two in a suite that compares engines.
+      watched.push({ database, watch: await watchCommittedWrites(database) });
+    }
+    return watched;
+  } catch (error) {
+    await releaseAll(watched);
+    throw error;
+  }
+};
+
+const releaseAll = async (watched: readonly Watched[]) => {
+  await Promise.all(watched.map(async ({ watch }) => await watch.release()));
+};
 
 type WatchRequestOptions<Answer> = {
   kind?: RequestKind;
@@ -166,65 +229,40 @@ export const watchRequest = async <Answer>({
   if (databases.length === 0) {
     return await run();
   }
-  const parent = current.getStore();
-  if (databases.some((database) => database.isHeld())) {
-    shareWith(parent);
-    const answer = await run();
-    if (isRefused(answer)) {
-      judged({ reason: "held before the request", status: "unread" });
-    }
-    return answer;
-  }
-  const startedAt = performance.now();
-  const watched: Watched[] = [];
-  try {
-    for (const database of databases) {
-      // db-await-in-loop: one database, or two in a suite that compares engines.
-      watched.push({ database, watch: await watchCommittedWrites(database) });
-    }
-  } catch (error) {
-    await Promise.all(watched.map(async ({ watch }) => await watch.release()));
-    const answer = await run();
-    if (isRefused(answer)) {
-      judged({ reason: reasonOf(error), status: "unread" });
-    }
-    return answer;
-  }
+  const actor: Actor = { parent: current.getStore(), type: kind };
   const request: WatchedRequest = {
+    actor,
     detached: new Set(),
-    isShared:
-      detachedWork.size > 0 ||
-      [...running].some((other) => !isWithin(parent, other)),
-    kind,
-    parent,
-    watched,
+    others: [],
+    own: [],
+    unnamed: { others: false, own: false },
   };
-  shareWith(parent);
+  detachedWork.set(actor, request.detached);
   running.add(request);
+  const startedAt = performance.now();
+  let watched: readonly Watched[] = [];
+  let failure: RefusalVerdict | undefined;
+  if (databases.some((database) => database.isEnclosed())) {
+    failure = unread("a transaction encloses the request");
+  } else {
+    try {
+      watched = await watchAll(databases);
+    } catch (error) {
+      failure = unread(error);
+    }
+  }
   let milliseconds = performance.now() - startedAt;
   try {
-    const answer = await beside(
-      parent?.kind === "tool" ? undefined : parent,
-      async () => await current.run(request, run),
-    );
+    const answer = await current.run(actor, run);
     const answeredAt = performance.now();
     if (isRefused(answer)) {
-      judged(
-        await judge(request).catch((error: unknown): RefusalVerdict => ({
-          reason: reasonOf(error),
-          status: "unread",
-        })),
-      );
+      judged(failure ?? (await judge(request, watched).catch(unread)));
     }
     milliseconds += performance.now() - answeredAt;
     return answer;
   } finally {
-    watchedFor?.(milliseconds);
     running.delete(request);
-    if (request.detached.size > 0) {
-      // It may still commit, now within whatever encloses this request.
-      shareWith(undefined);
-    }
-    await Promise.all(watched.map(async ({ watch }) => await watch.release()));
+    watchedFor?.(milliseconds);
+    await releaseAll(watched);
   }
 };

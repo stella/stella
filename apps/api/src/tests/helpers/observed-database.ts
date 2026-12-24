@@ -1,13 +1,20 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SQL } from "bun";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
+
 import { committedSnapshot } from "./committed-writes";
 import type { DatabaseRead, WatchedDatabase } from "./committed-writes";
+import {
+  openListener,
+  tellStatement,
+  tellWrites,
+} from "./observed-transactions";
 
 export type ObservedDatabase = WatchedDatabase & {
   engine: "pglite" | "postgres";
-  /** Whether a read would wait for a transaction that is open now. */
-  isHeld: () => boolean;
+  /** Whether a read from here would wait for a transaction this runs in. */
+  isEnclosed: () => boolean;
 };
 
 /** The databases this process's tests hold, each under what holds it. */
@@ -17,17 +24,69 @@ export const observedDatabases = (): readonly ObservedDatabase[] => [
   ...held.values(),
 ];
 
-/** One session: a read waits for the open transaction, so it counts at once. */
-const pgliteDatabase = (
-  client: PGlite,
-  isHeld: () => boolean,
-): ObservedDatabase => {
-  // Past the statement log: a budget counts what the product runs.
+/** The embedded databases whose open transaction this work runs in. */
+const enclosing = contextStore<readonly PGlite[]>(
+  "tests.refusal-watch-transaction",
+);
+
+/** Taken before a test can replace the timers. */
+const startTimer = setTimeout;
+const stopTimer = clearTimeout;
+
+/** How long a read waits for a transaction someone else holds open. */
+const SESSION_WAIT_MS = 2000;
+
+const withinWait = async <T>(work: Promise<T>): Promise<T> => {
+  const late = Promise.withResolvers<never>();
+  const timer = startTimer(() => {
+    late.reject(new Error("a transaction held the only session"));
+  }, SESSION_WAIT_MS);
+  try {
+    return await Promise.race([work, late.promise]);
+  } finally {
+    stopTimer(timer);
+  }
+};
+
+/** Observes an embedded database until it closes. */
+export const observePglite = (client: PGlite): void => {
+  const query = client.query.bind(client);
+  const transaction = client.transaction.bind(client);
+  const exec = client.exec.bind(client);
+  const close = client.close.bind(client);
+  client.transaction = async (run) => {
+    const told = openListener();
+    return await transaction(
+      async (tx) =>
+        await enclosing.run(
+          [...(enclosing.getStore() ?? []), client],
+          async () => {
+            const result = await run(tx);
+            await tellWrites(told, async (text) => (await tx.query(text)).rows);
+            return result;
+          },
+        ),
+    );
+  };
+  client.query = async (statement, ...rest) => {
+    tellStatement(statement);
+    return await query(statement, ...rest);
+  };
+  client.exec = async (statements, ...rest) => {
+    tellStatement(statements);
+    return await exec(statements, ...rest);
+  };
+  client.close = async () => {
+    held.delete(client);
+    await close();
+  };
+  // One session: a read waits for the open transaction, so it counts at once.
+  // It passes the statement log by: a budget counts what the product runs.
   const read: DatabaseRead = async (statement) =>
-    (await client.query<Record<string, unknown>>(statement)).rows;
-  return {
+    (await withinWait(query<Record<string, unknown>>(statement))).rows;
+  held.set(client, {
     engine: "pglite",
-    isHeld,
+    isEnclosed: () => enclosing.getStore()?.includes(client) === true,
     keep: async (count) => {
       // Counted before the snapshot: a transaction that commits between the
       // two is part of neither and shows as a change.
@@ -39,30 +98,7 @@ const pgliteDatabase = (
       };
     },
     read,
-  };
-};
-
-/** Observes an embedded database until it closes. */
-export const observePglite = (client: PGlite): void => {
-  let open = 0;
-  const transaction = client.transaction.bind(client);
-  client.transaction = async (run) => {
-    open += 1;
-    try {
-      return await transaction(run);
-    } finally {
-      open -= 1;
-    }
-  };
-  held.set(
-    client,
-    pgliteDatabase(client, () => open > 0),
-  );
-  const close = client.close.bind(client);
-  client.close = async () => {
-    held.delete(client);
-    await close();
-  };
+  });
 };
 
 const rowsOf = async (
@@ -73,7 +109,7 @@ const rowsOf = async (
 
 export const postgresDatabase = (client: SQL): ObservedDatabase => ({
   engine: "postgres",
-  isHeld: () => false,
+  isEnclosed: () => false,
   keep: async (count) => {
     const session = await client.reserve();
     const release = async () => {

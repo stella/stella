@@ -17,6 +17,10 @@ type ProbeDatabase = {
   commit: (statement: string) => Promise<void>;
   /** The same on another connection, where the database has one. */
   commitElsewhere: (statement: string) => Promise<void>;
+  /** One statement outside any transaction. */
+  commitAlone: (statement: string) => Promise<void>;
+  /** One transaction that ends in a rollback. */
+  rollBack: (statement: string) => Promise<void>;
 };
 
 type RefusalWatchSuite = {
@@ -89,13 +93,14 @@ export const testRefusalWatch = ({
       });
     });
 
-    probed("is clean when its transaction rolled back", async ({ commit }) => {
-      expect(
-        await refusedAfter(
-          async () => await commit(`BEGIN; ${ADD}; ${REMOVE}; ROLLBACK`),
-        ),
-      ).toEqual({ status: "clean" });
-    });
+    probed(
+      "is clean when its transaction rolled back",
+      async ({ rollBack }) => {
+        expect(
+          await refusedAfter(async () => await rollBack(`${ADD}; ${REMOVE}`)),
+        ).toEqual({ status: "clean" });
+      },
+    );
 
     probed("names an added row", async ({ commit }) => {
       expect(await refusedAfter(async () => await commit(ADD))).toMatchObject(
@@ -149,8 +154,28 @@ export const testRefusalWatch = ({
           );
           await database.commit(CHANGE);
         }),
+      ).toMatchObject(left(2, 1));
+    });
+
+    probed("names what it wrote outside a transaction", async (database) => {
+      expect(
+        await refusedAfter(async () => await database.commitAlone(ADD)),
       ).toMatchObject(left(1, 0));
     });
+
+    probed(
+      "is uncertain where nobody can name the author",
+      async (database) => {
+        expect(
+          await refusedAfter(async () => {
+            await besideWatchedRequest(
+              async () => await database.commitElsewhere(ADD),
+            );
+            await database.commitAlone(CHANGE);
+          }),
+        ).toMatchObject({ ...left(2, 1), status: "shared" });
+      },
+    );
 
     probed("is not blamed for an answered request in it", async (database) => {
       expect(
@@ -184,7 +209,7 @@ export const testRefusalWatch = ({
         await wrote.promise;
       });
       await neighbour;
-      expect(verdict).toMatchObject({ status: "shared" });
+      expect(verdict).toEqual({ status: "clean" });
     });
 
     probed(
@@ -202,7 +227,7 @@ export const testRefusalWatch = ({
             entered.resolve(undefined);
             await wrote.promise;
           }),
-        ).toMatchObject({ status: "shared" });
+        ).toEqual({ status: "clean" });
       },
     );
   });

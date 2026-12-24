@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -20,11 +21,26 @@ if (!databaseUrl || !runPostgresTests) {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const session = () => {
           const { sql } = openClient({ max: 1 });
-          return async (statement: string) => {
-            await sql.unsafe(statement);
+          return {
+            commit: async (statement: string) => {
+              await sql.begin(async (tx) => await tx.unsafe(statement));
+            },
+            commitAlone: async (statement: string) => {
+              await sql.unsafe(statement);
+            },
+            rollBack: async (statement: string) => {
+              await Result.tryPromise(
+                async () =>
+                  await sql.begin(async (tx) => {
+                    await tx.unsafe(statement);
+                    return panic("Rolls back");
+                  }),
+              );
+            },
           };
         };
-        await run({ commit: session(), commitElsewhere: session() });
+        const first = session();
+        await run({ ...first, commitElsewhere: session().commit });
       }),
   });
 }

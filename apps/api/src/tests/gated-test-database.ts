@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/db-query-counter";
 import { runTransactionsInCallerContext } from "@/api/lib/db/caller-async-context";
 import { observePostgres } from "@/api/tests/helpers/observed-database";
+import { observeSqlTransactions } from "@/api/tests/helpers/observed-transactions";
 
 const openDatabase = (client: SQL, logger?: Logger) =>
   createDatabase({
@@ -64,8 +65,12 @@ export const openGatedTestDatabase = (
   databaseUrl: string,
   { max, cleanupTimeoutMs }: { max?: number; cleanupTimeoutMs?: number } = {},
 ): GatedTestDatabase => {
-  const client = instrumentSqlTransactionCounts(
-    runTransactionsInCallerContext(createSqlClient({ url: databaseUrl, max })),
+  const client = observeSqlTransactions(
+    instrumentSqlTransactionCounts(
+      runTransactionsInCallerContext(
+        createSqlClient({ url: databaseUrl, max }),
+      ),
+    ),
   );
   const stopObserving = observeDatabase(databaseUrl);
   const cleanupSteps: CleanupStep[] = [];
@@ -148,15 +153,17 @@ export const withGatedTestClients = async <T>(
     connection,
     logger,
   }: OpenClientOptions = {}) => {
-    const client = instrumentSqlTransactionCounts(
-      runTransactionsInCallerContext(
-        createSqlClient({
-          url: clientDatabaseUrl,
-          max,
-          idleTimeout,
-          maxLifetime,
-          connection,
-        }),
+    const client = observeSqlTransactions(
+      instrumentSqlTransactionCounts(
+        runTransactionsInCallerContext(
+          createSqlClient({
+            url: clientDatabaseUrl,
+            max,
+            idleTimeout,
+            maxLifetime,
+            connection,
+          }),
+        ),
       ),
     );
     opened.push(client);
