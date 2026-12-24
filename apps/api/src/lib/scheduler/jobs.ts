@@ -15,10 +15,6 @@ import { SOURCE_ARRIVALS_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/source-a
 import type { AggregateIdentities } from "@/api/lib/db/aggregate-lock-entries/identities.gen";
 import type { ScheduledJobReads } from "@/api/lib/db/read-budgets";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
-import {
-  elevenLabsKeepsTranscripts,
-  readElevenLabsDeployment,
-} from "@/api/lib/dictation/elevenlabs-deployment";
 import { resolveEmailEvents } from "@/api/lib/email/deliverability-config";
 import { resolveInboundMailReceiving } from "@/api/lib/email/inbound/receiving-config";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
@@ -967,6 +963,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     enabled: usagePolicySeedsConfigured(env.STELLA_USAGE_POLICY_SEEDS),
   },
   {
+    // On every deployment: the queue outlives the settings that filled it.
     description:
       "Delete transcripts ElevenLabs kept for dictation without zero retention",
     id: "dictation.deleteKeptTranscripts.minute",
@@ -974,7 +971,6 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: DELETE_KEPT_TRANSCRIPTS_TASK,
     reads: { budget: "scheduled.dictation.deleteKeptTranscripts" },
-    enabled: elevenLabsKeepsTranscripts(readElevenLabsDeployment()),
   },
   {
     description:

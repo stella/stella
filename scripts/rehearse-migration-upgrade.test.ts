@@ -281,20 +281,27 @@ test("the upgrade follows a deploy's order: finalized migrate, the promoted rele
   expect(result.exitCode, result.output).toBe(0);
   const events = result.events.split("\n");
   const baseBoot = events.findIndex(
-    (event) => event.startsWith("docker run -d") && event.includes("-base "),
+    (event) =>
+      event.startsWith("docker run --pull=never -d") &&
+      event.includes("-base "),
   );
   const servedBoot = events.findIndex(
-    (event) => event.startsWith("docker run -d") && event.includes("-served "),
+    (event) =>
+      event.startsWith("docker run --pull=never -d") &&
+      event.includes("-served "),
   );
   const rolloutBoot = events.findIndex(
-    (event) => event.startsWith("docker run -d") && event.includes("-rollout "),
+    (event) =>
+      event.startsWith("docker run --pull=never -d") &&
+      event.includes("-rollout "),
   );
   const rolloutStop = events.findIndex(
     (event) => event.startsWith("docker stop ") && event.endsWith("-rollout"),
   );
   const candidateBoot = events.findIndex(
     (event) =>
-      event.startsWith("docker run -d") && event.includes("-candidate "),
+      event.startsWith("docker run --pull=never -d") &&
+      event.includes("-candidate "),
   );
   const seed = events.findIndex((event) =>
     event.includes("seed-migration-rehearsal.ts"),
@@ -432,7 +439,8 @@ test("a promoted release that refuses the upgraded database names its check and 
       .split("\n")
       .some(
         (event) =>
-          event.startsWith("docker run -d") && event.includes("-candidate "),
+          event.startsWith("docker run --pull=never -d") &&
+          event.includes("-candidate "),
       ),
   ).toBe(false);
   // The rollout and its drain belong after what the refusal stopped.
@@ -459,14 +467,16 @@ test("a failed pending online drain fails the rehearsal before the full rerun an
   expect(
     events.some(
       (event) =>
-        event.startsWith("docker run -d") && event.includes("-served "),
+        event.startsWith("docker run --pull=never -d") &&
+        event.includes("-served "),
     ),
   ).toBe(true);
   expect(result.events).not.toContain("--rehearsal-online-repair-report");
   expect(
     events.some(
       (event) =>
-        event.startsWith("docker run -d") && event.includes("-candidate "),
+        event.startsWith("docker run --pull=never -d") &&
+        event.includes("-candidate "),
     ),
   ).toBe(false);
   expect(result.state).toEqual([]);

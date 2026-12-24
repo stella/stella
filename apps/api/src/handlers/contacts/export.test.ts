@@ -12,6 +12,7 @@ import {
   matchesContactExportVariant,
   resolveContactExportVariant,
 } from "@stll/api-contract/contact-export";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 
 import { contactToPortableImport } from "@/api/handlers/contacts/contact-import-export";
 import {
@@ -22,7 +23,6 @@ import {
 import exportDirectory from "@/api/handlers/contacts/export";
 import { selectedContactsSchema } from "@/api/handlers/contacts/selection/export";
 import { createSafeId } from "@/api/lib/branded-types";
-import { escapeCSV } from "@/api/lib/csv";
 import { LIMITS } from "@/api/lib/limits";
 
 test("the directory accepts only its advertised download formats or the default", () => {

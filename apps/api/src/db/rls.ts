@@ -3273,6 +3273,24 @@ export const invoiceLineOwnerReadPolicy = () =>
     using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.invoice_lines'::regclass)`,
   });
 
+// A client's invoice link prints the seller through a SECURITY DEFINER function,
+// which runs as the table owner under FORCE RLS. Only the owner gains SELECT.
+export const sellerProfileOwnerReadPolicy = () =>
+  p.pgPolicy("seller_profiles_owner_select", {
+    for: "select",
+    to: "public",
+    using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.seller_profiles'::regclass)`,
+  });
+
+// The deduction guard counts every deduction of an advance, and an invoice link
+// prints them; both run as the table owner. Only the owner gains SELECT.
+export const invoiceAdvanceDeductionOwnerReadPolicy = () =>
+  p.pgPolicy("invoice_advance_deductions_owner_select", {
+    for: "select",
+    to: "public",
+    using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.invoice_advance_deductions'::regclass)`,
+  });
+
 // The timer presence function reads every member's timer under FORCE RLS.
 // Only the table owner gains SELECT; request-role visibility and owner writes stay unchanged.
 export const timeTimerOwnerReadPolicy = () =>

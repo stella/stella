@@ -116,6 +116,22 @@ services:
       timeout: 5s
       retries: 5
 
+  # Catches outgoing mail instead of delivering it. Opt-in:
+  #   docker compose --profile dev --profile mail up
+  # apps/api/.env.example already sends to its SMTP port; read what arrived at
+  # http://127.0.0.1:8025.
+  mailpit:
+    profiles: [mail]
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   # Search engine for the legal corpus. Opt-in:
   #   docker compose --profile dev --profile quickwit09 up
   # Point mutations at http://127.0.0.1:7290 through

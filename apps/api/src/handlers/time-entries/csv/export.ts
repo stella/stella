@@ -1,6 +1,7 @@
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 
 import {
   deliverTimeEntryExport,
@@ -15,7 +16,6 @@ import type {
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { exportAmountText } from "@/api/lib/billing/export-amount";
-import { escapeCSV } from "@/api/lib/csv";
 
 type RenderTimeEntryCsvOptions = Pick<TimeEntryExportData, "rows" | "userMap"> &
   Pick<TimeEntryExportHandlerProps, "workspaceId">;

@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "The list of generic failure texts holds message keys of the web app, which the API contract does not own; the contract-domain ledger takes no new sites."
+}

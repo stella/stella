@@ -657,7 +657,6 @@
     "apps/api/src/handlers/contacts/extract-procuracao.ts": 1,
     "apps/api/src/handlers/document-reviews/create-run.ts": 1,
     "apps/api/src/handlers/documents/compare.ts": 2,
-    "apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts": 1,
     "apps/api/src/handlers/entities/checkpoint-folio-collab-room.ts": 1,
     "apps/api/src/handlers/entities/copy.ts": 1,
     "apps/api/src/handlers/entities/delete.ts": 2,

@@ -505,6 +505,7 @@ const EnableTwoFactorDialog = ({
           {step === "code" && (
             <div className="mx-auto flex w-fit flex-col items-stretch gap-2">
               <InputOTP
+                aria-label={t("settings.account.enterOtp")}
                 autoFocus
                 maxLength={TOTP_LENGTH}
                 onChange={setCode}
@@ -553,6 +554,7 @@ const EnableTwoFactorDialog = ({
           {step === "verify" && (
             <div className="mx-auto flex w-fit flex-col items-stretch gap-2">
               <InputOTP
+                aria-label={t("settings.account.enterOtp")}
                 autoFocus
                 maxLength={TOTP_LENGTH}
                 onChange={setCode}
@@ -816,6 +818,7 @@ const DisableTwoFactorDialog = ({
         {step === "code" && (
           <div className="mx-auto flex w-fit flex-col items-stretch gap-2 px-6 pb-2">
             <InputOTP
+              aria-label={t("settings.account.enterOtp")}
               autoFocus
               maxLength={TOTP_LENGTH}
               onChange={setCode}
@@ -1039,6 +1042,7 @@ const RegenerateBackupCodesDialog = ({
         {step === "code" && (
           <div className="mx-auto flex w-fit flex-col items-stretch gap-2 px-6 pb-2">
             <InputOTP
+              aria-label={t("settings.account.enterOtp")}
               autoFocus
               maxLength={TOTP_LENGTH}
               onChange={setCode}

@@ -91,10 +91,10 @@ const StellaStyleEditorLoader = ({
   const view = queryView(query);
   useQueryViewError(view, "StellaStyleEditorLoader:editor");
   if (view.type === "pending") {
-    return <StyleSetEditorSkeleton />;
+    return <StyleSetEditorSkeleton target="stella" />;
   }
   if (view.type !== "items") {
-    return <StyleSetEditorError />;
+    return <StyleSetEditorError target="stella" />;
   }
   return (
     <LoadedStyleSetEditor
@@ -122,10 +122,10 @@ const SavedStyleEditorLoader = ({
   const view = queryView(query);
   useQueryViewError(view, "SavedStyleEditorLoader:editor");
   if (view.type === "pending") {
-    return <StyleSetEditorSkeleton />;
+    return <StyleSetEditorSkeleton target="saved" />;
   }
   if (view.type !== "items") {
-    return <StyleSetEditorError />;
+    return <StyleSetEditorError target="saved" />;
   }
   const expectedUpdatedAt = new Date(view.items.updatedAt).toISOString();
   return (
@@ -275,11 +275,7 @@ const LoadedStyleSetEditor = ({
     >
       <BlockingFields pending={saving}>
         <DialogHeader className="border-b pe-14">
-          <DialogTitle>
-            {saveTarget.type === "stella"
-              ? t("styleSets.editor.createTitle")
-              : t("styleSets.editor.editTitle")}
-          </DialogTitle>
+          <StyleSetEditorTitle target={saveTarget.type} />
           <DialogDescription>
             {t("styleSets.editor.description")}
           </DialogDescription>
@@ -339,8 +335,30 @@ const LoadedStyleSetEditor = ({
   );
 };
 
-const StyleSetEditorSkeleton = () => (
+type StyleSetEditorTitleProps = {
+  className?: string;
+  target: "saved" | "stella";
+};
+
+const StyleSetEditorTitle = ({
+  className,
+  target,
+}: StyleSetEditorTitleProps) => {
+  const t = useTranslations();
+  return (
+    <DialogTitle className={className}>
+      {target === "stella"
+        ? t("styleSets.editor.createTitle")
+        : t("styleSets.editor.editTitle")}
+    </DialogTitle>
+  );
+};
+
+const StyleSetEditorSkeleton = ({
+  target,
+}: Pick<StyleSetEditorTitleProps, "target">) => (
   <div className="flex min-h-0 flex-1 flex-col">
+    <StyleSetEditorTitle className="sr-only" target={target} />
     <DialogHeader className="border-b pe-14">
       <Skeleton className="h-6 w-52" />
       <Skeleton className="h-4 w-80 max-w-full" />
@@ -363,10 +381,13 @@ const StyleSetEditorSkeleton = () => (
   </div>
 );
 
-const StyleSetEditorError = () => {
+const StyleSetEditorError = ({
+  target,
+}: Pick<StyleSetEditorTitleProps, "target">) => {
   const t = useTranslations();
   return (
     <div className="flex min-h-72 flex-1 items-center justify-center p-8">
+      <StyleSetEditorTitle className="sr-only" target={target} />
       <p className="text-muted-foreground text-sm">
         {t("styleSets.editor.loadFailed")}
       </p>

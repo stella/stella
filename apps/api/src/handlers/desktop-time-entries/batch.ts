@@ -11,6 +11,10 @@ import {
   desktopTimeEntryBatchSchema,
   type DesktopTimeEntryClassification,
 } from "@stll/api-contract/desktop-time-entries";
+import {
+  TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
+  TIME_ENTRY_RATE_REQUIRED_CODE,
+} from "@stll/api-contract/refusal-constants";
 import { pushEach } from "@stll/collections";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -229,6 +233,22 @@ const classificationRefusal = (
   return null;
 };
 
+/** A missing rate, told apart for a member who cannot add one. */
+const refusalForRole = <TError>(
+  error: TError,
+  memberRole: Parameters<typeof hasMemberPermission>[0],
+) =>
+  HandlerError.is(error) &&
+  error.code === TIME_ENTRY_RATE_REQUIRED_CODE &&
+  !hasMemberPermission(memberRole, { rate: ["create"] })
+    ? new HandlerError({
+        status: 400,
+        code: TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
+        message: error.message,
+        hint: "Ask an administrator to add an effective matter rate for this person and date, or set billable to false.",
+      })
+    : error;
+
 const responseSchemas = safePublicHandlerResponseSchemasWithStatusText(
   desktopTimeEntryBatchResponseSchema,
 );
@@ -385,7 +405,9 @@ export const createDesktopTimeEntryBatchEndpoint = (
             return Result.ok(prepared);
           });
           if (preparedBatch.isErr()) {
-            return abortTransaction(preparedBatch.error);
+            return abortTransaction(
+              refusalForRole(preparedBatch.error, account.memberRole),
+            );
           }
           await lockWorkspaceLifecycles(tx, workspaceIds);
           for (const workspaceId of workspaceIds) {

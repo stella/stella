@@ -161,7 +161,8 @@ const seedOffice = async (office: Office): Promise<SeededOffice> => {
   await testDb.insert(user).values(
     editorIds.map((id, index) => ({
       id,
-      name: `Editor ${index}`,
+      // Two editors share each name and stay two people in every answer.
+      name: `Editor ${index % 2}`,
       email: `${id}@test.local`,
     })),
   );

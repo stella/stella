@@ -102,6 +102,13 @@ should recognise it without reading the name.
   with the reading direction. Only one large sentence on its own may stand on
   the glass; a form, a list or small print never does.
   [test: apps/landing/src/lib/og-card.test.ts]
+- **An app opens once, by itself.** `BrandOpening` shows the glass, then
+  the logo, then the claim, one thing leading at a time, and slides aside
+  for the first step. It comes the first time someone opens the app or the
+  add-in and never again. A screen that asks for nothing has no button; any
+  press moves it on. No surface builds an opening of its own.
+  [test: packages/ui/src/components/brand-opening.dom.test.tsx,
+  apps/desktop/tests/browser/onboarding-opening.playwright.spec.ts]
 - **Prefer the real icon.** An app, a file type or a system setting is shown
   with the icon people already know, read from the operating system where it
   offers one (its permissions, its menu bar or taskbar). A glyph of ours is

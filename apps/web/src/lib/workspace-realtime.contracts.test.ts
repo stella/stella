@@ -43,7 +43,7 @@ import { linkIconOptions } from "@/features/chat/link-icons";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
-import { APIError } from "@/lib/errors/api";
+import { APIError, apiErrorOrigin } from "@/lib/errors/api";
 import { fileMetadataOptions } from "@/lib/files/file-metadata-query";
 import { fileMetadataByFieldQueryRoot } from "@/lib/files/file-metadata-query.logic";
 import { fileOptions, textFileOptions } from "@/lib/files/queries";
@@ -1819,8 +1819,7 @@ test.each([
     const fixture = await fileReaderFixture();
     const { queryClient, readers, otherReaders } = fixture;
     const failure = new APIError({
-      status,
-      transportKind,
+      ...apiErrorOrigin({ status, transportKind }),
       message: "Rename not confirmed",
     });
     try {

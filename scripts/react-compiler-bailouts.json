@@ -58,12 +58,6 @@
     "memos": 0,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
-  "apps/web/src/components/inspector/chat-tab-panel.tsx::LoadedChatTabPanel": {
-    "memos": 3,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/components/inspector/versions-facet.tsx::VersionsFacet": {
     "memos": 1,
     "reasons": ["Cannot access refs during render"]

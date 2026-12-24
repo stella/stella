@@ -147,6 +147,7 @@ const DEFAULT_CHANGED_FILE_OUTPUTS = {
   lockfile_ages_required: "false",
   migration_rehearsal_required: "false",
   mobile_build_required: "false",
+  android_configure_required: "false",
   model_catalog_drift_required: "false",
   package_checks_required: "false",
   postgres_suites_required: "false",

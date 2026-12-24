@@ -34,7 +34,6 @@ const STEP: OnboardingSnapshot = {
   activityPermissions: ["accessibility"],
   dictationAvailable: true,
   dictationPermissions: ["microphone", "accessibility"],
-  documentApp: null,
   linked: true,
   mode: { type: "tour" },
   step: "dictation",

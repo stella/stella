@@ -25,14 +25,6 @@ import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
 export const PRESIGN_URL_EXPIRY_SECONDS = 5 * 60;
 
 /**
- * Maximum time a `scanning` claim can sit before the next finalize
- * caller is allowed to steal it. Covers the worst-case sync scan
- * (a maximum-size DOCX through file signatures + zip-bomb guard). Tuned
- * down once async scanning lands in phase 6.
- */
-export const FINALIZE_CLAIM_TIMEOUT_MS = 60_000;
-
-/**
  * Time after the longest client PUT for its finalize to land: the finalize
  * admission wait, the client's retries of a finalize whose response it did
  * not receive, and one claim cool-down after a transient finalize failure.

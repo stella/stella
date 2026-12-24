@@ -106,6 +106,8 @@ type ImportEntry = {
   modules: readonly string[];
   // `null` confines the whole specifier.
   names: readonly string[] | null;
+  // Canonical module ids of subpaths any file may import.
+  open: readonly string[];
   within: readonly string[];
   rollout: string | null;
 };
@@ -231,6 +233,7 @@ const importEnforcementOptions = (enforcement: object) => {
   const rollout: unknown = Reflect.get(enforcement, "rollout");
   return {
     names: names === undefined ? null : stringsFrom(names),
+    open: stringsFrom(Reflect.get(enforcement, "open")),
     within: stringsFrom(Reflect.get(enforcement, "within")),
     rollout: typeof rollout === "string" ? rollout : null,
   };
@@ -1434,7 +1437,10 @@ const createBindingReporter =
     const { entries, importerPath } = activeFile();
     const sourceModuleId = canonicalModuleId(source, importerPath);
     for (const entry of entries) {
-      if (!isOwnedModule(entry.modules, sourceModuleId)) {
+      if (
+        !isOwnedModule(entry.modules, sourceModuleId) ||
+        entry.open.includes(sourceModuleId)
+      ) {
         continue;
       }
       // A star re-export or whole dynamic import reaches every named export.

@@ -168,6 +168,15 @@ const moveCases = [
   { moveReply: "refused", moved: false, refresh: false },
 ] as const;
 
+const rateRefusal = () =>
+  Response.json(
+    {
+      code: "time_entry_rate_required",
+      message: "Changed server diagnostic",
+    },
+    { status: 400 },
+  );
+
 const serveWeek = ({
   entries,
   suggestions,
@@ -471,19 +480,22 @@ const serveWeek = ({
       const decision =
         /^\/time-entries\/([^/]+)\/suggestions\/decisions$/u.exec(path);
       if (request.method === "POST" && decision?.[1] && isRecord(body)) {
+        const accepted = body["decision"];
+        if (
+          rejectRate !== undefined &&
+          isRecord(accepted) &&
+          accepted["billable"] === true
+        ) {
+          await rejectRate;
+          return rateRefusal();
+        }
         return writeResponse(decide(decision[1], body));
       }
       const create = /^\/time-entries\/([^/]+)\/?$/u.exec(path);
       if (request.method === "PUT" && create?.[1] && isRecord(body)) {
         if (rejectRate !== undefined && body["billable"] === true) {
           await rejectRate;
-          return new Response(
-            JSON.stringify({
-              code: "time_entry_rate_required",
-              message: "Changed server diagnostic",
-            }),
-            { status: 400, headers: { "content-type": "application/json" } },
-          );
+          return rateRefusal();
         }
         if (failCreate) {
           return new Response("unavailable", { status: 503 });
@@ -1814,6 +1826,38 @@ describe("my week", () => {
 });
 
 describe("missing effective rate", () => {
+  test.each([
+    { role: "member", message: messages.billing.rates.askForRate },
+    { role: "owner", message: messages.billing.rates.effectiveRateRequired },
+  ] as const)(
+    "accepting a suggestion tells the $role once what to do",
+    async ({ role, message }) => {
+      const toasts = spyOn(stellaToast, "add");
+      try {
+        serveWeek({
+          entries: [],
+          suggestions: [
+            { matter: SUPPLY_MATTER, date: MONDAY, items: [suggestion] },
+          ],
+          rejectRate: Promise.resolve(undefined),
+        });
+        mount(MONDAY, role);
+        const row = await screen.findByRole("button", { name: acceptLabel });
+        await act(async () => {
+          fireEvent.click(row);
+        });
+        await waitFor(() => expect(toasts).toHaveBeenCalled());
+        await findEnabledAction(acceptLabel);
+        expect(toasts).toHaveBeenCalledTimes(1);
+        expect(toasts).toHaveBeenCalledWith(
+          expect.objectContaining({ title: message }),
+        );
+      } finally {
+        toasts.mockRestore();
+      }
+    },
+  );
+
   const openCreate = async () => {
     const client = mount();
     seedMatters(client);

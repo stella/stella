@@ -87,6 +87,11 @@ export const queryPerfRequired = (
         // to case-law search and the MCP tool that runs it.
         file.startsWith("apps/api/src/lib/legal-search/") ||
         file.startsWith("apps/api/src/handlers/case-law/") ||
+        // The matter search scorecard (`global-search-score.test.ts`) gates
+        // every change to the matter search and the access it reads under.
+        file.startsWith("apps/api/src/lib/search/") ||
+        file.startsWith("apps/api/src/handlers/search/") ||
+        file.startsWith("apps/api/src/lib/workspaces/") ||
         // The citation resolution slice the case-law handlers build on.
         file.startsWith("apps/api/src/lib/case-law/citation-") ||
         file.startsWith("apps/api/src/lib/case-law/polarity/") ||

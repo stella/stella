@@ -24,7 +24,12 @@ export const matchesConnectionQuery = (
 
 export type IntegrationConnection = Pick<
   McpConnectionsResponse["connections"][number],
-  "enabled" | "id" | "responseDisposition" | "status" | "writePolicy"
+  | "enabled"
+  | "id"
+  | "responseDisposition"
+  | "status"
+  | "suppliesTools"
+  | "writePolicy"
 >;
 export type IntegrationAuthorizationStatus =
   McpConnectorsResponse["connectors"][number]["authorizationStatus"];

@@ -743,6 +743,7 @@ export function UiPlayground() {
                 </Combobox>
 
                 <InputOTP
+                  aria-label="Verification code"
                   maxLength={OTP_FIRST_GROUP.length + OTP_SECOND_GROUP.length}
                   onChange={setOtpValue}
                   value={otpValue}

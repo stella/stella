@@ -19,6 +19,8 @@ import messages from "@/i18n/langs/en.json";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 
 import {
+  APIError,
+  apiErrorOrigin,
   isDisplayableAPIError,
   isPreviewUnavailableError,
   isUnconfirmedWriteError,
@@ -151,6 +153,46 @@ describe("transport failures", () => {
 
     expect(error.message).toBe(expectedMessage);
   });
+
+  test.each([
+    { transportKind: "network" },
+    { transportKind: "timeout" },
+    { transportKind: "aborted" },
+  ] as const)(
+    "a request that ended with $transportKind cannot carry a status",
+    ({ transportKind }) => {
+      expect(() => apiErrorOrigin({ status: 503, transportKind })).toThrow(
+        "has no status",
+      );
+      expect(apiErrorOrigin({ status: 0, transportKind })).toEqual({
+        status: 0,
+        transportKind,
+      });
+    },
+  );
+
+  // Typed as plain numbers, as a status read back from data is.
+  const statuses: number[] = [0, 503];
+  test.each(statuses)(
+    "a status of %i that arrives as a number says whether the server answered",
+    (status) => {
+      const unanswered = status === 0;
+      const errors = [
+        new APIError({ status, message: "Lost" }),
+        new APIError({
+          ...apiErrorOrigin({ status, transportKind: undefined }),
+          message: "Lost",
+        }),
+        toAPIError({ status, value: "Lost" }),
+      ];
+
+      for (const error of errors) {
+        expect(error.status).toBe(status);
+        expect(error.transportKind).toBe(unanswered ? "network" : undefined);
+        expect(isUnconfirmedWriteError(error)).toBe(unanswered);
+      }
+    },
+  );
 
   test("keeps an aborted request distinct from a network failure", () => {
     const error = toAPIError({

@@ -702,7 +702,6 @@
     "allBooks": "جميع الكتب",
     "allJurisdictions": "جميع الولايات القضائية",
     "annotationsEmpty": "حدد أي نص في هذا القسم للتظليل أو إضافة ملاحظة.",
-    "askAiAction": "اسأل الذكاء الاصطناعي",
     "backlinkMatchCommentary": "شرح",
     "bibliographicMetadata": "البيانات الببليوغرافية",
     "bookDetails": "تفاصيل الكتاب",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "لم يُحذف التعليق أو التمييز وعاد إلى مكانه. حاول مجددًا.",
       "editComment": "تعديل التعليق",
       "editedAt": "عُدِّل {time}",
+      "explainPassagePrompt": "اشرح هذا المقطع من {citation}:\n\n«{quote}»",
       "guestAuthor": "أنت",
       "guestLimitReached": "يمكن أن يحتوي هذا التبويب على ما يصل إلى {count, plural, zero {# تمييز أو ملاحظة} one {تمييز واحد أو ملاحظة واحدة (#)} two {تمييزين أو ملاحظتين (#)} few {# تمييزات وملاحظات} many {# تمييزًا وملاحظة} other {# تمييز وملاحظة}}. أنشئ حسابًا لحفظ المزيد.",
       "guestMigrationComplete": "تم حفظ التمييزات والملاحظات.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "الإجابة باللغة",
     "answerInLanguage": "لغة الإجابة: {language}",
-    "answerLanguage": "لغة الإجابة",
     "budgetError": "نفدت الميزانية المخصصة للإجابات.",
     "delete": "حذف الإجابة",
     "deleteConsequence": "ستُحذف معها أي أسئلة متابعة وإجاباتها. لا يمكن التراجع عن هذا الإجراء.",

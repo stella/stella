@@ -591,6 +591,7 @@
       "OpenAILogoIcon",
       "XLogoIcon"
     ],
+    "./brand-opening": ["BrandOpening"],
     "./breadcrumb": [
       "Breadcrumb",
       "BreadcrumbEllipsis",
@@ -2366,6 +2367,7 @@
       "search-child"
     ],
     "DialogPopup.size": ["default", "lg", "sm", "xl"],
+    "DialogTitle.size": ["default", "sm"],
     "DialogViewport.layer": [
       "chrome",
       "chrome-raised",

@@ -698,6 +698,7 @@
       "Bundle Android, iOS, and web",
       "Cancel merge group after failure in this job",
       "Checkout",
+      "Configure the Android project",
       "Install dependencies",
       "Setup Bun",
       "Validate Expo dependency graph"

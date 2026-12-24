@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ComponentProps, RefObject } from "react";
 
 import { RELEASED_CITATION_STYLE_IDS } from "@stll/api-contract/citation-styles";
@@ -6,11 +6,14 @@ import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
 import { quotationMarksFor } from "@stll/citations/quotation";
 import {
+  inlineCitationText,
   punctuateCitation,
   selectionCopyText,
 } from "@stll/citations/quoted-copy";
-import type { SelectionCopyText } from "@stll/citations/quoted-copy";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import type {
+  SelectionCitation,
+  SelectionCopyText,
+} from "@stll/citations/quoted-copy";
 
 import type { CopyControlState } from "@/components/copy-control";
 import { CitationStyleLine } from "@/components/legal-reader/citation-style-line";
@@ -33,13 +36,30 @@ type CopyModes = NonNullable<ComponentProps<typeof SelectionCopyMenu>["modes"]>;
 const CITATION_ALONE = ["citationOnly"] as const satisfies CopyModes;
 const WORDS_ALONE = ["textOnly"] as const satisfies CopyModes;
 
+const bookCitation = ({
+  book,
+  pages,
+  style,
+}: Omit<CopiedPassage, "quote">): SelectionCitation | null => {
+  const cited = style === null ? null : citeBook({ book, pages, style });
+  return cited === null ? null : punctuateCitation(cited.text.runs);
+};
+
+/** The book as a sentence names it: cited, or by its title alone. */
+export const bookInSentence = (passage: CopiedPassage): string => {
+  const citation = bookCitation(passage);
+  return citation === null
+    ? passage.book.work.title
+    : inlineCitationText(citation);
+};
+
 export const bookCopyText = (
   { book, pages, quote, style }: CopiedPassage,
   mode: ReaderCopyMode,
 ): SelectionCopyText => {
-  const cited = style === null ? null : citeBook({ book, pages, style });
+  const citation = bookCitation({ book, pages, style });
   return selectionCopyText({
-    citation: cited === null ? null : punctuateCitation(cited.text.runs),
+    citation,
     marks: quotationMarksFor({
       country: book.work.jurisdiction,
       language: book.work.language,
@@ -70,52 +90,13 @@ export const BookCopyMenu = ({
   onChooseStyle?: ((style: ReleasedCitationStyleId) => void) | undefined;
   passage: CopiedPassage;
 }) => {
-  const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  useExternalSyncEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    // The menu is portaled out of its bar and never takes the focus, which
-    // would drop the selected words, so its owner closes it.
-    const onPress = ({ target }: PointerEvent) => {
-      const isInside =
-        target instanceof Node &&
-        (barRef.current?.contains(target) === true ||
-          menuRef.current?.contains(target) === true);
-      if (!isInside) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        setOpen(false);
-      }
-    };
-    // Pressing a choice must not collapse the selected words either.
-    const keepSelection = (event: MouseEvent) => {
-      const { target } = event;
-      if (target instanceof Node && menuRef.current?.contains(target)) {
-        event.preventDefault();
-      }
-    };
-    document.addEventListener("mousedown", keepSelection, true);
-    document.addEventListener("pointerdown", onPress, true);
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.removeEventListener("mousedown", keepSelection, true);
-      document.removeEventListener("pointerdown", onPress, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, [barRef, open]);
   return (
     <SelectionCopyMenu
       {...modesOf(passage)}
       barRef={barRef}
       copy={copy}
       doc={document}
-      menuRef={menuRef}
       onOpenChange={setOpen}
       open={open}
       quote={passage.quote}

@@ -452,6 +452,7 @@
     },
     "rates": {
       "addRate": "Aggiungi tariffa",
+      "askForRate": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o registra questo tempo come non fatturabile.",
       "createRateCard": "Crea listino tariffe",
       "createRateTable": "Crea tabella tariffe",
       "defaultRate": "Tariffa predefinita",

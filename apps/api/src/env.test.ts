@@ -602,4 +602,25 @@ describe("local development access", () => {
     }
     expect(development.exitCode, development.stderr.toString()).toBe(0);
   });
+
+  test("shortens signing links only in local development", () => {
+    const setting = { E2E_PDF_SIGNING_HANDOFF_SECONDS: "30" };
+    const production = bootApiEnvironment({ ...baseEnv, ...setting });
+    const development = bootApiEnvironment({
+      ...baseEnv,
+      ...LOCAL_DEV_ENV,
+      ...setting,
+    });
+    const longer = bootApiEnvironment({
+      ...baseEnv,
+      ...LOCAL_DEV_ENV,
+      E2E_PDF_SIGNING_HANDOFF_SECONDS: "121",
+    });
+
+    expect(production.stderr.toString()).toContain(
+      "E2E_PDF_SIGNING_HANDOFF_SECONDS is test-only",
+    );
+    expect(development.exitCode, development.stderr.toString()).toBe(0);
+    expect(longer.exitCode).not.toBe(0);
+  });
 });

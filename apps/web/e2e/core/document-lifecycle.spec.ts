@@ -10,6 +10,11 @@ const journeys = [
     "checkpoints",
     "multiple autosaves and a final edit create one complete version",
   ],
+  [
+    "lostAutosave",
+    "typing on after an autosave reply is lost keeps every character",
+  ],
+  ["lostFinish", "a finish whose reply is lost still saves one version"],
   ["pageExit", "leaving the page publishes the acknowledged draft once"],
   ["resume", "reopening after interruption resumes the autosaved draft"],
   ["unchanged", "leaving an unchanged document creates no version"],

@@ -17,17 +17,34 @@ export default {
     "apps/web/src/workers/pdf-viewer-worker.ts",
     "apps/web/src/workers/raster-pdf-worker.ts",
     "packages/case-law-parsers/src/court-pdf-text.ts",
+    "packages/pdf-engine/",
   ],
   summary:
     "The workers and mobile viewer initialize the engine once per runtime and release each document when its consumer finishes.",
   enforcement: {
     kind: "import",
     specifiers: ["@stll/pdf-engine"],
+    // Image readers and page writers that open no uploaded document.
+    open: [
+      "@stll/pdf-engine/image-header",
+      "@stll/pdf-engine/image-pdf",
+      "@stll/pdf-engine/png-pixels",
+    ],
     allowed: [
       {
         path: "apps/web/e2e/anonymized-export/main.ts",
         reason:
           "The browser harness independently reads text, metadata and attachments from the masked export.",
+      },
+      {
+        path: "apps/web/e2e/helpers/invoice-files.ts",
+        reason:
+          "Playwright reads the text of a downloaded invoice to compare it with the stored one.",
+      },
+      {
+        path: "apps/web/e2e/helpers/pdf.ts",
+        reason:
+          "Playwright reads page rotations and text back from the PDFs a journey saved.",
       },
       {
         path: "apps/web/e2e/specs/pdf-save-and-sign.spec.ts",
