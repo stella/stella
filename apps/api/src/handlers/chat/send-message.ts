@@ -322,11 +322,11 @@ import {
   decideChatTurnPlace,
 } from "@/api/handlers/chat/turn-place";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
-import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
 import {
   chatConsultParticipants,
   chatStreamPlaceOf,
 } from "@/api/handlers/chat/turn-stream-place";
+import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
 import {
   type AssistantTurnFailure,
   type CompletedTurnFollowUps,
@@ -405,7 +405,10 @@ import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-men
 import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
-import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
+import type {
+  LocalRunAttachment,
+  MessageFileAttachment,
+} from "@/api/lib/desktop-runner/control";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -4578,7 +4581,7 @@ type PrepareChatContextResult = Result<
     /** The files a turn on the member's computer copies into its folder. */
     localRunAttachments: readonly LocalRunAttachment[];
     /** The files the member attached, which a consult's models read too. */
-    messageAttachments: readonly LocalRunAttachment[];
+    messageAttachments: readonly MessageFileAttachment[];
     promptCacheKey: string;
     /**
      * Server-built scaffold. Safe to send to the LLM verbatim.

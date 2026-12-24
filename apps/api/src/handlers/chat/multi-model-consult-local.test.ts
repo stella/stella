@@ -562,6 +562,7 @@ describe("local-only multi-model consult", () => {
           fileId: "00000000-0000-4000-8000-000000000099",
           fileName: "exhibit.png",
           s3Key: "uploads/exhibit.png",
+          source: "message",
         },
       ],
       control: {

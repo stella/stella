@@ -282,6 +282,7 @@ describe("chat attachment hydration provenance", () => {
           mimeType: PLAIN_TEXT_MIME_TYPE,
           organizationId: ids.orgA,
         }),
+        source: "message",
       },
     ]);
   });

@@ -337,7 +337,10 @@ import {
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
-import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
+import type {
+  LocalRunAttachment,
+  MessageFileAttachment,
+} from "@/api/lib/desktop-runner/control";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
 import {
@@ -6790,9 +6793,9 @@ export const localRunAttachmentsOf = async ({
 }) =>
   await Result.gen(async function* () {
     const files = yield* Result.await(readUserFilesByIds({ messages, safeDb }));
-    const attachments = new Map<string, LocalRunAttachment>();
+    const attachments = new Map<string, MessageFileAttachment>();
     for (const message of messages.toReversed()) {
-      const attached = new Map<string, LocalRunAttachment>();
+      const attached = new Map<string, MessageFileAttachment>();
       for (const part of message.parts) {
         const fileId =
           isChatAttachmentPart(part) && !isAnswerFilePart(message.role, part)
@@ -6812,6 +6815,7 @@ export const localRunAttachmentsOf = async ({
             fileId: file.id,
             fileName: sanitizeFilename(file.fileName),
             s3Key: file.s3Key,
+            source: "message",
           });
         }
       }

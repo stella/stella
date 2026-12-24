@@ -160,6 +160,13 @@ export type LocalRunAttachment = {
   s3Key: string;
 };
 
+/**
+ * A file the member attached to a message. A run is also handed the document
+ * open beside the chat, which is no file of its messages: the mark keeps that
+ * one out of what only reads the conversation, such as a consult's models.
+ */
+export type MessageFileAttachment = LocalRunAttachment & { source: "message" };
+
 export type StartLocalRunInput = {
   owner: RunOwner;
   desktopId: string;

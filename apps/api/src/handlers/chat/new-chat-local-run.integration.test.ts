@@ -44,9 +44,13 @@ import {
   createChatAttachmentPart,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
-import { fitChatUntrustedPrompt } from "@/api/handlers/chat/chat-prompt";
+import {
+  chatSafePromptText,
+  fitChatUntrustedPrompt,
+} from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import { fixedPromptSection } from "@/api/handlers/chat/prompt-sections";
+import { localRunInstructions } from "@/api/handlers/chat/run-instructions";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import {
   rollbackUnpersistedChatSideEffects,
@@ -794,6 +798,7 @@ const sendThroughStream = async (
 ) => {
   const refusals: unknown[] = [];
   const settled: Promise<unknown>[] = [];
+  const prompts: string[] = [];
   const streaming = createSendMessage({
     ...sendDependencies,
     localRunRuntime: runtime,
@@ -816,6 +821,7 @@ const sendThroughStream = async (
               ],
               safeLayers: props.systemSafe,
             });
+      prompts.push(`${chatSafePromptText(props.systemSafe)}${systemUntrusted}`);
       const streamed = await Result.tryPromise({
         try: async () => await streamChat({ ...props, systemUntrusted }),
         catch: (error) => error,
@@ -838,7 +844,7 @@ const sendThroughStream = async (
       ? await answered.value.text()
       : "";
   await Promise.all(settled);
-  return { refusals, started: [...starts], streamedText };
+  return { prompts, refusals, started: [...starts], streamedText };
 };
 
 /** A lease of numbered clauses, each about as long as a listed one may be. */
@@ -866,29 +872,30 @@ describe("a long document open beside a chat bound for the member's computer", (
       doorbell: createLocalDoorbell(),
     });
 
-    const { refusals, started, streamedText } = await sendThroughStream(
-      {
-        opened: {
-          entityId: document.entityId,
-          fileFieldId: document.fieldId,
-          fileName: document.fileName,
-          supportsDocxEdits: true,
-          docxEditSnapshot: { blocks: longLease(620) },
+    const { prompts, refusals, started, streamedText } =
+      await sendThroughStream(
+        {
+          opened: {
+            entityId: document.entityId,
+            fileFieldId: document.fieldId,
+            fileName: document.fileName,
+            supportsDocxEdits: true,
+            docxEditSnapshot: { blocks: longLease(620) },
+          },
         },
-      },
-      {
-        runtime: {
-          ...sendDependencies.localRunRuntime,
-          control: asTestRaw<DesktopRunnerControl>({
-            ...sendDependencies.localRunRuntime.control,
-            startRun: async (input: StartLocalRunInput) => {
-              starts.push(input);
-              return await realControl.startRun(input);
-            },
-          }),
+        {
+          runtime: {
+            ...sendDependencies.localRunRuntime,
+            control: asTestRaw<DesktopRunnerControl>({
+              ...sendDependencies.localRunRuntime.control,
+              startRun: async (input: StartLocalRunInput) => {
+                starts.push(input);
+                return await realControl.startRun(input);
+              },
+            }),
+          },
         },
-      },
-    );
+      );
 
     expect(refusals).toEqual([]);
     const [start] = started;
@@ -896,6 +903,8 @@ describe("a long document open beside a chat bound for the member's computer", (
       panic("The send started no run");
     }
     expect(fitsRunStartWireFrame(start)).toBe(true);
+    // The prompt was fitted to the room this builder leaves it.
+    expect([start.instructions]).toEqual(prompts.map(localRunInstructions));
     // The store knows no such computer: the run's own reason, not the frame's.
     expect(streamedText).toContain(
       `"code":"${"local_runner_no_computer" satisfies AIErrorKind}"`,

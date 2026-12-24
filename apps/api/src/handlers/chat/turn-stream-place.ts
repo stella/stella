@@ -29,7 +29,7 @@ import {
   CHAT_THREAD_RUN_TARGETS,
   type ChatThreadWriteAccess,
 } from "@/api/lib/chat/thread-access";
-import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
+import type { MessageFileAttachment } from "@/api/lib/desktop-runner/control";
 import {
   type FeatureAccessSnapshot,
   isFeatureEnabled,
@@ -40,7 +40,7 @@ import { getMcpResourceUrl } from "@/api/mcp/constants";
 
 /** Org policy, attachments, tool-run config and audit of a consult's local participants. */
 export type ChatConsultParticipants = {
-  attachments?: readonly LocalRunAttachment[] | undefined;
+  attachments?: readonly MessageFileAttachment[] | undefined;
   localAgentsEnabled: boolean;
   readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
   toolRun?: LocalConsultToolRunConfig | undefined;
@@ -133,7 +133,7 @@ const LOCAL_CONSULT_AUDIT_FAILED = failureSink({
 
 type ChatConsultParticipantsOptions = {
   accessibleWorkspaceIds: readonly SafeId<"workspace">[];
-  attachments: readonly LocalRunAttachment[];
+  attachments: readonly MessageFileAttachment[];
   featureAccessSnapshot: FeatureAccessSnapshot;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
