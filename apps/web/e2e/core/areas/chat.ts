@@ -26,6 +26,7 @@ const tags = {
   chatAboutDocument: "@core-chat-about-document",
   chatCreatesDocument: "@core-chat-creates-document",
   memory: "@core-memory",
+  aiSettings: "@core-ai-settings",
 } as const;
 
 /**
@@ -70,6 +71,7 @@ export const chatArea = {
       screens: ["/chat/workspaces/$workspaceId/$threadId"],
     },
     [tags.memory]: { screens: ["/settings/account/memory"] },
+    [tags.aiSettings]: { screens: ["/settings/organization/anonymization"] },
   },
   required: {
     [tags.chatShare]: [
@@ -155,6 +157,14 @@ export const chatArea = {
       "send-second-thread",
       "second-thread-messages",
     ],
+    [tags.aiSettings]: [
+      "update-anonymization-blacklist",
+      "navigation",
+      "anonymization-blacklist",
+      "send",
+      "navigation",
+      "messages",
+    ],
   },
   writes: {
     "update-skill": {
@@ -209,6 +219,10 @@ export const chatArea = {
       pattern: /^DELETE \/v1\/memories\/(?<memoryId>[^/]+)$/u,
       domain: "memories",
     },
+    "update-anonymization-blacklist": {
+      pattern: /^PATCH \/v1\/organization-settings\/anonymization-blacklist$/u,
+      domain: "organization-settings",
+    },
   },
   asks: {},
   reads: {
@@ -243,5 +257,8 @@ export const chatArea = {
     },
     messages: { pattern: /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u },
     memories: { pattern: /^GET \/v1\/memories$/u },
+    "anonymization-blacklist": {
+      pattern: /^GET \/v1\/organization-settings\/anonymization-blacklist$/u,
+    },
   },
 } as const satisfies WorkflowArea<typeof tags>;
