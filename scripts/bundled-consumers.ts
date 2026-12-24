@@ -561,6 +561,16 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "scripts/mcp-app-build-inputs.ts",
+    command:
+      "Bun.build(entrypoints: BUILD_SCRIPTS.map((file) => path.join(root, file)))",
+    bootCheck: {
+      type: "none",
+      reason:
+        "Reads the import graph of the build scripts; the output is never run.",
+    },
+  },
+  {
     file: "packages/start-runtime/package.json",
     command:
       "bun build src/runtime.ts src/local-module-loader.ts src/test-request.ts --root=src --outdir=dist --target=bun --packages=external --dts --splitting",

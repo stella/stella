@@ -244,4 +244,5 @@ packages/user-agent/src/parse-user-agent.ts
 packages/uuid-codec/src/index.ts
 scripts/check-mcp-generated-tracking.ts
 scripts/generated-files.ts
+scripts/mcp-app-build-inputs.ts
 scripts/prepare-mcp-apps.ts
