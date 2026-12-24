@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
-import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { useIsMounted } from "@stll/ui/effects";
 
@@ -140,12 +139,10 @@ export const ProposalReview = ({
       notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
       return false;
     }
-    return await actions.takeOverProposal(proposalId, async (send) =>
-      owner.write(send, {
-        base: skill.copyVersion,
-        replaced: [SKILL_FILE_NAME],
-      }),
-    );
+    return await actions.takeOverProposal(proposalId, {
+      copyVersion: skill.copyVersion,
+      owner,
+    });
   };
 
   if (proposalView.type === "error") {
