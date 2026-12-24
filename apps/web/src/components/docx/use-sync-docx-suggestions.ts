@@ -91,12 +91,12 @@ export const useSyncDocxSuggestions = ({
   entityId,
   editorRef,
 }: UseSyncDocxSuggestionsInput) => {
-  const query = useQuery(docxSuggestionsOptions({ workspaceId, entityId }));
-  const view = queryView(query, {
-    isEmpty: ({ items }) => items.length === 0,
-  });
-  // An empty list is an answer too: the last open suggestion was decided.
-  const { data } = query;
+  const view = queryView(
+    useQuery(docxSuggestionsOptions({ workspaceId, entityId })),
+    // An empty list is an answer too: the last open suggestion was decided.
+    { isEmpty: () => false },
+  );
+  const data = view.type === "items" ? view.items : undefined;
 
   // Bumped once the editor snapshot becomes available, to re-run hydration
   // against a ready editor (see the poll effect below).

@@ -34,11 +34,19 @@ export const rejectPendingReview = async ({
   t,
 }: RejectPendingReviewOptions): Promise<boolean> => {
   const refusals: RefusedSuggestion[] = [];
+  const notifyRefusals = () =>
+    notifyReviewFeedback(
+      refusals.map(({ reason }) => reason),
+      t,
+    );
   for (;;) {
     await settleWrites();
-    const pendingItems = (
-      useReviewStore.getState().sessions[reviewEntityId] ?? []
-    ).filter((item) => item.status === "pending");
+    const session = useReviewStore.getState().sessions[reviewEntityId];
+    if (session === undefined) {
+      notifyRefusals();
+      return true;
+    }
+    const pendingItems = session.filter((item) => item.status === "pending");
     const persistedIds = pendingItems.flatMap((item) =>
       item.persisted === true ? [item.id] : [],
     );
@@ -79,10 +87,7 @@ export const rejectPendingReview = async ({
       "rejected",
     );
     if (persistedIds.length === 0) {
-      notifyReviewFeedback(
-        refusals.map(({ reason }) => reason),
-        t,
-      );
+      notifyRefusals();
       return true;
     }
   }
