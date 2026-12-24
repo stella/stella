@@ -179,7 +179,7 @@ export const useDocumentDesignWrites = () => {
     scope: { id: JSON.stringify(queryKey) },
     retry: false,
     mutationFn: async (change: Change) => {
-      readQueryResult(await checkSettingsOrganization(organizationId));
+      readQueryResult(checkSettingsOrganization(organizationId));
       switch (change.type) {
         case "upload":
           return await invokeAppOnlyWrite(

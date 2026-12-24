@@ -74,8 +74,6 @@ export const MEMBER_REMOVAL_BUSY_CODE = "member_removal_busy" as const;
 export const ORGANIZATION_LEAVE_REFUSAL_CODE = {
   /** The auth server's own code for the same refusal of a removal. */
   onlyOwner: "YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER",
-  /** The session's organization is not the one the member confirmed. */
-  organizationChanged: "organization_leave_organization_changed",
   /** The member's running timer belongs to a month an administrator locked. */
   timerInLockedMonth: "time_period_locked",
 } as const;

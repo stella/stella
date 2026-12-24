@@ -13,11 +13,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { keyedContentLookupKey } from "@/api/lib/content-encryption";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
-import {
-  assertSearchHistoryScope,
-  searchHistoryScopeQuery,
-} from "./scope-precondition";
-
 export const searchHistoryImportClockSchema = v.strictObject({
   issuedAt: v.pipe(
     v.string(),
@@ -124,7 +119,6 @@ export const verifySearchHistoryImportClock = async ({
 const config = {
   effect: "unverified",
   contract: "patch",
-  query: searchHistoryScopeQuery,
   permissions: { searchHistory: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -133,12 +127,11 @@ const config = {
 
 const importClock = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, user, query }) {
+  async function* ({ safeDb, session, user }) {
     const owner = {
       organizationId: session.activeOrganizationId,
       userId: user.id,
     };
-    yield* assertSearchHistoryScope({ query, ...owner });
     const issuedAt = yield* Result.await(
       safeDb(readSearchHistoryDatabaseClock),
     );

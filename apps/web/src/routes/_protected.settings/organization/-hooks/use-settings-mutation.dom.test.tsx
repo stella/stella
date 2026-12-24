@@ -13,22 +13,10 @@ GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
 const ORGANIZATION = "settings-org-a";
 const OTHER_ORGANIZATION = "settings-org-b";
 
-// The organization the server resolves for this session when a write is sent.
-const server = { activeOrganizationId: ORGANIZATION };
-
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
-    if (new URL(request.url).pathname.endsWith("/api/auth/get-session")) {
-      return Response.json({
-        session: {
-          userId: "user",
-          activeOrganizationId: server.activeOrganizationId,
-        },
-        user: { id: "user", email: "admin@example.com", name: "Admin" },
-      });
-    }
     throw new Error(`Unexpected request: ${request.method} ${request.url}`);
   },
   { preconnect: () => undefined },
@@ -46,6 +34,7 @@ const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { stellaToast } = await import("@stll/ui/toast");
+const { setPageMember } = await import("@/lib/account/page-member");
 const { SettingsOrganizationChangedError } =
   await import("@/lib/organization/settings-write");
 const { resourceMutation } = await import("@/lib/workspace-realtime");
@@ -58,7 +47,7 @@ afterEach(() => {
   testing.cleanup();
   mock.restore();
   resetUserErrorReportDedupeForTests();
-  server.activeOrganizationId = ORGANIZATION;
+  setPageMember(null);
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -385,13 +374,19 @@ test.each([
   },
 );
 
-test("a queued write is not sent once the active organization has changed", async () => {
+/** This tab reads that `organizationId` is open. */
+const showOrganization = (organizationId: string) => {
+  setPageMember({ userId: "user", organizationId });
+};
+
+test("a queued write is not sent once the page shows another organization", async () => {
+  showOrganization(ORGANIZATION);
   const harness = mountSettingsMutation();
   await harness.submit(0);
   await harness.submit(1);
   expect(harness.sent).toEqual([0]);
   // The member switches organization while write 0 is in flight.
-  server.activeOrganizationId = OTHER_ORGANIZATION;
+  showOrganization(OTHER_ORGANIZATION);
   await harness.settle(0, true);
   // Write 0 was already sent for the submitting organization; write 1 is not.
   expect(harness.sent).toEqual([0]);
@@ -404,9 +399,9 @@ test("a queued write is not sent once the active organization has changed", asyn
   harness.client.clear();
 });
 
-test("a write is not sent when the active organization changed before submission", async () => {
+test("a write is not sent when the page moved on before its submission", async () => {
   const harness = mountSettingsMutation();
-  server.activeOrganizationId = OTHER_ORGANIZATION;
+  showOrganization(OTHER_ORGANIZATION);
   await harness.submit(0);
   expect(harness.sent).toEqual([]);
   expect(harness.errors).toHaveLength(1);

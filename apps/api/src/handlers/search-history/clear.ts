@@ -20,10 +20,6 @@ import {
   lockSearchHistoryOwner,
   searchHistoryCountrySchema,
 } from "./entries";
-import {
-  assertSearchHistoryScope,
-  searchHistoryScopeQuery,
-} from "./scope-precondition";
 
 const config = {
   effect: "write",
@@ -32,9 +28,8 @@ const config = {
     "Personal history refreshes through the caller-owned query cache",
   ),
   description:
-    "Delete your search history in the active organization. With `country`, remove that country's entries and older searches that recorded no country; older documents without a known country must finish classification before a country clear. Omit `country` to remove all history. Entries are erased, not hidden; this cannot be undone. Your history in other organizations stays. Pass the scope from `search-history.list` to reject a changed sign-in scope; these fields never select a different owner.",
+    "Delete your search history in the active organization. With `country`, remove that country's entries and older searches that recorded no country; older documents without a known country must finish classification before a country clear. Omit `country` to remove all history. Entries are erased, not hidden; this cannot be undone. Your history in other organizations stays.",
   query: v.object({
-    ...searchHistoryScopeQuery.entries,
     country: v.optional(searchHistoryCountrySchema),
   }),
   permissions: { searchHistory: ["delete"] },
@@ -54,11 +49,6 @@ const config = {
 const clearSearchHistory = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user, query, recordAuditEvent }) {
-    yield* assertSearchHistoryScope({
-      query,
-      userId: user.id,
-      organizationId: session.activeOrganizationId,
-    });
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
         const owner = {

@@ -1,12 +1,11 @@
 import { Result, TaggedError } from "better-result";
 
-import { fetchSession } from "@/lib/auth-queries";
+import { readPageMember } from "@/lib/account/page-member";
 
 /**
  * A settings write is bound to the organization whose settings page it was
- * submitted from. When the session's active organization is a different one
- * by the time the write would be sent (an organization switch in this or
- * another tab), the write is not sent and fails with this error.
+ * submitted from. A write that waited while this tab opened another one is not
+ * sent and fails with this error.
  */
 export class SettingsOrganizationChangedError extends TaggedError(
   "SettingsOrganizationChangedError",
@@ -16,14 +15,16 @@ export class SettingsOrganizationChangedError extends TaggedError(
 }> {}
 
 /**
- * Re-reads the organization the server resolves for this session right
- * before a write is sent, past the session cookie cache.
+ * Whether the page still shows the organization a write was submitted from,
+ * asked right before the write is sent. An organization another tab opened is
+ * the server's to refuse: the request names the page's (`sessionFetch`).
  */
-export const checkSettingsOrganization = async (
+export const checkSettingsOrganization = (
   submittedOrganizationId: string,
-): Promise<Result<void, SettingsOrganizationChangedError>> => {
-  const session = await fetchSession({ bypassCookieCache: true });
-  return session?.session.activeOrganizationId === submittedOrganizationId
+): Result<void, SettingsOrganizationChangedError> => {
+  const page = readPageMember();
+  // Before a session is read the page shows nobody, and none was left either.
+  return page === null || page.organizationId === submittedOrganizationId
     ? Result.ok()
     : Result.err(
         new SettingsOrganizationChangedError({

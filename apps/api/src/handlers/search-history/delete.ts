@@ -24,10 +24,6 @@ import {
   lockSearchHistoryOwner,
   searchHistoryReadIdentityPredicate,
 } from "./entries";
-import {
-  assertSearchHistoryScope,
-  searchHistoryScopeQuery,
-} from "./scope-precondition";
 
 const config = {
   effect: "write",
@@ -35,9 +31,8 @@ const config = {
   realtime: noResourceSetUpdates(
     "Personal history refreshes through the caller-owned query cache",
   ),
-  query: searchHistoryScopeQuery,
   description:
-    "Delete one entry from your own search history in the active organization. The entry is erased, not hidden; this cannot be undone. Take the id and scope from `search-history.list`. A changed sign-in scope rejects the request.",
+    "Delete one entry from your own search history in the active organization. The entry is erased, not hidden; this cannot be undone. Take the id from `search-history.list`.",
   permissions: { searchHistory: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -59,12 +54,7 @@ const config = {
 
 const deleteSearchHistoryEntry = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session, user, query, recordAuditEvent }) {
-    yield* assertSearchHistoryScope({
-      query,
-      userId: user.id,
-      organizationId: session.activeOrganizationId,
-    });
+  async function* ({ params, safeDb, session, user, recordAuditEvent }) {
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
         const owner = {

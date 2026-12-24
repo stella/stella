@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -134,14 +135,10 @@ const mount = (
 };
 
 const refuse = (code: string, message: string) => {
-  const requests: { path: string; body: unknown }[] = [];
+  const requests: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      requests.push({
-        path: new URL(request.url).pathname,
-        body: await request.json(),
-      });
+      requests.push(new URL(new Request(input, init).url).pathname);
       return Response.json(
         { code, message },
         { status: 400, statusText: "Bad Request" },
@@ -157,10 +154,7 @@ test.each([
     messages.admin.leaveRefusedOnlyOwner,
   ],
   ["matter_steward_handover_required", messages.admin.leaveRefusedLastAssigned],
-  [
-    "organization_leave_organization_changed",
-    messages.admin.leaveRefusedOrganizationChanged,
-  ],
+  [PAGE_MEMBER_CHANGED_CODE, messages.admin.leaveRefusedOrganizationChanged],
   ["time_period_locked", messages.admin.leaveRefusedLockedMonth],
   ["member_removal_busy", messages.errors.actionAdmission.concurrencyBusy],
 ])(
@@ -186,12 +180,7 @@ test.each([
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(explanation),
     );
-    expect(requests).toEqual([
-      {
-        path: "/v1/organizations/leave",
-        body: { expectedOrganizationId: "organization-fixture" },
-      },
-    ]);
+    expect(requests).toEqual(["/v1/organizations/leave"]);
     expect(completed()).toBe(0);
   },
 );

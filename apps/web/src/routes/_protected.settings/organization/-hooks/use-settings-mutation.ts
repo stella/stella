@@ -53,11 +53,10 @@ type UseSettingsMutationOptions<TVariables, TData> = {
  * while an earlier one is in flight waits (paused, `isPending`) until the
  * earlier one settles, whether it succeeded or failed.
  *
- * Settings requests carry no organization id; the server applies them to the
- * session's active organization when they arrive. Every write therefore
- * re-reads the server's active organization right before it is sent and is
- * refused with `SettingsOrganizationChangedError` (error toast, `onError`)
- * when that is no longer the organization it was submitted for.
+ * Settings requests carry no organization id. Each names the one the page
+ * shows, and the server refuses it when the session has another open. A write
+ * that waited while this tab opened another one is not sent: it fails with
+ * `SettingsOrganizationChangedError` (error toast, `onError`).
  */
 export const useSettingsMutation = <TVariables = void, TData = unknown>(
   options: UseSettingsMutationOptions<TVariables, TData>,
@@ -76,7 +75,7 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
     meta: REPORTS_OWN_FAILURE,
     mutationFn: async (variables: TVariables, request) => {
       // A changed organization rejects before the write is sent.
-      readQueryResult(await checkSettingsOrganization(activeOrganizationId));
+      readQueryResult(checkSettingsOrganization(activeOrganizationId));
       return await options.mutationFn(variables, request);
     },
     onSuccess: (data, variables) => {

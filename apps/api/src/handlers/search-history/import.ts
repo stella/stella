@@ -22,15 +22,10 @@ import {
   verifySearchHistoryImportClock,
 } from "./import-clock";
 import { readImportClock, readImportUsedAt } from "./import-used-at";
-import {
-  assertSearchHistoryScope,
-  searchHistoryScopeQuery,
-} from "./scope-precondition";
 
 const config = {
   effect: "write",
   contract: "patch",
-  query: searchHistoryScopeQuery,
   permissions: { searchHistory: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   // A browser hands over what it kept locally, once; not an agent action.
@@ -71,12 +66,7 @@ const config = {
  */
 const importSearchHistory = createSafeRootHandler(
   config,
-  async function* ({ body, safeDb, session, user, query, recordAuditEvent }) {
-    yield* assertSearchHistoryScope({
-      query,
-      userId: user.id,
-      organizationId: session.activeOrganizationId,
-    });
+  async function* ({ body, safeDb, session, user, recordAuditEvent }) {
     const now = new Date();
     const clock = readImportClock(body.clientNow, now);
     if (clock === null) {

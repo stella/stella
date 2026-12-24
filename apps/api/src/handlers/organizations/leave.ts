@@ -1,7 +1,4 @@
 import { Result } from "better-result";
-import * as v from "valibot";
-
-import { ORGANIZATION_LEAVE_REFUSAL_CODE } from "@stll/api-contract/error";
 
 import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { appendSetCookieHeaders } from "@/api/http/context";
@@ -9,7 +6,6 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { getAuth } from "@/api/lib/auth";
 import { leaveOrganization } from "@/api/lib/auth/organization-member-removal";
-import { authProviderIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -33,8 +29,6 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.accountControl,
   // Leaving is the signed-in person's own decision in the web app.
   mcp: { type: "internal", reason: "account_lifecycle" },
-  // Confirms which organization the person was shown; it selects nothing.
-  body: v.object({ expectedOrganizationId: authProviderIdSchema }),
   aggregateMutation: {
     type: "independent",
     reason:
@@ -44,23 +38,13 @@ const config = {
 
 const leaveActiveOrganization = createSafeRootHandler(
   config,
-  async function* ({ body, session, user, request, set }) {
+  async function* ({ session, user, request, set }) {
     if (session.id === null) {
       return Result.err(
         new HandlerError({
           status: 403,
           code: "permission_denied",
           message: "Sign in to stella in a browser to leave an organization.",
-        }),
-      );
-    }
-    if (body.expectedOrganizationId !== session.activeOrganizationId) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: ORGANIZATION_LEAVE_REFUSAL_CODE.organizationChanged,
-          message:
-            "The active organization changed. Reload the page, then try again.",
         }),
       );
     }

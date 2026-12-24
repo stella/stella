@@ -1,12 +1,14 @@
 import clear from "@/api/handlers/search-history/clear";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
+import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withHistoryRemoval } from "@/api/tests/helpers/search-history-removal";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   clear,
-  "a country clear after an organization switch includes legacy searches and preserves other countries and owners",
+  "a country clear includes legacy searches and preserves other countries and owners",
   async (verify, databaseUrl) => {
     await withHistoryRemoval(
       databaseUrl,
@@ -15,24 +17,27 @@ testPostgresWriteWorkflow(
         before,
         context,
         owner,
-        otherOrganizationId,
         survivorIds,
         unchangedOwners,
       }) => {
-        const input = (expectedOrganizationId: typeof owner.organizationId) =>
+        const input = (activeOrganizationId: typeof owner.organizationId) =>
           createTestHandlerContext<Parameters<typeof clear.handler>[0]>({
             ...context,
-            query: { ...context.query, expectedOrganizationId, country: "CZE" },
+            session: { activeOrganizationId },
+            query: { country: "CZE" },
           });
+        const notJoined = brandPersistedOrganizationId(
+          mintAuthProviderIdValue(),
+        );
         await verify({
           read,
           before,
-          refused: input(otherOrganizationId),
+          refused: input(notJoined),
           refusal: {
-            code: 409,
+            code: 403,
             response: {
               message:
-                "Your signed-in scope changed. List history again with search-history.list and use its scope for this mutation.",
+                "Organization membership is required to write search history.",
             },
           },
           retry: input(owner.organizationId),
