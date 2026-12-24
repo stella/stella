@@ -5,6 +5,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 
 import { harnessSessionId } from "@stll/agent-engine";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
@@ -61,7 +62,6 @@ import {
 } from "@/api/handlers/chat/decision-passage-numbers";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { createLocalChatRun } from "@/api/handlers/chat/local-run-chunks";
-import { markChatCompactionDue } from "@/api/handlers/chat/send-message-compaction";
 import {
   processServerChatStream,
   produceChatTurn,
@@ -102,10 +102,7 @@ import {
   harnessChunks,
 } from "@/api/tests/helpers/fake-local-computer";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import {
-  requireAssignedSeats,
-  spendManagedBudget,
-} from "@/api/tests/helpers/organization-usage-limits";
+import { requireAssignedSeats } from "@/api/tests/helpers/organization-usage-limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { installWatchedCloudModels } from "@/api/tests/helpers/watched-cloud-models";
 
@@ -573,7 +570,6 @@ const adoptWithServiceFollowUps = async ({
   completionDeps?: ReturnType<typeof titleComputer>["completionDeps"];
 }): Promise<SeededTurn> => {
   const { before, after } = await turnHalves();
-  const marked = Promise.withResolvers<undefined>();
   const titled = Promise.withResolvers<undefined>();
   const stopping = new AbortController();
   try {
@@ -596,10 +592,6 @@ const adoptWithServiceFollowUps = async ({
       },
       answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
       followUps: {
-        markCompactionDue: async (options) => {
-          await markChatCompactionDue(options);
-          marked.resolve(undefined);
-        },
         generateTitle: async (options) => {
           await generateThreadTitle({
             ...options,
@@ -615,7 +607,7 @@ const adoptWithServiceFollowUps = async ({
       turnId: seeded.execution.id,
       userId: staying.userId,
     });
-    await settledWithin(Promise.all([marked.promise, titled.promise]), {
+    await settledWithin(titled.promise, {
       description: "the adopted turn's follow-ups to end",
       timeoutMs: STEP_TIMEOUT_MS,
     });
@@ -694,7 +686,6 @@ if (!databaseUrl || !runPostgresTests) {
       // turn takes after it settles in the test's hand.
       const stopping = new AbortController();
       const titled: unknown[] = [];
-      const markedDue: unknown[] = [];
       const quoteChecked: unknown[] = [];
       const quoteChecker: AnswerQuoteChecker = async (message) => {
         quoteChecked.push(message.parts.length);
@@ -710,10 +701,6 @@ if (!databaseUrl || !runPostgresTests) {
         },
         answerQuoteChecker: quoteChecker,
         followUps: {
-          markCompactionDue: async (options) => {
-            markedDue.push(options.threadId);
-            await Promise.resolve();
-          },
           generateTitle: async (options) => {
             titled.push(options);
             await Promise.resolve();
@@ -816,20 +803,16 @@ if (!databaseUrl || !runPostgresTests) {
       // The computer was never told to stop.
       expect(computer.queued.interrupts).toBe(0);
 
-      // A completed first turn: compaction was considered and the new thread
-      // is titled from its question and the answer. Both run once the turn is
-      // stored, so after its end is visible, as they do after a send.
+      // A completed first turn: the new thread is titled from its question and
+      // the answer once the turn is stored, so after its end is visible, as it
+      // is after a send.
       await waitFor(
-        async () =>
-          await Promise.resolve(
-            markedDue.length > 0 && titled.length > 0 ? true : undefined,
-          ),
+        async () => await Promise.resolve(titled.length > 0 ? true : undefined),
         {
           description: "the adopted turn's follow-ups",
           timeoutMs: STEP_TIMEOUT_MS,
         },
       );
-      expect(markedDue).toEqual([seeded.threadId]);
       expect(titled).toEqual([
         expect.objectContaining({
           initialTitle: extractTitle(seeded.userMessage.parts),
@@ -838,14 +821,8 @@ if (!databaseUrl || !runPostgresTests) {
       ]);
     });
 
-    test("leaves an organization that spent its budget the answer, without the work stella's models do beside it", async () => {
-      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+    test("leaves a chat on the computer its answer and asks none of stella's models beside it, though the organization has them", async () => {
       const cloud = installWatchedCloudModels(testState);
-      const removeBudget = await spendManagedBudget({
-        organizationId,
-        userId: staying.userId,
-      });
-      const info = spyOn(logger, "info");
       try {
         // Long enough that its thread would be summarized for the next turn.
         const seeded = await adoptWithServiceFollowUps({
@@ -874,32 +851,21 @@ if (!databaseUrl || !runPostgresTests) {
             titleSource: CHAT_TITLE_SOURCE.DEFAULT,
           },
         });
-        for (const work of ["compaction-mark", "thread-title"]) {
-          expect(info).toHaveBeenCalledWith("chat.side_work.skipped", {
-            "chat.side_work": work,
-            "error.code": "usage_limit_exceeded",
-            threadId: seeded.threadId,
-          });
-        }
       } finally {
-        info.mockRestore();
         cloud.restore();
-        await removeBudget();
       }
     });
 
-    test("asks the member's computer for a title when only the budget is spent, and nothing once their seat is taken away", async () => {
+    test("asks the member's computer alone for a title, and nothing once their seat is taken away", async () => {
       const lost = {
-        budget: {
-          code: "usage_limit_exceeded",
+        nothing: {
+          // The computer turns the run away as it starts.
+          code: AI_FAILURE_CODES.local_runner_not_reached,
           asked: 1,
-          take: async () => {
-            testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
-            return await spendManagedBudget({
-              organizationId,
-              userId: staying.userId,
-            });
-          },
+          take: async () =>
+            await Promise.resolve(async () => {
+              await Promise.resolve();
+            }),
         },
         seat: {
           code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
@@ -1064,7 +1030,6 @@ if (!databaseUrl || !runPostgresTests) {
             return await NO_ANSWER_QUOTE_CHECKER(message);
           },
           followUps: {
-            markCompactionDue: async () => {},
             generateTitle: async () => {},
           },
         });

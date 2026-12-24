@@ -262,9 +262,12 @@ type LocalRunStreamInput = {
    * `CHAT_TURN_RELEASED_EVENT`; the run on the computer goes on.
    */
   handOverSignal: AbortSignal;
+  /** Whether the send already left earlier history out of `messages`. */
+  historyTrimmed?: boolean;
   /**
-   * Called when earlier history was compacted or trimmed to fit the desktop
-   * wire envelope on a standalone (`fresh` or `lost`) session.
+   * Called when the answer's session starts from `messages` (`fresh` or
+   * `lost`) and they leave earlier history out: the send's own cut, or the
+   * one that fits them into the desktop wire envelope.
    */
   onHistoryTrimmed?: () => void;
 };
@@ -2888,7 +2891,7 @@ async function* startLocalRun({
     return;
   }
   if (
-    bounded.trimmed &&
+    (bounded.trimmed || input.historyTrimmed === true) &&
     (session.value.type === "fresh" || session.value.type === "lost")
   ) {
     input.onHistoryTrimmed?.();

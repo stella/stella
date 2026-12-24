@@ -217,7 +217,7 @@ export const generateAdmittedThreadTitle = async ({
   if (Result.isError(outcome)) {
     if (outcome.error instanceof ActionUnavailableError) {
       recordSkippedSideWork({
-        reason: cloud.cloudRefusal ?? outcome.error,
+        reason: outcome.error,
         threadId,
         work: "thread-title",
       });

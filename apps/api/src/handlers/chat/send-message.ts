@@ -4083,8 +4083,9 @@ export const createSendMessage = (
         });
 
         const { sideModels } = place;
-        // A completed, non-anonymized turn marks compaction due and titles a
-        // new thread; neither affects whether the turn itself settled.
+        // A completed, non-anonymized turn marks compaction due, unless it ran
+        // on a computer, and titles a new thread; neither affects whether the
+        // turn itself settled.
         const runCompletedTurnFollowUps = async (
           run: ChatTurnRun,
           {
@@ -4094,6 +4095,7 @@ export const createSendMessage = (
         ) => {
           if (
             messagesAfterAssistantPersist !== null &&
+            sideModels.type === "available" &&
             body.sendMode !== CHAT_SEND_MODE.anonymized
           ) {
             await markChatCompactionDue({

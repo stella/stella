@@ -60,7 +60,7 @@ import { createProposeMessageSpanEdit } from "@/api/handlers/chat/messages/revis
 import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
 import { createTableChart } from "@/api/handlers/chat/table-chart";
 import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
-import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
+import { computerSideModels } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
 import { createClauseVersionSummarize } from "@/api/handlers/clauses/versions/summarize";
@@ -82,6 +82,7 @@ import {
   type OrgAIConfigStatus,
 } from "@/api/lib/ai-config-loader-core";
 import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
+import { readCloudSide } from "@/api/lib/ai-execution/action-place";
 import {
   type CompletionSession,
   createCompletionSession,
@@ -98,6 +99,7 @@ import {
   recordAIExecution,
   UNRECORDED_RAN_ON,
 } from "@/api/lib/ai-execution/execution-records";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
@@ -121,6 +123,7 @@ import {
   latestTestSkillRevisionId,
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
 import {
   COMPUTER_HARNESS_VERSION,
   type ComputerBehaviour,
@@ -676,6 +679,24 @@ const driveChatThreadHandler = async ({
   return { threadId, run };
 };
 
+/**
+ * What a turn leaves its title: a cloud turn the models that answered it, a
+ * turn on a computer none. Where the organization has a model the proof
+ * leaves it one for every chat, so only the chat itself keeps it out.
+ */
+const titleSideModels = () => {
+  const settings = keylessSettings(organization.status);
+  const { orgAIConfig } = aiWorkSettings(settings);
+  return readCloudSide({
+    dataClass: "customer",
+    orgAIConfig,
+    orgAIConfigStatus: organization.status,
+    task: "chat",
+  }).type === "usable"
+    ? cloudSideModelsOf(settings)
+    : computerSideModels(organization.status);
+};
+
 /** How the proof drives each owned kind's real handler. */
 const OWNED_KIND_DRIVERS: Record<
   (typeof OWNED_COMPLETION_KINDS)[number],
@@ -853,14 +874,7 @@ const OWNED_KIND_DRIVERS: Record<
       initialTitle: SEEDED_THREAD_TITLE,
       messages,
       organizationId: ids.orgA,
-      // What a turn answered on the member's computer leaves its title.
-      sideModels: await admitChatSideModels({
-        organizationId: ids.orgA,
-        safeDb: memberSafeDb(),
-        settings: keylessSettings(organization.status),
-        thread: { chatModel: null, chatReasoningEffort: null },
-        userId: ids.userA1,
-      }),
+      sideModels: titleSideModels(),
       recordAuditEvent: async () => {
         await Promise.resolve();
       },

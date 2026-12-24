@@ -455,7 +455,8 @@ type StreamChatProps = {
   /**
    * What the history `messages` came from left out: set when the thread's
    * earlier history could not be summarized before the turn. The answer
-   * carries it live and in its stored metadata.
+   * carries it live and in its stored metadata, on a computer only when the
+   * harness starts a new session: one it resumes keeps its own history.
    */
   contextNotice?: ChatContextNotice | null | undefined;
   owningAssistantMessageId?: SafeId<"chatMessage"> | undefined;
@@ -1233,9 +1234,11 @@ export const streamChat = async ({
   const { deadlineSignal } = run.control;
   const restorationPairs: ChatAnonRestoration[] = [];
   // Set before the turn by the send path's compaction, or during it by a
-  // step's own; the answer carries whichever it has.
+  // step's own; the answer carries whichever it has. A run on a computer
+  // decides by its session whether the first one holds.
+  const historyNotice = preflightContextNotice ?? null;
   const contextNotice = createContextNoticeStamp(
-    preflightContextNotice ?? null,
+    answerSource.type === "computer" ? null : historyNotice,
   );
 
   // One budget for the turn: what its stored message already spent, and what
@@ -1269,6 +1272,7 @@ export const streamChat = async ({
           : AbortSignal.any([deadlineSignal, run.control.admissionSignal]),
       onAttemptStarted: contextNotice.beginAttempt,
       onContextNotice: contextNotice.record,
+      historyNotice,
       onModelDispatched: (model) => {
         servedTurnModel = turnModelOf(model);
       },
@@ -2271,6 +2275,8 @@ type RunChatAttemptsProps = {
   onAttemptStarted: () => void;
   /** What the answer's context left out, as the attempt learns it. */
   onContextNotice: (notice: ChatContextNotice) => void;
+  /** What the turn's history left out before it began; only a local run reads it. */
+  historyNotice: ChatContextNotice | null;
   onModelDispatched: (model: ResolvedTanStackTextModel) => void;
   abortController: AbortController;
   abortSignal: AbortSignal;
@@ -2595,6 +2601,7 @@ const runComputerAttempt = async function* ({
   abortController,
   chatTurnId,
   handOverSignal,
+  historyNotice,
   onContextNotice,
   resume,
   runId,
@@ -2611,6 +2618,7 @@ const runComputerAttempt = async function* ({
     // failed production. A local run has no deadline (`ChatTurnRunBound`).
     abortSignal: abortController.signal,
     handOverSignal,
+    historyTrimmed: historyNotice !== null,
     onHistoryTrimmed: () => onContextNotice(HISTORY_TRIMMED_NOTICE),
   })) {
     if (reportsSessionNotResumed(chunk)) {

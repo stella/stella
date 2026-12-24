@@ -158,7 +158,12 @@ export type ChatCompactionOutcome =
    * The thread used anonymized mode by the time its delta would be sent or
    * its checkpoint written, so neither happened.
    */
-  | { type: "anonymized" };
+  | { type: "anonymized" }
+  /**
+   * The thread's turns ran on the member's computer by then, so neither
+   * happened: a cloud model writes the summary, and none reads such a thread.
+   */
+  | { type: "member-computer" };
 
 type RunChatThreadCompactionOptions = {
   abortSignal: AbortSignal;
@@ -310,7 +315,8 @@ const runChatThreadCompactionUnderEgressFence = async (
     );
     switch (dispatch.type) {
       case "anonymized":
-        return Result.ok<ChatCompactionOutcome>({ type: "anonymized" });
+      case "member-computer":
+        return Result.ok<ChatCompactionOutcome>({ type: dispatch.type });
       case "superseded":
         return Result.ok<ChatCompactionOutcome>({ type: "superseded" });
       case "authorized":
@@ -360,7 +366,8 @@ const runChatThreadCompactionUnderEgressFence = async (
           summarizedMessageCount: plan.messagesToSummarize.length,
         });
       case "anonymized":
-        return Result.ok<ChatCompactionOutcome>({ type: "anonymized" });
+      case "member-computer":
+        return Result.ok<ChatCompactionOutcome>({ type: advanced });
       case "superseded":
         return Result.ok<ChatCompactionOutcome>({ type: "superseded" });
       default:
@@ -467,9 +474,15 @@ const readCompactionGateOnTx = async ({
   };
 };
 
+/** The send modes that keep a thread's content from the summary's model. */
+type WithheldSendMode = Exclude<
+  ThreadStoredContentSendMode,
+  typeof THREAD_STORED_CONTENT_SEND_MODE.raw
+>;
+
 type CompactionDispatchDecision =
   | ChatCompactionDispatchAuthority
-  | { type: "anonymized" }
+  | { type: WithheldSendMode }
   | { type: "superseded" };
 
 /**
@@ -489,8 +502,8 @@ const authorizeCompactionDispatchOnTx = async ({
   tx: Transaction;
 }): Promise<CompactionDispatchDecision> => {
   const gate = await readCompactionGateOnTx({ lock: true, threadId, tx });
-  if (gate.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
-    return { type: "anonymized" };
+  if (gate.sendMode !== THREAD_STORED_CONTENT_SEND_MODE.raw) {
+    return { type: gate.sendMode };
   }
   const checkpoint = await readActiveCheckpointOnTx({ threadId, tx });
   if (
@@ -901,12 +914,12 @@ type AdvanceCheckpointOptions = {
   tx: Transaction;
 };
 
-type AdvanceCheckpointResult = "advanced" | "anonymized" | "superseded";
+type AdvanceCheckpointResult = "advanced" | "superseded" | WithheldSendMode;
 
 /**
  * Retire the checkpoint this run started from and install its replacement, or
  * decline if the chain moved underneath us or the thread switched to
- * anonymized mode.
+ * anonymized mode or to the member's computer.
  *
  * Two compare-and-sets, both against state read before summarization:
  *
@@ -934,10 +947,11 @@ const advanceCheckpointOnTx = async ({
     threadId,
     tx,
   });
-  // A thread that switched to anonymized mode while the summary was made keeps
-  // no checkpoint built from its content: memory extraction reads checkpoints.
-  if (gate.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
-    return "anonymized";
+  // A thread that switched to anonymized mode or to the member's computer while
+  // the summary was made keeps no checkpoint built from its content: memory
+  // extraction reads checkpoints.
+  if (gate.sendMode !== THREAD_STORED_CONTENT_SEND_MODE.raw) {
+    return gate.sendMode;
   }
   if (gate.epoch !== observed.epoch) {
     return "superseded";

@@ -268,7 +268,11 @@ test(
     ).toBeEnabled();
     await expect(transcript(page)).toContainText(WROTE_ANSWER);
     await checkOriginal();
-    expect(messagesReceived(deliveries)).toEqual([]);
+    // The reloaded page may ask the agent for this chat's follow-ups, never
+    // with the refused edit.
+    const editReceived = () =>
+      messagesReceived(deliveries).some((entry) => entry.includes(replacement));
+    expect(editReceived()).toBe(false);
     await setComputerOnline(request, true);
     // Keep the refused edit open until a separate chat has completed on this runner.
     const control = await page.context().newPage();
@@ -285,11 +289,7 @@ test(
       expect(
         messagesReceived(deliveries).some((entry) => entry.includes(prompt)),
       ).toBe(true);
-      expect(
-        messagesReceived(deliveries).some((entry) =>
-          entry.includes(replacement),
-        ),
-      ).toBe(false);
+      expect(editReceived()).toBe(false);
       await checkOriginal();
     } finally {
       await control.close();
