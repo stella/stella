@@ -338,18 +338,17 @@ describe("matter document citation occurrences", () => {
   test("the text before a window never reads as a decision of its own", () => {
     const windowSize = 2048;
     // The second window starts reading 1024 characters before its own start,
-    // between the two digits of the senate number.
+    // inside the volume number.
     const before = `${"a ".repeat(511)} `;
-    const text = `${before}21 Cdo 1234/2020 ${"a ".repeat(2000)}`;
+    const text = `${before}347 U.S. 483 ${"a ".repeat(2000)}`;
     expect(before).toHaveLength(windowSize - 1024 - 1);
     expect(
       extractDocumentCitations({
         text,
-        jurisdictions: ["CZ"],
         windowSize,
         citedOn: FIXED_CITED_ON,
       }).occurrences.map(({ rawText, start }) => ({ rawText, start })),
-    ).toEqual([{ rawText: "21 Cdo 1234/2020", start: before.length }]);
+    ).toEqual([{ rawText: "347 U.S. 483", start: before.length }]);
   });
 
   test("a docket is one row, and never carries half of its ECLI, wherever a window ends", () => {
