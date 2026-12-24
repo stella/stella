@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "See toimik pole saadaval",
       "older": "Vanemad",
-      "previous7Days": "Eelmised 7 päeva"
+      "previous7Days": "Eelmised 7 päeva",
+      "search": "Otsi vestlusi"
     },
     "historyContext": {
       "overflow": "+{count, number}",

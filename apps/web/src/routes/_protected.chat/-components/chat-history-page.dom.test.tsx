@@ -30,7 +30,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
-const { workspacesNavigationOptions } =
+const { workspacesNavigationOptions, workspacesWithArchivedOptions } =
   await import("@/lib/workspaces/queries");
 const { ChatHistoryPage } = await import("./chat-history.page");
 
@@ -68,6 +68,13 @@ const MATTER_B = {
   id: toSafeId<"workspace">("00000000-0000-7000-8000-0000000000b2"),
   name: "Lease renewal Vinohrady",
   reference: "M-2026-002",
+} satisfies WorkspaceNavigationItem;
+const ARCHIVED_MATTER = {
+  ...MATTER_A,
+  id: toSafeId<"workspace">("00000000-0000-7000-8000-0000000000c3"),
+  name: "Dvorak succession",
+  reference: "M-2025-014",
+  status: "archived",
 } satisfies WorkspaceNavigationItem;
 
 const thread = (id: string, title: string, updatedAt: string): ThreadSlice => ({
@@ -315,23 +322,40 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const createClient = () => {
+/**
+ * What the reader's matter lists hold: the active ones, the archived ones
+ * too, or nothing, so each read goes to the server.
+ */
+type CachedMatters = "active" | "active-and-archived" | "none";
+
+const createClient = (cachedMatters: CachedMatters) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   clients.push(client);
-  client.setQueryData(
-    workspacesNavigationOptions({
-      organizationId: user.activeOrganizationId,
-      userId: user.id,
-    }).queryKey,
-    { workspaces: [MATTER_A, MATTER_B], features: { timeBilling: false } },
-  );
+  const caller = {
+    organizationId: user.activeOrganizationId,
+    userId: user.id,
+  };
+  if (cachedMatters !== "none") {
+    client.setQueryData(workspacesNavigationOptions(caller).queryKey, {
+      workspaces: [MATTER_A, MATTER_B],
+      features: { timeBilling: false },
+    });
+  }
+  if (cachedMatters === "active-and-archived") {
+    client.setQueryData(workspacesWithArchivedOptions(caller).queryKey, {
+      workspaces: [MATTER_A, MATTER_B, ARCHIVED_MATTER],
+    });
+  }
   return client;
 };
 
 /** The page as its route mounts it, with the URL's search held in state. */
-const openHistory = async (initial: ChatHistorySearch = {}) => {
+const openHistory = async (
+  initial: ChatHistorySearch = {},
+  cachedMatters: CachedMatters = "active",
+) => {
   const searchChanges: ChatHistorySearch[] = [];
   // The URL's search, held outside the page so a test can also change it the
   // way Back, Forward or a link would.
@@ -398,7 +422,7 @@ const openHistory = async (initial: ChatHistorySearch = {}) => {
   await appRouter.load();
   const ui = testing.render(
     <AnalyticsContext value={noopAnalytics}>
-      <QueryClientProvider client={createClient()}>
+      <QueryClientProvider client={createClient(cachedMatters)}>
         {/* Pin calendar grouping without freezing Date.now(), which the
             debounce uses to decide whether its trailing timer can fire. */}
         <IntlProvider locale="en" messages={messages} now={NOW} timeZone="UTC">
@@ -473,7 +497,7 @@ describe("chat history page", () => {
 
     await testing.act(async () => {
       testing.fireEvent.change(
-        ui.getByRole("searchbox", { name: messages.common.search }),
+        ui.getByRole("searchbox", { name: messages.chat.history.search }),
         {
           target: { value: "lease" },
         },
@@ -506,6 +530,63 @@ describe("chat history page", () => {
     expect(ui.queryByText(TODAY_GLOBAL.title)).toBeNull();
     expect(ui.queryByText(OLDER_IN_B.title)).toBeNull();
     // The field shows the matter the URL names.
+    expect(
+      inputValue(ui.getByRole("combobox", { name: messages.common.matter })),
+    ).toBe(MATTER_A.name);
+    // The archived matters are not read for a matter that is open.
+    expect(unexpected).toEqual([]);
+  });
+
+  test("a filter by a matter archived since names it and can be cleared", async () => {
+    serve(fullServer());
+    const { searchChanges, ui } = await openHistory(
+      { matter: ARCHIVED_MATTER.id },
+      "active-and-archived",
+    );
+
+    expect(
+      inputValue(ui.getByRole("combobox", { name: messages.common.matter })),
+    ).toBe(ARCHIVED_MATTER.name);
+
+    await press(
+      ui.getByRole("button", { name: messages.common.clearSelection }),
+    );
+
+    expect(searchChanges).toEqual([{}]);
+    await testing.waitFor(() =>
+      expect(threadLink(ui, TODAY_GLOBAL.title)).toBeDefined(),
+    );
+  });
+
+  test("a matter list that cannot be read offers a retry, never a field that says every matter is shown", async () => {
+    serve(fullServer());
+    const { ui } = await openHistory({ matter: MATTER_A.id }, "none");
+
+    await testing.waitFor(() =>
+      expect(threadLink(ui, THIS_WEEK_IN_A.title)).toBeDefined(),
+    );
+    expect(
+      await ui.findByRole("button", { name: messages.common.retry }),
+    ).toBeDefined();
+    expect(ui.queryByRole("combobox")).toBeNull();
+  });
+
+  test("a refresh of the matters that fails keeps the filter in place", async () => {
+    serve(fullServer());
+    const { ui } = await openHistory({ matter: MATTER_A.id });
+    await testing.waitFor(() =>
+      expect(threadLink(ui, THIS_WEEK_IN_A.title)).toBeDefined(),
+    );
+
+    const { queryKey } = workspacesNavigationOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    });
+    await testing.act(async () => {
+      await clients.at(-1)?.refetchQueries({ queryKey });
+    });
+
+    expect(clients.at(-1)?.getQueryState(queryKey)?.status).toBe("error");
     expect(
       inputValue(ui.getByRole("combobox", { name: messages.common.matter })),
     ).toBe(MATTER_A.name);
@@ -585,7 +666,9 @@ describe("chat history page", () => {
   test("navigating away mid-typing drops the typing's pending write", async () => {
     serve(fullServer());
     const { navigateTo, searchChanges, ui } = await openHistory();
-    const field = ui.getByRole("searchbox", { name: messages.common.search });
+    const field = ui.getByRole("searchbox", {
+      name: messages.chat.history.search,
+    });
     restoreRealTimers();
     await testing.waitFor(() =>
       expect(threadLink(ui, TODAY_GLOBAL.title)).toBeDefined(),
@@ -615,7 +698,9 @@ describe("chat history page", () => {
   test("a query arriving from elsewhere replaces the search field's text", async () => {
     serve(fullServer());
     const { navigateTo, ui } = await openHistory({ q: "lease" });
-    const field = ui.getByRole("searchbox", { name: messages.common.search });
+    const field = ui.getByRole("searchbox", {
+      name: messages.chat.history.search,
+    });
     expect(inputValue(field)).toBe("lease");
 
     await navigateTo({ q: "claim" });
@@ -629,7 +714,7 @@ describe("chat history page", () => {
     expect(inputValue(field)).toBe("");
   });
 
-  test("clearing the filters brings every chat back", async () => {
+  test("clearing the matter brings every chat back", async () => {
     serve(fullServer());
     const { searchChanges, ui } = await openHistory({ matter: MATTER_A.id });
     await testing.waitFor(() =>
@@ -637,7 +722,9 @@ describe("chat history page", () => {
     );
     expect(ui.queryByText(TODAY_GLOBAL.title)).toBeNull();
 
-    await press(ui.getByRole("button", { name: messages.common.clearFilters }));
+    await press(
+      ui.getByRole("button", { name: messages.common.clearSelection }),
+    );
 
     expect(searchChanges).toEqual([{}]);
     await testing.waitFor(() =>
@@ -655,10 +742,17 @@ describe("chat history page", () => {
       () => threadLink(ui, THIS_WEEK_IN_A.title).closest("li") ?? ui.container,
     );
 
-    const deleteButton = testing
-      .within(row)
-      .getByRole("button", { name: messages.chat.deleteThread });
-    await press(deleteButton);
+    const askToDelete = async () => {
+      await press(
+        testing
+          .within(row)
+          .getByRole("button", { name: messages.common.actions }),
+      );
+      await press(
+        await ui.findByRole("menuitem", { name: messages.chat.deleteThread }),
+      );
+    };
+    await askToDelete();
     const dialog = ui.getByRole("alertdialog");
     expect(dialog.textContent).toContain(THIS_WEEK_IN_A.title);
     expect(deleteRequests).toEqual([]);
@@ -671,7 +765,7 @@ describe("chat history page", () => {
     expect(ui.queryByRole("alertdialog")).toBeNull();
     expect(deleteRequests).toEqual([]);
 
-    await press(deleteButton);
+    await askToDelete();
     await press(
       testing
         .within(ui.getByRole("alertdialog"))
@@ -847,7 +941,7 @@ describe("chat history page", () => {
       tabStops.at(-1) ===
         testing
           .within(row)
-          .getByRole("button", { name: messages.chat.deleteThread }),
+          .getByRole("button", { name: messages.common.actions }),
     ).toBe(true);
 
     // A focused link activates on Enter with a click, as anchors do.
@@ -952,11 +1046,17 @@ describe("chats shared with the reader", () => {
       messages.chat.share.sharedBy.replace("{name}", () => "Klára Dvořáková"),
     );
     // Deleting is the owner's; a matter-wide share is not the reader's to leave.
-    expect(
+    await press(
       testing
         .within(sharedGroup)
-        .queryAllByRole("button", { name: messages.chat.deleteThread }).length,
-    ).toBe(0);
+        .getByRole("button", { name: messages.common.actions }),
+    );
+    const offered = (await ui.findAllByRole("menuitem")).map(
+      (item) => item.textContent,
+    );
+    expect(offered).toContain(messages.common.pin);
+    expect(offered).not.toContain(messages.chat.deleteThread);
+    expect(offered).not.toContain(messages.chat.share.leave);
     expect(unexpected).toEqual([]);
   });
 
