@@ -584,8 +584,11 @@ describe("a new answer to a question that is not sent", () => {
       }
 
       await testing.waitFor(() => {
-        expect(told.mock.calls.map(([{ title }]) => title)).toEqual([notice]);
+        expect(told).toHaveBeenCalledWith(
+          expect.objectContaining({ title: notice }),
+        );
       });
+      expect(told).toHaveBeenCalledTimes(1);
       expect(field()).toHaveProperty("value", "Seller");
       expect(server.posted.length > 0).toBe(movesOn === "never");
 
