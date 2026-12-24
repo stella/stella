@@ -11,6 +11,10 @@
  * assertion inside `if (await locator.isVisible())` is skipped whenever the
  * element is late or gone. Choosing the next click that way stays allowed; the
  * assertion belongs after the branch.
+ *
+ * `no-unnamed-refusal`: `expect(response.ok()).toBe(false)` and a status of at
+ * least 400 also hold for a failing server or a malformed request. A journey
+ * names the refusal it expects through `expectRefused`.
  */
 import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
@@ -81,12 +85,12 @@ const isCommitNavigation = (statement: AstNode) => {
   );
 };
 
-/** `expect(…).toBeHidden()`, `.toHaveCount(0)` or a negated presence check. */
-const isAbsenceCheck = (call: AstNode) => {
+/** The parts of `expect(…).matcher(…)` and `expect(…).not.matcher(…)`. */
+const readExpectation = (call: AstNode) => {
   const matcher = calledMember(call);
   const name = matcher && getPropertyName(matcher.property);
   if (!matcher || !name) {
-    return false;
+    return null;
   }
   const receiver = unwrapExpression(matcher.object);
   const negated =
@@ -97,17 +101,56 @@ const isAbsenceCheck = (call: AstNode) => {
     subject?.type !== "CallExpression" ||
     !isIdentifier(subject.callee, "expect")
   ) {
+    return null;
+  }
+  const expected = unwrapExpression(callArguments(call).at(0));
+  return {
+    name,
+    negated,
+    actual: unwrapExpression(callArguments(subject).at(0)),
+    expected: expected?.type === "Literal" ? expected.value : undefined,
+  };
+};
+
+/** `expect(…).toBeHidden()`, `.toHaveCount(0)` or a negated presence check. */
+const isAbsenceCheck = (call: AstNode) => {
+  const expectation = readExpectation(call);
+  if (expectation === null) {
     return false;
   }
+  const { name, negated, expected } = expectation;
   if (negated) {
     return PRESENCE.has(name);
   }
-  if (name === "toBeHidden") {
-    return true;
+  return name === "toBeHidden" || (name === "toHaveCount" && expected === 0);
+};
+
+const EQUALITY: ReadonlySet<string> = new Set([
+  "toBe",
+  "toEqual",
+  "toStrictEqual",
+]);
+
+/** A check that any failed answer passes, whatever made it fail. */
+const isUnnamedRefusal = (call: AstNode) => {
+  const expectation = readExpectation(call);
+  if (expectation === null) {
+    return false;
   }
-  const count = unwrapExpression(callArguments(call).at(0));
+  const { name, negated, actual, expected } = expectation;
+  if (!negated && name === "toBeGreaterThanOrEqual") {
+    return expected === 400;
+  }
+  if (!negated && name === "toBeGreaterThan") {
+    return expected === 399;
+  }
+  const refused = EQUALITY.has(name)
+    ? expected === negated
+    : name === (negated ? "toBeTruthy" : "toBeFalsy");
+  const member =
+    actual?.type === "CallExpression" ? calledMember(actual) : null;
   return (
-    name === "toHaveCount" && count?.type === "Literal" && count.value === 0
+    refused && member !== null && getPropertyName(member.property) === "ok"
   );
 };
 
@@ -142,13 +185,19 @@ const assertionsIn = (branch: unknown) =>
       node.type === "CallExpression" && isIdentifier(node.callee, "expect"),
   );
 
+type Guard = "e2e-named-refusal" | "e2e-proven-presence";
+
 /** The rules judge what a change touched until their rollout ends. */
-const enforced = (context: Context, { range: [start, end] }: Ranged) => {
+const enforced = (
+  context: Context,
+  { range: [start, end] }: Ranged,
+  guard: Guard = "e2e-proven-presence",
+) => {
   const file = filenameForContext(context);
   const lineAt = (index: number) =>
     context.sourceCode.getLocFromIndex(index).line;
   for (let line = lineAt(start); line <= lineAt(end); line += 1) {
-    if (guardEnforcesLine({ guard: "e2e-proven-presence", file, line })) {
+    if (guardEnforcesLine({ guard, file, line })) {
       return true;
     }
   }
@@ -212,6 +261,27 @@ export default {
               [node.test, ...assertions].some((part) => enforced(context, part))
             ) {
               context.report({ node: node.test, messageId: "alwaysAssert" });
+            }
+          },
+        };
+      },
+    },
+    "no-unnamed-refusal": {
+      meta: {
+        type: "problem",
+        messages: {
+          nameIt:
+            "A failing server or a malformed request passes this too. Name the refusal with expectRefused from apps/web/e2e/helpers/refusal.ts: the call, its answer, and the status 401, 403 or 404.",
+        },
+      },
+      createOnce(context) {
+        return {
+          CallExpression(node) {
+            if (
+              isUnnamedRefusal(node) &&
+              enforced(context, node, "e2e-named-refusal")
+            ) {
+              context.report({ node, messageId: "nameIt" });
             }
           },
         };
