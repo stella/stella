@@ -1,3 +1,5 @@
+import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
+
 import type { AuthCapabilities } from "@/components/auth/sign-in-panel.logic";
 import type { api } from "@/lib/api";
 import type { authClient } from "@/lib/auth-client";
@@ -112,6 +114,9 @@ export const authFixtureResponse = (pathname: string): Response | undefined => {
       return Response.json(capabilities);
     case "/api/auth/organization/list":
       return Response.json(organizations);
+    // The end of a colleague's setup offers the desktop app until it runs.
+    case "/v1/desktop/presence":
+      return Response.json({ type: "none" } satisfies DesktopPresence);
     case "/v1/catalogue/native-tool-deploy-availability":
       return Response.json({
         unavailableNativeToolBackendSlugs: [],

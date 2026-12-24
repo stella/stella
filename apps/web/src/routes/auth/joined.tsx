@@ -1,4 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { panic } from "better-result";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
@@ -19,7 +20,8 @@ export const Route = createFileRoute("/auth/joined")({
   beforeLoad: ({ context }) => {
     const organizationId = context.session?.activeOrganizationId;
     if (!context.user || !organizationId) {
-      throw redirect({ to: "/auth", replace: true });
+      redirect({ to: "/auth", replace: true, throw: true });
+      return panic("TanStack Router did not throw the sign-in redirect.");
     }
     return { organizationId, userId: context.user.id };
   },
