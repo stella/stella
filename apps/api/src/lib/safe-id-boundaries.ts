@@ -324,6 +324,11 @@ export const brandValidatedCorpusIndexProjectionIntentId = (
 export const brandPersistedContactId = (contactId: string): SafeId<"contact"> =>
   toSafeId<"contact">(contactId);
 
+export const brandPersistedContactExtractionUploadId = (
+  uploadId: string,
+): SafeId<"contactExtractionUpload"> =>
+  toSafeId<"contactExtractionUpload">(uploadId);
+
 export const brandPersistedWorkspaceContactId = (
   workspaceContactId: string,
 ): SafeId<"workspaceContact"> =>
