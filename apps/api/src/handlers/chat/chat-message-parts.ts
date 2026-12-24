@@ -2505,6 +2505,7 @@ const toolResultPayload = ({
 /**
  * A message's tool results with their content restated from the outputs of
  * their calls, so the stored and the streamed content cannot disagree.
+ * Returns one part for each of `parts`, in their order.
  */
 export const synchronizeToolResultContent = (
   parts: readonly ChatPart[],

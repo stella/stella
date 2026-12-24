@@ -120,7 +120,7 @@ export const storedShareOf = (
 ): StoredShare => {
   const reader = createCopyReader(copiesOf(answer));
   const changedCallIds = new Set<string>();
-  const storedParts = new Map<ChatPart, ChatPart>();
+  const leftParts = new Map<ChatPart, ChatPart>();
   const callArguments = new Map<string, CallArguments>();
   const seenCallIds = new Set<string>();
   for (const part of parts) {
@@ -137,17 +137,19 @@ export const storedShareOf = (
     }
     const left = reader.takeLeft(part);
     const callId = callIdOf(part);
-    if (left === undefined) {
-      if (callId !== undefined) {
-        changedCallIds.add(callId);
-      }
-      continue;
+    if (left === undefined && callId !== undefined) {
+      changedCallIds.add(callId);
     }
-    // A result says what its call returned, so it changes with its call.
-    const callChanged = callId !== undefined && changedCallIds.has(callId);
-    if (isPrepared(left) && !callChanged) {
-      storedParts.set(part, left.stored);
+    if (left !== undefined && isPrepared(left)) {
+      leftParts.set(part, left.stored);
     }
   }
+  // A result says what its call returned, so it changes with its call.
+  const storedParts = new Map(
+    [...leftParts].filter(
+      ([part]) =>
+        part.type !== "tool-result" || !changedCallIds.has(part.toolCallId),
+    ),
+  );
   return { changedCallIds, parts: storedParts, callArguments };
 };

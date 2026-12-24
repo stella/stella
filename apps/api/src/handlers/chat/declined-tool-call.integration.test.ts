@@ -3,6 +3,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 
 import {
+  CHAT_APPROVED_CALL_ENDED_ERROR,
+  endedApprovedCallOutput,
+} from "@stll/api-contract/chat-approved-call";
+import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
 } from "@stll/api-contract/chat-declined-call";
@@ -27,6 +31,7 @@ import type {
   ChatHarness,
 } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -158,6 +163,23 @@ const declinedByWriter = (toolCallId: string) => {
     ],
   };
 };
+
+/** An approved call whose turn ended without its result. */
+const endedUnfinished = (toolCallId: string) => ({
+  call: {
+    approved: true,
+    id: toolCallId,
+    output: endedApprovedCallOutput("may-have-started"),
+    state: "error",
+  },
+  result: [
+    {
+      error: CHAT_APPROVED_CALL_ENDED_ERROR["may-have-started"],
+      outcome: undefined,
+      state: "error" as const,
+    },
+  ],
+});
 
 const closeHarness = async (harness: ChatHarness) => {
   await harness.close();
@@ -310,6 +332,7 @@ describe("a declined tool call", () => {
         testDb,
       });
       const threadId = newThreadId();
+      const logs = installRecordingLogger();
       const isApproved = (callId: string) =>
         approved.some((name) => callId === `call-${name}`);
       const say = async (content: string, runId: string) =>
@@ -380,18 +403,26 @@ describe("a declined tool call", () => {
           ),
         ).toEqual({ status: "streamed" });
 
-        const { parts } = await harness.lastAssistant(threadId);
+        // The engine refuses the answers: none of the calls runs, and the turn
+        // is stored as failed by its own settlement.
+        expect(logs.at("ERROR").map(({ message }) => message)).toEqual([
+          "chat.stream_failed",
+        ]);
+        expect(harness.executions).toEqual([]);
+        const { metadata, parts } = await harness.lastAssistant(threadId);
+        expect(metadata?.turnOutcome).toEqual({
+          error: "unknown",
+          type: "failed",
+        });
         const placeOf = (part: ChatPart) =>
           part.type === "tool-call" ? part.id : part.type;
         expect(
           parts.filter(({ type }) => type !== "tool-result").map(placeOf),
         ).toEqual(pending.parts.map(placeOf));
         for (const { id } of calls) {
-          if (isApproved(id)) {
-            expect(storedDenial(parts, id).call?.approved).toBe(true);
-          } else {
-            expect(storedDenial(parts, id)).toEqual(declinedByWriter(id));
-          }
+          expect(storedDenial(parts, id)).toEqual(
+            isApproved(id) ? endedUnfinished(id) : declinedByWriter(id),
+          );
         }
 
         // The next turn reads every call, each with the result that answers it.
@@ -401,12 +432,25 @@ describe("a declined tool call", () => {
         expect(
           await say("Which one is still open?", `run-${Bun.randomUUIDv7()}`),
         ).toEqual({ status: "streamed" });
-        const prompt = (harness.promptsOf(threadId).at(-1) ?? []).join("\n");
-        process.stderr.write(`PROBE ${prompt}\n`);
-        for (const { id } of calls) {
-          expect(prompt).toContain(id);
-        }
+        const prompt = (harness.promptsOf(threadId).at(-1) ?? []).map(
+          (block): unknown => JSON.parse(block),
+        );
+        expect(prompt).toMatchObject([
+          { content: "Delete both drafts", role: "user" },
+          { role: "assistant", toolCalls: calls.map(({ id }) => ({ id })) },
+          ...calls.map(({ id }) => ({
+            content: expect.stringContaining(
+              isApproved(id)
+                ? CHAT_APPROVED_CALL_ENDED_ERROR["may-have-started"]
+                : CHAT_TOOL_DECLINED_ERROR,
+            ),
+            role: "tool",
+            toolCallId: id,
+          })),
+          { content: "Which one is still open?", role: "user" },
+        ]);
       } finally {
+        logs.restore();
         await closeHarness(harness);
       }
     },

@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
@@ -11,6 +11,7 @@ import { env } from "@/api/env";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runChatThreadCompaction } from "@/api/lib/chat/thread-compaction";
 import {
   APPROVAL_TOOL_NAME,
   approvalToolArguments,
@@ -22,6 +23,7 @@ import { seedActiveChatCompaction } from "@/api/tests/helpers/chat-compaction-ch
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -30,6 +32,7 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+import { API_TEST_WAIT_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -352,6 +355,77 @@ describe("an approved server tool's result", () => {
       await harness.expectSoundWebClient({ client, threadId });
       expect(occurrences(latestPrompt(), summarizedFact)).toBe(1);
       expect(await checkpointStatus()).toBe("active");
+    } finally {
+      await closeThread(thread);
+    }
+  });
+
+  test("goes on with every part when the thread was summarized up to it while it waited", async () => {
+    const thread = await openThread();
+    const { client, harness, threadId } = thread;
+    try {
+      harness.script(threadId, [
+        { finishReason: "stop", text: "Noted.", type: "text" },
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "The lease is signed.");
+      await harness.expectSoundWebClient({ client, threadId });
+      harness.script(threadId, [
+        {
+          text: "The NDA is stale.",
+          toolCalls: [
+            {
+              arguments: approvalToolArguments("NDA"),
+              toolCallId: "call-NDA",
+              toolName: APPROVAL_TOOL_NAME,
+            },
+          ],
+          type: "step",
+        },
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "Delete the NDA");
+      await harness.expectSoundWebClient({ client, threadId });
+      const pending = await harness.lastAssistant(threadId);
+      expect(pendingApprovalCallOf(pending.parts).id).toBe("call-NDA");
+
+      // The smallest budget there is: the summary takes all it may take.
+      const summarized = await runChatThreadCompaction({
+        abortSignal: AbortSignal.timeout(API_TEST_WAIT_TIMEOUT_MS),
+        admission: testModelAdmission(ids.orgA),
+        extractionFeatureEnabled: false,
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        organizationId: ids.orgA,
+        preserveTokens: 0,
+        safeDb,
+        summarize: async () =>
+          await Promise.resolve("## Goal\nDelete the stale NDA."),
+        threadId,
+        triggerTokens: 0,
+        userId: ids.userA1,
+        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
+      });
+      expect(summarized.unwrap()).toEqual({
+        hasMoreDelta: false,
+        summarizedMessageCount: 3,
+        type: "advanced",
+      });
+      harness.compacted(threadId);
+
+      harness.script(threadId, [
+        { finishReason: "stop", text: "Deleted.", type: "text" },
+      ]);
+      await client.approve("call-NDA", true);
+      await harness.expectSoundWebClient({ client, threadId });
+
+      expect(harness.executions).toEqual(["NDA"]);
+      const { id, parts } = await harness.lastAssistant(threadId);
+      expect(id).toBe(pending.id);
+      expect(parts).toMatchObject([
+        { content: "The NDA is stale.", type: "text" },
+        { id: "call-NDA", state: "complete", type: "tool-call" },
+        { state: "complete", toolCallId: "call-NDA", type: "tool-result" },
+        { content: "Deleted.", type: "text" },
+      ]);
     } finally {
       await closeThread(thread);
     }

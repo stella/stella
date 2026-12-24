@@ -1,14 +1,19 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { assertProperty } from "@stll/property-testing";
 
-import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
+import {
+  chatMessageContentFromMessage,
+  chatMessageFromPersisted,
+  toPersistableChatMessage,
+} from "@/api/handlers/chat/chat-message-parts";
 import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import { hydrateRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
@@ -62,21 +67,47 @@ const WITHHELD_MATTER_IDS = [
   toSafeId<"workspace">("4b0f7c52-9d3e-4a61-8f27-1c5e90ab3d74"),
   toSafeId<"workspace">("d86a2e19-57c4-4f0b-b3d8-62f1c7094ea5"),
 ] as const;
-const boundary = createChatThirdPartyBoundary({
-  anonymizationScopeId: "continued-answer",
-  organizationId: toSafeId<"organization">(
-    "7e1d94b6-20fa-4c83-95be-a8d3f06c1b57",
-  ),
-  scopedDb: createScopedDbMock({}).scopedDb,
-  sendMode: CHAT_SEND_MODE.rawOverride,
-  threadRestorations: [],
-});
+/** The names an anonymized provider reads as placeholders. */
+const PLACEHOLDER_OF = new Map([
+  ["Novák", "[PERSON_1]"],
+  ["Dvořák", "[PERSON_2]"],
+]);
+const PERSON_NAMES = [...PLACEHOLDER_OF.keys()];
+const anonymizeNames = (text: string) =>
+  text.replaceAll(
+    new RegExp(PERSON_NAMES.join("|"), "gu"),
+    (name) => PLACEHOLDER_OF.get(name) ?? name,
+  );
 
 /** The answer as a send hands it to its run, prepared on the send's path. */
-const handedOf = async (stored: PersistableChatMessage) => {
-  const { forRun } = (
+const handedOf = async (
+  stored: PersistableChatMessage,
+  sendMode: ChatSendMode,
+) => {
+  const { forProvider, forRun } = (
     await prepareTurnHistory({
-      boundary,
+      boundary: createChatThirdPartyBoundary({
+        anonymizationScopeId: "continued-answer",
+        anonymizeFields: async ({ fields }) =>
+          await Promise.resolve(
+            Result.ok({
+              entityCount: 1,
+              fields: fields.map(anonymizeNames),
+              redactionMap: new Map(
+                [...PLACEHOLDER_OF].map(([name, placeholder]) => [
+                  placeholder,
+                  name,
+                ]),
+              ),
+            }),
+          ),
+        organizationId: toSafeId<"organization">(
+          "7e1d94b6-20fa-4c83-95be-a8d3f06c1b57",
+        ),
+        scopedDb: createScopedDbMock({}).scopedDb,
+        sendMode,
+        threadRestorations: [],
+      }),
       continuedMessageId: stored.id,
       messages: [
         {
@@ -89,6 +120,10 @@ const handedOf = async (stored: PersistableChatMessage) => {
       withheldMatterIds: WITHHELD_MATTER_IDS,
     })
   ).unwrap();
+  if (sendMode === CHAT_SEND_MODE.anonymized) {
+    const sent = JSON.stringify(forProvider);
+    expect(PERSON_NAMES.filter((name) => sent.includes(name))).toEqual([]);
+  }
   return (
     forRun.find(({ id }) => id === stored.id) ??
     panic("The run was not handed the answer it goes on with")
@@ -155,10 +190,10 @@ const callShape = fc.oneof(
   }),
   fc.record({
     stands: fc.constant("answered" as const),
-    run: fc.constantFrom("left", "answered"),
+    run: fc.constantFrom("left", "answered", "noted in the call alone"),
   }),
 );
-const partName = fc.constantFrom("Novák", "Dvořák", ...WITHHELD_MATTER_IDS);
+const partName = fc.constantFrom(...PERSON_NAMES, ...WITHHELD_MATTER_IDS);
 const handedPart = fc.oneof(
   fc.record({
     type: fc.constant("text" as const),
@@ -198,8 +233,21 @@ const callAndResultOf = ([call, result]: readonly ChatPart[]): CallAndResult =>
 /** How a run comes to its answer: a send hands it a prepared copy; a computer
  *  that adopts a running turn goes on from the stored answer itself. */
 const runKind = fc.constantFrom(
-  { handed: "prepared", ownership: "cloud" } as const,
-  { handed: "prepared", ownership: "harness" } as const,
+  {
+    handed: "prepared",
+    ownership: "cloud",
+    sendMode: CHAT_SEND_MODE.rawOverride,
+  } as const,
+  {
+    handed: "prepared",
+    ownership: "cloud",
+    sendMode: CHAT_SEND_MODE.anonymized,
+  } as const,
+  {
+    handed: "prepared",
+    ownership: "harness",
+    sendMode: CHAT_SEND_MODE.rawOverride,
+  } as const,
   { handed: "stored", ownership: "harness" } as const,
 );
 type RunKind = typeof runKind extends fc.Arbitrary<infer Kind> ? Kind : never;
@@ -277,7 +325,14 @@ const tellCall = (
       );
       return tell(
         { call, result: resultOf(id, name) },
-        answered,
+        shape.run === "noted in the call alone"
+          ? // The result it left still says what this call returned, so it is
+            // stored as the run read it, and not with its earlier wording.
+            (handed) => ({
+              ...handed,
+              call: { ...handed.call, resultMetadata: { reviewed: true } },
+            })
+          : answered,
         keepsArgumentsOf(call),
       );
     }
@@ -329,7 +384,9 @@ describe("an answer its run went on with", () => {
             told.flatMap(({ stored: parts }) => parts).map(ran),
           );
           const handedAnswer =
-            kind.handed === "prepared" ? await handedOf(answer) : answer;
+            kind.handed === "prepared"
+              ? await handedOf(answer, kind.sendMode)
+              : answer;
           const copies = [...handedAnswer.parts];
           const after = told.map(({ goOn, stored: parts }) =>
             goOn(copies.splice(0, parts.length)),
@@ -394,6 +451,59 @@ describe("an answer its run went on with", () => {
           ]);
         },
       ),
+    );
+  });
+
+  test("keeps a result it left with every field its row holds", async () => {
+    const [matterId] = WITHHELD_MATTER_IDS;
+    const call = {
+      ...callOf({
+        id: "call-look-up",
+        name: matterId,
+        state: "complete",
+        tool: EARLIER_TOOL_NAME,
+      }),
+      metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
+    } as const satisfies ToolCallPart;
+    const { data, ...content } = chatMessageContentFromMessage(
+      answerOf([withOutput(call, matterId), resultOf(call.id, matterId)]),
+    );
+    // A field this release does not know, as a later one may store it.
+    const row = data.map((part) => ({ ...part, checkedOn: "2026-12-24" }));
+    const stored = chatMessageFromPersisted({
+      content: { ...content, data: row },
+      id: ANSWER_ID,
+      role: "assistant",
+    });
+    const handedAnswer = await handedOf(stored, CHAT_SEND_MODE.rawOverride);
+    const { message } = answerToStore({
+      context: {
+        refs: {
+          accessibleWorkspaceIds: new Set(),
+          observedBeforeRun: new Set(),
+          opaqueReadWorkspaceIds: [],
+          registry: createChatRefRegistry(),
+        },
+        toolCalls: { ownership: "cloud", offer },
+        turn: { owningAssistantMessage: stored },
+      },
+      event: {
+        handedAnswer,
+        outcome: STOPPED,
+        responseMessage: {
+          ...answerOf([
+            ...handedAnswer.parts,
+            { type: "text", content: "Hotovo." },
+          ]),
+          metadata: { turnOutcome: STOPPED },
+          role: "assistant",
+        },
+      },
+    }).unwrap();
+
+    expect(handedAnswer.parts).not.toEqual(stored.parts);
+    expect(chatMessageContentFromMessage(message).data.slice(0, 2)).toEqual(
+      row,
     );
   });
 
