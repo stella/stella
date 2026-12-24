@@ -88,8 +88,11 @@ test(
 
     const cards = (editor: Page) =>
       editor.getByRole("dialog", { name: "Rate cards" });
+    // An opened card names the dialog after itself.
+    const openCard = (editor: Page) =>
+      editor.getByRole("dialog", { name: CARD, exact: true });
     const rateField = (editor: Page) =>
-      cards(editor).getByRole("textbox", { name: "Hourly rate (CZK)" });
+      openCard(editor).getByRole("textbox", { name: "Hourly rate (CZK)" });
     const openRateForm = async (editor: Page) => {
       await editor.goto("/settings/organization/billing", {
         waitUntil: "commit",
@@ -100,13 +103,13 @@ test(
       await cards(editor)
         .getByRole("button", { name: new RegExp(`^${CARD}`, "u") })
         .click(ready);
-      await cards(editor)
+      await openCard(editor)
         .getByRole("button", { name: "Add rate", exact: true })
         .click(ready);
       await expect(rateField(editor)).toBeVisible(ready);
     };
     const saveRate = async (editor: Page) =>
-      await cards(editor)
+      await openCard(editor)
         .getByRole("button", { name: "Save", exact: true })
         .click(ready);
 
@@ -125,7 +128,9 @@ test(
       await rateField(colleague).fill("4,500.00");
       await saveRate(page);
       await expect(rateField(page)).toHaveCount(0, ready);
-      await expect(cards(page).getByText(/4,200\.00\/hr/u)).toBeVisible(ready);
+      await expect(openCard(page).getByText(/4,200\.00\/hr/u)).toBeVisible(
+        ready,
+      );
 
       browserErrors.expectCaptured(/Failed to load resource:.*400/u);
       if (EXPECTS_DEV_RUNTIME) {
