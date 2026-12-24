@@ -21,18 +21,13 @@ const { cleanup, fireEvent, render, waitFor } =
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const messages = (await import("@/i18n/langs/en.json")).default;
-const { MEMBER_SESSION } =
-  await import("@/lib/account/auth-session.test-fixtures");
-const { sessionOptions } = await import("@/lib/auth-queries");
 const { DownloadStep } = await import("./download-step");
 
 const DESKTOP_PAGE = "http://localhost:3000/settings/account/connections";
 
-const originalFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, "share");
-  globalThis.fetch = originalFetch;
   mock.restore();
 });
 afterAll(async () => {
@@ -40,21 +35,16 @@ afterAll(async () => {
 });
 
 const openLastStep = async () => {
-  globalThis.fetch = Object.assign(
-    async () =>
-      Response.json({
-        ...MEMBER_SESSION,
-        session: { ...MEMBER_SESSION.session, activeOrganizationId: null },
-      }),
-    { preconnect: () => undefined },
-  );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  await client.query(sessionOptions);
   const root = router.createRootRoute({
     component: () => (
-      <DownloadStep onNext={() => undefined} onPoint={() => undefined} />
+      <DownloadStep
+        member={undefined}
+        onNext={() => undefined}
+        onPoint={() => undefined}
+      />
     ),
   });
   const appRouter = router.createRouter({

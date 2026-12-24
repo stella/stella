@@ -531,6 +531,14 @@ export const OnboardingWizard = () => {
       return (
         <OnboardingLayout picture={<AppScene app={pointedApp} />} step={step}>
           <DownloadStep
+            member={
+              sessionData?.session.activeOrganizationId
+                ? {
+                    organizationId: sessionData.session.activeOrganizationId,
+                    userId: sessionData.user.id,
+                  }
+                : undefined
+            }
             onNext={() => {
               // Set before navigating: the sidebar that owns the drawer
               // mounts with the chat route and reads the store on first

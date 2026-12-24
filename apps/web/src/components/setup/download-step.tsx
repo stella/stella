@@ -23,16 +23,19 @@ import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-acco
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { sessionOptions } from "@/lib/auth-queries";
 import { openDesktopUrl } from "@/lib/desktop-bridge";
 import { DESKTOP_INSTALLERS } from "@/lib/desktop-downloads";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 
+type SetupMember = { organizationId: string; userId: string };
+
 type DownloadStepProps = {
   /** Shown under the title, such as what the firm has already set up. */
   children?: ReactNode;
+  /** Who is being set up, once the screen knows. */
+  member: SetupMember | undefined;
   onNext: () => void;
   /** The app pointed at, which the picture follows. */
   onPoint: (app: OnboardingApp) => void;
@@ -45,12 +48,13 @@ type DownloadStepProps = {
  */
 export const DownloadStep = ({
   children,
+  member,
   onNext,
   onPoint,
 }: DownloadStepProps) => {
   const t = useTranslations();
   const platform = useHydrationSafeDesktopPlatform();
-  const isLinked = useDesktopLinked();
+  const isLinked = useDesktopLinked(member);
   const storeUrl = useBrowserExtensionStoreUrl();
   const needsComputer = platform === "other";
 
@@ -134,19 +138,17 @@ export const DownloadStep = ({
 /** Whether the desktop app is linked to this person in their new team. It is
  *  read again whenever they come back to the page, so the step follows an
  *  app they have just installed. */
-const useDesktopLinked = (): boolean => {
+const useDesktopLinked = (member: SetupMember | undefined): boolean => {
   const { state: connection } = useDesktopAccountConnection();
-  const sessionView = queryView(useQuery(sessionOptions));
-  const session = sessionView.type === "items" ? sessionView.items : undefined;
-  const userId = session?.user.id ?? SIGNED_OUT_QUERY_OWNER;
-  const organizationId =
-    session?.session.activeOrganizationId ?? SIGNED_OUT_QUERY_OWNER;
   const presenceView = queryView(
     useQuery({
-      ...desktopPresenceOptions({ organizationId, userId }),
-      enabled:
-        userId !== SIGNED_OUT_QUERY_OWNER &&
-        organizationId !== SIGNED_OUT_QUERY_OWNER,
+      ...desktopPresenceOptions(
+        member ?? {
+          organizationId: SIGNED_OUT_QUERY_OWNER,
+          userId: SIGNED_OUT_QUERY_OWNER,
+        },
+      ),
+      enabled: member !== undefined,
     }),
   );
   // An unreadable record never claims a link: the download stays on offer.

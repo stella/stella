@@ -30,6 +30,7 @@ const routeApi = getRouteApi("/auth/joined");
  *  asked, then what is their own. */
 export const JoinedPage = () => {
   const navigate = routeApi.useNavigate();
+  const member = useJoinedMember();
   const [pointedApp, setPointedApp] = useState<OnboardingApp>("desktop");
   return (
     <JoinedShell
@@ -38,6 +39,7 @@ export const JoinedPage = () => {
       wordmark={StellaWordmark}
     >
       <DownloadStep
+        member={member}
         onNext={() => {
           detached(
             navigate({ to: "/workspaces", replace: true }),
@@ -52,14 +54,17 @@ export const JoinedPage = () => {
   );
 };
 
+const useJoinedMember = () =>
+  routeApi.useRouteContext({
+    select: ({ organizationId, userId }) => ({ organizationId, userId }),
+  });
+
 /** Only what the firm has set up: what it has not is left out, and so is a
  *  country whose law stella does not have. */
 const FirmSettings = () => {
   const t = useTranslations("onboarding");
   const format = useFormatter();
-  const caller = routeApi.useRouteContext({
-    select: ({ organizationId, userId }) => ({ organizationId, userId }),
-  });
+  const caller = useJoinedMember();
   const settings = queryView(useQuery(organizationSettingsOptions(caller)));
   useQueryViewError(settings, "JoinedPage:settings");
   const ai = queryView(useQuery(aiAvailabilityOptions(caller)));
