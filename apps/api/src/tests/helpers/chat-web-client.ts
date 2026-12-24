@@ -181,6 +181,10 @@ type WebChatModules = {
   isOpaquePersistedChatToolCallPart: (part: unknown) => boolean;
   createChatRuntime: (props: {
     activeTurnId: SafeId<"chatTurn"> | null;
+    approvalCeiling: {
+      read: () => undefined;
+      subscribe: (listener: () => void) => () => void;
+    };
     context: WebChatContext | undefined;
     initialMessages: UIMessage[];
     key: { scope: "global"; threadId: string };
@@ -189,7 +193,10 @@ type WebChatModules = {
     reloadThread: () => void;
   }) => WebChatRuntime;
   resetChatRequestStateForTests: () => void;
-  sanitizeRunningToolCalls: (messages: readonly UIMessage[]) => UIMessage[];
+  sanitizeRunningToolCalls: (page: {
+    activeTurnId: SafeId<"chatTurn"> | null;
+    messages: readonly UIMessage[];
+  }) => UIMessage[];
   sendThreadChatMessage: (
     runtime: WebChatRuntime,
     message: { content: string | ContentPart[]; id: string },

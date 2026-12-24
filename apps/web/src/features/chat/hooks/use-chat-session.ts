@@ -918,9 +918,10 @@ export const useChatSession = ({
     // the live turn — so rewriting their dead running tool-call parts is
     // unconditionally safe. `current` is NOT sanitized: its tail may be a
     // live streaming turn.
-    const prepend = sanitizeRunningToolCalls(older.messages).filter(
-      (message) => !existingIds.has(message.id),
-    );
+    const prepend = sanitizeRunningToolCalls({
+      activeTurnId: null,
+      messages: older.messages,
+    }).filter((message) => !existingIds.has(message.id));
     if (prepend.length > 0) {
       // Record provenance before publishing the page to the live runtime.
       // Reconciliation still refreshes caches for these saves.
