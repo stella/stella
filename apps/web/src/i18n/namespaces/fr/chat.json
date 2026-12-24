@@ -428,6 +428,12 @@
     "extractingContent": "Extraction du contenu…",
     "fileThreadRebound": "La conversation sur ce fichier a déjà été lancée dans une autre session. Votre message a été conservé ; envoyez-le à nouveau pour continuer là-bas.",
     "fileTooLarge": "Le fichier dépasse la limite de {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# fichier n’a pas été ajouté} many {# fichiers n’ont pas été ajoutés} other {# fichiers n’ont pas été ajoutés}}",
+      "tooLarge": "Un fichier ne peut pas dépasser {maxSize}.",
+      "tooMany": "Un message peut contenir jusqu’à {count} fichiers.",
+      "unreadable": "stella ne peut pas lire ce type de fichier."
+    },
     "focusSuggestion": "Cibler la suggestion : {topic}",
     "folioCitationFallback": "p. {n}",
     "forkFromHere": "Créer une nouvelle conversation à partir d’ici",

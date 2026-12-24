@@ -16,6 +16,7 @@ const { act, cleanup, fireEvent, render, waitFor } =
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { QueryClientProvider } = await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
@@ -115,67 +116,69 @@ const mountSelection = async ({
     <ChatThreadTestRouter>
       <QueryClientProvider client={createAppQueryClient()}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ActionCapabilitiesProvider value={capabilities}>
-            <ChatEditorProvider>
-              <div ref={rootRef} style={{ overflow: "visible" }}>
-                <div data-chat-message-id="message-1">
-                  <ChatProse>
-                    <div data-text-part-index="0">
-                      {answer.leaves.map((leaf) => (
-                        <span
-                          key={leaf.start}
-                          data-src-start={leaf.start}
-                          data-src-end={leaf.end}
-                          data-src-offsets={leaf.offsets.join(",")}
-                        >
-                          {leaf.text}
-                        </span>
-                      ))}
+          <FormattingProvider locale="en" timeZone="UTC">
+            <ActionCapabilitiesProvider value={capabilities}>
+              <ChatEditorProvider>
+                <div ref={rootRef} style={{ overflow: "visible" }}>
+                  <div data-chat-message-id="message-1">
+                    <ChatProse>
+                      <div data-text-part-index="0">
+                        {answer.leaves.map((leaf) => (
+                          <span
+                            key={leaf.start}
+                            data-src-start={leaf.start}
+                            data-src-end={leaf.end}
+                            data-src-offsets={leaf.offsets.join(",")}
+                          >
+                            {leaf.text}
+                          </span>
+                        ))}
+                      </div>
+                    </ChatProse>
+                    <div>
+                      <span>{CHROME_TEXT}</span>
                     </div>
-                  </ChatProse>
-                  <div>
-                    <span>{CHROME_TEXT}</span>
                   </div>
                 </div>
-              </div>
-              <ChatSelectionToolbar
-                rootRef={rootRef}
-                source={{
-                  threadRef: {
-                    scope: "global",
-                    threadId: toChatThreadId(
-                      "00000000-0000-4000-8000-000000000001",
-                    ),
-                  },
-                  contextMatterIds: [],
-                }}
-                messages={[
-                  {
-                    id: "message-1",
-                    role: "assistant",
-                    revision: 2,
-                    parts: [
-                      { type: "text", content: answer.source },
-                      ...(awaitingUser
-                        ? [
-                            {
-                              type: "tool-call",
-                              name: "ask-user",
-                              id: "ask-1",
-                              state: "input-complete",
-                              arguments: "{}",
-                            } as const,
-                          ]
-                        : []),
-                    ],
-                  },
-                ]}
-                isGenerating={isGenerating}
-                answerRewriteAvailability={answerRewriteAvailability}
-                onAnswerEdited={async () => undefined}
-              />
-            </ChatEditorProvider>
-          </ActionCapabilitiesProvider>
+                <ChatSelectionToolbar
+                  rootRef={rootRef}
+                  source={{
+                    threadRef: {
+                      scope: "global",
+                      threadId: toChatThreadId(
+                        "00000000-0000-4000-8000-000000000001",
+                      ),
+                    },
+                    contextMatterIds: [],
+                  }}
+                  messages={[
+                    {
+                      id: "message-1",
+                      role: "assistant",
+                      revision: 2,
+                      parts: [
+                        { type: "text", content: answer.source },
+                        ...(awaitingUser
+                          ? [
+                              {
+                                type: "tool-call",
+                                name: "ask-user",
+                                id: "ask-1",
+                                state: "input-complete",
+                                arguments: "{}",
+                              } as const,
+                            ]
+                          : []),
+                      ],
+                    },
+                  ]}
+                  isGenerating={isGenerating}
+                  answerRewriteAvailability={answerRewriteAvailability}
+                  onAnswerEdited={async () => undefined}
+                />
+              </ChatEditorProvider>
+            </ActionCapabilitiesProvider>
+          </FormattingProvider>
         </IntlProvider>
       </QueryClientProvider>
     </ChatThreadTestRouter>,

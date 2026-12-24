@@ -428,6 +428,12 @@
     "extractingContent": "Turinio ištraukimas…",
     "fileThreadRebound": "Šio failo pokalbis jau pradėtas kitoje sesijoje. Jūsų žinutė išsaugota; išsiųskite ją dar kartą.",
     "fileTooLarge": "Failas viršija {maxSize} limitą",
+    "filesRefused": {
+      "title": "{count, plural, one {# failas nepridėtas} few {# failai nepridėti} many {# failo nepridėta} other {# failų nepridėta}}",
+      "tooLarge": "Failas negali būti didesnis nei {maxSize}.",
+      "tooMany": "Prie vienos žinutės galima pridėti iki {count} failų.",
+      "unreadable": "stella negali perskaityti tokio tipo failų."
+    },
     "focusSuggestion": "Fokusuoti pasiūlymą: {topic}",
     "folioCitationFallback": "{n} p.",
     "forkFromHere": "Pradėti naują pokalbį nuo čia",

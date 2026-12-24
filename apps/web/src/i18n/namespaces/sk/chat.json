@@ -428,6 +428,12 @@
     "extractingContent": "Extrahovanie obsahu…",
     "fileThreadRebound": "Chat k tomuto súboru už bol spustený v inej relácii. Vaša správa zostala zachovaná; odošlite ju znova.",
     "fileTooLarge": "Súbor prekračuje limit {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# súbor nebol pridaný} few {# súbory neboli pridané} many {# súboru nebolo pridané} other {# súborov nebolo pridaných}}",
+      "tooLarge": "Súbor môže mať najviac {maxSize}.",
+      "tooMany": "K jednej správe možno priložiť najviac {count} súborov.",
+      "unreadable": "Tento typ súboru stella nevie prečítať."
+    },
     "focusSuggestion": "Zamerať návrh: {topic}",
     "folioCitationFallback": "str. {n}",
     "forkFromHere": "Vytvoriť odtiaľto nový chat",

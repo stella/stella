@@ -428,6 +428,12 @@
     "extractingContent": "Extracting content…",
     "fileThreadRebound": "This file's chat was started in another session. Your message was kept; send it again to continue there.",
     "fileTooLarge": "File exceeds {maxSize} limit",
+    "filesRefused": {
+      "title": "{count, plural, one {# file was not added} other {# files were not added}}",
+      "tooLarge": "A file can have up to {maxSize}.",
+      "tooMany": "One message can carry up to {count} files.",
+      "unreadable": "stella cannot read this type of file."
+    },
     "focusSuggestion": "Focus suggestion: {topic}",
     "folioCitationFallback": "p. {n}",
     "forkFromHere": "Start a new chat from here",
