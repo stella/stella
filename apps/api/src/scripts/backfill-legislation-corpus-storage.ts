@@ -81,8 +81,12 @@ await runScriptWithErrorOutput(async () => {
   // A report only reads, so it takes no lane and cannot block a writer.
   const { rootDb, ingestionDb } = apply
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession({ reads: "self-governed" });
-  const stop = openScriptStop();
+    : await openCaseLawReadOnlySession({
+        reads: {
+          listedFor: "src/scripts/backfill-legislation-corpus-storage.ts",
+        },
+      });
+  using stop = openScriptStop();
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = loadGateHealthConfig();
   const health = createScriptBackfillHealthReader({

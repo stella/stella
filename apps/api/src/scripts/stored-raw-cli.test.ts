@@ -74,6 +74,7 @@ test("the CLI accepts the same payload as a plain object and bounds it as a pack
     );
     const readTombstones = async () => await Promise.resolve(new Set<string>());
     const read = createStoredRawCliReader(readAdmittedCaseLawPayload, {
+      reads: "paged",
       maxPackedBytes,
       readTombstones,
     });
@@ -92,6 +93,7 @@ test("the CLI accepts the same payload as a plain object and bounds it as a pack
         StoredRawBudgetError.is(boundedObject.error.cause),
     ).toBe(true);
     const readWithRoom = createStoredRawCliReader(readAdmittedCaseLawPayload, {
+      reads: "paged",
       maxPackedBytes: envelope.byteLength,
       readTombstones,
     });

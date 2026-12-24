@@ -431,7 +431,11 @@ test("the self-governed door preserves the old compiled statements and their ord
     statements: [...batch.statements],
   }));
   batches.length = 0;
-  await exercise(await openCaseLawReadOnlySession({ reads: "self-governed" }));
+  await exercise(
+    await openCaseLawReadOnlySession({
+      reads: { listedFor: "src/scripts/link-source-twins.ts" },
+    }),
+  );
   expect(batches).toEqual(reference);
   expect(reference).toHaveLength(3);
   expect(reference[0]?.statements).toHaveLength(1);

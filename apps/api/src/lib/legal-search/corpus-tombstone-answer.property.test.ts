@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { VERDICT_FRESH_MS } from "@/api/lib/case-law/read-brake";
 import {
@@ -10,7 +11,10 @@ import {
   type PackedCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
 import { withReadableCorpusMember } from "@/api/lib/legal-search/corpus-storage";
-import { CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS } from "@/api/lib/legal-search/corpus-tombstone-answer";
+import {
+  answerTiming,
+  CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS,
+} from "@/api/lib/legal-search/corpus-tombstone-answer";
 import {
   ASK_AHEAD_RETRY_MS,
   type CorpusTombstoneReader,
@@ -299,4 +303,45 @@ test("asking ahead waits for a new load verdict between its attempts, and gives 
   );
   expect(failed.isErr()).toBe(true);
   expect({ queries, waited: waits.length }).toEqual({ queries: 5, waited: 3 });
+});
+
+test("a read that is given up ends the wait between two attempts", async () => {
+  const { state, timing } = world();
+  const stop = new AbortController();
+  const givenUp = new DOMException("The read was given up", "AbortError");
+  let queries = 0;
+  const session = sessionTombstoneReader(
+    async (work) =>
+      await work(
+        transactionDouble({
+          select: () => ({
+            from: () => ({
+              where: async () => {
+                state.nowMs += 3000;
+                queries += 1;
+                return await Promise.resolve([]);
+              },
+            }),
+          }),
+        }),
+      ),
+    {
+      now: timing.now,
+      sleep: async (milliseconds, signal) => {
+        const wait = answerTiming.sleep(milliseconds, signal);
+        stop.abort(givenUp);
+        await wait;
+      },
+    },
+  );
+  expect(
+    await rejectionOf(
+      tombstonesBeforeDeadline({
+        readTombstones: session,
+        storedKey: FIRST,
+        signal: stop.signal,
+      }),
+    ),
+  ).toBe(givenUp);
+  expect(queries).toBe(1);
 });

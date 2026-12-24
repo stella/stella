@@ -45,6 +45,7 @@ import {
   completedSkUsRawEnvelope,
   completeSkUsRawObservation,
   completeSkUsRawTx,
+  readByPage,
   runSkUsRawBatch,
   selectSkUsRawPageStatement,
   SK_US_RAW_OUTCOME_DISPOSITIONS,
@@ -108,19 +109,20 @@ const rowSchema = v.object({
   source_raw_content_type: v.nullable(v.string()),
   payload_generation: v.string(),
 });
-const readCurrentRaw = async (id: SkUsRawCursor["id"]) => {
-  const rows = v.parse(
+const readCurrentRaws = async (ids: readonly SkUsRawCursor["id"][]) =>
+  v.parse(
     v.array(rowSchema),
     executedRows(
       await execute(sql`
   SELECT id, source_document_id, case_number, source_url, source_raw_s3_key, source_raw_content_type,
     updated_at::text AS payload_generation
-  FROM case_law_decisions WHERE id = ${id}::uuid AND source_id = ${sourceId}::uuid AND redacted_at IS NULL AND text_withdrawn_at IS NULL
+  FROM case_law_decisions WHERE id IN (${sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )}) AND source_id = ${sourceId}::uuid AND redacted_at IS NULL AND text_withdrawn_at IS NULL
 `),
     ),
   );
-  return rows.at(0);
-};
 
 await runScriptWithErrorOutput(async () => {
   const after = await readSkUsRawCheckpoint({ checkpointPath, sourceId });
@@ -138,6 +140,11 @@ await runScriptWithErrorOutput(async () => {
   const complete = async (
     cursor: SkUsRawCursor,
     operation: "apply" | "dry-run",
+    readCurrentRaw: (
+      id: SkUsRawCursor["id"],
+    ) => Promise<
+      Awaited<ReturnType<typeof readCurrentRaws>>[number] | undefined
+    >,
   ): Promise<SkUsRawOutcome> => {
     const window = openRawSourceWriteWindow();
     const row = await readCurrentRaw(cursor.id);
@@ -230,8 +237,9 @@ await runScriptWithErrorOutput(async () => {
     return outcome;
   };
 
-  // Select the invocation's bounded cursor list once; per-item work rereads the
-  // live pointer before its guarded write, and checkpoints still advance per item.
+  // Select the invocation's bounded cursor list once; per-item work of an apply
+  // run rereads the live pointer before its guarded write, and checkpoints still
+  // advance per item.
   const selection = selectSkUsRawPageStatement({ sourceId, after, limit });
   const explain = executedRows(await execute(sql`EXPLAIN ${selection}`));
   const plan = v
@@ -254,22 +262,30 @@ await runScriptWithErrorOutput(async () => {
     ),
     executedRows(await execute(selection)),
   );
+  const cursors = selected.map((row) => ({
+    id: brandPersistedCaseLawDecisionId(row.id),
+    createdAt: row.created_at,
+  }));
+  const readCurrentRaw = apply
+    ? async (id: SkUsRawCursor["id"]) => (await readCurrentRaws([id])).at(0)
+    : readByPage({
+        ids: cursors.map(({ id }) => id),
+        pageSize,
+        readRows: readCurrentRaws,
+      });
   const {
     scanned,
     counts,
     cursor: finalCursor,
     stopped,
   } = await runSkUsRawBatch({
-    rows: selected.map((row) => ({
-      id: brandPersistedCaseLawDecisionId(row.id),
-      createdAt: row.created_at,
-    })),
+    rows: cursors,
     pageSize,
     after,
     mode,
     complete: async (row, operation) => {
       const completed = await Result.tryPromise({
-        try: async () => await complete(row, operation),
+        try: async () => await complete(row, operation, readCurrentRaw),
         catch: (cause) => cause,
       });
       if (Result.isOk(completed)) {

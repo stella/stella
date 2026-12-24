@@ -52,7 +52,8 @@ import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 const RAW_PAGE_SIZE = 16;
-const PAGE_TIMEOUT_MS = 60_000;
+/** For the listing, and again for the objects it names. */
+const OBJECT_IO_TIMEOUT_MS = 60_000;
 const RAW_ENVELOPE_MAX_BYTES = 64 * 1024 * 1024;
 const documentsPrefix = (hostSourceId: SafeId<"caseLawSource">) =>
   `${legacyCaseLawRawPrefix(hostSourceId)}documents/`;
@@ -330,16 +331,14 @@ export const scanHistoricalIsirAttachmentRaw = async ({
       unresolved: state.unresolved,
     } as const;
   }
-  const pageSignal = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(PAGE_TIMEOUT_MS),
-  ]);
+  const objectDeadline = () =>
+    AbortSignal.any([signal, AbortSignal.timeout(OBJECT_IO_TIMEOUT_MS)]);
   const startAfter = mode === "restart" ? null : (state?.afterKey ?? null);
   const page = await io.list({
     prefix: documentsPrefix(hostSourceId),
     startAfter,
     maxKeys: RAW_PAGE_SIZE,
-    signal: pageSignal,
+    signal: objectDeadline(),
   });
   const nextKey = page.truncated ? page.objects.at(-1)?.key : null;
   if (nextKey === undefined || (nextKey !== null && nextKey === startAfter)) {
@@ -364,6 +363,8 @@ export const scanHistoricalIsirAttachmentRaw = async ({
       ? new Set<string>()
       : await readWithdrawnHostIds(absentHostIds);
   const nowMs = now().getTime();
+  // Started after the database reads above, which may wait for its load.
+  const objectSignal = objectDeadline();
   const matches: HistoricalMatch[] = [];
   let unresolved = mode === "restart" ? 0 : (state?.unresolved ?? 0);
   await mapWithConcurrency({
@@ -406,7 +407,7 @@ export const scanHistoricalIsirAttachmentRaw = async ({
         hostSourceId,
         sourceId: isirSourceId,
         io,
-        signal: pageSignal,
+        signal: objectSignal,
       });
       if (owned === "over-budget") {
         unresolved += 1;

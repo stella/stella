@@ -97,6 +97,48 @@ export const CASE_LAW_TURN_STATEMENT_TIMEOUT_MS =
   BRAKES.turn.statementTimeoutMs;
 
 export type CaseLawReadKind = keyof typeof CASE_LAW_READ_KINDS;
+
+/** The kinds any script may choose. The others are given out by the list below. */
+type OpenReadKind = "paged" | "interactive";
+
+/**
+ * Every script that reads by one of the other kinds, by its path in this
+ * package. A session takes such a kind only from here, so a new script that
+ * needs one is a new line in this list.
+ */
+export const LISTED_SCRIPT_READS = {
+  "src/scripts/backfill-legislation-corpus-storage.ts": "self-governed",
+  "src/scripts/backfill-legislation-version-changes.ts": "self-governed",
+  "src/scripts/backfill-legislation-work-names.ts": "self-governed",
+  "src/scripts/corpus-generation.ts": "self-governed",
+  "src/scripts/eu-ecj-maintenance.ts": "self-governed",
+  "src/scripts/link-source-twins.ts": "self-governed",
+  "src/scripts/link-superseded-index-decisions.ts": "self-governed",
+  "src/scripts/load-bulk-case-law-part.ts": "self-governed",
+  "scripts/ingestion-status.ts": "whole-table",
+  "src/scripts/adapter-health.ts": "whole-table",
+  "src/scripts/case-law-held-attachment-census.ts": "whole-table",
+  "src/scripts/corpus-slice-census.ts": "whole-table",
+  "src/scripts/export-corpus-slice.ts": "whole-table",
+  "src/scripts/link-republished-decisions.ts": "whole-table",
+  "src/scripts/normalize-case-numbers.ts": "whole-table",
+  "src/scripts/polarity-system-one-compare.ts": "whole-table",
+  "src/scripts/repair-decision-dates.ts": "whole-table",
+  "src/scripts/repair-legacy-usa-court-ids.ts": "whole-table",
+  "src/scripts/verify-decision-identifiers.ts": "whole-table",
+  "src/scripts/case-law-source-backfill.ts": "write-paced",
+  "src/scripts/replay-case-law-source.ts": "write-paced",
+} as const satisfies Record<string, Exclude<CaseLawReadKind, OpenReadKind>>;
+
+type ListedScript = keyof typeof LISTED_SCRIPT_READS;
+
+/** How a session reads: a kind open to all, or the one listed for the script. */
+export type CaseLawScriptReads = OpenReadKind | { listedFor: ListedScript };
+
+export const caseLawReadKindOf = (
+  reads: CaseLawScriptReads,
+): CaseLawReadKind =>
+  typeof reads === "string" ? reads : LISTED_SCRIPT_READS[reads.listedFor];
 export type BrakedReadKind = Exclude<keyof typeof BRAKES, "self-governed">;
 
 /** A read the load verdict held for as long as its kind may wait. */

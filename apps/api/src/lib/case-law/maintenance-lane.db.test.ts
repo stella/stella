@@ -191,9 +191,17 @@ if (!databaseUrl || !runPostgresTests) {
         return root.at(0)?.ms;
       };
       expect(await limitMs({ reads: "paged" })).toBe(60_000);
-      expect(await limitMs({ reads: "write-paced" })).toBe(60_000);
+      expect(
+        await limitMs({
+          reads: { listedFor: "src/scripts/replay-case-law-source.ts" },
+        }),
+      ).toBe(60_000);
       expect(await limitMs({ reads: "interactive" })).toBe(30_000);
-      expect(await limitMs({ reads: "whole-table" })).toBe(240_000);
+      expect(
+        await limitMs({
+          reads: { listedFor: "src/scripts/adapter-health.ts" },
+        }),
+      ).toBe(240_000);
       // A script's own limit tightens its kind's and never widens it.
       for (const [statementTimeoutMs, expected] of [
         [2000, 2000],

@@ -1,5 +1,13 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -67,6 +75,10 @@ const decisionDate = "2021-08-03";
 const hostText = "Independent publication";
 const settledAt = new Date("2022-01-01T00:00:00.000Z");
 const turnSignal = new AbortController().signal;
+
+afterEach(() => {
+  mock.restore();
+});
 
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
   drizzle({ client, relations });
@@ -326,6 +338,10 @@ test("historical reads bind live hosts and admit only settled unreserved orphans
     oldOrphan,
     recentOrphan,
   ];
+  // The listing's budget runs out while the rows are read: the object reads
+  // that follow have one of their own.
+  const listing = new AbortController();
+  spyOn(AbortSignal, "timeout").mockReturnValueOnce(listing.signal);
   const scan = await scanHistoricalIsirAttachmentRaw({
     scopedDb: createIngestionRoleScopedDb(db),
     hostSourceId: hostSource,
@@ -336,11 +352,13 @@ test("historical reads bind live hosts and admit only settled unreserved orphans
       expect(ids.toSorted()).toEqual(
         [removed, oldOrphan, recentOrphan].toSorted(),
       );
+      listing.abort();
       return await readWithdrawnDecisionIds(ids, caseLawDb);
     },
     io: {
-      list: async ({ maxKeys }) => {
+      list: async ({ maxKeys, signal }) => {
         expect(maxKeys).toBe(16);
+        expect(signal.aborted).toBe(false);
         return {
           objects: [
             ...listedHosts.map((id) => ({
@@ -352,7 +370,8 @@ test("historical reads bind live hosts and admit only settled unreserved orphans
           truncated: false,
         };
       },
-      head: async (key) => {
+      head: async (key, signal) => {
+        signal.throwIfAborted();
         headKeys.push(key);
         return {
           contentLength: Buffer.byteLength(payloadAt(key)),
