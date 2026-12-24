@@ -175,6 +175,21 @@ export const addDraftSuggestion = (
   };
 };
 
+/** Leaves accepted changes to the open draft: its next save names them, and the
+ *  server settles them then. False when the draft is over. */
+export const keepInDraft = (
+  suggestions: readonly DraftSuggestion[],
+  apply: DraftApply,
+): boolean => {
+  if (useDocxDraftStore.getState().drafts[apply.sessionId] === undefined) {
+    return false;
+  }
+  for (const suggestion of suggestions) {
+    addDraftSuggestion(suggestion, apply);
+  }
+  return true;
+};
+
 export const removeDraftSuggestions = (ids: readonly string[]) => {
   for (const [sessionId, { entries }] of Object.entries(
     useDocxDraftStore.getState().drafts,

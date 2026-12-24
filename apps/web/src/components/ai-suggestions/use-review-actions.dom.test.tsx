@@ -91,9 +91,15 @@ const SUGGESTIONS = [
 const OWN_PARAGRAPH = "Notes";
 const LEAVE_WAIT_MS = 15_000;
 
+/** How acceptances are answered: by the server's rules, by a refusal because
+ *  the edit session is over there, or never, though the server takes them. */
+type AcceptanceAnswer = "ruled" | "refused" | "lost";
+
 /** The rules of the server, with one open edit session. */
 const createServer = () => {
   type Place = "free" | "claimed" | "held" | "rejected";
+  let acceptanceAnswer: AcceptanceAnswer = "ruled";
+  let isRetried = false;
   const places = new Map<string, Place>(
     SUGGESTIONS.map(({ id }) => [id, "free"]),
   );
@@ -119,7 +125,15 @@ const createServer = () => {
     }
     // One that named no session would be decided without its text.
     expect(body).toMatchObject({ editSessionId: SESSION_ID });
-    return place === "held" ? { updated: true } : decide(id, "claimed");
+    if (acceptanceAnswer === "refused") {
+      return refuse("session_ended");
+    }
+    const taken = place === "held" ? { updated: true } : decide(id, "claimed");
+    if (acceptanceAnswer === "lost") {
+      isRetried = true;
+      throw new TypeError("Failed to fetch");
+    }
+    return taken;
   };
   const revert = (id: string) => {
     const place = places.get(id);
@@ -144,6 +158,14 @@ const createServer = () => {
     { preconnect: originalFetch.preconnect },
   );
   return {
+    answerAcceptances: (answer: AcceptanceAnswer) => {
+      acceptanceAnswer = answer;
+    },
+    /** Whether an acceptance without an answer may still be on its way. */
+    isRetried: () => isRetried,
+    endRetries: () => {
+      isRetried = false;
+    },
     /** One stored save; what it refuses leaves the draft, as the page does. */
     save: () => {
       const listed = readDraftSuggestions(SESSION_ID).map(({ id }) => id);
@@ -272,6 +294,7 @@ const mountReview = async () => {
   const rows = () => useReviewStore.getState().sessions[ENTITY_ID] ?? [];
   const managedSuggestionIds = new Set<string>();
   let server = createServer();
+  let acceptances = 0;
   let isStaging = false;
   const stage = () =>
     stageReviewSuggestions({
@@ -322,8 +345,9 @@ const mountReview = async () => {
     expect(applied.status).toBe("committed");
   };
   type Step =
-    | { do: "accept" | "revert" | "reject"; which: number }
-    | { do: "accept all" | "type" | "undo" | "redo" | "save" };
+    | { do: "accept"; which: number; answer?: AcceptanceAnswer }
+    | { do: "revert" | "reject"; which: number }
+    | { do: "accept all" | "type" | "undo" | "redo" | "save" | "wait" };
   const step = async (next: Step) => {
     act(() => {
       const { acceptAll, acceptChange, rejectChange, revertChange } = actions();
@@ -331,11 +355,14 @@ const mountReview = async () => {
         case "accept": {
           const change = pick(next.which, "pending");
           if (change !== null) {
+            acceptances += 1;
+            server.answerAcceptances(next.answer ?? "ruled");
             void acceptChange(change);
           }
           break;
         }
         case "accept all":
+          server.answerAcceptances("ruled");
           void acceptAll(rows().map(reviewChangeOf));
           break;
         case "revert": {
@@ -364,16 +391,33 @@ const mountReview = async () => {
         case "save":
           server.save();
           break;
+        case "wait":
+          break;
         default:
           next satisfies never;
           panic("Unhandled step");
       }
     });
+    if (next.do === "wait") {
+      server.endRetries();
+      await pass(LEAVE_WAIT_MS);
+      return;
+    }
     await pass(0);
+  };
+
+  /** One acceptance queues behind another, and retries once that gave up. */
+  const settle = async () => {
+    const queued = acceptances;
+    for (let gaveUp = 0; gaveUp <= queued; gaveUp++) {
+      await step({ do: "wait" });
+    }
   };
 
   /** The document as it was first shown, every suggestion open again. */
   const start = async ({ mode, isStaged }: StartOptions) => {
+    // An earlier start that ended in the middle may still send.
+    await settle();
     isStaging = false;
     act(() => {
       while (editor().undo()) {
@@ -383,6 +427,7 @@ const mountReview = async () => {
     });
     act(stage);
     server = createServer();
+    acceptances = 0;
     isStaging = isStaged;
     act(() => {
       // An edit leaves nothing of the earlier start to redo.
@@ -415,7 +460,14 @@ const mountReview = async () => {
       status: rows().find((row) => row.id === id)?.status,
     }));
   };
-  return { held: () => server.held(), observe, pass, start, step };
+  return {
+    held: () => server.held(),
+    isRetried: () => server.isRetried(),
+    observe,
+    settle,
+    start,
+    step,
+  };
 };
 
 const statuses = (review: Awaited<ReturnType<typeof mountReview>>) =>
@@ -453,10 +505,91 @@ test("undoing a revert in the editor accepts the suggestion again, without a not
   await review.step({ do: "undo" });
   await review.step({ do: "save" });
   expect(statuses(review)).toEqual(["accepted", "pending", "pending"]);
-  await review.pass(LEAVE_WAIT_MS);
+  await review.step({ do: "wait" });
   expect(statuses(review)).toEqual(["accepted", "pending", "pending"]);
   expect(review.held()).toHaveLength(1);
   expect(notice).not.toHaveBeenCalled();
+});
+
+for (const mode of [
+  "direct",
+  "tracked-changes",
+] satisfies FolioAIEditApplyMode[]) {
+  for (const { answer } of [
+    { answer: "refused" },
+    { answer: "lost" },
+  ] as const) {
+    test(`an acceptance as ${mode} whose answer is ${answer} takes its text back out`, async () => {
+      const notice = jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+      const review = await mountReview();
+      await review.start({ mode, isStaged: false });
+      await review.step({ do: "accept", which: 0, answer });
+      await review.settle();
+      expect(notice).toHaveBeenCalledTimes(1);
+      expect(review.observe().at(0)).toMatchObject({
+        isInText: false,
+        isDrafted: false,
+        status: "pending",
+      });
+      await review.step({ do: "save" });
+      expect(review.held()).toEqual([]);
+      // The history still holds the change: what took it out was the editor's
+      // undo in the one mode, and a step of its own in the other.
+      await review.step({ do: mode === "direct" ? "redo" : "undo" });
+      expect(review.observe().at(0)).toMatchObject({
+        isInText: true,
+        isDrafted: true,
+        status: "accepted",
+      });
+      await review.step({ do: "save" });
+      expect(review.held()).toHaveLength(1);
+    });
+  }
+}
+
+for (const [name, steps] of [
+  ["undone and redone", [{ do: "undo" }, { do: "redo" }]],
+  ["typed on from", [{ do: "type" }]],
+] as const) {
+  test(`an acceptance ${name} before its request fails is settled by the save`, async () => {
+    const notice = jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+    const review = await mountReview();
+    await review.start({ mode: "direct", isStaged: false });
+    await review.step({ do: "accept", which: 0, answer: "lost" });
+    for (const next of steps) {
+      await review.step(next);
+    }
+    await review.settle();
+    expect(review.observe().at(0)).toMatchObject({
+      isInText: true,
+      isDrafted: true,
+      status: "accepted",
+    });
+    await review.step({ do: "save" });
+    expect(review.held()).toHaveLength(1);
+    expect(notice).not.toHaveBeenCalled();
+  });
+}
+
+test("a request that fails leaves a later acceptance alone", async () => {
+  jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+  const review = await mountReview();
+  await review.start({ mode: "direct", isStaged: false });
+  await review.step({ do: "accept", which: 0, answer: "lost" });
+  await review.step({ do: "undo" });
+  await review.step({ do: "accept", which: 0, answer: "lost" });
+  // The first gives up, and the second is on its way.
+  await review.step({ do: "wait" });
+  expect(review.observe().at(0)).toMatchObject({
+    isInText: true,
+    status: "accepted",
+  });
+  await review.settle();
+  expect(review.observe().at(0)).toMatchObject({
+    isInText: false,
+    isDrafted: false,
+    status: "pending",
+  });
 });
 
 test("a suggestion rejected while its text was undone stays rejected", async () => {
@@ -490,7 +623,11 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
         fc.oneof(
           {
             weight: 3,
-            arbitrary: fc.record({ do: fc.constant("accept"), which }),
+            arbitrary: fc.record({
+              do: fc.constant("accept"),
+              which,
+              answer: fc.constantFrom("ruled", "ruled", "refused", "lost"),
+            }),
           },
           {
             weight: 3,
@@ -502,7 +639,14 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
           {
             weight: 6,
             arbitrary: fc.record({
-              do: fc.constantFrom("undo", "redo", "undo", "redo", "save"),
+              do: fc.constantFrom(
+                "undo",
+                "redo",
+                "undo",
+                "redo",
+                "save",
+                "wait",
+              ),
             }),
           },
           {
@@ -523,10 +667,12 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
               expect(isDrafted).toBe(false);
               continue;
             }
-            expect({ isAccepted: status === "accepted", isDrafted }).toEqual({
-              isAccepted: isInText,
-              isDrafted: isInText,
-            });
+            expect(status === "accepted").toBe(isInText);
+            // The draft names it once the server has taken the acceptance.
+            if (!isDrafted && review.isRetried()) {
+              continue;
+            }
+            expect(isDrafted).toBe(isInText);
           }
         };
         for (const next of steps) {
@@ -534,7 +680,7 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
           check();
         }
         await review.step({ do: "save" });
-        await review.pass(LEAVE_WAIT_MS);
+        await review.settle();
         await review.step({ do: "save" });
         check();
         const settled = review.observe();

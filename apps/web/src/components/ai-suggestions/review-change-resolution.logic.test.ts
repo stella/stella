@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import {
+  closeDocxDraft,
+  openDocxDraft,
+  readDraftSuggestions,
+} from "@/components/docx/docx-draft-suggestions";
+import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
+
 import type {
   DocxResolveResult,
   DocxSuggestionRefusal,
@@ -118,6 +125,39 @@ describe("replaying resolutions made before the rows were persisted", () => {
     expect(harness.reverted).toEqual(["heading"]);
     expect(harness.statusOf("heading")).toBe("pending");
     expect(harness.statusOf("body")).toBe("pending");
+  });
+
+  test("a batch whose text has to stay waits for the draft's next save", async () => {
+    const sessionId = "edit-session";
+    const entityId = "replayed-document";
+    openDocxDraft({ sessionId, entityId, held: [] });
+    const draftApply: DraftApply = { sessionId, takenOut: null };
+    const harness = replayHarness({
+      rows: ["heading", "body"].map((id) => ({
+        ...acceptedDeletion(id, ACCEPT_BATCH),
+        draftApply,
+        readAppliedEditor: () => ({
+          rejectAIEditOperation: () => false,
+          undoDocumentOperations: (undoHandle) => ({
+            status: "rejected",
+            reason: "notLatest",
+            undoHandle,
+          }),
+        }),
+      })),
+      resolveResults: { body: "failed" },
+    });
+
+    expect(await harness.replay()).not.toContain("failed");
+
+    expect(harness.reverted).toEqual([]);
+    expect(harness.statusOf("heading")).toBe("accepted");
+    expect(harness.statusOf("body")).toBe("accepted");
+    expect(readDraftSuggestions(sessionId)).toEqual([
+      { id: "heading", appliedMode: "direct" },
+      { id: "body", appliedMode: "direct" },
+    ]);
+    closeDocxDraft(sessionId, "no_changes");
   });
 
   test("a separate accept batch keeps its resolution", async () => {

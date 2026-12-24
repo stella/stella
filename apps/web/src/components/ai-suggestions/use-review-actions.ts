@@ -48,14 +48,18 @@ import type {
   MemberApplyOutcomes,
 } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
+  reportTakenBack,
   settleChangeResolutions,
   settleRefusedSuggestions,
   settleSkippedApplies,
+  takeBackAccepted,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
 import type {
   DocxWriteResult,
   MemberResolution,
+  SettleChangeResolutionsOptions,
   SkippedApplyFeedback,
+  TakenBack,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { findFolioReviewDecoration } from "@/components/ai-suggestions/review-folio-decorations";
 import {
@@ -144,7 +148,7 @@ type PersistChangeOptions = {
   context: "accept" | "reject" | "revert";
   resolutions: readonly MemberResolution[];
   /** Restore the whole change locally after the server refused a member. */
-  rollback: () => void;
+  rollback: SettleChangeResolutionsOptions["rollback"];
 };
 
 export const useReviewActions = ({
@@ -537,39 +541,11 @@ export const useReviewActions = ({
       suggestion: member,
     });
 
-  // Undo the editor ops an accept landed and put every member back to pending.
-  const rollbackAcceptedChange = (
+  const persistAccepted = async (
     { outcomes, draftApply }: AppliedChange,
     readEditor: ReturnType<typeof captureReviewEditor>,
-  ) => {
-    const editor = readEditor();
-    const isUndone = asReviewEdit(editor, () =>
-      undoAcceptedMembers(
-        editor,
-        outcomes.map(({ outcome }) => outcome),
-      ),
-    );
-    if (isUndone) {
-      noteDraftRevert([draftApply]);
-    }
-    for (const { member } of outcomes) {
-      updateSuggestion(entityId, member.id, {
-        status: "pending",
-        revisionIds: null,
-        undoHandle: null,
-        readAppliedEditor: undefined,
-        applyMode: null,
-        draftApply: undefined,
-      });
-    }
-    removeDraftSuggestions(outcomes.map(({ member }) => member.id));
-  };
-
-  const persistAccepted = async (
-    applied: AppliedChange,
-    readEditor: ReturnType<typeof captureReviewEditor>,
   ): Promise<readonly DocxWriteResult[]> => {
-    const { outcomes, draftApply } = applied;
+    const change: { takenBack: TakenBack } = { takenBack: "open-again" };
     const resolutions = outcomes
       .filter(({ member }) => member.persisted === true)
       .map(({ member, outcome }): MemberResolution => ({
@@ -584,16 +560,40 @@ export const useReviewActions = ({
             appliedMode: outcome.appliedMode,
             draftApply,
           }),
-        undo: revertRequest(member),
+        undo: async () =>
+          change.takenBack === "kept-in-draft"
+            ? "synced"
+            : await revertRequest(member)(),
       }));
     if (resolutions.length === 0) {
       return [];
     }
-    return await persistChange({
+    const results = await persistChange({
       context: "accept",
       resolutions,
-      rollback: () => rollbackAcceptedChange(applied, readEditor),
+      rollback: (refused) => {
+        const editor = readEditor();
+        change.takenBack = takeBackAccepted({
+          accepted: outcomes.map(({ member, outcome }) => ({
+            id: member.id,
+            appliedMode: outcome.appliedMode,
+          })),
+          draftApply,
+          undo: () =>
+            asReviewEdit(editor, () =>
+              undoAcceptedMembers(
+                editor,
+                outcomes.map(({ outcome }) => outcome),
+              ),
+            ),
+          isShown: editor !== null,
+          refused,
+          updateSuggestion: (id, patch) =>
+            updateSuggestion(entityId, id, patch),
+        });
+      },
     });
+    return reportTakenBack(change.takenBack, results);
   };
 
   const finishApplies = async (
