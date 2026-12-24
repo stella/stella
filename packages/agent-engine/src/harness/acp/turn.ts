@@ -983,8 +983,11 @@ export class AcpTurnSession {
         const text = acpBlockText(update.content);
         if (text !== null) {
           this.reachedModel = true;
-          this.lifecycle.endMessage();
           this.thought += text;
+          // A thought without a word is not shown, so it ends nothing.
+          if (this.thought.trim() !== "") {
+            this.lifecycle.endMessage();
+          }
         }
         return;
       }

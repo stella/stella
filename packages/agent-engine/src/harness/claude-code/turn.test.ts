@@ -437,6 +437,7 @@ describe("stella's context ahead of a Claude Code turn's prompt", () => {
       );
       expect(events.map(({ type }) => type)).toEqual([
         "session.started",
+        "text.delta",
         "text.completed",
         "turn.completed",
       ]);

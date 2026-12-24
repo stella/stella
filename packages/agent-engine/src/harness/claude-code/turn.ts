@@ -541,6 +541,9 @@ const interactionResult = (
   }
 };
 
+/** A text block of a response: the message it is of, and what was written of it. */
+type TextBlock = { readonly messageId: string; text: string };
+
 type ClaudeCodeTurnSessionOptions = {
   /** The run's folder, which the CLI works in. */
   workspaceDir: string;
@@ -681,12 +684,14 @@ export class ClaudeCodeTurnSession {
   private readonly resolved = new Set<string>();
   /** Approved `ExitPlanMode` calls whose result has not arrived yet. */
   private readonly approvedPlans = new Set<string>();
-  /** Text block ids streamed per assistant message, in block order. */
-  private readonly streamedTexts = new Map<string, string[]>();
-  /** The streamed message's text block ids by content block index. */
-  private readonly streamBlocks = new Map<number, string>();
+  /** The text blocks streamed per response, in block order. */
+  private readonly streamedTexts = new Map<string, TextBlock[]>();
+  /** The streamed response's text blocks by content block index. */
+  private readonly streamBlocks = new Map<number, TextBlock>();
   private streamMessageId: string | null = null;
-  private textBlocks = 0;
+  /** The last message begun, and the response whose text blocks it takes. */
+  private textMessage: { id: string; responseId: string } | null = null;
+  private textMessages = 0;
   private reasoningBlocks = 0;
   private unsupportedItems = 0;
   /** The member's skills were reported as not loaded. */
@@ -1088,19 +1093,19 @@ export class ClaudeCodeTurnSession {
           event,
           "stream",
         );
-        const messageId = this.streamMessageId;
-        if (
-          start === null ||
-          messageId === null ||
-          start.content_block.type !== "text"
-        ) {
+        const responseId = this.streamMessageId;
+        if (start === null || responseId === null) {
           return;
         }
-        const blockId = `${messageId}:${String(start.index)}`;
-        this.streamBlocks.set(start.index, blockId);
-        const streamed = this.streamedTexts.get(messageId) ?? [];
-        streamed.push(blockId);
-        this.streamedTexts.set(messageId, streamed);
+        if (start.content_block.type !== "text") {
+          this.lifecycle.endMessage();
+          return;
+        }
+        const block = this.textBlock(responseId);
+        this.streamBlocks.set(start.index, block);
+        const streamed = this.streamedTexts.get(responseId) ?? [];
+        streamed.push(block);
+        this.streamedTexts.set(responseId, streamed);
         return;
       }
       case "content_block_delta": {
@@ -1109,36 +1114,60 @@ export class ClaudeCodeTurnSession {
           event,
           "stream",
         );
-        const blockId =
+        const block =
           delta === null ? undefined : this.streamBlocks.get(delta.index);
         if (
           delta === null ||
-          blockId === undefined ||
+          block === undefined ||
           delta.delta.type !== "text_delta" ||
           delta.delta.text === undefined
         ) {
           return;
         }
-        this.emit({
-          type: "text.delta",
-          messageId: blockId,
-          delta: delta.delta.text,
-        });
+        this.write(block, delta.delta.text);
         return;
       }
+      case "message_stop":
+        this.lifecycle.endMessage();
+        return;
       default:
         return;
     }
   }
 
-  /** The id a completed text block was streamed under, else a new one. */
-  private textIdFor(messageId: string) {
-    const streamed = this.streamedTexts.get(messageId)?.shift();
-    if (streamed !== undefined) {
-      return streamed;
+  /**
+   * A new text block of the response `responseId`. The API cuts one sentence
+   * into several blocks where it cites a source, so a block right after
+   * another goes on with that one's message; whatever stands between two
+   * blocks ends it.
+   */
+  private textBlock(responseId: string): TextBlock {
+    const open = this.textMessage;
+    if (
+      open !== null &&
+      open.responseId === responseId &&
+      open.id === this.lifecycle.openMessage
+    ) {
+      return { messageId: open.id, text: "" };
     }
-    this.textBlocks += 1;
-    return `${messageId}:text-${String(this.textBlocks)}`;
+    this.textMessages += 1;
+    const id = `${responseId}:text-${String(this.textMessages)}`;
+    this.textMessage = { id, responseId };
+    return { messageId: id, text: "" };
+  }
+
+  private write(block: TextBlock, delta: string) {
+    block.text += delta;
+    this.emit({ type: "text.delta", messageId: block.messageId, delta });
+  }
+
+  /** Write what the stream left out of a text block: all of it, if unstreamed. */
+  private completeText(responseId: string, text: string) {
+    const block =
+      this.streamedTexts.get(responseId)?.shift() ?? this.textBlock(responseId);
+    if (text.length > block.text.length && text.startsWith(block.text)) {
+      this.write(block, text.slice(block.text.length));
+    }
   }
 
   private assistant(
@@ -1165,6 +1194,10 @@ export class ClaudeCodeTurnSession {
     this.retractedBy(parsed);
     const messageId = parsed.message.id;
     for (const raw of parsed.message.content) {
+      // The stream already ended the text of a response it brought.
+      if (raw.type !== "text" && messageId !== this.streamMessageId) {
+        this.lifecycle.endMessage();
+      }
       if (!isClaudeContentBlockType(raw.type)) {
         this.unsupported(raw.type);
         continue;
@@ -1175,11 +1208,7 @@ export class ClaudeCodeTurnSession {
       }
       switch (block.type) {
         case "text":
-          this.emit({
-            type: "text.completed",
-            messageId: this.textIdFor(messageId),
-            text: block.text,
-          });
+          this.completeText(messageId, block.text);
           break;
         case "thinking": {
           const text = block.thinking.trim();
@@ -1452,6 +1481,7 @@ export class ClaudeCodeTurnSession {
       return;
     }
     this.steering.delete(uuid);
+    this.lifecycle.endMessage();
     this.lifecycle.settleInput(inputId, "accepted");
     // Read after the result it was held past: the CLI answers it now, and
     // that answer's result ends the turn.
@@ -1541,6 +1571,7 @@ export class ClaudeCodeTurnSession {
     if (parsed === null) {
       return;
     }
+    this.lifecycle.endMessage();
     this.signInEnding(parsed);
     // A cycle the CLI ran on its own between the turn's steps, such as the
     // answer to a background task's notification: the turn goes on.
