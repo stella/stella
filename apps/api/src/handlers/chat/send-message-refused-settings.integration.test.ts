@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { arrayContains, eq, inArray, sql } from "drizzle-orm";
+import { and, arrayContains, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -19,6 +19,7 @@ import { createTestState } from "@stll/test-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  auditLogs,
   chatMessages,
   chatThreads,
   chatThreadShares,
@@ -45,8 +46,7 @@ import deleteThread from "@/api/handlers/chat/threads/delete";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
+import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -142,6 +142,7 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let fakeS3: FakeS3;
 const threadIds: SafeId<"chatThread">[] = [];
+const auditRunIds: string[] = [];
 
 testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
@@ -159,6 +160,9 @@ afterAll(async () => {
     await testDb
       .delete(entityDeletionCleanupRequests)
       .where(arrayContains(entityDeletionCleanupRequests.s3Keys, [key]));
+  }
+  if (auditRunIds.length > 0) {
+    await testDb.delete(auditLogs).where(inArray(auditLogs.runId, auditRunIds));
   }
   if (threadIds.length > 0) {
     await testDb
@@ -205,25 +209,45 @@ const withFile = (
   ],
 });
 
-/** The settings changes a send audited, one per audit entry. */
-const settingsAudit = () => {
-  const changes: unknown[] = [];
-  const record: AuditRecorder = async (_tx, events) => {
-    for (const event of Array.isArray(events) ? events : [events]) {
-      if (
-        event.resourceType === AUDIT_RESOURCE_TYPE.CHAT_THREAD &&
-        event.changes &&
-        ("contextMatterIds" in event.changes ||
-          "titleChanged" in event.changes ||
-          "chatCloudApprovals" in event.changes ||
-          "chatLocalRunTarget" in event.changes)
-      ) {
-        changes.push(event.changes);
-      }
-    }
-    await Promise.resolve();
-  };
-  return { changes, record };
+/** The settings changes a send committed to `audit_logs`, one per audit entry. */
+const settingsAudit = (userId: SafeId<"user">) => {
+  const runId = `audit-${Bun.randomUUIDv7()}`;
+  auditRunIds.push(runId);
+  const record = createAuditRecorder({
+    execution: {
+      performer: { type: "user", id: userId },
+      runId,
+      trigger: { type: "direct" },
+    },
+    organizationId: ids.orgA,
+    request: new Request("http://localhost/v1/chat"),
+    server: null,
+    userId,
+    workspaceId: null,
+  });
+  const read = async () =>
+    (
+      await testDb
+        .select({ changes: auditLogs.changes })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.runId, runId),
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.CHAT_THREAD),
+          ),
+        )
+        .orderBy(auditLogs.createdAt)
+    )
+      .map(({ changes }) => changes)
+      .filter(
+        (changes): changes is Record<string, unknown> =>
+          changes !== null &&
+          ("contextMatterIds" in changes ||
+            "titleChanged" in changes ||
+            "chatCloudApprovals" in changes ||
+            "chatLocalRunTarget" in changes),
+      );
+  return { read, record };
 };
 
 const databasesOf = (
@@ -265,7 +289,7 @@ const send = async ({
   userId = ids.userA1,
 }: SendOptions) => {
   const { safeDb, scopedDb, workspaceIds } = databasesOf(userId, accessible);
-  const audit = settingsAudit();
+  const audit = settingsAudit(userId);
   const forwardedProps = v.parse(sendMessageBodySchema, {
     message,
     runId: `run-${Bun.randomUUIDv7()}`,
@@ -312,7 +336,7 @@ const send = async ({
       user: { id: userId },
     }),
   );
-  return { audited: audit.changes, result };
+  return { audited: await audit.read(), result };
 };
 
 const settingsOf = async (threadId: SafeId<"chatThread">) =>
@@ -1119,7 +1143,7 @@ describe("an accepted message stores its settings with it", () => {
 describe("an answer to the assistant's question", () => {
   /** The owner's page, whose sends name the matters `page.matters` holds. */
   const ownersHarness = () => {
-    const audit = settingsAudit();
+    const audit = settingsAudit(ids.userA1);
     const page: { contextMatterIds: SafeId<"workspace">[] } = {
       contextMatterIds: [],
     };
@@ -1133,7 +1157,7 @@ describe("an answer to the assistant's question", () => {
       sources: page,
       testDb,
     });
-    return { audited: audit.changes, harness, page };
+    return { audited: audit.read, harness, page };
   };
 
   /** A chat whose reply waits on the owner's answer to `SIDE`. */
@@ -1166,7 +1190,7 @@ describe("an answer to the assistant's question", () => {
       await harness.awaitSettledTurns(threadId);
 
       expect(await settingsOf(threadId)).toEqual(storedSettings([ids.wsA2]));
-      expect(audited).toEqual([
+      expect(await audited()).toEqual([
         { contextMatterIds: { new: [ids.wsA2], old: [] } },
       ]);
       client.dispose();
@@ -1190,7 +1214,7 @@ describe("an answer to the assistant's question", () => {
 
       expect(exchanges.map(({ response }) => response.status)).toEqual([409]);
       expect(await settingsOf(threadId)).toEqual(storedSettings([]));
-      expect(audited).toEqual([]);
+      expect(await audited()).toEqual([]);
       client.takeErrors();
       client.dispose();
     } finally {
@@ -1210,7 +1234,7 @@ describe("an answer to the assistant's question", () => {
       await client.answer(SIDE.callId, answerTo(SIDE, "Kupující"));
 
       expect(exchanges.map(({ response }) => response.status)).toEqual([404]);
-      expect(audited).toEqual([]);
+      expect(await audited()).toEqual([]);
       client.takeErrors();
       client.dispose();
     } finally {
@@ -1236,7 +1260,7 @@ describe("an answer to the assistant's question", () => {
         messagesBefore,
       );
       expect((await turnOf(threadId)).status).toBe("awaiting-user");
-      expect(audited).toEqual([]);
+      expect(await audited()).toEqual([]);
       client.takeErrors();
       client.dispose();
     } finally {
@@ -1282,7 +1306,7 @@ describe("an answer to the assistant's question", () => {
         ),
       ).toEqual(refused(409, CHAT_ANSWER_AGAIN_ERROR_CODE.turnRunning));
       expect(await settingsOf(threadId)).toEqual(storedSettings([]));
-      expect(audited).toEqual([]);
+      expect(await audited()).toEqual([]);
       client.dispose();
     } finally {
       await harness.close();
