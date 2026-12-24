@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-file-organize",
+    "file": "apps/web/src/components/workspaces/copy-to-matter-dialog.tsx",
+    "search": "idsRef.current.get(key) ?? createUuid();",
+    "replace": "createUuid();",
+    "expect": "the repeated copy makes one file"
+  },
+  {
+    "tag": "@core-file-organize",
+    "file": "apps/api/src/handlers/entities/folder-from-selection/create.ts",
+    "search": "parentId: folderId,",
+    "replace": "parentId,",
+    "expect": "the selected files move into their new folder"
+  }
+]
