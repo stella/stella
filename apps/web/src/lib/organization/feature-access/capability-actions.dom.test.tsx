@@ -74,6 +74,8 @@ test("confirmed capability and role observations survive failed background refre
     deferredServiceTierAvailable: false,
     instanceProvisioned: false,
     mockAnswers: false,
+    computer: { status: "none" },
+    computerActionKinds: [],
     orgConfigured: true,
   });
   client.setQueryData(roleOptions.queryKey, "admin");

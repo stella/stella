@@ -357,6 +357,7 @@ const serveSavedBuilder = ({
       ) {
         return Response.json({
           prompts: [],
+          absence: { type: "not_for_this_chat" },
         } satisfies WebApiRoutes["chat"]["threads"][":threadId"]["suggested-prompts"]["post"]["response"][200]);
       }
       if (pathname.endsWith("/organization-settings/letterhead")) {

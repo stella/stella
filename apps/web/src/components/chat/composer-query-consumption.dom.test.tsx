@@ -86,6 +86,8 @@ const createClient = () => {
     deferredServiceTierAvailable: false,
     instanceProvisioned: false,
     mockAnswers: false,
+    computer: { status: "none" },
+    computerActionKinds: [],
     orgConfigured: true,
   });
   return client;

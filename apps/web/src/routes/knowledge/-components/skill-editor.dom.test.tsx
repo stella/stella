@@ -164,6 +164,8 @@ const AI_AVAILABLE: OrganizationAIAvailability = {
   providerConfiguration: "allowed",
   deferredServiceTierAvailable: false,
   mockAnswers: false,
+  computer: { status: "none" },
+  computerActionKinds: [],
 };
 
 const clients: InstanceType<typeof QueryClient>[] = [];

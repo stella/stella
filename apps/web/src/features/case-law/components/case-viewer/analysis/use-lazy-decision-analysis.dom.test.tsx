@@ -100,6 +100,8 @@ const clientWithAvailability = (available = true) => {
       instanceProvisioned: false,
       deferredServiceTierAvailable: false,
       mockAnswers: false,
+      computer: { status: "none" },
+      computerActionKinds: [],
     },
   );
   return client;

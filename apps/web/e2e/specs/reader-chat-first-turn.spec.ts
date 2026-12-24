@@ -42,6 +42,7 @@ const openFreshReader = async (page: Page) => {
       route,
       apiJson("v1/chat/threads/:threadId/suggested-prompts", "post", {
         prompts: [],
+        absence: { type: "not_for_this_chat" },
       }),
     );
   });
