@@ -121,6 +121,9 @@ describe("memory extraction tenant queue", () => {
 
     expect(query.sql).toContain("settings.memory_extraction_scheduled_at = $3");
     expect(query.sql).toContain(
+      "settings.memory_extraction_scheduled_at > pg_catalog.clock_timestamp()",
+    );
+    expect(query.sql).toContain(
       "compaction.memory_extraction_organization_id = settings.organization_id",
     );
     expect(query.sql).toContain(

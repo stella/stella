@@ -152,10 +152,13 @@ type BuildSettleMemoryExtractionQueueQueryOptions = {
 
 /**
  * Release every claimed tenant of one pass with compare-and-set semantics. A
- * compaction trigger that wakes a tenant while work is in flight changes its
+ * trigger that wakes a tenant while work is in flight changes its
  * scheduled_at, causing this stale settlement to no-op for that tenant instead
  * of erasing the wakeup; the CAS is per row, so one statement settles the whole
- * batch without any tenant borrowing another's outcome.
+ * batch without any tenant borrowing another's outcome. Checking
+ * `scheduled_at > pg_catalog.clock_timestamp()` in the WHERE clause also keeps
+ * a pass that outlived its lease from clearing a due timestamp that a wakeup
+ * left unchanged, even after a lock wait; the next pass claims and settles it.
  *
  * Construct an explicit SQL array: the Bun SQL driver does not encode a raw
  * JavaScript array parameter as a PostgreSQL text array.
@@ -187,6 +190,7 @@ export const buildSettleMemoryExtractionQueueQuery = ({
     AND settings.memory_extraction_enabled = true
     AND settings.memory_extraction_enabled_at IS NOT NULL
     AND settings.memory_extraction_scheduled_at = ${leaseExpiresAt}::timestamptz
+    AND settings.memory_extraction_scheduled_at > pg_catalog.clock_timestamp()
 `;
 
 export const groupClaimedMemoryExtractionRows = (

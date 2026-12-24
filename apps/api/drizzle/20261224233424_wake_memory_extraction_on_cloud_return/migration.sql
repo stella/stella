@@ -17,15 +17,14 @@ BEGIN
 		AND NEW.chat_local_run_target IS NULL
 	THEN
 		UPDATE public.organization_settings AS settings
-		SET memory_extraction_scheduled_at = CASE
-			WHEN settings.memory_extraction_scheduled_at IS NULL
-				OR settings.memory_extraction_scheduled_at > pg_catalog.now()
-			THEN pg_catalog.now()
-			ELSE settings.memory_extraction_scheduled_at
-		END
+		SET memory_extraction_scheduled_at = pg_catalog.now()
 		WHERE settings.organization_id = NEW.organization_id
 			AND settings.memory_extraction_enabled = true
 			AND settings.memory_extraction_enabled_at IS NOT NULL
+			AND (
+				settings.memory_extraction_scheduled_at IS NULL
+				OR settings.memory_extraction_scheduled_at > pg_catalog.now()
+			)
 			AND EXISTS (
 				SELECT 1
 				FROM public.chat_thread_compactions AS compaction
@@ -46,7 +45,7 @@ REVOKE ALL ON FUNCTION public."stella_wake_memory_extraction_on_cloud_return"() 
 
 CREATE TRIGGER "chat_threads_wake_memory_extraction_on_cloud_return"
 AFTER UPDATE OF "chat_local_run_target"
-ON "chat_threads"
+ON public."chat_threads"
 FOR EACH ROW
 WHEN (
 	OLD."chat_local_run_target" IS NOT NULL
