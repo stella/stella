@@ -418,6 +418,7 @@ const extractProcuracao = createSafeRootHandler(
       );
     }
 
+    // recovered-by: contacts.sweepExtractionUploads
     detached(
       async () =>
         getS3()
