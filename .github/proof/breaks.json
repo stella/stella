@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-permissions-two-people",
+    "file": "apps/web/src/lib/workspaces/delete-matter-queries.ts",
+    "search": "for (const query of cache.getAll()) {",
+    "replace": "for (const query of cache.getAll().slice(0, 0)) {",
+    "expect": "Kestrel acquisition"
+  }
+]
