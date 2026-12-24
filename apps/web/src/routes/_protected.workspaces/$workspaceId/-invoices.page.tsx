@@ -5,6 +5,7 @@ import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import {
   getRouteApi,
   Link,
+  Navigate,
   Outlet,
   useMatch,
   useNavigate,
@@ -12,6 +13,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { PlusIcon } from "@stll/ui/icons";
 import {
@@ -28,8 +30,10 @@ import {
   INVOICE_DOCUMENT_TYPE_LABELS,
   type InvoiceDocumentType,
 } from "@/components/billing/invoice-document-type";
-import { usePermissions } from "@/hooks/use-permissions";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { detached } from "@/lib/detached";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import {
   INVOICES_PAGE_SIZE,
   invoicesInfiniteOptions,
@@ -41,6 +45,7 @@ import {
   InvoiceDocumentTypeBadge,
   InvoiceStatusBadge,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import {
   INVOICE_COLUMNS,
@@ -53,17 +58,9 @@ import {
 const routeApi = getRouteApi("/_protected/workspaces/$workspaceId/invoices");
 
 export function InvoicesPage() {
-  const t = useTranslations();
-  const canCreateInvoice = usePermissions({ invoice: ["create"] });
   const workspaceId = routeApi.useParams({
     select: (p) => p.workspaceId,
   });
-  const documentType = routeApi.useSearch({
-    select: (search) => search.documentType ?? null,
-  });
-  const navigate = useNavigate();
-  const [advanceOpen, setAdvanceOpen] = useState(false);
-
   const invoiceDetailMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId/invoices/$invoiceId",
     shouldThrow: false,
@@ -76,6 +73,39 @@ export function InvoicesPage() {
   if (invoiceDetailMatch || newInvoiceMatch) {
     return <Outlet />;
   }
+
+  return (
+    <PermissionGate
+      denied={
+        <Navigate
+          params={{ workspaceId }}
+          replace
+          to="/workspaces/$workspaceId"
+        />
+      }
+      pending={<InvoicesTableSkeleton />}
+      permissions={BILLING_MATTER_READ_PERMISSION}
+    >
+      {(grant) => <InvoiceListPage grant={grant} workspaceId={workspaceId} />}
+    </PermissionGate>
+  );
+}
+
+const InvoiceListPage = ({
+  grant,
+  workspaceId,
+}: {
+  grant: BillingReadGrant;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
+  const prefillAccess = usePermissionGrant(INVOICE_PREFILL_PERMISSION);
+  const canCreateInvoice = prefillAccess.type === "granted";
+  const documentType = routeApi.useSearch({
+    select: (search) => search.documentType ?? null,
+  });
+  const navigate = useNavigate();
+  const [advanceOpen, setAdvanceOpen] = useState(false);
 
   return (
     <InvoicesShell
@@ -94,7 +124,7 @@ export function InvoicesPage() {
             }}
             value={documentType}
           />
-          <InvoiceExportMenu workspaceId={workspaceId} />
+          <InvoiceExportMenu grant={grant} workspaceId={workspaceId} />
           {canCreateInvoice && (
             <Button
               onClick={() => setAdvanceOpen(true)}
@@ -124,16 +154,23 @@ export function InvoicesPage() {
       }
     >
       <Suspense fallback={<InvoicesTableSkeleton />}>
-        <InvoicesList documentType={documentType} workspaceId={workspaceId} />
+        <InvoicesList
+          documentType={documentType}
+          grant={grant}
+          workspaceId={workspaceId}
+        />
       </Suspense>
-      <AdvanceInvoiceDialog
-        onOpenChange={setAdvanceOpen}
-        open={advanceOpen}
-        workspaceId={workspaceId}
-      />
+      {prefillAccess.type === "granted" && (
+        <AdvanceInvoiceDialog
+          grant={prefillAccess.grant}
+          onOpenChange={setAdvanceOpen}
+          open={advanceOpen}
+          workspaceId={workspaceId}
+        />
+      )}
     </InvoicesShell>
   );
-}
+};
 
 const ALL_DOCUMENTS = "all";
 
@@ -180,9 +217,11 @@ type InvoiceListItem = Awaited<
 >["items"][number];
 
 const InvoicesList = ({
+  grant,
   workspaceId,
   documentType,
 }: {
+  grant: BillingReadGrant;
   workspaceId: string;
   documentType: InvoiceDocumentType | null;
 }) => {
@@ -222,7 +261,11 @@ const InvoicesList = ({
   };
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useSuspenseInfiniteQuery(
-      invoicesInfiniteOptions(workspaceId, INVOICES_PAGE_SIZE, documentType),
+      invoicesInfiniteOptions(grant, {
+        workspaceId,
+        limit: INVOICES_PAGE_SIZE,
+        documentType,
+      }),
     );
   const invoices = data.pages.flatMap((page) => page.items);
 

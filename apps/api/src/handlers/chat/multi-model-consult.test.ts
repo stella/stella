@@ -6,11 +6,14 @@ import fc from "fast-check";
 import {
   CHAT_CONSULT_ACTIVITY_TYPE,
   CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_MAX_ANSWER_CHARS,
   CHAT_CONSULT_MAX_PREVIEW_BYTES,
+  CHAT_CONSULT_MAX_WORKERS,
   CHAT_CONSULT_STATUS,
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
 } from "@stll/api-contract/chat-consult";
+import { DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH } from "@stll/api-contract/desktop-runner";
 import {
   UNTRUSTED_CONTENT_CLOSE,
   UNTRUSTED_CONTENT_OPEN,
@@ -27,12 +30,18 @@ import {
   buildConsultSynthesisInstructions,
   type ChatConsultPlan,
   CONSULT_ALL_WORKERS_FAILED_ERROR_CODE,
+  CONSULT_LOCAL_TARGET_CONFLICT,
   type ConsultWorkersOutcome,
   resolveChatConsultPlan,
   runConsultWorkers,
   tailPreviewBytes,
   withConsultTerminalSnapshot,
 } from "@/api/handlers/chat/multi-model-consult";
+import {
+  consultSynthesisInstructions,
+  localConsultAnswersMaxChars,
+  systemPromptMaxChars,
+} from "@/api/handlers/chat/run-instructions";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -43,6 +52,7 @@ import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { EMPTY_FENCE } from "@/api/tests/helpers/whole-prompt";
 
 const ORG_ID = toSafeId<"organization">("00000000-0000-4000-8000-000000000001");
 
@@ -122,11 +132,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: ANONYMIZED_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
@@ -148,17 +160,19 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: true,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe("consult_local_target_conflict");
+      expect(result.error).toMatchObject(CONSULT_LOCAL_TARGET_CONFLICT);
     }
   });
 
@@ -173,11 +187,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("openai", "gpt-5.4"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("openai", "gpt-5.4"),
       safeDb: passthroughSafeDb,
     });
 
@@ -209,11 +225,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
@@ -279,6 +297,81 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     expect(prompt).toContain("Unavailable participants:");
     expect(prompt).toContain("openai:gpt-5.4");
     expect(prompt).toContain("timeout");
+  });
+
+  test("an answer without room says so and opens no fence", () => {
+    const instructions = buildConsultSynthesisInstructions(
+      [
+        {
+          id: "worker-1",
+          target: {
+            kind: "cloud",
+            provider: "anthropic",
+            modelId: "claude-sonnet-5",
+          },
+          actualProvider: "anthropic",
+          actualModelId: "claude-sonnet-5",
+          status: CHAT_CONSULT_WORKER_STATUS.done,
+          answer: "Clause 4.2 excludes indirect losses.",
+        },
+      ],
+      0,
+    );
+    expect(instructions).toContain("Participant worker-1");
+    expect(instructions).toContain("the answer did not fit here");
+    expect(instructions).not.toMatch(EMPTY_FENCE);
+  });
+
+  test("consult answers keep to the room beside the prompt", () => {
+    assertProperty(
+      "consult answers keep to the room beside the prompt",
+      fc.property(
+        fc.array(fc.nat({ max: CHAT_CONSULT_MAX_ANSWER_CHARS }), {
+          minLength: 1,
+          maxLength: CHAT_CONSULT_MAX_WORKERS,
+        }),
+        fc.nat({ max: systemPromptMaxChars("local_consult_synthesizer") }),
+        (lengths, systemChars) => {
+          const system = "s".repeat(systemChars);
+          const answers = lengths.map((length, index) =>
+            `Answer ${index}. `.padEnd(length, "The notice is valid. "),
+          );
+          const instructions = consultSynthesisInstructions(
+            system,
+            buildConsultSynthesisInstructions(
+              answers.map((answer, index) => ({
+                id: `worker-${index}`,
+                target: {
+                  kind: "cloud",
+                  provider: "anthropic",
+                  modelId: "claude-sonnet-5",
+                },
+                actualProvider: "anthropic",
+                actualModelId: "claude-sonnet-5",
+                status: CHAT_CONSULT_WORKER_STATUS.done,
+                answer,
+              })),
+              localConsultAnswersMaxChars(system.length),
+            ),
+          );
+          expect(instructions.length).toBeLessThanOrEqual(
+            DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH,
+          );
+          for (const [index, answer] of answers.entries()) {
+            const [, stated] =
+              new RegExp(
+                `Participant worker-${index} [^\\]]*, the first (\\d+) characters`,
+                "u",
+              ).exec(instructions) ?? [];
+            const shown = stated === undefined ? answer.length : Number(stated);
+            expect(instructions).toContain(answer.slice(0, shown).trim());
+            if (stated !== undefined) {
+              expect(instructions).not.toContain(answer.slice(0, shown + 40));
+            }
+          }
+        },
+      ),
+    );
   });
 });
 

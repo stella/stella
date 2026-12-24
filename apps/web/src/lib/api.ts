@@ -25,6 +25,7 @@ import {
   reportUserVisibleError,
 } from "@/lib/errors/user-toast";
 import { REPLAY_CAPABLE_ROUTES } from "@/lib/idempotency/replay-routes.gen";
+import type { GrantedReadRoutes } from "@/lib/organization/permissions/granted-read-routes.gen";
 import type { SafeId } from "@/lib/safe-id";
 import { readSignalFor } from "@/ssr-read-lifetime";
 
@@ -121,7 +122,7 @@ export const webApiClientOptions = {
 } satisfies ApiClientOptions;
 
 /** The whole API, from its origin: `apiClient.public.feedback`, `apiClient.v1`. */
-export const apiClient = createApiClient<WebRoutes>(
+export const apiClient = createApiClient<WebRoutes & GrantedReadRoutes>(
   import.meta.env.SSR ? externalApiOrigin() : browserApiBaseUrl(),
   webApiClientOptions,
 );

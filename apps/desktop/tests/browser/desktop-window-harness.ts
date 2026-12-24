@@ -1,11 +1,14 @@
 import { expect } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
 import type { MicrophonesSnapshot } from "../../src/mainview/dictation-microphone";
 import { ONBOARDING_STEPS } from "../../src/onboarding/onboarding-types";
-import type { OnboardingSnapshot } from "../../src/onboarding/onboarding-types";
+import type {
+  ConnectedAccount,
+  OnboardingSnapshot,
+} from "../../src/onboarding/onboarding-types";
 import type { ActivitySetupSnapshot } from "../../src/onboarding/use-activity-setup";
 import type { DesktopAppearance } from "../../src/shared/desktop-appearance";
 import type {
@@ -19,6 +22,8 @@ import {
   DICTATION_NOTICE_SIZE,
 } from "../desktop-window-sizes";
 import type { DesktopWindowSize } from "../desktop-window-sizes";
+import { linesForAnotherSystem } from "../system-wording";
+import { lettersWithoutAppFace } from "./app-typeface";
 import {
   ACCOUNT,
   ACTIVITY_SETTINGS,
@@ -26,10 +31,12 @@ import {
   CLEANUP_MODELS,
   CLIPBOARD_SETTINGS,
   CLOUD_MODELS,
+  CONNECTED_ACCOUNT,
   DICTATION_READY,
   MICROPHONES,
   PERMISSIONS,
   SETTINGS_DICTATION,
+  SETTINGS_DICTATION_WINDOWS,
   SETUP_PERMISSIONS,
   SHORTCUT,
   SIGNING_CERTIFICATES,
@@ -46,6 +53,37 @@ import {
  * app entry, the native side answers from fixed, realistic snapshots, and
  * the viewport is the window's native size.
  */
+
+/** The text a reader sees, one line per block: hidden text is left out, and
+ *  words in two blocks never read as one sentence. */
+const shownText = async (page: Page) =>
+  await page.evaluate(() => {
+    const blocks = new Map<Element, string>();
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      let block = node.parentElement;
+      if (!block?.checkVisibility({ visibilityProperty: true })) {
+        continue;
+      }
+      while (
+        block.parentElement &&
+        getComputedStyle(block).display === "inline"
+      ) {
+        block = block.parentElement;
+      }
+      blocks.set(block, `${blocks.get(block) ?? ""}${node.textContent ?? ""}`);
+    }
+    return [...blocks.values()].join("\n");
+  });
+
+/** The lines on screen written for the users of another system. */
+export const wordingForAnotherSystem = async (
+  page: Page,
+  platform: DesktopTestPlatform,
+) => linesForAnotherSystem(await shownText(page), platform);
 
 /** The platform decides copy, title-bar insets and modifier order. */
 export const DESKTOP_USER_AGENTS = {
@@ -107,6 +145,7 @@ const tour = (step: OnboardingSnapshot["step"]): OnboardingSnapshot => ({
     search: null,
     wifi: null,
   },
+  taskbarDate: step === "done" ? "12/23/2026" : null,
 });
 
 /** Every screen the setup window shows: the tour's steps and both other modes.
@@ -117,6 +156,10 @@ export const ONBOARDING_SCREENS = [
     name: `${String(index + 1).padStart(2, "0")}-${step}`,
     snapshot: tour(step),
   })).filter(({ snapshot }) => snapshot.step !== "welcome"),
+  {
+    name: "02-connect-connected",
+    snapshot: { ...tour("connect"), linked: true },
+  },
   {
     name: "fix",
     snapshot: {
@@ -185,9 +228,18 @@ type WindowFixture = {
   signingDriver: unknown;
   /** The clipboard settings, where the window shows them. */
   clipboardSettings?: unknown;
+  /** The page's function that reads the connected account in setup. */
+  readAccount?: string;
 };
 
+/** The page's own name for the test's answer to a read of the account. */
+const READ_ACCOUNT = "readConnectedAccount";
+
 const opened = new WeakSet<Page>();
+
+/** The language each browser context's windows speak. They keep it in storage
+ *  they share, where it wins over the one a later window asks for. */
+const contextLanguage = new WeakMap<BrowserContext, string>();
 
 /** One window per page: which of two fixtures a page would load first is up
  *  to the browser's engine. */
@@ -215,6 +267,14 @@ const openWindow = async (
     panic("Open each window on a page of its own.");
   }
   opened.add(page);
+  const { language } = fixture;
+  const spoken = contextLanguage.get(page.context()) ?? language;
+  if (spoken !== language) {
+    panic(
+      `This browser context already shows ${spoken}, so a window in ${language} would show ${spoken} too. Open each language in a context of its own.`,
+    );
+  }
+  contextLanguage.set(page.context(), language);
   await page.setViewportSize(size);
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: motion });
   await page.addInitScript((userAgent) => {
@@ -267,6 +327,17 @@ const openWindow = async (
         }
         data.onboarding = data.onboardingNext;
         return data.onboarding;
+      },
+      onboarding_get_account: async () => {
+        const read: unknown = Reflect.get(window, data.readAccount ?? "");
+        const account: unknown =
+          typeof read === "function"
+            ? await Reflect.apply(read, null, [])
+            : null;
+        return (
+          account ??
+          Promise.reject(new TypeError("The account could not be read."))
+        );
       },
       // Opens the browser; the account arrives with the next snapshot.
       open_stella_account: () => null,
@@ -447,6 +518,8 @@ const openWindow = async (
   await expect(page.locator("#root > main:empty")).toHaveCount(0, {
     timeout: 30_000,
   });
+  // The texts a test measures are the ones it asked for.
+  await expect(page.locator("html")).toHaveAttribute("lang", fixture.language);
 };
 
 type OnboardingWindowOptions = WindowVariant & {
@@ -455,6 +528,8 @@ type OnboardingWindowOptions = WindowVariant & {
   /** What stella AI offers, a model without labels first by default;
    *  "pending" never answers. */
   cloudModels?: unknown;
+  /** What a read of the connected account finds; null when it fails. */
+  connectedAccount?: () => ConnectedAccount | null;
   /** The dictation snapshot; dictation on and ready by default. */
   dictation?: Record<string, unknown>;
   requestOutcome?: PermissionStatus;
@@ -462,6 +537,9 @@ type OnboardingWindowOptions = WindowVariant & {
   next?: OnboardingSnapshot;
   /** The rows the native side reports; all of setup's by default. */
   permissions?: PermissionsSnapshot;
+  /** The test keeps the typeface files away, so the window never settles in
+   *  them; what it shows instead is the test's to check. */
+  typefaces?: "withheld";
 };
 
 const loadOnboardingWindow = async (
@@ -469,6 +547,10 @@ const loadOnboardingWindow = async (
   snapshot: OnboardingSnapshot,
   options: OnboardingWindowOptions,
 ) => {
+  await page.exposeFunction(
+    READ_ACCOUNT,
+    options.connectedAccount ?? (() => CONNECTED_ACCOUNT),
+  );
   await openWindow(page, {
     fixture: {
       appearance: "system",
@@ -477,6 +559,7 @@ const loadOnboardingWindow = async (
       appState: APP_STATE,
       cleanupModels: CLEANUP_MODELS,
       cloudModels: options.cloudModels ?? CLOUD_MODELS,
+      readAccount: READ_ACCOUNT,
       dictation: options.dictation ?? DICTATION_READY,
       language: options.language,
       microphones: MICROPHONES,
@@ -497,7 +580,17 @@ const loadOnboardingWindow = async (
   });
 };
 
-/** Opens the setup window on one snapshot of the native flow. */
+/** What a setup screen holds once it has read its state: its picture, the
+ *  opening, or the note that the state could not be read. */
+const READ_SETUP_SCREEN = [
+  "[data-setup-scene]",
+  "[data-opening]",
+  "main [role=alert]",
+].join(", ");
+
+/** Opens the setup window on one snapshot of the native flow. A step shows its
+ *  title while it still reads its state, so the title alone is no sign that
+ *  the screen is there. */
 export const openOnboardingWindow = async (
   page: Page,
   snapshot: OnboardingSnapshot,
@@ -505,7 +598,10 @@ export const openOnboardingWindow = async (
 ) => {
   await loadOnboardingWindow(page, snapshot, options);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await settle(page);
+  await expect(page.locator(READ_SETUP_SCREEN)).not.toHaveCount(0);
+  if (options.typefaces === undefined) {
+    await settle(page);
+  }
 };
 
 /** Opens setup from its start and holds the opening at its first frame, so
@@ -625,7 +721,10 @@ export const openSettingsWindow = async (
       appState: APP_STATE,
       cleanupModels: CLEANUP_MODELS,
       cloudModels: CLOUD_MODELS,
-      dictation: SETTINGS_DICTATION,
+      dictation:
+        options.platform === "windows"
+          ? SETTINGS_DICTATION_WINDOWS
+          : SETTINGS_DICTATION,
       language: options.language,
       microphones: MICROPHONES,
       onboarding: null,
@@ -689,7 +788,8 @@ export const openSettingsWindow = async (
 
 /** Waits for fonts, the language catalogue and every animation that ends.
  * A looping animation, such as a loading skeleton, never finishes; one
- * cancelled because its element left the page has settled. */
+ * cancelled because its element left the page has settled. What a test
+ * measures from here on is drawn in the faces the app ships. */
 const settle = async (page: Page) => {
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -711,6 +811,7 @@ const settle = async (page: Page) => {
         ),
     );
   });
+  await expect.poll(async () => await lettersWithoutAppFace(page)).toEqual([]);
 };
 
 /** The native calls a window made that its fixture did not expect. */

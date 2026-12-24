@@ -837,6 +837,7 @@
     "warmTitle": "Turēt mikrofonu gatavu"
   },
   "law": {
+    "courtSentencesReadFailed": "Tiesas kopsavilkumus neizdevās ielādēt",
     "headnote": "Kopsavilkums",
     "loadFailed": "Tiesu praksi neizdevās ielādēt.",
     "newest": "Jaunākie nolēmumi",

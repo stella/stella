@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { UI_LOCALES } from "@stll/locales";
+
 import en from "../src/i18n/langs/en.json";
 import {
   formatShortcut,
@@ -67,10 +69,30 @@ describe("shortcut labels", () => {
     const dvorak = {
       get: (code: string) => (code === "KeyV" ? "k" : undefined),
     };
-    expect(keyLabel("KeyV", dvorak)).toBe("K");
-    expect(keyLabel("KeyV", null)).toBe("V");
-    expect(keyLabel("Digit7", null)).toBe("7");
-    expect(keyLabel("Space", dvorak)).toBe("Space");
+    const label = (code: string, layout: typeof dvorak | null) =>
+      keyLabel({ code, layout, locale: "en" });
+    expect(label("KeyV", dvorak)).toBe("K");
+    expect(label("KeyV", null)).toBe("V");
+    expect(label("Digit7", null)).toBe("7");
+    expect(label("Space", dvorak)).toBe("Space");
+  });
+
+  test("the space bar has its own name in every language", () => {
+    const named = UI_LOCALES.map((locale) => [
+      locale,
+      keyLabel({ code: "Space", layout: null, locale }),
+    ]);
+    expect(
+      named.filter(([locale, name]) => locale !== "en" && name === "Space"),
+    ).toEqual([]);
+    expect(
+      formatShortcut({
+        keys: { code: "Space", modifiers: ["control", "alt"] },
+        layout: null,
+        locale: "de-AT",
+        platform: "windows",
+      }),
+    ).toBe("Strg+Alt+Leertaste");
   });
 
   test("give every keycap in a row a distinct id", () => {

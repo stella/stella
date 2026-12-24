@@ -242,6 +242,10 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
+const { INVOICE_PREFILL_PERMISSION } =
+  await import("@/lib/organization/permissions/permission-grant");
 const { ClientInvoiceComposer } = await import("./client-invoice-composer");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -287,6 +291,7 @@ const mount = async () => {
   const root = createRootRoute({
     component: () => (
       <ClientInvoiceComposer
+        grant={ownerGrant(INVOICE_PREFILL_PERMISSION)}
         clientId={CLIENT_ID}
         clientName="Invoice client"
         open

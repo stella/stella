@@ -4,13 +4,33 @@
  * leave out (custom words, more context) waits in Settings → Dictation.
  */
 
+import type { DictationCleanupRoute } from "../mainview/DictationCleanupPlace";
 import type { DictationAccess } from "../shared/dictation-access";
 import type { Permission } from "../shared/permissions";
 import type { DesktopPlatform } from "../shared/shortcut-keys";
 
-export const DICTATION_SETUP_SCREENS = ["microphone", "transcription"] as const;
+export const DICTATION_SETUP_SCREENS = [
+  "microphone",
+  "transcription",
+  "cleanup",
+] as const;
 
 export type DictationSetupScreen = (typeof DICTATION_SETUP_SCREENS)[number];
+
+/**
+ * The screens that have something to decide now. A role that may not use AI
+ * is refused cleanup on this computer and by stella AI alike; every other
+ * reason only keeps cleanup off this computer.
+ */
+export const applicableDictationScreens = ({
+  cleanupComputerMiss,
+}: Pick<
+  DictationCleanupRoute,
+  "cleanupComputerMiss"
+>): readonly DictationSetupScreen[] =>
+  cleanupComputerMiss === "notPermitted"
+    ? DICTATION_SETUP_SCREENS.filter((screen) => screen !== "cleanup")
+    : DICTATION_SETUP_SCREENS;
 
 /** Where speech is transcribed, as the native destination names it. */
 export type DictationDestinationChoice = "local" | "cloud";

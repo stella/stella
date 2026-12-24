@@ -14,6 +14,7 @@ import {
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
 } from "@/components/chat/chat-ui-tools";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatStopState } from "@/features/chat/chat-runtime";
 import type { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import type { TranslationKey } from "@/i18n/types";
@@ -291,6 +292,18 @@ export const answerAgainRefusalKey = (
     ? ANSWER_AGAIN_REFUSAL_KEYS[code]
     : undefined;
 };
+
+/** What the user is told when an answer given again was not sent and no error
+ *  says why. */
+export const ANSWER_AGAIN_UNSENT_KEYS = {
+  closed: "chat.askUser.rerunRefusedHistoryChanged",
+  not_sent: "chat.replyKept.notSent",
+  partial_not_taken: "chat.replyKept.partialNotTaken",
+  unknown: "chat.replyKept.answerUnconfirmed",
+} as const satisfies Record<
+  Exclude<ChatAnswerDelivery, "sent">,
+  TranslationKey
+>;
 
 /** A final refusal stays final when replayed, and replaying a refused edit or
  *  new answer would answer the history it left in place. */

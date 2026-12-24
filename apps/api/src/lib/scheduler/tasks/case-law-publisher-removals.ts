@@ -19,6 +19,10 @@ import {
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
 import {
+  readStoredCursor,
+  rowIdCursor,
+} from "@/api/lib/scheduler/due-row-walk";
+import {
   schedulerFailureCause,
   type SchedulerTask,
   SchedulerTaskFailure,
@@ -90,11 +94,14 @@ export const createReconcileClaimedErasuresTask =
     scopedDb: database,
     reconcile = reconcilePublisherRemovals,
   }: ClaimedErasureTaskOptions): SchedulerTask =>
-  async ({ db, job, payload, signal, scheduleContinuation, dueAt }) => {
-    const cursor = payload?.["cursor"] ?? null;
-    if (cursor !== null && (typeof cursor !== "string" || !isUuid(cursor))) {
-      return panic("Erasure source cursor requires a source UUID");
-    }
+  async ({ db, job, logger, payload, signal, scheduleContinuation, dueAt }) => {
+    const cursor = readStoredCursor(
+      { job, logger },
+      {
+        stored: payload?.["cursor"],
+        decode: rowIdCursor(brandPersistedCaseLawSourceId),
+      },
+    );
     const runtime = createRuntime({
       slotPriority: { kind: "backfill" },
       db,
@@ -112,10 +119,7 @@ export const createReconcileClaimedErasuresTask =
               const scopedDb = database ?? getCaseLawIngestionDb();
               const sources = await selectDueErasureSources({
                 scopedDb,
-                after:
-                  cursor === null
-                    ? null
-                    : brandPersistedCaseLawSourceId(cursor),
+                after: cursor,
                 now: dueAt.claimedAtDate(),
                 limit: size,
               });

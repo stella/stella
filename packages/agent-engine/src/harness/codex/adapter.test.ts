@@ -65,6 +65,15 @@ import {
   FAKE_STELLA_SERVER,
   FAKE_STELLA_STEPS,
 } from "../../../scripts/fake-stella-turn";
+import {
+  codexEnvironment,
+  codexOnPath as codex,
+  codexRequired,
+  installedForTests,
+  LOCAL_MODEL,
+  runCodex,
+  writeLocalCodexConfig,
+} from "../../../scripts/real-codex";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
@@ -1416,6 +1425,7 @@ describe("Codex adapter over a stdio app-server", () => {
     ).toEqual({
       threadId: FAKE_THREAD_ID,
       expectedTurnId: "turn-1",
+      clientUserMessageId: inputId,
       input: [
         { type: "text", text: "Also check the annex.", text_elements: [] },
       ],
@@ -1426,7 +1436,11 @@ describe("Codex adapter over a stdio app-server", () => {
       inputId,
       status: "accepted",
     });
-    // What the turn did after it took the message follows the settlement.
+    // What the turn did before it took the message precedes the settlement,
+    // and what it did after follows it.
+    expect(
+      events.findIndex(({ type }) => type === "tool.completed"),
+    ).toBeLessThan(settled);
     expect(
       events.findIndex(
         (event) =>
@@ -1459,6 +1473,113 @@ describe("Codex adapter over a stdio app-server", () => {
       { type: "input.settled", inputId, status: "accepted" },
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  /** Runs a scenario steered at its first word; the text and steers it told. */
+  const runSteeredAtFirstWord = async (scenario: FakeScenario) => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run(scenario, {
+      onEvent: async (event, turn) => {
+        if (event.type === "text.delta") {
+          await turn.steer({ inputId, text: "Only the garage." });
+        }
+      },
+    });
+    return {
+      events,
+      told: events.flatMap((event) => {
+        if (event.type === "text.delta") {
+          return [`${event.messageId} writes ${event.delta}`];
+        }
+        if (event.type === "text.completed") {
+          return [`${event.messageId} ended: ${event.text}`];
+        }
+        return event.type === "input.settled" && event.inputId === inputId
+          ? [`message ${event.status}`]
+          : [];
+      }),
+    };
+  };
+
+  test("a reply Codex leaves for a steer ends with the words it wrote, before the message", async () => {
+    const { events, told } = await runSteeredAtFirstWord("steered_mid_message");
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lea",
+      "m-1 ended: Reading every lea",
+      "message accepted",
+      "m-2 writes Only",
+      "m-2 ended: Only the garage.",
+    ]);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a reply that ends before Codex reads the steer is told once, whole, before the message", async () => {
+    const { told } = await runSteeredAtFirstWord("steered_as_message_ends");
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lease.",
+      "m-1 ended: Reading every lease.",
+      "message accepted",
+      "m-2 ended: Only the garage.",
+    ]);
+  });
+
+  test("a steer the turn ends without reading settles rejected, so the message is still to be sent", async () => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run("steer_never_read", {
+      onEvent: async (event, turn) => {
+        if (event.type === "tool.started") {
+          await turn.steer({ inputId, text: "Also check the annex." });
+        }
+      },
+    });
+    expect(events.slice(-2)).toEqual([
+      { type: "input.settled", inputId, status: "rejected" },
+      { type: "turn.interrupted" },
+    ]);
+  });
+
+  test("a turn at capacity after a steer ended the reply it was writing continues", async () => {
+    const { events, told } = await runSteeredAtFirstWord(
+      "capacity_after_steer",
+    );
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lea",
+      "m-1 ended: Reading every lea",
+      "message accepted",
+      "m-r ended: Only the garage.",
+    ]);
+    expect(events).toContainEqual({
+      type: "notice",
+      notice: { kind: "retrying", attempt: 1, maxAttempts: 5 },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a steer the model's capacity ended the turn without reading is handed back before the turn continues", async () => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run("capacity_before_steer_is_read", {
+      onEvent: async (event, turn) => {
+        if (event.type === "tool.started") {
+          await turn.steer({ inputId, text: "Also check the annex." });
+        }
+      },
+    });
+    expect(events.slice(-4)).toEqual([
+      { type: "input.settled", inputId, status: "rejected" },
+      {
+        type: "notice",
+        notice: { kind: "retrying", attempt: 1, maxAttempts: 5 },
+      },
+      {
+        type: "text.completed",
+        messageId: "m-r",
+        text: "Every lease is read.",
+      },
+      expect.objectContaining({ type: "turn.completed" }),
+    ]);
   });
 
   test("a steer the server refuses settles rejected and the turn goes on", async () => {
@@ -2997,29 +3118,23 @@ describe("Codex background terminals after a turn", () => {
  * says so in `STELLA_REAL_HARNESS_CLIS`, which makes the suite required.
  */
 
-const codex = Bun.which("codex");
-
 const PINS_PATH = path.join(
   import.meta.dir,
   "../../../../../apps/desktop/src-tauri/harness/pins.json",
 );
-const installedForTests = process.env["STELLA_REAL_HARNESS_CLIS"] ?? "";
 
-describe.skipIf(!installedForTests.includes("codex@"))(
-  "the codex CLI CI installed",
-  () => {
-    test("is on PATH at the pinned version, so the installed-CLI suite runs", async () => {
-      const pins = v.parse(
-        v.looseObject({ codex: v.string() }),
-        await Bun.file(PINS_PATH).json(),
-      );
-      expect(installedForTests).toContain(`codex@${pins.codex}`);
-      expect(codex).not.toBeNull();
-      const version = Bun.spawnSync([codex ?? "", "--version"]);
-      expect(version.stdout.toString().trim()).toBe(`codex-cli ${pins.codex}`);
-    });
-  },
-);
+describe.skipIf(!codexRequired)("the codex CLI CI installed", () => {
+  test("is on PATH at the pinned version, so the installed-CLI suite runs", async () => {
+    const pins = v.parse(
+      v.looseObject({ codex: v.string() }),
+      await Bun.file(PINS_PATH).json(),
+    );
+    expect(installedForTests).toContain(`codex@${pins.codex}`);
+    expect(codex).not.toBeNull();
+    const version = runCodex("--version");
+    expect(version.stdout.toString().trim()).toBe(`codex-cli ${pins.codex}`);
+  });
+});
 
 /** Client methods the adapter calls. */
 const CLIENT_METHODS = [
@@ -3492,11 +3607,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       }),
       deadlines: { requestMs: 30_000, terminateMs: 5000 },
       cwd: root,
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        HOME: process.env["HOME"] ?? "",
-        CODEX_HOME: codexHome,
-      },
+      env: codexEnvironment({ home: root, codexHome }),
       handlers: {
         notification: () => undefined,
         request: () => undefined,
@@ -3523,13 +3634,12 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
 
   test("the protocol still has every method, item kind and decision the adapter relies on", async () => {
     const out = path.join(root, "schema");
-    const generated = Bun.spawnSync([
-      codex ?? "",
+    const generated = runCodex(
       "app-server",
       "generate-json-schema",
       "--out",
       out,
-    ]);
+    );
     expect(generated.exitCode).toBe(0);
 
     const serverRequests = await methodsIn(out, "ServerRequest.json");
@@ -3549,14 +3659,13 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       expect(clientMethods.has(method)).toBe(true);
     }
     const experimentalOut = path.join(root, "experimental-schema");
-    const experimental = Bun.spawnSync([
-      codex ?? "",
+    const experimental = runCodex(
       "app-server",
       "generate-json-schema",
       "--experimental",
       "--out",
       experimentalOut,
-    ]);
+    );
     expect(experimental.exitCode).toBe(0);
     const experimentalMethods = new Set(
       await methodsIn(experimentalOut, "ClientRequest.json"),
@@ -3651,17 +3760,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
     const workspaceDir = path.join(root, "interrupt-workspace");
     mkdirSync(codexHome);
     mkdirSync(workspaceDir);
-    writeFileSync(
-      path.join(codexHome, "config.toml"),
-      [
-        'model = "stella-stub"',
-        'model_provider = "stub"',
-        "[model_providers.stub]",
-        'name = "stub"',
-        `base_url = "http://127.0.0.1:${String(provider.port)}/v1"`,
-        'wire_api = "responses"',
-        "requires_openai_auth = false",
-      ].join("\n"),
+    writeLocalCodexConfig(
+      codexHome,
+      `http://127.0.0.1:${String(provider.port)}/v1`,
     );
     const session = new CodexTurnSession({
       workspaceDir: "/tmp/chat",
@@ -3695,15 +3796,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         }),
         deadlines: { requestMs: 30_000, terminateMs: 5000 },
         cwd: workspaceDir,
-        env: {
-          PATH: process.env["PATH"] ?? "",
-          HOME: root,
-          CODEX_HOME: codexHome,
-          // Any host but the local provider is refused.
-          HTTPS_PROXY: "http://127.0.0.1:9",
-          HTTP_PROXY: "http://127.0.0.1:9",
-          NO_PROXY: "127.0.0.1,localhost",
-        },
+        env: codexEnvironment({ home: root, codexHome }),
         handlers: {
           ...session.handlers,
           notification: (method, params) => {
@@ -3761,7 +3854,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       const cacheDir = path.join(root, "interrupt-cache");
       mkdirSync(cacheDir);
       const input = turnInput(workspaceDir, {
-        model: "stella-stub",
+        model: LOCAL_MODEL,
         cacheDir,
         unreadablePaths: [root],
         mcp: {
@@ -3884,17 +3977,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
     const workspaceDir = path.join(root, "mismatch-workspace");
     mkdirSync(codexHome);
     mkdirSync(workspaceDir);
-    writeFileSync(
-      path.join(codexHome, "config.toml"),
-      [
-        'model = "stella-stub"',
-        'model_provider = "stub"',
-        "[model_providers.stub]",
-        'name = "stub"',
-        `base_url = "http://127.0.0.1:${String(provider.port)}/v1"`,
-        'wire_api = "responses"',
-        "requires_openai_auth = false",
-      ].join("\n"),
+    writeLocalCodexConfig(
+      codexHome,
+      `http://127.0.0.1:${String(provider.port)}/v1`,
     );
     const turnStartedSignal = Promise.withResolvers<undefined>();
     const started = startAppServer({
@@ -3905,14 +3990,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       }),
       deadlines: { requestMs: 30_000, terminateMs: 5000 },
       cwd: workspaceDir,
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        HOME: process.env["HOME"] ?? "",
-        CODEX_HOME: codexHome,
-        HTTPS_PROXY: "http://127.0.0.1:9",
-        HTTP_PROXY: "http://127.0.0.1:9",
-        NO_PROXY: "127.0.0.1,localhost",
-      },
+      env: codexEnvironment({ home: root, codexHome }),
       handlers: {
         notification: (method) => {
           if (method === "turn/started") {

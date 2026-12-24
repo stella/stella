@@ -207,7 +207,9 @@ Tooltip, TruncatedText.
   which owns the scrollbar; `no-raw-overflow-scroll` rejects a raw
   `overflow-auto`/`overflow-scroll` utility outside the textareas,
   `<pre>` blocks, editor canvases and wide tables that need a native
-  scroller.
+  scroller. Content that can grow after it was drawn sits in
+  `ScrollAreaContent`: the area measures itself only, so its fade and its
+  thumb would otherwise stay as they were.
 - Text that may not fit renders through `TruncatedText`
   (`@stll/ui/truncated-text`), never `truncate` plus a `title=`: it
   shows the full text only when it was cut, and on touch as well.

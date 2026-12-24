@@ -837,6 +837,7 @@
     "warmTitle": "Mantieni il microfono pronto"
   },
   "law": {
+    "courtSentencesReadFailed": "Non è stato possibile caricare le massime della corte",
     "headnote": "Massima",
     "loadFailed": "Non è stato possibile caricare la giurisprudenza.",
     "newest": "Decisioni più recenti",

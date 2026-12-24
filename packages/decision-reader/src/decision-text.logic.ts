@@ -60,7 +60,10 @@ export const resolveDecisionLinkOverlaps = <
 export const courtHeadnoteOrigin = ({
   courtAbbreviation,
   courtTier,
-}: Pick<ReaderDecision, "courtAbbreviation" | "courtTier">): HeadnoteOrigin =>
+}: Pick<ReaderDecision, "courtAbbreviation" | "courtTier">): Extract<
+  HeadnoteOrigin,
+  { type: "court" }
+> =>
   courtAbbreviation !== null && courtAbbreviation !== ""
     ? {
         type: "court",

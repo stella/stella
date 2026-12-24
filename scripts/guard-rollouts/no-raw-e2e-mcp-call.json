@@ -1,0 +1,19 @@
+{
+  "id": "no-raw-e2e-mcp-call",
+  "rules": ["no-raw-e2e-mcp-call/no-raw-e2e-mcp-call"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-raw-e2e-mcp-call/no-raw-e2e-mcp-call",
+    "apps/web/e2e"
+  ]
+}

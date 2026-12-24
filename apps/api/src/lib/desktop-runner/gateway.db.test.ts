@@ -54,6 +54,7 @@ import {
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH,
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_PATH,
   DESKTOP_RUNNER_PROTOCOL,
@@ -2433,6 +2434,42 @@ describe("outbound frames", () => {
       ).unwrap(),
     ).toEqual({ type: "too_large" });
     await desktop.close();
+  });
+
+  test("instructions longer than one run takes are refused for their size, and a malformed run as malformed", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    const longest = "x".repeat(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH);
+    const chat = startInput(desktopId);
+    const completion = {
+      owner,
+      desktopId,
+      harness: chat.harness,
+      harnessVersion: chat.harnessVersion,
+      model: chat.model,
+      reasoningEffort: null,
+      messages: chat.messages,
+    };
+    for (const start of [
+      async (instructions: string) =>
+        await control.startRun({ ...chat, instructions }),
+      async (instructions: string) =>
+        await control.startCompletionRun({ ...completion, instructions }),
+    ]) {
+      expect((await start(longest)).unwrap()).not.toEqual({
+        type: "too_large",
+      });
+      expect((await start(`${longest}x`)).unwrap()).toEqual({
+        type: "too_large",
+      });
+    }
+    const malformed = await control.startRun({
+      ...chat,
+      model: "",
+      instructions: `${longest}x`,
+    });
+    expect(Result.isError(malformed) && malformed.error._tag).toBe(
+      "DesktopRunnerCommandInvalid",
+    );
   });
 
   test("delivery waits while the socket reports backpressure and resumes when it drains", async () => {

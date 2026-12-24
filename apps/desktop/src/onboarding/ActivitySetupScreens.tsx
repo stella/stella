@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { PermissionsSection } from "../mainview/PermissionsSection";
 import type { Permission } from "../shared/permissions";
+import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import {
   DETAILS_CHOICE_CAPTURES,
@@ -28,6 +29,16 @@ import type {
   ActivitySetupControls,
   ActivitySetupSnapshot,
 } from "./use-activity-setup";
+
+/** What each choice records, for example; only a Mac tells the app where an
+ *  open document is kept. */
+const DETAILS_CHOICE_NOTES = {
+  appNamesOnly: "choiceNotes.appNamesOnly",
+  withDetails:
+    DESKTOP_PLATFORM === "mac"
+      ? "choiceNotes.withDetailsMac"
+      : "choiceNotes.withDetailsPc",
+} as const satisfies Record<DetailsChoice, string>;
 
 type ScreenProps = {
   controls: ActivitySetupControls;
@@ -128,7 +139,7 @@ const DetailsScreen = ({
           {DETAILS_CHOICES.map((choice) => (
             <ChoiceCard
               checked={shown === choice}
-              description={t(`choiceNotes.${choice}`)}
+              description={t(DETAILS_CHOICE_NOTES[choice])}
               key={choice}
               onChoose={() => {
                 void choose(choice);

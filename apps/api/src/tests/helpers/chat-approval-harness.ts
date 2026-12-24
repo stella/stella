@@ -605,12 +605,13 @@ export const createApprovalHarness = ({
         };
       }
       const turnBudget = turnBudgets.get(props.threadId);
+      const localRun = localRunOf?.(props.threadId);
       return await streamChat({
         ...props,
         ...(turnBudget === undefined ? {} : { turnBudget }),
-        ...(localRunOf === undefined
+        ...(localRun === undefined
           ? {}
-          : { localRun: localRunOf(props.threadId) }),
+          : { place: { type: "computer", run: localRun } }),
         onFinish: async (event) => {
           await beforeTurnSettles?.({
             outcome: event.outcome,
@@ -1224,13 +1225,18 @@ export const createApprovalHarness = ({
   const abandonedReads = new Set<Promise<string>>();
 
   const reapOwnerlessTurns = async () => {
-    await createReapOwnerlessChatTurnsTask(reapOwnerlessChatTurnOnTx)(
+    const reaped = await createReapOwnerlessChatTurnsTask(
+      reapOwnerlessChatTurnOnTx,
+    )(
       asTestRaw<SchedulerTaskContext>({
         db: testDb,
         logger: { info: () => undefined },
         signal: new AbortController().signal,
       }),
     );
+    if (reaped !== undefined && Result.isError(reaped)) {
+      throw reaped.error;
+    }
     for (const listener of turnSettlementListeners) {
       listener.notify();
     }

@@ -255,7 +255,7 @@ export const DesktopRequiredDialog = ({
     >
       <DialogPopup className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="me-6">
+          <DialogTitle>
             {t(DESKTOP_ACTION_LABELS[action][required ?? "none"])}
           </DialogTitle>
           <DialogDescription>

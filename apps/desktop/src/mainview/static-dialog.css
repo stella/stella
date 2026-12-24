@@ -1,6 +1,7 @@
 /* The small standing dialogs (takeover request, self-hosted connection, PDF
  * signing): plain documents that load no React, in the design system's own
- * tokens. Buttons take the shared button classes (`static-dialog-buttons.ts`). */
+ * tokens. Buttons take the shared button classes (`static-dialog-buttons.ts`),
+ * and the typefaces come after the page has loaded (`shared/typefaces.ts`). */
 @import "tailwindcss" source(none);
 @import "@stll/ui/theme.css";
 @source "../../../../packages/ui/src/components/button-classes.ts";
@@ -18,6 +19,13 @@ body {
 
 [hidden] {
   display: none !important;
+}
+
+/* Out of sight until `static-dialog-fit.js` has its words, has waited a short
+ * fixed time for their typeface and has given the window the size they need:
+ * a dialog drawn earlier is empty, changes shape or is cut off. */
+.dialog:not([data-fitted]) {
+  opacity: 0;
 }
 
 .window-drag-region {

@@ -25,7 +25,6 @@ import type { AnyDrizzle } from "@/api/db/scoped";
 import { installRouteEffectProbe } from "@/api/http/route-effect-probe";
 import { REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION } from "@/api/lib/case-law/review-column-grants";
 import {
-  CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION,
   CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
   CASE_LAW_DECISION_VIEWS,
   CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
@@ -415,7 +414,6 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
   new Set(
     [
       CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
-      CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
@@ -1014,6 +1012,12 @@ const applyStellaTablePrivileges = async (client: PGlite): Promise<void> => {
   await client.exec(statements.join(";\n"));
 };
 
+/** Views over records the reader itself may not read. */
+const SECURITY_BARRIER_VIEWS: ReadonlySet<string> = new Set([
+  "case_law_collection_bodies",
+  "case_law_court_sentences",
+]);
+
 const installTestPublicLawViews = async (
   db: Pick<ReturnType<typeof drizzle>, "execute">,
 ): Promise<void> => {
@@ -1027,7 +1031,7 @@ const installTestPublicLawViews = async (
     if (
       config.with !== undefined &&
       !(
-        config.name === "case_law_collection_bodies" &&
+        SECURITY_BARRIER_VIEWS.has(config.name) &&
         config.with.securityBarrier === true &&
         Object.keys(config.with).length === 1
       )

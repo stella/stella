@@ -1,6 +1,7 @@
 import type { ActivitySettingsSnapshot } from "../../../src/activity/activity-types";
 import type { ClipboardSettingsSnapshot } from "../../../src/clipboard/clipboard-types";
 import type { DictationSnapshot as DictationSettingSnapshot } from "../../../src/mainview/DictationSetting";
+import type { ConnectedAccount } from "../../../src/onboarding/onboarding-types";
 import type { DictationSnapshot } from "../../../src/onboarding/use-dictation";
 import type { SigningCertificates } from "../../../src/mainview/signing-certificates";
 import type { SigningDriverStatus } from "../../../src/mainview/signing-driver-status";
@@ -156,6 +157,15 @@ export const SETTINGS_DICTATION = {
   whileDictatingOffered: ["nothing", "lower", "pause"],
 } as const satisfies DictationSettingSnapshot;
 
+/** The same on Windows, which offers other keys and acts on none of them. */
+export const SETTINGS_DICTATION_WINDOWS = {
+  ...SETTINGS_DICTATION,
+  holdKey: "combination",
+  holdKeys: ["combination", "controlWindows", "rightControl"],
+  lockGestures: "doubleTap",
+  systemRespondsToHoldKey: false,
+} as const satisfies DictationSettingSnapshot;
+
 /** The models the organization offers for cleanup besides automatic. */
 export const CLEANUP_MODELS = {
   models: [
@@ -259,6 +269,11 @@ export const ACCOUNT = {
   status: "connected",
   avatar: null,
 } as const satisfies DesktopAccountSnapshot;
+
+export const CONNECTED_ACCOUNT = {
+  name: "Tereza Horáková",
+  organization: "Horáková & Vrba, advokátní kancelář",
+} as const satisfies ConnectedAccount;
 
 export const APP_STATE = {
   documentRecovery: {

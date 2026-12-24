@@ -139,6 +139,12 @@
       }
     },
     {
+      "id": "anthropic/claude-opus-5.6:batch",
+      "reasoning": {
+        "default_effort": "medium"
+      }
+    },
+    {
       "id": "anthropic/claude-opus-5:batch",
       "reasoning": {
         "default_effort": "high"
@@ -176,6 +182,12 @@
     },
     {
       "id": "anthropic/claude-sonnet-5.6",
+      "reasoning": {
+        "default_effort": "medium"
+      }
+    },
+    {
+      "id": "anthropic/claude-sonnet-5.6:batch",
       "reasoning": {
         "default_effort": "medium"
       }
@@ -506,6 +518,12 @@
     },
     {
       "id": "google/gemini-nano-banana-3",
+      "reasoning": {
+        "default_effort": "minimal"
+      }
+    },
+    {
+      "id": "google/gemini-nano-banana-3:batch",
       "reasoning": {
         "default_effort": "minimal"
       }
@@ -1147,6 +1165,12 @@
       }
     },
     {
+      "id": "particle-ai/particle-1:free",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
       "id": "perceptron/perceptron-mk1.5",
       "reasoning": {
         "default_effort": "high"
@@ -1292,6 +1316,12 @@
     },
     {
       "id": "tencent/hy4",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "tencent/hy4.1-flash",
       "reasoning": {
         "default_effort": "high"
       }

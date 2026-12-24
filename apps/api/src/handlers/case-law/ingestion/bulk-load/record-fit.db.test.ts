@@ -172,6 +172,7 @@ beforeAll(async () => {
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      leftOutSha256: null,
       readExtractManifest,
     })
   ).unwrap("the recorded part is loadable");

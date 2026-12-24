@@ -9,6 +9,7 @@ import {
   WINDOW_EDGE_INSET,
   WINDOW_VARIANTS,
   windowGeometryViolations,
+  wordingForAnotherSystem,
 } from "./desktop-window-harness";
 
 // Drawn at twice its size, as on a Retina display.
@@ -29,6 +30,7 @@ for (const { tab, variant } of PAGE_VARIANTS) {
     await openSettingsWindow(page, tab, variant);
 
     expect(await windowGeometryViolations(page, WINDOW_EDGE_INSET)).toEqual([]);
+    expect(await wordingForAnotherSystem(page, variant.platform)).toEqual([]);
     // Neighbouring rows read as one list only when their buttons and
     // fields share one height and one type size.
     const controls = await controlMetrics(page, "[data-slot=settings-page]");

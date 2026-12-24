@@ -41,13 +41,6 @@ await runScriptWithErrorOutput(async () => {
   }
   const command = parsed.value;
 
-  // A path that already exists is refused rather than appended to, so one
-  // file never mixes two runs.
-  const resultsFile =
-    command.resultsOut === null
-      ? null
-      : await open(command.resultsOut, "wx", 0o600);
-
   // A dry run only reads, so it takes no lane; a requeue writes and
   // serializes with every other maintenance pass.
   const { ingestionDb } =
@@ -61,9 +54,16 @@ await runScriptWithErrorOutput(async () => {
   );
   if (sourceId === undefined) {
     console.log("No sk-courts source; nothing to requeue.");
-    await resultsFile?.close();
     process.exit(0);
   }
+
+  // Opened once the database has answered, so a run refused before that leaves
+  // no empty file in the way of the next one. A path that already exists is
+  // refused rather than appended to, so one file never mixes two runs.
+  const resultsFile =
+    command.resultsOut === null
+      ? null
+      : await open(command.resultsOut, "wx", 0o600);
 
   let quarantined = 0;
   try {

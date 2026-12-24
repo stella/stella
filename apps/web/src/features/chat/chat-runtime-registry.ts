@@ -5,7 +5,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
-import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_REFUSAL,
+} from "@stll/api-contract/chat-run-target";
 import { maxOf } from "@stll/collections";
 
 import {
@@ -18,6 +21,7 @@ import {
 } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { clearChatConsultForThreadId } from "@/features/chat/chat-consult-store";
+import { keepChatMessageRows } from "@/features/chat/chat-message-row-keys";
 import {
   getChatRuntimeContextKind,
   matchesAnyChatThreadQueryKey,
@@ -47,7 +51,6 @@ import {
 import type { ChatRouteHandoff, ChatRuntime } from "./chat-runtime";
 import {
   chatContextCapabilityFingerprint,
-  chatThreadCacheKey,
   chatThreadOptions,
   invalidateChatThread,
   invalidateChatThreadLists,
@@ -876,9 +879,12 @@ export const acquireChatRuntime = ({
   queryClient,
 }: AcquireChatRuntimeArgs): ChatRuntime => {
   installChatRuntimeCleanup(queryClient);
-  const queryKeyString = JSON.stringify(
-    chatThreadCacheKey({ activeOrganizationId, context, key }),
-  );
+  const { queryKey: threadQueryKey } = chatThreadOptions({
+    activeOrganizationId,
+    context: context ?? {},
+    key,
+  });
+  const queryKeyString = JSON.stringify(threadQueryKey);
   const registryKey = toChatRuntimeRegistryKey(queryKeyString, context);
   const threadIdentity = chatThreadIdentity({ activeOrganizationId, key });
   const data = latestThreadRead(threadIdentity, queryClient, incoming);
@@ -954,14 +960,14 @@ export const acquireChatRuntime = ({
   // at the end replaces the exact-key entry atomically.
   trackChatRuntimeRebuildChurn(threadIdentity);
   // Read before the superseded entries go: the replacement counts on from
-  // the turns the page already started on the thread, on any surface.
+  // the turns the page already started on the thread, and keeps the rows its
+  // messages took, on any surface.
+  const threadRuntimes = Array.from(chatRuntimeRegistry.values()).flatMap(
+    (entry) => (entry.threadIdentity === threadIdentity ? [entry.runtime] : []),
+  );
   const turnsStarted = maxOf([
     0,
-    ...Array.from(chatRuntimeRegistry.values(), (entry) =>
-      entry.threadIdentity === threadIdentity
-        ? entry.runtime.getSnapshot().turnsStarted
-        : 0,
-    ),
+    ...threadRuntimes.map((replaced) => replaced.getSnapshot().turnsStarted),
   ]);
   for (const [staleKey, entry] of chatRuntimeRegistry) {
     if (
@@ -1044,9 +1050,25 @@ export const acquireChatRuntime = ({
       subscribe: (onChange) =>
         new QueryObserver(queryClient, localRunners).subscribe(onChange),
     },
-    storedRunTarget: data.runTarget,
+    // The cached read holds it: a pick writes it there once it is stored
+    // (`applyChatModelChange`), without a read that would rebuild the runtime.
+    threadRunTarget: {
+      read: () => {
+        const cached = queryClient.getQueryData(threadQueryKey);
+        const latest =
+          cached !== undefined && cached.readAt >= data.readAt ? cached : data;
+        return latest.runTarget ?? CHAT_CLOUD_RUN_TARGET;
+      },
+      keep: (runTarget) => {
+        queryClient.setQueryData(
+          threadQueryKey,
+          (cached) => cached && { ...cached, runTarget },
+        );
+      },
+    },
     turnsStarted,
   });
+  keepChatMessageRows({ replaced: threadRuntimes, session: runtime });
   if (context !== undefined) {
     storedThreadReaders.set(
       runtime,

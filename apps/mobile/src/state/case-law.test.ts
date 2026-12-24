@@ -13,6 +13,7 @@ import {
   defaultCaseLawCountry,
   headnoteText,
   listDecisions,
+  readDecision,
   readNextDecisions,
 } from "./case-law";
 import type { DecisionsPage, DecisionSummary } from "./case-law";
@@ -27,6 +28,54 @@ describe("defaultCaseLawCountry", () => {
     expect<string>(defaultCaseLawCountry("de")).toBe(
       CASE_LAW_COUNTRIES[0] ?? "CZE",
     );
+  });
+});
+
+describe("readDecision", () => {
+  const sentencesFrom = async (stated: Record<string, unknown>) => {
+    const result = await readDecision({
+      decisionId: "decision",
+      serverUrl: "https://example.test",
+      fetch: async () =>
+        await Promise.resolve(
+          Response.json({
+            id: "decision",
+            caseNumber: "1 A 1/2026",
+            caseNumberType: "case-number",
+            court: "Court",
+            country: "SVK",
+            fulltext: "Text",
+            ...stated,
+          }),
+        ),
+    });
+    return result.isOk()
+      ? result.value.courtLegalSentences
+      : panic("The decision must stay readable");
+  };
+
+  test("tells an unreadable court sentence record from a decision that has none", async () => {
+    const record = {
+      source: { name: "Court index", url: null },
+      retrievedAt: "2026-12-22T10:00:00.000Z",
+      allowsDerivedAi: true,
+      sentences: [{ kind: "decision" as const, text: "A synthetic sentence." }],
+      keywords: [],
+    };
+    expect(await sentencesFrom({})).toEqual({ type: "none" });
+    expect(await sentencesFrom({ courtLegalSentences: [record] })).toEqual({
+      type: "records",
+      records: [record],
+    });
+    for (const courtLegalSentences of [
+      [{ ...record, sentences: [{ kind: "later", text: "Text" }] }],
+      [],
+      null,
+    ]) {
+      expect(await sentencesFrom({ courtLegalSentences })).toEqual({
+        type: "unreadable",
+      });
+    }
   });
 });
 

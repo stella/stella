@@ -7,6 +7,7 @@ import * as v from "valibot";
 
 import { TIME_ENTRY_BILLABLE_DEFAULT } from "@stll/api-contract/billing";
 import { EMPTY_LOCALE_INPUT_TEXT, type LocaleInputText } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
@@ -29,7 +30,7 @@ import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrati
 import { useResolvedRate } from "@/components/billing/use-time-entry-rate";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { useRateReadAccess } from "@/hooks/use-rate-read-access";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
@@ -390,7 +391,7 @@ const useTimeEntryFormState = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const queryClient = useQueryClient();
-  const access = useRateReadAccess();
+  const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
   const canReadBilling = access.type === "granted";
   const [pricingSelection, setPricingSelection] = useState(() =>
     initialPricingSelection(defaultValues, locale),
@@ -445,7 +446,8 @@ const useTimeEntryFormState = ({
             submittedLookup === null
               ? undefined
               : queryClient.getQueryState(
-                  resolvedRateOptions(submittedLookup).queryKey,
+                  resolvedRateOptions(submittedLookup.grant, submittedLookup)
+                    .queryKey,
                 ),
         });
         if (pricing.status !== "ready") {

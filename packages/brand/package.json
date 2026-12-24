@@ -2,13 +2,16 @@
   "name": "@stll/brand",
   "version": "0.0.0",
   "private": true,
-  "description": "The brand's claim in every language, and its palette: typed hex values and the sRGB triples derived from them.",
+  "description": "The brand's claim in every language, its palette (typed hex values and the sRGB triples derived from them) and its typefaces.",
   "license": "Apache-2.0",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
-    "./claim": "./src/claim.ts"
+    "./claim": "./src/claim.ts",
+    "./fonts.css": "./src/fonts/fonts.css"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",

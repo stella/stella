@@ -54,6 +54,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "withdrawnIdentifiers",
     "reopenedCitations",
     "queuedHosts",
+    "derivedSentenceHosts",
     "mirroredSources",
   ],
   "system:case-law-calendar-seed": ["projectedDecisions"],

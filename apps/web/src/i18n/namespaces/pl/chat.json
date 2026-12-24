@@ -885,6 +885,7 @@
     "sendError": "Wystąpił problem podczas wysyłania wiadomości. Jeśli błąd będzie się powtarzał, skontaktuj się z pomocą techniczną.",
     "sendErrorActiveFileNoText": "Otwarty plik nie zawiera tekstu, który stella potrafi odczytać. Zamknij go lub otwórz inny plik.",
     "sendErrorActiveFileTooLarge": "Otwarty plik jest zbyt duży dla czatu. Zamknij go lub otwórz mniejszy plik.",
+    "sendErrorAgentRunAtPlan": "Uruchomienie agenta zmienia dane, a ten czat działa w trybie „{planLevel}”. Wybierz „{askLevel}” i wyślij wiadomość ponownie.",
     "sendErrorAgentRunsDisabled": "Uruchomienia agenta nie są tu dostępne. Skontaktuj się z administratorem obszaru roboczego.",
     "sendErrorAnonymizationBlocked": "stella nie mogła zanonimizować jednego załącznika, więc nic nie wysłano. Usuń plik albo wyślij tę wiadomość bez anonimizacji.",
     "sendErrorAnonymizationFailed": "stella nie mogła zanonimizować tej wiadomości, więc nic nie wysłano. Spróbuj ponownie za chwilę.",

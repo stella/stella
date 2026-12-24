@@ -741,6 +741,11 @@ export const auditLogs = p.pgTable(
         table.createdAt,
         table.id,
       ),
+    // Entries from before the category was stored, newest first.
+    p
+      .index("audit_logs_org_workspace_uncategorized_created_id_idx")
+      .on(table.organizationId, table.workspaceId, table.createdAt, table.id)
+      .where(sql`${table.activityCategory} IS NULL`),
     p
       .index("audit_logs_org_workspace_performer_created_id_idx")
       .on(

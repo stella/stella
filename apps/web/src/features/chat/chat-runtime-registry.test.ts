@@ -26,11 +26,15 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
-import { recordBrowserTurnLevel } from "@/features/chat/browser-control/browser-approval-state";
+import {
+  browserTurnLevel,
+  recordBrowserTurnLevel,
+} from "@/features/chat/browser-control/browser-approval-state";
 import {
   setChatConsult,
   takeChatConsult,
 } from "@/features/chat/chat-consult-store";
+import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type {
   CHAT_KEY_SCOPE,
@@ -39,6 +43,7 @@ import type {
 import {
   createChatRuntime,
   queuedChatSendOf,
+  sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import {
@@ -53,6 +58,7 @@ import {
   showSavedChatMessages,
 } from "@/features/chat/chat-runtime-registry";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import { replayFromTruncation } from "@/features/chat/hooks/edit-user-message";
 import {
   activeOrganizationId,
   answeredThread,
@@ -71,7 +77,9 @@ import {
   USER_INPUT_WAITS,
 } from "@/features/chat/member-wait-test-fixtures";
 import {
+  applyChatModelChange,
   chatThreadCacheKey,
+  chatThreadOptions,
   localRunnersOptions,
   nextChatThreadTick,
 } from "@/features/chat/queries";
@@ -124,6 +132,21 @@ describe("the runtime a surface shows now", () => {
       key: threadRef,
       queryClient,
     });
+
+  /** The chat is left long enough for its read, and its runtime, to go. */
+  const leaveUntilSwept = (
+    queryClient: QueryClient,
+    surface: ChatThreadOptionsContext,
+    data: ChatThreadFetched,
+  ) => {
+    const queryKey = chatThreadCacheKey({
+      activeOrganizationId,
+      context: surface,
+      key: threadRef,
+    });
+    queryClient.setQueryData(queryKey, data);
+    queryClient.removeQueries({ queryKey, exact: true });
+  };
 
   describe("an answer to a turn on stella", () => {
     const CALL_ID = "call-ask";
@@ -229,20 +252,6 @@ describe("the runtime a surface shows now", () => {
       }
     };
     const fullAutoComposer = { ...context, getRunTarget: () => FULL_AUTO };
-    /** The chat is left long enough for its read, and its runtime, to go. */
-    const leaveUntilSwept = (
-      queryClient: QueryClient,
-      surface: ChatThreadOptionsContext,
-      data: ChatThreadFetched,
-    ) => {
-      const queryKey = chatThreadCacheKey({
-        activeOrganizationId,
-        context: surface,
-        key: threadRef,
-      });
-      queryClient.setQueryData(queryKey, data);
-      queryClient.removeQueries({ queryKey, exact: true });
-    };
     const readCeiling = async (queryClient: QueryClient) =>
       await queryClient.query({
         ...localRunnersOptions(activeOrganizationId),
@@ -276,16 +285,24 @@ describe("the runtime a surface shows now", () => {
       },
     );
 
-    test("its browser steps take no level from the computer picked since", () => {
-      const queryClient = new QueryClient();
-      const reopened = acquireFor(
-        queryClient,
-        waiting({ ...localTarget, approvals: "full_auto" }, "reopened"),
-        localComposer,
-      );
-      expect(reopened.browserGate.levelFor(CALL_ID)).toBe("ask");
-      queryClient.clear();
-    });
+    test.each([
+      { picked: "plan", level: "plan" },
+      { picked: "ask", level: "ask" },
+      { picked: "auto", level: "ask" },
+      { picked: "full_auto", level: "ask" },
+    ] as const)(
+      "its browser steps run at $level at most once a computer was picked at $picked",
+      ({ level, picked }) => {
+        const queryClient = new QueryClient();
+        const reopened = acquireFor(
+          queryClient,
+          waiting({ ...localTarget, approvals: picked }, "reopened"),
+          localComposer,
+        );
+        expect(reopened.browserGate.levelFor(CALL_ID)).toBe(level);
+        queryClient.clear();
+      },
+    );
 
     describe("its browser steps", () => {
       // Turns of their own: another test's record says nothing about them.
@@ -537,6 +554,92 @@ describe("the runtime a surface shows now", () => {
   const localComposer = { ...context, getRunTarget: () => localTarget };
 
   test.each([
+    {
+      change: "pick",
+      target: { ...localTarget, approvals: "plan" },
+      runs: "plan",
+    },
+    {
+      change: "pick",
+      target: { ...localTarget, approvals: "auto" },
+      runs: "ask",
+    },
+    { change: "send", target: chatCloudRunTarget("plan"), runs: "plan" },
+  ] as const)(
+    "a consult goes by the thread's target since a $change of $target.kind at $target.approvals, before the thread is read again",
+    async ({ change, runs, target }) => {
+      const queryClient = new QueryClient();
+      let picked: ChatRunTarget = target;
+      const composer = { ...context, getRunTarget: () => picked };
+      const { queryKey } = chatThreadOptions({
+        activeOrganizationId,
+        context: composer,
+        key: threadRef,
+      });
+      const data = buildThreadData({ runTarget: chatCloudRunTarget("auto") });
+      queryClient.setQueryData(queryKey, data);
+      const runtime = acquireFor(queryClient, data, composer);
+      globalThis.fetch = Object.assign(
+        async () =>
+          await Promise.resolve(
+            new Response(
+              [
+                { type: "RUN_STARTED", runId: "run-next", threadId },
+                {
+                  type: "RUN_FINISHED",
+                  runId: "run-next",
+                  threadId,
+                  finishReason: "stop",
+                  outcome: { type: "success" },
+                },
+              ]
+                .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+                .join(""),
+              { headers: { "Content-Type": "text/event-stream" } },
+            ),
+          ),
+        { preconnect: previousFetch.preconnect },
+      );
+      if (change === "pick") {
+        applyChatModelChange({
+          model: null,
+          reasoningEffort: null,
+          runTarget: target,
+          queryClient,
+          queryKey,
+          threadId,
+        });
+      } else {
+        await sendThreadChatMessage(runtime, {
+          content: "Draft it for the buyer.",
+          id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222c1"),
+        });
+      }
+
+      const consultId = toSafeId<"chatMessage">(
+        "22222222-2222-4222-8222-2222222222c2",
+      );
+      picked = localTarget;
+      setChatConsult(threadRef, {
+        workers: [
+          {
+            kind: "local",
+            harness: "claude-code",
+            modelId: "claude-sonnet-4-6",
+          },
+          { kind: "local", harness: "codex", modelId: localTarget.model },
+        ],
+      });
+      await sendThreadChatMessage(runtime, {
+        content: "Which side carries the risk?",
+        id: consultId,
+      });
+      expect(browserTurnLevel(threadId, consultId)).toBe(runs);
+      queryClient.clear();
+    },
+  );
+
+  test.each([
     ["cloud to local", cloudComposer, localComposer],
     ["implicit to local", context, localComposer],
     ["local to implicit", localComposer, context],
@@ -670,6 +773,64 @@ describe("the runtime a surface shows now", () => {
     );
     expect(currentChatRuntime(shown)).toBe(again);
     expect(currentChatRuntime(rebuilt)).toBe(again);
+  });
+
+  test("keeps the row of a question answered again when it is rebuilt, until the chat is left", async () => {
+    const queryClient = new QueryClient();
+    const input = { questions: [{ question: "Which side?", reason: "Law." }] };
+    const shown = acquireFor(
+      queryClient,
+      buildThreadData({
+        messages: [
+          {
+            id: assistantMessageId,
+            role: "assistant",
+            parts: [
+              {
+                type: "tool-call",
+                id: TOOL_CALL_ID,
+                name: ASK_USER_TOOL_NAME,
+                arguments: JSON.stringify(input),
+                input,
+                output: {
+                  answers: [{ question: "Which side?", answer: "Buyer" }],
+                },
+                state: "complete",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const again = toSafeId<"chatMessage">(
+      "22222222-2222-4222-8222-2222222222f1",
+    );
+    await replayFromTruncation({
+      chat: shown,
+      replay: async () => await Promise.resolve(),
+      sendMode: undefined,
+      target: {
+        messageId: again,
+        output: { answers: [{ question: "Which side?", answer: "Seller" }] },
+        toolCallId: TOOL_CALL_ID,
+        type: "ask-user-answer",
+      },
+    });
+    expect(shown.getSnapshot().messages.map(({ id }) => id)).toEqual([again]);
+    expect(chatMessageRowKey(shown, again)).toBe(assistantMessageId);
+
+    const stored = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:05.000Z",
+      threadRevision: "revision-answered-again",
+    });
+    const rebuilt = acquireFor(queryClient, stored);
+    expect(rebuilt).not.toBe(shown);
+    expect(chatMessageRowKey(rebuilt, again)).toBe(assistantMessageId);
+
+    leaveUntilSwept(queryClient, context, stored);
+    const reopened = acquireFor(queryClient, stored);
+    expect(reopened).not.toBe(rebuilt);
+    expect(chatMessageRowKey(reopened, again)).toBe(again);
   });
 
   test("keeps a stored write it shows over a thread read that set out before it", () => {

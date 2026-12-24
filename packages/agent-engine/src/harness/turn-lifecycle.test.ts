@@ -126,6 +126,69 @@ const UNANSWERED = {
 
 const toolCall = { id: "call-1", name: "Bash", input: {} };
 
+describe("the messages of a turn", () => {
+  const delta = (messageId: string, words: string): HarnessEvent => ({
+    type: "text.delta",
+    messageId,
+    delta: words,
+  });
+  const whole = (messageId: string, text: string): HarnessEvent => ({
+    type: "text.completed",
+    messageId,
+    text,
+  });
+
+  test("a message that comes whole ends the one still being written", async () => {
+    const { lifecycle, events, done } = lifecycleWith(30_000);
+    lifecycle.emit(delta("m-1", "Reading every lea"));
+    lifecycle.emit(whole("m-2", "Only the garage."));
+    expect(lifecycle.openMessage).toBeNull();
+    lifecycle.emit({ type: "turn.completed", usage: null, boundary: null });
+    await done;
+    expect(events.slice(0, -1)).toEqual([
+      delta("m-1", "Reading every lea"),
+      whole("m-1", "Reading every lea"),
+      whole("m-2", "Only the garage."),
+    ]);
+  });
+
+  test("an empty message is none: it opens nothing and ends nothing but itself", async () => {
+    const { lifecycle, events, done } = lifecycleWith(30_000);
+    lifecycle.emit(delta("m-1", ""));
+    expect(lifecycle.openMessage).toBeNull();
+    lifecycle.emit(delta("m-2", "Only "));
+    lifecycle.emit(whole("m-1", ""));
+    expect(lifecycle.openMessage).toBe("m-2");
+    lifecycle.emit(whole("m-2", ""));
+    expect(lifecycle.openMessage).toBeNull();
+    lifecycle.emit({ type: "turn.completed", usage: null, boundary: null });
+    await done;
+    expect(events.slice(0, -1)).toEqual([
+      delta("m-2", "Only "),
+      whole("m-2", "Only "),
+    ]);
+  });
+
+  test("a message that ended says nothing more, and leaves the next one open", async () => {
+    const { lifecycle, events, done } = lifecycleWith(30_000);
+    lifecycle.emit(delta("m-1", "Reading every lea"));
+    lifecycle.endMessage();
+    lifecycle.emit(delta("m-2", "Only "));
+    lifecycle.emit(delta("m-1", "se."));
+    lifecycle.emit(whole("m-1", "Reading every lease."));
+    expect(lifecycle.openMessage).toBe("m-2");
+    lifecycle.emit(whole("m-2", "Only the garage."));
+    lifecycle.emit({ type: "turn.completed", usage: null, boundary: null });
+    await done;
+    expect(events.slice(0, -1)).toEqual([
+      delta("m-1", "Reading every lea"),
+      whole("m-1", "Reading every lea"),
+      delta("m-2", "Only "),
+      whole("m-2", "Only the garage."),
+    ]);
+  });
+});
+
 describe("a turn whose model request goes unanswered", () => {
   test("ends as unanswered once the harness is silent for the window", async () => {
     jest.useFakeTimers();

@@ -17,7 +17,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -430,12 +430,25 @@ test("erasing a canonical decision removes raw objects under both original owner
       await reverseRepublishedDecisionBatch(
         tx,
         CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
-        { type: "page", limit: 10 },
+        {
+          type: "pairs",
+          pairs: [
+            {
+              canonical: { id: canonicalId },
+              duplicate: { id: retiredId },
+            },
+          ],
+        },
         async () => undefined,
       ),
   );
   expect(reverseOutcome).toEqual([{ type: "refused_erased", retiredId }]);
-  expect(await db.select().from(caseLawDecisionAliases)).toEqual([
+  expect(
+    await db
+      .select()
+      .from(caseLawDecisionAliases)
+      .where(eq(caseLawDecisionAliases.retiredDecisionId, retiredId)),
+  ).toEqual([
     expect.objectContaining({
       canonicalDecisionId: canonicalId,
       retiredDecisionId: retiredId,
@@ -445,7 +458,12 @@ test("erasing a canonical decision removes raw objects under both original owner
     await db
       .select({ decisionId: caseLawDecisionSourceIdentities.decisionId })
       .from(caseLawDecisionSourceIdentities)
-      .where(eq(caseLawDecisionSourceIdentities.sourceId, republisherSource)),
+      .where(
+        and(
+          eq(caseLawDecisionSourceIdentities.sourceId, republisherSource),
+          eq(caseLawDecisionSourceIdentities.sourceDocumentId, retiredId),
+        ),
+      ),
   ).toEqual([{ decisionId: canonicalId }]);
 });
 
@@ -1258,8 +1276,12 @@ describe("moving decisions out of the older layout", () => {
       file: "%PDF shared",
     });
 
+    let transactions = 0;
     const plan = await reconcileCaseLawRawLayoutPage({
-      scopedDb,
+      scopedDb: async (work) => {
+        transactions += 1;
+        return await scopedDb(work);
+      },
       cursor: null,
       limit: 1000,
       mode: RAW_LAYOUT_MODE.PLAN,
@@ -1267,6 +1289,7 @@ describe("moving decisions out of the older layout", () => {
       signal: signal(),
     });
     expect(plan.counts.migrated).toBe(2);
+    expect(transactions).toBe(1);
     expect((await rowOf(a.decisionId))?.sourceRawS3Key).toBe(a.payloadKey);
 
     expect((await migrateSource(sourceId)).counts.migrated).toBe(2);

@@ -1,8 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { isUuid } from "@stll/uuid-codec";
-
 import {
   BackfillHeldError,
   createScriptBackfillRuntime,
@@ -17,6 +15,10 @@ import {
   SCHEDULER_BACKFILL_IDS,
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
+import {
+  readStoredCursor,
+  rowIdCursor,
+} from "@/api/lib/scheduler/due-row-walk";
 import {
   schedulerFailureCause,
   type SchedulerTask,
@@ -43,11 +45,14 @@ export const createReconcileAbsorptionHoldsTask =
     scopedDb: database,
     settle = settleAbsorptionHold,
   }: AbsorptionHoldTaskOptions = {}): SchedulerTask =>
-  async ({ db, job, payload, signal, scheduleContinuation, dueAt }) => {
-    const cursor = payload?.["cursor"] ?? null;
-    if (cursor !== null && (typeof cursor !== "string" || !isUuid(cursor))) {
-      return panic("Absorption hold cursor requires a hold UUID");
-    }
+  async ({ db, job, logger, payload, signal, scheduleContinuation, dueAt }) => {
+    const cursor = readStoredCursor(
+      { job, logger },
+      {
+        stored: payload?.["cursor"],
+        decode: rowIdCursor(brandPersistedCaseLawWithdrawalHoldId),
+      },
+    );
     const runtime = createRuntime({
       slotPriority: { kind: "backfill" },
       db,
@@ -66,10 +71,7 @@ export const createReconcileAbsorptionHoldsTask =
             const holds = await selectDueAbsorptionHolds({
               scopedDb,
               now,
-              after:
-                cursor === null
-                  ? null
-                  : brandPersistedCaseLawWithdrawalHoldId(cursor),
+              after: cursor,
               limit: size,
             });
             const hold = holds.at(0);

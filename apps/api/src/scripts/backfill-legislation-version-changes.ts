@@ -79,8 +79,12 @@ const { apply, limit } = plan;
 // A report only reads, so it takes no lane and cannot block a writer.
 const { rootDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession({ reads: "self-governed" });
-const stop = openScriptStop();
+  : await openCaseLawReadOnlySession({
+      reads: {
+        listedFor: "src/scripts/backfill-legislation-version-changes.ts",
+      },
+    });
+using stop = openScriptStop();
 const db: ScopedDb = async (fn) => await withAggregateTransaction(rootDb, fn);
 
 let cursor: VersionChangesCursor | null =

@@ -82,6 +82,10 @@ test("an encrypted attachment's refusal tells the user why, not a generic failur
 test.each([
   ["chat_active_file_no_text", messages.chat.sendErrorActiveFileNoText],
   ["chat_active_file_too_large", messages.chat.sendErrorActiveFileTooLarge],
+  [
+    "chat_agent_run_at_plan",
+    "An agent run changes data, and this chat is at Plan. Choose Ask and send your message again.",
+  ],
   ["chat_agent_runs_disabled", messages.chat.sendErrorAgentRunsDisabled],
   ["chat_attachment_no_text", messages.chat.sendErrorAttachmentNoText],
   ["chat_attachment_unsupported", messages.chat.sendErrorAttachmentUnsupported],

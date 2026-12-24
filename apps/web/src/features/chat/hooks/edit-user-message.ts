@@ -230,6 +230,7 @@ export const replayFromTruncation = async <TReplayed>({
     takeChatMessageRow({
       messageId: plan.messages.at(-1)?.id ?? panic("The plan keeps the card"),
       replacedId: plan.body.answerAgain.messageId,
+      session: chat,
     });
   }
   showLocalChatMessages(chat, () => plan.messages);
@@ -276,7 +277,9 @@ export const answerAskUserAgain = async ({
       if (delivery === "sent") {
         return { delivery, error: undefined };
       }
-      const { error } = chat.getSnapshot();
+      // A closed answer was never posted: an error shown is not its own.
+      const error =
+        delivery === "closed" ? undefined : chat.getSnapshot().error;
       await showStoredChatThread(chat, rewoundFrom);
       return { delivery, error };
     },

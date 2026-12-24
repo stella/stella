@@ -7,13 +7,14 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { CURRENCY_CODE_LENGTH } from "@stll/api-contract";
 import { applyMarkupCents, timeEntryAmount } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
@@ -73,6 +74,7 @@ import {
 } from "@/lib/organization/feature-access/access";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import {
   schemaFormOptions,
@@ -114,6 +116,7 @@ import {
   InvoiceDocumentTypeBadge,
   InvoiceStatusBadge,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import {
   InfoCell,
@@ -158,7 +161,25 @@ export function InvoiceDetailPage() {
       }
     >
       <Suspense fallback={<InvoiceDetailSkeleton />}>
-        <InvoiceDetail invoiceId={invoiceId} workspaceId={workspaceId} />
+        <PermissionGate
+          denied={
+            <Navigate
+              params={{ workspaceId }}
+              replace
+              to="/workspaces/$workspaceId"
+            />
+          }
+          pending={<InvoiceDetailSkeleton />}
+          permissions={BILLING_MATTER_READ_PERMISSION}
+        >
+          {(grant) => (
+            <InvoiceDetail
+              grant={grant}
+              invoiceId={invoiceId}
+              workspaceId={workspaceId}
+            />
+          )}
+        </PermissionGate>
       </Suspense>
     </InvoiceDetailShell>
   );
@@ -206,9 +227,11 @@ const GatedDetailBody = ({
 );
 
 const InvoiceDetail = ({
+  grant,
   workspaceId,
   invoiceId,
 }: {
+  grant: BillingReadGrant;
   workspaceId: string;
   invoiceId: string;
 }) => {
@@ -222,7 +245,9 @@ const InvoiceDetail = ({
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
 
-  const detail = useSuspenseQuery(invoiceByIdOptions(workspaceId, invoiceId));
+  const detail = useSuspenseQuery(
+    invoiceByIdOptions(grant, { workspaceId, invoiceId }),
+  );
   const { data: invoice } = detail;
 
   const invalidateAll = () => {
@@ -243,6 +268,7 @@ const InvoiceDetail = ({
   const { handleLineDirtyChange, hasUnsavedLineEdits } = useDirtyLineTracker();
 
   const transition = useInvoiceTransition({
+    grant,
     workspaceId,
     invoiceId,
     read: detail,
@@ -323,12 +349,17 @@ const InvoiceDetail = ({
           />
           {invoice.status !== "draft" && invoice.status !== "void" && (
             <InvoiceExportMenu
+              grant={grant}
               invoiceId={invoiceId}
               workspaceId={workspaceId}
             />
           )}
           <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
-          <DeductAdvanceAction detail={detail} workspaceId={workspaceId} />
+          <DeductAdvanceAction
+            detail={detail}
+            grant={grant}
+            workspaceId={workspaceId}
+          />
           <InvoiceActions
             hasUnsavedLineEdits={hasUnsavedLineEdits}
             invoiceStatus={invoiceStatus}

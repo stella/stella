@@ -31,8 +31,11 @@
 // so a sibling member of the same object (`navigator.clipboard.readText` next
 // to `navigator.clipboard.writeText`) is untouched. A `member-call` row matches
 // a call of the named method on any receiver, including the optional-chained
-// form, in files under one of its `within` prefixes; the method name alone is
-// too common to confine repository-wide. A `function-call` row matches a direct
+// form, a quoted name (`job["getState"]()`) and value-preserving TypeScript
+// wrappers, in files under one of its `within` prefixes; the method name alone
+// is too common to confine repository-wide. A method taken off its receiver
+// first (`const { getState } = job`) is unrecognized, as its name alone does
+// not tell whose method it is. A `function-call` row matches a direct
 // call of the named identifier in its scoped paths, including optional calls
 // and value-preserving TypeScript wrappers. This kind compares identifier names,
 // not bindings: renaming the function or its callback binding is unrecognized.
@@ -580,6 +583,12 @@ const isMemberStep = (
   node.type === "MemberExpression" &&
   node.computed === false &&
   isIdentifier(node.property, segment);
+
+// `<something>.<method>` or `<something>["<method>"]`.
+const isMethodNamed = (node: unknown, method: string): boolean =>
+  isAstNode(node) &&
+  node.type === "MemberExpression" &&
+  memberPropertyName(node) === method;
 
 // Walk the member chain from its outermost property inwards: the node under
 // test must spell every listed segment, in order, over the global object.
@@ -1649,8 +1658,9 @@ export default {
             reportOwnedColumnRead(node);
             reportOwnedColumnWrite(node);
             reportOwnedTableDelete(node);
+            const callee = unwrapExpression(node.callee);
             for (const entry of activeMemberCalls) {
-              if (isMemberStep(node.callee, entry.method)) {
+              if (isMethodNamed(callee, entry.method)) {
                 context.report({
                   node,
                   messageId: "unownedUse",
@@ -1658,7 +1668,6 @@ export default {
                 });
               }
             }
-            const callee = unwrapExpression(node.callee);
             for (const entry of activeFunctionCalls) {
               if (isIdentifier(callee, entry.name)) {
                 context.report({

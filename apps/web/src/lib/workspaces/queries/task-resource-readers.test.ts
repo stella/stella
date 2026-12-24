@@ -7,8 +7,10 @@ import type { QueryKey, QueryMeta } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
 
 import { REALTIME_EVENT_TYPE, RESOURCE_TYPE } from "@stll/api-contract";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 import {
   getWorkspaceRealtimeQueryActions,
   resourceMutation,
@@ -85,7 +87,12 @@ const taskReaders = () => {
   const otherCalendar = observe(
     calendarTasksOptions(calendarInput(otherWorkspaceId), "organization-a"),
   );
-  const invoice = observe(invoiceByIdOptions(workspaceId, "invoice-fixture"));
+  const invoice = observe(
+    invoiceByIdOptions(ownerGrant(BILLING_MATTER_READ_PERMISSION), {
+      workspaceId,
+      invoiceId: "invoice-fixture",
+    }),
+  );
   return {
     queryClient,
     detail,

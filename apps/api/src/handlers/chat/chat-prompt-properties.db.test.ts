@@ -7,7 +7,6 @@ import { createSafeDb } from "@/api/db/scoped";
 import {
   buildWorkspacePromptPartsFromDb,
   type ChatPromptTarget,
-  type ChatToolAvailability,
   CLOUD_PROMPT_TARGET,
 } from "@/api/handlers/chat/chat-prompt";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -23,22 +22,13 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const PROPERTIES_IN_PROMPT = 40;
 const MORE_NOTE = "the matter has more";
-const LOCAL_TARGET = {
+const localTarget = (...stellaTools: string[]): ChatPromptTarget => ({
   type: "local_run",
   webSearch: "unasked",
   stellaWrites: "asks",
   skillTools: [],
-} as const satisfies ChatPromptTarget;
-
-const TOOLS = {
-  docxEditMode: null,
-  templateAuthoring: false,
-  documentReview: false,
-  webResearch: false,
-  folioAgentDocTools: false,
-  subagents: false,
-  library: false,
-} as const satisfies ChatToolAvailability;
+  stellaTools: new Set(stellaTools),
+});
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -80,7 +70,6 @@ const matterPrompt = async (
     safeDb: asTestRaw<SafeDb>(
       createSafeDb(testDb, [ids.wsB1], ids.orgB, ids.userB1),
     ),
-    toolAvailability: TOOLS,
     userContext: null,
     workspaceId: ids.wsB1,
   });
@@ -104,7 +93,12 @@ test("the prompt says that a matter has properties beyond the ones it lists", as
     "list them all with external_list_properties.",
   );
 
-  const local = await matterPrompt(LOCAL_TARGET);
+  const local = await matterPrompt(
+    localTarget("read_document", "list_properties"),
+  );
+  expect(local.prompt).toContain("list them all with `list_properties`");
 
-  expect(local.prompt).toContain("list them all with list_properties.");
+  const withoutList = await matterPrompt(localTarget("read_document"));
+  expect(withoutList.prompt).toContain(MORE_NOTE);
+  expect(withoutList.prompt).not.toContain("list_properties");
 });

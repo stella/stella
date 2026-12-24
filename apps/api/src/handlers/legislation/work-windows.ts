@@ -47,6 +47,12 @@ export const withSuccessorClose = (
     ? { ...metadata, [SUPERSEDED_ON]: window.validTo }
     : metadata;
 
+/** `metadata` without that record, for a row whose window is stated anew. */
+export const withoutSuccessorClose = ({
+  [SUPERSEDED_ON]: _closedOn,
+  ...metadata
+}: Record<string, unknown>): Record<string, unknown> => metadata;
+
 /** The same record for a stored row, whose other metadata stays as it is. */
 export const storedWithSuccessorClose = (validTo: SQL): SQL =>
   sql`coalesce(${legislationDocuments.metadata}, '{}'::jsonb) || jsonb_build_object(${sql.raw(`'${SUPERSEDED_ON}'`)}, ${validTo})`;

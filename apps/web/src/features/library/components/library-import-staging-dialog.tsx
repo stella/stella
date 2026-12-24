@@ -54,8 +54,10 @@ import { readPublicationYear } from "@/features/library/entered-year";
 import { importFailureMessage } from "@/features/library/import-failure";
 import { libraryEditionNames } from "@/features/library/library-edition-name";
 import {
-  formatMetadataSourceLabel,
   formatStatuteEliChip,
+  type LibraryImportWarning,
+  type LibraryMetadataSource,
+  METADATA_SOURCE_LABELS,
 } from "@/features/library/library-presentation";
 import {
   libraryImportLinksOptions,
@@ -88,7 +90,7 @@ export type StagedImportPreview = {
     groups: {
       groupId: string;
       suggestedTitle: string;
-      titleSource: string;
+      titleSource: LibraryMetadataSource;
       authors: string[];
       editionLabel: string | null;
       publicationYear: number | null;
@@ -124,9 +126,9 @@ export type StagedImportPreview = {
         partLabel: string;
         volumeLabel: string | null;
         sequenceNumber: number | null;
-        warnings: { kind: string; message: string }[];
+        warnings: LibraryImportWarning[];
       }[];
-      warnings: { kind: string; message: string }[];
+      warnings: LibraryImportWarning[];
     }[];
   };
 };
@@ -199,7 +201,7 @@ const StagingMetadataFields = ({
   onIsbnChange,
 }: {
   mode: ImportMode;
-  titleSource: string;
+  titleSource: LibraryMetadataSource;
   title: string;
   people: readonly ContributorRow[];
   /** The proposal read from the file's first pages. */
@@ -239,7 +241,7 @@ const StagingMetadataFields = ({
           <LibraryIcon className="text-muted-foreground size-3.5" />
           {t("internalLibrary.bibliographicMetadata")}
         </span>
-        <Badge>{formatMetadataSourceLabel(titleSource)}</Badge>
+        <Badge>{t(METADATA_SOURCE_LABELS[titleSource])}</Badge>
       </div>
 
       {mode === "new_work" ? (
@@ -491,8 +493,8 @@ const StagingDestinationSection = ({
       </fieldset>
 
       {mode !== "new_work" && !isLibraryEmpty ? (
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <Label className="text-xs font-medium" htmlFor={targetWorkInputId}>
               {t("internalLibrary.existingWorkLabel")}
             </Label>
@@ -510,7 +512,7 @@ const StagingDestinationSection = ({
             />
           ) : null}
           {mode === "append_parts" && editions.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <span className="text-xs font-medium">
                 {t("internalLibrary.targetEditionLabel")}
               </span>
@@ -1015,8 +1017,9 @@ export const LibraryImportStagingDialog = ({
       <DialogPopup className="max-w-3xl">
         <DialogFormState dirty={dirty} submitting={commitMutation.isPending} />
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <SparklesIcon className="text-primary size-4" />
+          {/* The title's text size, so the icon is as high as its first line. */}
+          <div className="flex items-start gap-2 text-xl leading-none">
+            <SparklesIcon className="text-primary h-lh w-4 shrink-0" />
             <DialogTitle>
               {t("internalLibrary.importDialogTitle", { count: parts.length })}
             </DialogTitle>

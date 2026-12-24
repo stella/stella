@@ -1,9 +1,12 @@
 import { type ReactNode, Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  BILLING_MATTER_READ_PERMISSION,
+  RATE_CARD_READ_PERMISSION,
+} from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -35,8 +38,9 @@ const { billingCodesOptions } =
   await import("@/lib/workspaces/queries/billing-codes");
 const { rateTablesOptions, resolvedRateOptions } =
   await import("@/lib/workspaces/queries/rates");
-const { rateReadGrantFor } =
-  await import("@/lib/workspaces/queries/rate-read-grant");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
+const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { BillingCodesDialog } =
   await import("@/components/billing/billing-codes-dialog");
 const { RateManagementDialog } =
@@ -120,7 +124,7 @@ const serve = ({ path, items, outcome }: ServeOptions) => {
   };
 };
 
-const mount = (children: ReactNode) => {
+const mount = (children: ReactNode, role: "owner" | "member" = "owner") => {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Infinity },
@@ -142,6 +146,22 @@ const mount = (children: ReactNode) => {
       ...MEMBER_SESSION.session,
       userId: USER,
       activeOrganizationId: ORGANIZATION,
+    },
+  });
+  client.setQueryData(roleOptions.queryKey, role);
+  // Billing access lets a member read a matter's money, not the rate cards.
+  client.setQueryData(activeMemberOptions.queryKey, {
+    id: "member",
+    userId: USER,
+    organizationId: ORGANIZATION,
+    role,
+    billingAccess: true,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    user: {
+      id: USER,
+      name: "Ada Example",
+      email: "ada@example.test",
+      image: undefined,
     },
   });
   render(
@@ -216,7 +236,9 @@ test.each([
       <BillingCodesDialog onOpenChange={() => undefined} open owner={OWNER} />,
     );
     const otherCodes = billingCodesOptions(OTHER_OWNER, "task").queryKey;
-    const rates = rateTablesOptions(OWNER).queryKey;
+    const rates = rateTablesOptions(ownerGrant(RATE_CARD_READ_PERMISSION), {
+      owner: OWNER,
+    }).queryKey;
     client.setQueryData(otherCodes, []);
     client.setQueryData(rates, []);
     await screen.findByText("Analysis");
@@ -268,10 +290,7 @@ test.each(outcomes)(
       />,
     );
     const resolved = (workspaceId: string) =>
-      resolvedRateOptions({
-        grant:
-          rateReadGrantFor({ role: "owner", billingAccess: false }) ??
-          panic("An owner reads rates"),
+      resolvedRateOptions(ownerGrant(BILLING_MATTER_READ_PERMISSION), {
         workspaceId,
         userId: USER,
         date: "2026-10-01",
@@ -645,7 +664,9 @@ test("a rate table deleted elsewhere while open returns to the list", async () =
   deleted = true;
   await act(async () => {
     await client.invalidateQueries({
-      queryKey: rateTablesOptions(OWNER).queryKey,
+      queryKey: rateTablesOptions(ownerGrant(RATE_CARD_READ_PERMISSION), {
+        owner: OWNER,
+      }).queryKey,
     });
   });
   await screen.findByText("Partner");
@@ -761,3 +782,26 @@ test.each(confirmedDeletes)(
     await settled(client);
   },
 );
+
+test("a member is asked for no rate card or team code", async () => {
+  const { calls } = serve({
+    path: "/v1/rate-cards",
+    items: { before: [], after: [] },
+    outcome: "saved",
+  });
+  const owner = {
+    scope: "organization",
+    organizationId: ORGANIZATION,
+  } as const;
+  const client = mount(
+    <>
+      <RateManagementDialog onOpenChange={() => undefined} open owner={owner} />
+      <BillingCodesDialog onOpenChange={() => undefined} open owner={owner} />
+    </>,
+    "member",
+  );
+  await settled(client);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(calls).not.toContain("GET /v1/rate-cards");
+  expect(calls).not.toContain("GET /v1/firm-billing-codes");
+});

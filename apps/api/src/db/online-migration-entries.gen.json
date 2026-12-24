@@ -626,6 +626,19 @@
     ]
   },
   {
+    "id": "indexes-audit-logs-org-workspace-uncategorized-created-id-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "audit_logs_org_workspace_uncategorized_created_id_idx",
+        "tableName": "audit_logs",
+        "isUnique": false,
+        "definitionBody": "ON public.audit_logs USING btree (organization_id, workspace_id, created_at, id) WHERE (activity_category IS NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-case-law-citations-doctrine-cited-idx",
     "lifecycle": "finalized",
     "type": "indexes",

@@ -27,7 +27,8 @@ import { panic, Result } from "better-result";
  * picks its door after parsing arguments and runs one body against either.
  *
  * A whole run that must answer soon enters as `whole-run`: the same lane and
- * handles, refused naming the holder once its wait ran out.
+ * handles, refused naming the holder once its wait ran out. One that catches
+ * its stop signals enters as `until-stopped`, so a stop ends its wait too.
  *
  * A cancellable job enters with a named mode instead. `bounded` is an
  * operator pass: it waits in line for up to its budget and then refuses
@@ -80,8 +81,9 @@ import {
   CASE_LAW_READ_KINDS,
   CASE_LAW_TURN_STATEMENT_TIMEOUT_MS,
   type CaseLawReadBrake,
-  type CaseLawReadKind,
+  caseLawReadKindOf,
   type CaseLawReadRefusal,
+  type CaseLawScriptReads,
   createCaseLawReadBrake,
 } from "@/api/lib/case-law/read-brake";
 import {
@@ -170,6 +172,8 @@ type HoldLaneOptions = {
   /** How a refused try waits before the next; tests inject it. */
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
+  /** Ends the wait: the line is left, the session ended and the lane not taken. */
+  signal?: AbortSignal | undefined;
   /** The release signal; null polls only. Tests on a fake lock connection pass null. */
   listen?: LaneReleaseListener | null;
 };
@@ -494,12 +498,14 @@ export const holdCaseLawMaintenanceLaneWithin = async ({
   sql: providedSql,
   openConnection = openLaneConnection,
   now = () => Temporal.Now.instant().epochMilliseconds,
+  signal,
   sleep: pause = async (milliseconds) => {
-    await sleep(milliseconds);
+    await sleep(milliseconds, undefined, { signal });
   },
   random,
   listen,
 }: HoldLaneWithinOptions): Promise<MaintenanceLaneHoldOutcome> => {
+  signal?.throwIfAborted();
   const { logger } = await import("@/api/lib/observability/logger");
   const startedAt = now();
   let queue: LaneQueue = { status: "not-queued" };
@@ -530,6 +536,8 @@ export const holdCaseLawMaintenanceLaneWithin = async ({
     if (waited.status === "timed-out") {
       return { status: "busy", holder: await readLaneHolder(waiting) };
     }
+    // Stopped while the lane was granted: the session ends, and it with it.
+    signal?.throwIfAborted();
     owner.hold();
   } finally {
     clearTimeout(warnTimer);
@@ -1259,6 +1267,15 @@ type WholeRunMaintenanceLaneOptions = {
   laneWaitMs: number;
 };
 
+/**
+ * A whole run that waits as long as it takes, and that a stop signal it has
+ * caught still ends: it waits like a script without options, until `signal`.
+ */
+type StoppableMaintenanceLaneOptions = {
+  mode: "until-stopped";
+  signal: AbortSignal;
+};
+
 type WholeRunMaintenanceLaneOutcome =
   | { status: "held"; session: MaintenanceLaneSession }
   | { status: "busy"; holder: LaneHolderReading };
@@ -1286,7 +1303,9 @@ const enterForWholeRun = async ({
  * within its budget, trying without blocking; a periodic tick tries once and
  * skips. Both close their session on return.
  */
-export function enterCaseLawMaintenanceLane(): Promise<MaintenanceLaneSession>;
+export function enterCaseLawMaintenanceLane(
+  options?: StoppableMaintenanceLaneOptions,
+): Promise<MaintenanceLaneSession>;
 export function enterCaseLawMaintenanceLane(
   options: WholeRunMaintenanceLaneOptions,
 ): Promise<WholeRunMaintenanceLaneOutcome>;
@@ -1295,6 +1314,7 @@ export function enterCaseLawMaintenanceLane<T>(
 ): Promise<MaintenanceLaneOutcome<T>>;
 export async function enterCaseLawMaintenanceLane<T>(
   options?:
+    | StoppableMaintenanceLaneOptions
     | WholeRunMaintenanceLaneOptions
     | BoundedMaintenanceLaneOptions<T>
     | PeriodicMaintenanceLaneOptions<T>,
@@ -1306,18 +1326,19 @@ export async function enterCaseLawMaintenanceLane<T>(
   if (options?.mode === "whole-run") {
     return await enterForWholeRun(options);
   }
-  if (options !== undefined) {
+  if (options !== undefined && options.mode !== "until-stopped") {
     return await runScopedMaintenanceLane(options);
   }
   return await createMaintenanceLaneSession({
-    hold: holdCaseLawMaintenanceLane,
+    hold: async () =>
+      await holdCaseLawMaintenanceLane({ signal: options?.signal }),
     loadHandles: loadWriteHandles,
   });
 }
 
 type ReadOnlySessionOptions = {
-  /** How the script reads; see `CASE_LAW_READ_KINDS`. */
-  reads: CaseLawReadKind;
+  /** How the script reads; see `CASE_LAW_READ_KINDS` and `LISTED_SCRIPT_READS`. */
+  reads: CaseLawScriptReads;
   /** Handle override for tests. */
   handles?: CaseLawScriptHandles;
   /** Brake override for tests. */
@@ -1329,6 +1350,8 @@ type ReadOnlySessionOptions = {
   boundedRead?: BoundedReadOptions;
   /** Makes each transaction one snapshot, for a pass that reads many pages of one state. */
   isolationLevel?: SnapshotIsolation;
+  /** Ends a wait for the load verdict; a script that catches a stop passes it. */
+  signal?: AbortSignal;
 };
 
 type ReadAdmission = {
@@ -1418,12 +1441,14 @@ export const readOnlyHandles = (
  * Never run an operator plan during a deploy: migrations drain these reads.
  */
 export const openCaseLawReadOnlySession = async ({
-  reads,
+  reads: scriptReads,
   handles,
   brake,
   boundedRead,
   isolationLevel,
+  signal = boundedRead?.signal,
 }: ReadOnlySessionOptions): Promise<CaseLawScriptHandles> => {
+  const reads = caseLawReadKindOf(scriptReads);
   const kind = CASE_LAW_READ_KINDS[reads];
   if (reads === "self-governed" || kind === null) {
     return readOnlyHandles(
@@ -1455,7 +1480,7 @@ export const openCaseLawReadOnlySession = async ({
       (await openReadBrake({
         reads,
         handles: readOnlyHandles(opened),
-        signal: boundedRead?.signal,
+        signal,
         // Handed in, they are a test's: its runner is not the run that failed.
         onEnded: handles === undefined ? failRunAtExit : () => undefined,
       })),

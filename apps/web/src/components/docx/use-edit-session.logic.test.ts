@@ -5,14 +5,17 @@ import { createApiClient } from "@stll/api-client";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
+import { keysOf } from "@/lib/arrays";
 import { toAPIError } from "@/lib/errors/api";
 
+import type { UnsavedPart } from "./editor-snapshot";
 import {
   checkpointLeaveAction,
   resolveCheckpointFailure,
   resolveEditSessionFailure,
   resolveTakenOverSession,
 } from "./use-edit-session.logic";
+import type { CheckpointOutcome } from "./use-edit-session.logic";
 
 describe("checkpoint API failures", () => {
   const checkpointFailure = async (fetcher: () => Promise<Response>) => {
@@ -80,33 +83,46 @@ describe("checkpoint API failures", () => {
 describe("leaving after the final checkpoint", () => {
   const untouched = { userEdited: false };
   const edited = { userEdited: true };
+  const leavesWithoutSession = {
+    nothing: "close",
+    written: "stay",
+    newer: "stay",
+  } as const satisfies Record<UnsavedPart, "close" | "stay">;
+  const ended = (
+    checkpoint: CheckpointOutcome,
+    unsaved: UnsavedPart = "nothing",
+  ) => ({ checkpoint, unsaved });
 
   test("a saved checkpoint goes on to finalize", () => {
     for (const edits of [untouched, edited]) {
-      expect(checkpointLeaveAction({ type: "saved" }, edits)).toEqual({
+      expect(checkpointLeaveAction(ended({ type: "saved" }), edits)).toEqual({
         type: "finalize",
       });
     }
   });
 
-  test("no session and nothing typed closes without an error", () => {
-    expect(checkpointLeaveAction({ type: "noSession" }, untouched)).toEqual({
-      type: "close",
-    });
+  test("no session closes without an error only when nothing is unsaved", () => {
+    for (const unsaved of keysOf(leavesWithoutSession)) {
+      expect(
+        checkpointLeaveAction(ended({ type: "noSession" }, unsaved), untouched),
+      ).toEqual({ type: leavesWithoutSession[unsaved] });
+    }
   });
 
   test("no session after the user typed keeps the document open", () => {
     // A concurrent checkpoint was taken over while this one serialized: the
     // session is gone and the edits exist only on screen.
-    expect(checkpointLeaveAction({ type: "noSession" }, edited)).toEqual({
-      type: "stay",
-    });
+    expect(checkpointLeaveAction(ended({ type: "noSession" }), edited)).toEqual(
+      { type: "stay" },
+    );
   });
 
   test("a lost lease keeps the final snapshot recovery action", () => {
     const outcome = { type: "recover", recover: async () => false } as const;
     for (const edits of [untouched, edited]) {
-      expect(checkpointLeaveAction(outcome, edits)).toBe(outcome);
+      expect(checkpointLeaveAction(ended(outcome, "written"), edits)).toBe(
+        outcome,
+      );
     }
   });
 
@@ -114,15 +130,20 @@ describe("leaving after the final checkpoint", () => {
     const refused = toAPIError({ status: 500, value: { message: "boom" } });
     const unreachable = new TypeError("Failed to fetch");
 
-    expect(
-      checkpointLeaveAction({ type: "refused", error: refused }, edited),
-    ).toEqual({ type: "report", error: refused });
-    expect(
-      checkpointLeaveAction(
-        { type: "unreachable", error: unreachable },
-        edited,
-      ),
-    ).toEqual({ type: "report", error: unreachable });
+    for (const unsaved of keysOf(leavesWithoutSession)) {
+      expect(
+        checkpointLeaveAction(
+          ended({ type: "refused", error: refused }, unsaved),
+          edited,
+        ),
+      ).toEqual({ type: "report", error: refused });
+      expect(
+        checkpointLeaveAction(
+          ended({ type: "unreachable", error: unreachable }, unsaved),
+          edited,
+        ),
+      ).toEqual({ type: "report", error: unreachable });
+    }
   });
 });
 

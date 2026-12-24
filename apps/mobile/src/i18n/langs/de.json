@@ -837,6 +837,7 @@
     "warmTitle": "Mikrofon bereithalten"
   },
   "law": {
+    "courtSentencesReadFailed": "Die Leitsätze des Gerichts konnten nicht geladen werden",
     "headnote": "Leitsatz",
     "loadFailed": "Die Rechtsprechung konnte nicht geladen werden.",
     "newest": "Neueste Entscheidungen",

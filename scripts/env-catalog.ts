@@ -1675,6 +1675,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "FAKE_BROWSER_SCENARIO",
   // The browser the stella browser's end-to-end leg runs; unset skips it.
   "STELLA_BROWSER_E2E_EXECUTABLE",
+  "STELLA_DESKTOP_EXECUTABLE",
   // The pinned agent CLIs CI installed (scripts/ci-harness-clis.sh); set, the
   // agent engine's installed-CLI suites are required instead of skipped.
   "STELLA_REAL_HARNESS_CLIS",

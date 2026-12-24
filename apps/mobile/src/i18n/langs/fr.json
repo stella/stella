@@ -837,6 +837,7 @@
     "warmTitle": "Garder le micro prêt"
   },
   "law": {
+    "courtSentencesReadFailed": "Les sommaires de la juridiction n'ont pas pu être chargés",
     "headnote": "Sommaire",
     "loadFailed": "Impossible de charger la jurisprudence.",
     "newest": "Décisions les plus récentes",

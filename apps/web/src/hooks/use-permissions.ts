@@ -8,10 +8,12 @@ import { activeMemberOptions, roleOptions } from "@/lib/auth-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
+type KnownStanding = { role: OrganizationRoleName; billingAccess: boolean };
 type MemberStanding =
   | { type: "pending" }
-  | { type: "unreadable" }
-  | { type: "known"; role: OrganizationRoleName; billingAccess: boolean };
+  /** The last refresh failed; `lastKnown` is what the one before it read. */
+  | { type: "unreadable"; lastKnown: KnownStanding | null }
+  | ({ type: "known" } & KnownStanding);
 
 /**
  * The active member's role and billing grant, as far as deciding the
@@ -43,20 +45,23 @@ export const useMemberStanding = (
   if (roleView.type === "pending") {
     return { type: "pending" };
   }
-  if (roleView.type !== "items" || roleView.refetchError !== undefined) {
-    return { type: "unreadable" };
+  if (roleView.type !== "items") {
+    return { type: "unreadable", lastKnown: null };
   }
   if (needsMemberGrant && memberView.type === "pending") {
     return { type: "pending" };
   }
-  return {
-    type: "known",
+  const standing = {
     role: roleView.items,
     billingAccess:
-      memberView.type === "items" &&
-      memberView.refetchError === undefined &&
-      memberView.items.billingAccess,
+      memberView.type === "items" && memberView.items.billingAccess,
   };
+  const isStale =
+    roleView.refetchError !== undefined ||
+    (memberView.type === "items" && memberView.refetchError !== undefined);
+  return isStale
+    ? { type: "unreadable", lastKnown: standing }
+    : { type: "known", ...standing };
 };
 
 /**

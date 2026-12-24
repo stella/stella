@@ -885,6 +885,7 @@
     "sendError": "Hubo un problema al enviar tu mensaje. Contacta con soporte si el error persiste.",
     "sendErrorActiveFileNoText": "El archivo abierto no tiene texto que stella pueda leer. Ciérralo o abre otro archivo.",
     "sendErrorActiveFileTooLarge": "El archivo abierto es demasiado grande para el chat. Ciérralo o abre un archivo más pequeño.",
+    "sendErrorAgentRunAtPlan": "Una ejecución del agente modifica datos y este chat está en el modo «{planLevel}». Elige «{askLevel}» y vuelve a enviar tu mensaje.",
     "sendErrorAgentRunsDisabled": "Las ejecuciones del agente no están disponibles aquí. Contacta con el administrador del espacio de trabajo.",
     "sendErrorAnonymizationBlocked": "stella no pudo anonimizar un archivo adjunto, así que no se envió nada. Quita el archivo o envía este mensaje sin anonimización.",
     "sendErrorAnonymizationFailed": "stella no pudo anonimizar este mensaje, así que no se envió nada. Inténtelo de nuevo en un momento.",

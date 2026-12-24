@@ -30,31 +30,6 @@ type DictationModel =
   | { status: "missing" | "failed" | "ready" }
   | { received: number; status: "downloading"; total: number };
 
-/** The native failures setup has a text for. */
-const DICTATION_FAILURES = [
-  "accessibility",
-  "cloudTranscription",
-  "focusChanged",
-  "focusUnconfirmed",
-  "microphone",
-  "modelMissing",
-  "nothingHeard",
-  "passwordField",
-  "shortcutHeld",
-  "transcription",
-] as const;
-
-type DictationFailure = (typeof DICTATION_FAILURES)[number];
-
-/**
- * The failure as setup can name it. The native side may report one this
- * window has no text for; setup then stays as it is and says nothing.
- */
-export const namedDictationFailure = (
-  failure: string | null,
-): DictationFailure | null =>
-  DICTATION_FAILURES.find((named) => named === failure) ?? null;
-
 export type DictationSnapshot = DictationCleanupRoute & {
   /** Setup goes on to dictation only while it is available. */
   access: DictationAccess;

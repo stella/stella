@@ -184,6 +184,7 @@
     "./case-law-court-tiers": "./src/case-law-court-tiers.ts",
     "./case-law-court-tier-locales": "./src/case-law-court-tier-locales.ts",
     "./case-law-decision-facts": "./src/case-law-decision-facts.ts",
+    "./case-law-court-sentences": "./src/case-law-court-sentences.ts",
     "./case-law-reviews": "./src/case-law-reviews.ts",
     "./case-law-doctrine": "./src/case-law-doctrine.ts",
     "./case-law-decision-types": "./src/case-law-decision-types.ts",

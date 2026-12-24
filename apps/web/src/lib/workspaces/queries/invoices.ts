@@ -5,6 +5,10 @@ import { type InvoiceStatus, RESOURCE_TYPE } from "@stll/api-contract";
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import type {
+  BillingReadGrant,
+  InvoicePrefillGrant,
+} from "@/lib/organization/permissions/permission-grant";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import {
   allInvoicesQueryRoot,
@@ -41,17 +45,23 @@ export const invoicesKeys = {
 
 export const INVOICES_PAGE_SIZE = 50;
 
+type InvoicesInfiniteOptions = {
+  workspaceId: string;
+  limit: number;
+  documentType: InvoiceDocumentType | null;
+};
+
 /** One page of a matter's invoices; a null type lists every document. */
 export const invoicesInfiniteOptions = (
-  workspaceId: string,
-  limit: number,
-  documentType: InvoiceDocumentType | null,
+  grant: BillingReadGrant,
+  { workspaceId, limit, documentType }: InvoicesInfiniteOptions,
 ) =>
   resourceQueryOptions(
     infiniteQueryOptions({
       queryKey: invoicesKeys.infinite(workspaceId, limit, documentType),
       queryFn: async ({ pageParam, signal }) => {
         const response = await api.invoices({ workspaceId }).get({
+          grant,
           query: {
             limit,
             ...(documentType === null ? {} : { documentType }),
@@ -71,15 +81,26 @@ export const invoicesInfiniteOptions = (
     },
   );
 
-export const invoiceByIdOptions = (workspaceId: string, invoiceId: string) =>
+type InvoiceByIdOptions = {
+  workspaceId: string;
+  invoiceId: string;
+};
+
+export const invoiceByIdOptions = (
+  grant: BillingReadGrant,
+  invoice: InvoiceByIdOptions,
+) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: invoicesKeys.byId(workspaceId, invoiceId),
+      queryKey: invoicesKeys.byId(invoice.workspaceId, invoice.invoiceId),
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
       queryFn: async ({ signal }) => {
         const response = await api
-          .invoices({ workspaceId })({ invoiceId })
+          .invoices({ workspaceId: invoice.workspaceId })({
+            invoiceId: invoice.invoiceId,
+          })
           .get({
+            grant,
             fetch: { signal },
           });
 
@@ -88,7 +109,7 @@ export const invoiceByIdOptions = (workspaceId: string, invoiceId: string) =>
     }),
     {
       resources: [RESOURCE_TYPE.INVOICE],
-      scope: { type: "workspace", workspaceId },
+      scope: { type: "workspace", workspaceId: invoice.workspaceId },
     },
   );
 
@@ -156,12 +177,19 @@ export const invoiceSendsInfiniteOptions = ({
     },
   );
 
+type InvoicePrefillOptions = {
+  workspaceId: string;
+};
+
 /**
  * What a new invoice in the matter starts from: unbilled entries and
  * expenses, the seller, buyer, VAT and payment term with their sources.
  * Always refetched on open, since billing elsewhere changes what is unbilled.
  */
-export const invoicePrefillOptions = (workspaceId: string) =>
+export const invoicePrefillOptions = (
+  grant: InvoicePrefillGrant,
+  { workspaceId }: InvoicePrefillOptions,
+) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: [...invoicesKeys.all(workspaceId), "prefill"],
@@ -169,7 +197,7 @@ export const invoicePrefillOptions = (workspaceId: string) =>
       queryFn: async ({ signal }) => {
         const response = await api
           .invoices({ workspaceId })
-          .prefill.get({ query: {}, fetch: { signal } });
+          .prefill.get({ grant, query: {}, fetch: { signal } });
 
         return unwrapApiResponse(response);
       },
@@ -204,9 +232,14 @@ export const clientInvoicesKeys = {
   ) => [...clientInvoicesKeys.prefillRoot(clientId), period] as const,
 };
 
+type ClientInvoicePrefillOptions = {
+  clientId: string;
+  period: { periodStart: string | null; periodEnd: string | null };
+};
+
 export const clientInvoicePrefillOptions = (
-  clientId: string,
-  period: { periodStart: string | null; periodEnd: string | null },
+  grant: InvoicePrefillGrant,
+  { clientId, period }: ClientInvoicePrefillOptions,
 ) =>
   queryOptions({
     queryKey: clientInvoicesKeys.prefill(clientId, period),
@@ -215,6 +248,7 @@ export const clientInvoicePrefillOptions = (
     queryFn: async ({ signal }) =>
       unwrapApiResponse(
         await api["client-invoices"]({ clientId }).prefill.get({
+          grant,
           query: {
             ...(period.periodStart === null
               ? {}
