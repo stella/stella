@@ -1,5 +1,5 @@
 import { hashKey } from "@tanstack/react-query";
-import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { rootKeys } from "@/lib/account/auth-query-keys.logic";
@@ -48,14 +48,25 @@ const answerMentions = (answer: unknown, workspaceId: string): boolean => {
   return false;
 };
 
-const belongsToAnotherMatter = (query: Query, workspaceId: string): boolean => {
+const declaredScope = (query: Query) => {
   const reads = query.meta?.resourceReads;
-  return (
-    reads !== undefined &&
-    !("type" in reads) &&
-    reads.scope.type === "workspace" &&
-    reads.scope.workspaceId !== workspaceId
-  );
+  return reads === undefined || "type" in reads ? undefined : reads.scope;
+};
+
+const belongsToAnotherMatter = (query: Query, workspaceId: string): boolean => {
+  const scope = declaredScope(query);
+  return scope?.type === "workspace" && scope.workspaceId !== workspaceId;
+};
+
+/**
+ * Whether the query reads the matter itself, as the matter's own views do. A
+ * list that only takes the matter as its filter declares a wider scope.
+ */
+const readsTheMatter = (query: Query, workspaceId: string): boolean => {
+  const scope = declaredScope(query);
+  return scope === undefined
+    ? isWorkspaceQueryKey(query.queryKey, workspaceId)
+    : scope.type === "workspace" && scope.workspaceId === workspaceId;
 };
 
 const empty = (query: Query) => {
@@ -102,7 +113,7 @@ export const dropEndedMatterAnswers = (
       AUTH_QUERY_HASHES.has(query.queryHash) ||
       // A view of the matter itself is leaving; reading it again would only
       // meet the same refusal.
-      (observed && isWorkspaceQueryKey(query.queryKey, workspaceId))
+      (observed && readsTheMatter(query, workspaceId))
     ) {
       continue;
     }
@@ -189,8 +200,7 @@ export const removeMatterQueries = async (
   workspaceId: string,
 ): Promise<void> => {
   const filters = {
-    predicate: ({ queryKey }: { queryKey: QueryKey }) =>
-      isWorkspaceQueryKey(queryKey, workspaceId),
+    predicate: (query: Query) => readsTheMatter(query, workspaceId),
   };
   await queryClient.cancelQueries(filters);
   queryClient.removeQueries(filters);

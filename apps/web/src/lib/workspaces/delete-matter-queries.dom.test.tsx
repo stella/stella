@@ -3,23 +3,38 @@ import {
   QueryClient,
   QueryObserver,
 } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
 import { waitFor } from "@stll/test-kit";
 
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
+import { toSafeId } from "@/lib/safe-id";
+import {
+  searchAggregationsOptions,
+  searchFacetOptions,
+  searchInfiniteOptions,
+} from "@/lib/search";
 import {
   deleteMatterQueries,
   dropEndedMatterAnswers,
+  removeMatterQueries,
 } from "@/lib/workspaces/delete-matter-queries";
 import {
   overviewOptions,
   workspaceOptions,
   workspacesOptions,
 } from "@/lib/workspaces/queries";
+import { legalListsOptions } from "@/lib/workspaces/queries/legal-lists";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
+import { timeApprovalQueueOptions } from "@/lib/workspaces/queries/time-approvals";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { workflowOptions } from "@/lib/workspaces/queries/workspace";
+import { workspaceMemberPreviewsOptions } from "@/lib/workspaces/queries/workspace-member-previews";
+import type { ResourceQueryMeta } from "@/lib/workspaces/resource-query-options";
+import { memoriesOptions } from "@/routes/_protected.settings/-queries/memories";
+import { auditLogOptions } from "@/routes/_protected.settings/organization/-queries/audit-logs";
 
 const WORKSPACE_ID = "workspace-to-delete";
 const ORGANIZATION_ID = "organization";
@@ -50,6 +65,121 @@ describe("answers that name a matter closed to the reader", () => {
     });
     expect(shown).toEqual(answer("kept"));
     stop();
+    queryClient.clear();
+  });
+
+  type Question = { queryKey: QueryKey; meta?: ResourceQueryMeta };
+
+  /** A view that shows `shown` and is answered `next` when it reads again. */
+  const viewOf = (
+    queryClient: QueryClient,
+    { queryKey, meta }: Question,
+    { shown, next }: Record<"shown" | "next", ReturnType<typeof answer>>,
+  ) => {
+    queryClient.setQueryData(queryKey, shown);
+    const reads: string[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      ...(meta !== undefined && { meta }),
+      queryFn: async () => {
+        reads.push("read");
+        return await Promise.resolve(next);
+      },
+      staleTime: Infinity,
+    });
+    const stop = observer.subscribe(() => undefined);
+    return { observer, reads, stop };
+  };
+
+  const search = {
+    enabled: true,
+    organizationId: ORGANIZATION_ID,
+    userId: USER_ID,
+    query: "Kestrel",
+    workspaceIds: [WORKSPACE_ID, "kept"],
+    types: [],
+    kinds: [],
+    editedByUserIds: [],
+    mimeTypes: [],
+  };
+  const LISTS_ACROSS_MATTERS: Record<string, Question> = {
+    "search hits": searchInfiniteOptions(search),
+    "search counts": searchAggregationsOptions(search),
+    "search filter choices": searchFacetOptions({
+      ...search,
+      facet: "editedBy",
+      search: "",
+    }),
+    "chat history": groupedChatThreadsOptions({
+      activeOrganizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+      workspaceId: WORKSPACE_ID,
+    }),
+    memories: memoriesOptions({
+      activeOrganizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+      workspaceId: WORKSPACE_ID,
+    }),
+    "submitted time": timeApprovalQueueOptions(ORGANIZATION_ID, USER_ID, {
+      matter: WORKSPACE_ID,
+    }),
+    "audit log": auditLogOptions({
+      viewer: { organizationId: ORGANIZATION_ID, userId: USER_ID },
+      key: { workspaceId: toSafeId<"workspace">(WORKSPACE_ID) },
+    }),
+    "members of several matters": workspaceMemberPreviewsOptions({
+      organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+      workspaceIds: [WORKSPACE_ID, "kept"],
+    }),
+  };
+
+  test.each(Object.entries(LISTS_ACROSS_MATTERS))(
+    "a list filtered by the matter reads again: %s",
+    async (_name, question) => {
+      for (const forget of [dropEndedMatterAnswers, removeMatterQueries]) {
+        const queryClient = new QueryClient();
+        const { observer, stop } = viewOf(queryClient, question, {
+          shown: answer(WORKSPACE_ID, "kept"),
+          next: answer("kept"),
+        });
+
+        await forget(queryClient, WORKSPACE_ID);
+        const shown = await waitFor(
+          () =>
+            observer.getCurrentResult().isFetching
+              ? undefined
+              : { data: observer.getCurrentResult().data },
+          { description: "the read to end" },
+        );
+
+        expect(shown.data).toEqual(answer("kept"));
+        stop();
+        queryClient.clear();
+      }
+    },
+  );
+
+  test("the matter's own views are left to close as they are", () => {
+    const queryClient = new QueryClient();
+    const own: Question[] = [
+      workspaceOptions(WORKSPACE_ID),
+      legalListsOptions(WORKSPACE_ID),
+    ];
+    const views = own.map((question) =>
+      viewOf(queryClient, question, {
+        shown: answer(WORKSPACE_ID),
+        next: answer(),
+      }),
+    );
+
+    dropEndedMatterAnswers(queryClient, WORKSPACE_ID);
+
+    for (const { observer, reads, stop } of views) {
+      expect(observer.getCurrentResult().data).toEqual(answer(WORKSPACE_ID));
+      expect(reads).toEqual([]);
+      stop();
+    }
     queryClient.clear();
   });
 

@@ -1350,31 +1350,23 @@ export const parseWorkspaceRealtimeMessage = (
   }
 };
 
-const keyPartMentions = (part: unknown, workspaceId: string): boolean => {
-  if (part === workspaceId) {
-    return true;
-  }
-  if (Array.isArray(part)) {
-    return part.some((item) => keyPartMentions(item, workspaceId));
-  }
-  if (typeof part === "object" && part !== null) {
-    return Object.values(part).some((value) =>
-      keyPartMentions(value, workspaceId),
-    );
-  }
-  return false;
-};
+const keyPartNames = (part: unknown, workspaceId: string): boolean =>
+  typeof part === "object" && part !== null
+    ? !Array.isArray(part) &&
+      Object.values(part).some((value) => keyPartNames(value, workspaceId))
+    : part === workspaceId;
 
 /**
  * Whether a cached query holds data from one matter. Query key factories
  * place the matter id at different depths (a path segment, a field of a key
- * object), and matter ids are UUIDs, so any key naming the id anywhere is
- * that matter's data.
+ * object), and matter ids are UUIDs, so any key naming the id is that matter's
+ * data. A list of matters inside a key is not: it filters an answer that reads
+ * across them.
  */
 export const isWorkspaceQueryKey = (
   queryKey: QueryKey,
   workspaceId: string,
-): boolean => keyPartMentions(queryKey, workspaceId);
+): boolean => queryKey.some((part) => keyPartNames(part, workspaceId));
 
 export const WORKSPACE_REALTIME_QUERY_ACTION = {
   INVALIDATE: "invalidate",
