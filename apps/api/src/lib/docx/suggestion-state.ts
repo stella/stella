@@ -33,7 +33,9 @@ export type SuggestionEvent =
   | {
       type: "accept";
       userId: SafeId<"user">;
-      /** The person's own edit session of the document, when one is open. */
+      /** The person's open edit session the change was applied in. A client
+       *  that names none answers for the text itself, so its acceptance is
+       *  decided at once. */
       sessionId: EditSessionId | undefined;
     }
   | { type: "reject"; userId: SafeId<"user"> }

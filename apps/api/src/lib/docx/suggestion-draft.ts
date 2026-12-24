@@ -28,7 +28,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   lockDocxSuggestions,
-  shareNewestDesktopEditSession,
+  shareDesktopEditSession,
 } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
@@ -160,17 +160,15 @@ type OwnEditSessionOptions = {
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   userId: SafeId<"user">;
-  /** The session the client names; absent, the person's newest open one. */
-  editSessionId: SafeId<"desktopEditSession"> | undefined;
+  editSessionId: SafeId<"desktopEditSession">;
   now: Date;
 };
 
 /**
- * The browser session the person is editing this document in. An acceptance
- * without a named session joins it too: the text reaches a version only when
- * that session finishes, whichever client recorded the decision.
+ * Whether the named session is one the person is editing this document in, and
+ * can still store a version. It cannot end before this transaction does.
  */
-export const findOwnBrowserEditSession = async ({
+export const holdOwnBrowserEditSession = async ({
   tx,
   workspaceId,
   entityId,
@@ -178,22 +176,18 @@ export const findOwnBrowserEditSession = async ({
   editSessionId,
   now,
 }: OwnEditSessionOptions) =>
-  (
-    await shareNewestDesktopEditSession(
-      tx,
-      allOf([
-        eq(desktopEditSessions.workspaceId, workspaceId),
-        eq(desktopEditSessions.entityId, entityId),
-        eq(desktopEditSessions.createdBy, userId),
-        eq(desktopEditSessions.fileType, "docx"),
-        eq(desktopEditSessions.onExpiry, "finalize"),
-        ...resumableEditSession(now),
-        ...(editSessionId === undefined
-          ? []
-          : [eq(desktopEditSessions.id, editSessionId)]),
-      ]),
-    )
-  )?.id;
+  (await shareDesktopEditSession(
+    tx,
+    allOf([
+      eq(desktopEditSessions.id, editSessionId),
+      eq(desktopEditSessions.workspaceId, workspaceId),
+      eq(desktopEditSessions.entityId, entityId),
+      eq(desktopEditSessions.createdBy, userId),
+      eq(desktopEditSessions.fileType, "docx"),
+      eq(desktopEditSessions.onExpiry, "finalize"),
+      ...resumableEditSession(now),
+    ]),
+  )) !== undefined;
 
 /**
  * Room for every suggestion a document may have pending, at some 90

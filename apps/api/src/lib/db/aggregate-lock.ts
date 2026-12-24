@@ -3,7 +3,6 @@ import type { ReservedSQL } from "bun";
 import {
   and,
   asc,
-  desc,
   eq,
   getColumns,
   getColumnTable,
@@ -7900,11 +7899,11 @@ export const lockDesktopEditSession = async (
   ).at(0);
 
 /**
- * Hold the newest matching session open against its end while a row that
- * points at it is written. Saves and finishes lock the session before its
- * suggestions, so a writer of both takes this first.
+ * Hold a session open against its end while a row that points at it is
+ * written. Saves and finishes lock the session before its suggestions, so a
+ * writer of both takes this first.
  */
-export const shareNewestDesktopEditSession = async (
+export const shareDesktopEditSession = async (
   tx: Pick<Transaction, "select">,
   where: SQL | undefined,
 ) =>
@@ -7913,7 +7912,6 @@ export const shareNewestDesktopEditSession = async (
       .select({ id: desktopEditSessions.id })
       .from(desktopEditSessions)
       .where(where ?? panic("A desktop session lock must identify its target"))
-      .orderBy(desc(desktopEditSessions.createdAt))
       .limit(1)
       .for("key share")
   ).at(0);

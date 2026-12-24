@@ -38,7 +38,7 @@ export const tResolveDocxSuggestionBody = v.union([
       v.pipe(
         resourceIdSchema("desktopEditSession"),
         v.description(
-          "The open edit session the change was applied in. Without it, the caller's own open session on the document is used.",
+          "The caller's open edit session the change was applied in. The acceptance then stays pending until that edit is finished with the change in it. Without it, the acceptance is recorded at once.",
         ),
       ),
     ),

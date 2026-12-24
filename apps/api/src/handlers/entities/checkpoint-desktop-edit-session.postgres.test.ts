@@ -1000,29 +1000,66 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     ]);
   });
 
-  test("a client that names no suggestions never has one marked", async () => {
+  test("an acceptance that names no session is recorded at once", async () => {
     const opened = await openBrowser();
-    const mine = await propose();
-    // It names no session either: the open one is found for it.
+    const [mine, claimed] = [await propose(), await propose()];
+    const accepted = {
+      status: "accepted",
+      appliedMode: "tracked-changes",
+      resolvedByUserId: fixture.f.userId,
+      editSessionId: null,
+      draftHeldAt: null,
+    } as const;
+    // The client says neither which session it edits in nor, on a save, what
+    // its document holds.
     expect(await accept(mine)).toEqual({ updated: true });
-    expect(await stored(mine)).toMatchObject({
-      status: "pending",
-      editSessionId: opened.sessionId,
-    });
+    expect(await stored(mine)).toMatchObject(accepted);
+    await accept(claimed, opened.sessionId);
+    expect(await accept(claimed)).toEqual({ updated: true });
+    expect(await stored(claimed)).toMatchObject(accepted);
+    const decided = [await stored(mine), await stored(claimed)];
+
     const saved = await saveWith(opened, first);
     expect(saved.suggestions).toEqual({ type: "absent" });
     await fixture.finish(opened, saved.rotatedSessionToken);
-    expect(await stored(mine)).toMatchObject({ status: "pending" });
+    expect([await stored(mine), await stored(claimed)]).toEqual(decided);
+  });
+
+  test("a save that lists nothing leaves its claims open", async () => {
+    const opened = await openBrowser();
+    const mine = await propose();
+    await accept(mine, opened.sessionId);
+    const saved = await saveWith(opened, first);
+    expect(saved.suggestions).toEqual({ type: "absent" });
+    await fixture.finish(opened, saved.rotatedSessionToken);
     expect(await holderSeenBy(fixture.colleagueId, mine)).toEqual({
       status: "pending",
       draftHolder: null,
     });
-    // Without an open session an acceptance is recorded at once.
-    expect(await accept(mine)).toEqual({ updated: true });
-    expect(await stored(mine)).toMatchObject({
-      status: "accepted",
-      editSessionId: null,
+  });
+
+  test("an acceptance in a shared room stays out of a lapsed draft", async () => {
+    const opened = await openBrowser();
+    const [drafted, shared] = [await propose(), await propose()];
+    await accept(drafted, opened.sessionId);
+    await saveWith(opened, first, applied(drafted));
+    const lapsed = new Date(clock.now() + SESSION_TOKEN_TTL_MS + 1000);
+    setSystemTime(lapsed);
+
+    // A room has no edit session to name.
+    expect(await accept(shared)).toEqual({ updated: true });
+    const decided = await stored(shared);
+    expect(decided).toMatchObject({ status: "accepted", editSessionId: null });
+    // The draft still holds this one, and is what accepts it.
+    expect(await accept(drafted)).toEqual({
+      updated: false,
+      reason: "held_in_draft",
     });
+    expect(await publishExpired(opened.sessionId, lapsed)).toMatchObject({
+      outcome: "finalized",
+    });
+    expect((await stored(drafted)).status).toBe("accepted");
+    expect(await stored(shared)).toEqual(decided);
   });
 
   test.each(["cancelled", "revoked", "deleted"] as const)(
@@ -1119,7 +1156,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       draftHolder: "other",
     });
     // The owner may still resume the draft, so this joins it as well.
-    expect(await accept(late)).toEqual({ updated: true });
+    expect(await accept(late, opened.sessionId)).toEqual({ updated: true });
     expect(await stored(late)).toMatchObject({
       status: "pending",
       editSessionId: opened.sessionId,
@@ -1132,6 +1169,41 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     expect((await stored(late)).status).toBe("pending");
   });
 
+  test("a held suggestion decided without clearing its hold stays decided", async () => {
+    const opened = await openBrowser();
+    const mine = await propose();
+    await accept(mine, opened.sessionId);
+    const saved = await saveWith(opened, first, applied(mine));
+    // How a server decides that does not know the hold, during a release.
+    await rootDb
+      .update(docxSuggestions)
+      .set({
+        status: "accepted",
+        appliedMode: "direct",
+        resolvedByUserId: fixture.f.userId,
+        resolvedAt: new Date(clock.now()),
+      })
+      .where(eq(docxSuggestions.id, mine));
+    const decided = await stored(mine);
+    expect(decided.draftHeldAt).not.toBeNull();
+
+    const next = await saveWith(
+      opened,
+      second,
+      applied(mine),
+      saved.rotatedSessionToken,
+    );
+    expect(next.suggestions).toEqual({ type: "recorded", refusedIds: [mine] });
+    await fixture.finish(opened, next.rotatedSessionToken);
+    expect(await stored(mine)).toEqual(decided);
+    expect(await revert(mine)).toEqual({ updated: true });
+    expect(await stored(mine)).toMatchObject({
+      status: "pending",
+      editSessionId: null,
+      draftHeldAt: null,
+    });
+  });
+
   test("accepting a held suggestion again keeps it in the draft", async () => {
     const opened = await openBrowser();
     const mine = await propose();
@@ -1139,10 +1211,8 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     const saved = await saveWith(opened, first, applied(mine));
     const row = await stored(mine);
     setSystemTime(new Date(clock.now() + 1000));
-    for (const sessionId of [opened.sessionId, undefined]) {
-      expect(await accept(mine, sessionId)).toEqual({ updated: true });
-      expect(await stored(mine)).toEqual(row);
-    }
+    expect(await accept(mine, opened.sessionId)).toEqual({ updated: true });
+    expect(await stored(mine)).toEqual(row);
     await fixture.finish(opened, saved.rotatedSessionToken);
     expect((await stored(mine)).status).toBe("accepted");
   });
@@ -1196,7 +1266,13 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
         fc.array(
           fc.oneof(
             fc.record({
-              type: fc.constantFrom("accept", "reject", "revert"),
+              // A room or an agent accepts without naming a session.
+              type: fc.constantFrom(
+                "accept",
+                "accept-unnamed",
+                "reject",
+                "revert",
+              ),
               which,
             }),
             fc.record({
@@ -1227,7 +1303,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
           let opened = await openBrowser();
           let token = opened.sessionToken;
           // Kept from the rules alone, never read back from the handlers.
-          type Place = "free" | "claimed" | "held" | "rejected";
+          type Place = "free" | "claimed" | "held" | "accepted" | "rejected";
           type Actor = "self" | "colleague";
           const places = new Map<SafeId<"docxSuggestion">, Place>(
             ids.map((id) => [id, "free"]),
@@ -1263,6 +1339,8 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               ? "free"
               : place;
           };
+          const isDecided = (place: Place | undefined) =>
+            place === "accepted" || place === "rejected";
           const refusal = (reason: SuggestionRefusal): SuggestionDecision => ({
             updated: false,
             reason,
@@ -1274,7 +1352,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               return refusal("session_ended");
             }
             const place = placeOf(id);
-            if (place === "rejected") {
+            if (isDecided(place)) {
               return refusal("decided");
             }
             if (place === "free") {
@@ -1282,12 +1360,25 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
             }
             return { updated: true };
           };
+          const expectUnnamedAccept = (
+            id: SafeId<"docxSuggestion">,
+          ): SuggestionDecision => {
+            const place = placeOf(id);
+            if (isDecided(place)) {
+              return refusal("decided");
+            }
+            if (place === "held") {
+              return refusal("held_in_draft");
+            }
+            places.set(id, "accepted");
+            return { updated: true };
+          };
           const expectReject = (
             id: SafeId<"docxSuggestion">,
             by: Actor,
           ): SuggestionDecision => {
             const place = placeOf(id);
-            if (place === "rejected") {
+            if (isDecided(place)) {
               return refusal("decided");
             }
             if (by === "colleague" && place !== "free") {
@@ -1307,7 +1398,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
             if (place === "free") {
               return refusal("already_open");
             }
-            if (place !== "rejected") {
+            if (!isDecided(place)) {
               if (by === "colleague") {
                 return refusal("applied_by_other");
               }
@@ -1326,6 +1417,11 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
                 expect(await accept(id, opened.sessionId)).toEqual(
                   expectAccept(id),
                 );
+                return;
+              }
+              case "accept-unnamed": {
+                const id = at(event.which);
+                expect(await accept(id)).toEqual(expectUnnamedAccept(id));
                 return;
               }
               case "reject":
@@ -1369,13 +1465,11 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
                 expect(saved.suggestions).toEqual({
                   type: "recorded",
                   // Only a decided one may be refused; nobody else edits.
-                  refusedIds: listed.filter(
-                    (id) => places.get(id) === "rejected",
-                  ),
+                  refusedIds: listed.filter((id) => isDecided(places.get(id))),
                 });
                 // The text of a decided one stays as the person's own edit.
                 for (const id of ids) {
-                  if (places.get(id) !== "rejected") {
+                  if (!isDecided(places.get(id))) {
                     places.set(id, listed.includes(id) ? "held" : "free");
                   }
                 }
@@ -1432,11 +1526,13 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
             );
           for (const id of ids) {
             const place = places.get(id);
-            const published = place === "held" && ending !== "cancel";
-            const undecided = place === "rejected" ? "rejected" : "pending";
-            expect((await stored(id)).status).toBe(
-              published ? "accepted" : undecided,
-            );
+            const { status } = await stored(id);
+            if (place === "accepted" || place === "rejected") {
+              expect(status).toBe(place);
+            } else {
+              const published = place === "held" && ending !== "cancel";
+              expect(status).toBe(published ? "accepted" : "pending");
+            }
           }
           await rootDb
             .delete(docxSuggestions)
