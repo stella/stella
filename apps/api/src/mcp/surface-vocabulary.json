@@ -851,10 +851,6 @@
         "tool": "preview_cited_provision",
         "at": "provision",
         "reason": "the provision a decision cites, as preview_cited_provision takes it unchanged"
-      },
-      "read_document.contentState.remediation.arguments": {
-        "tool": "write_capability",
-        "reason": "the call that reads the text of a scanned document, echoed so the caller copies it; the capability takes its ids under its own names"
       }
     },
     "idInputNames": {

@@ -755,6 +755,77 @@ const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The calls a payload hands back and names itself: `arguments` beside a `tool`
+ * of one value are what that tool takes, so nobody has to list them.
+ */
+export const callsAnOutputNames = (
+  outputs: readonly SchemaProperty[],
+): Readonly<Record<string, EchoedSubtree>> =>
+  Object.fromEntries(
+    outputs.flatMap(({ name, path }) => {
+      if (name !== "arguments") {
+        return [];
+      }
+      const beside = `${path.slice(0, -name.length)}tool`;
+      const named = outputs.find((output) => output.path === beside);
+      const tools = isRecord(named?.schema)
+        ? (namedValues(named.schema) ?? [])
+        : [];
+      const tool = tools.length === 1 ? tools[0] : undefined;
+      return typeof tool === "string"
+        ? [[path, { tool, looserThanInput: [] }] as const]
+        : [];
+    }),
+  );
+
+/**
+ * Places of an echoed call that the receiving call names the same way. A tool
+ * leaves a capability's own input open, so inside one the capability's inputs
+ * decide: `<echo>.input.params.x` is taken when every capability the echo can
+ * name takes `params.x`. An echo that does not say which proves nothing.
+ */
+export const idsAnEchoedCallTakes = ({
+  capabilityInputs,
+  echoes,
+  inputs,
+  outputs,
+}: {
+  capabilityInputs: readonly SchemaProperty[];
+  echoes: Readonly<Record<string, Pick<EchoedSubtree, "at" | "tool">>>;
+  inputs: readonly SchemaProperty[];
+  outputs: readonly SchemaProperty[];
+}): ReadonlySet<string> => {
+  const taken = new Set(
+    [...inputs, ...capabilityInputs].map(({ path }) => path),
+  );
+  return new Set(
+    Object.entries(echoes).flatMap(([echo, { at, tool }]) => {
+      const receiver = at === undefined ? tool : `${tool}.${at}`;
+      const named = outputs.find(({ path }) => path === `${echo}.capability`);
+      const called = isRecord(named?.schema)
+        ? (namedValues(named.schema) ?? [])
+        : [];
+      return outputs.flatMap(({ path }) => {
+        if (!path.startsWith(`${echo}.`)) {
+          return [];
+        }
+        const inside = path.slice(echo.length + 1);
+        const isTaken =
+          taken.has(`${receiver}.${inside}`) ||
+          (called.length > 0 &&
+            inside.startsWith("input.") &&
+            called.every((capability) =>
+              taken.has(
+                `${String(capability)}.${inside.slice("input.".length)}`,
+              ),
+            ));
+        return isTaken ? [path] : [];
+      });
+    }),
+  );
+};
+
+/**
  * Output ids whose name is not the one the surface gave that thing. A caller
  * passes back what it was handed, so a payload names an id as the input that
  * takes it does (`matterId` for `matter_id`), or by a name of the output-only
@@ -764,19 +835,19 @@ const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
  * - a name neither list holds;
  * - a workspace record's name on a tool that reads only public law.
  *
- * `isEchoedInput` says which paths are another call's input: their ids keep
- * the names that call takes, which `echoedSubtreeGaps` holds them to.
+ * `takenByEchoedCall` holds the paths of `idsAnEchoedCallTakes`: an id the
+ * call it is copied into takes under that very name keeps it.
  */
 export const misnamedOutputIds = ({
   outputs,
   idInputNames,
-  isEchoedInput,
+  takenByEchoedCall,
   outputOnlyIdNames,
   publicReadTools,
 }: {
   outputs: readonly SchemaProperty[];
   idInputNames: Readonly<Record<string, unknown>>;
-  isEchoedInput: (path: string) => boolean;
+  takenByEchoedCall: ReadonlySet<string>;
   outputOnlyIdNames: Readonly<Record<string, unknown>>;
   publicReadTools: ReadonlySet<string>;
 }): string[] =>
@@ -787,7 +858,7 @@ export const misnamedOutputIds = ({
         if (
           !OUTPUT_ID_NAME.test(name) ||
           name.includes("_") ||
-          isEchoedInput(path)
+          takenByEchoedCall.has(path)
         ) {
           return false;
         }
