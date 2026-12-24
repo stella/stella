@@ -6,9 +6,13 @@
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { Mock } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
+import {
+  CHAT_MESSAGE_REWRITE_KIND,
+  CHAT_THREAD_CONTEXT_MODE,
+} from "@stll/api-contract/chat-thread-shares";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -18,6 +22,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   CHAT_TITLE_SOURCE,
   chatMessages,
+  chatMessageSearchDocuments,
   chatThreads,
   chatThreadSearchDocuments,
   searchProjectionRepairQueue,
@@ -27,8 +32,14 @@ import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
-import { persistMessage } from "@/api/handlers/chat/chat-message-persistence";
+import {
+  CHAT_MEMBER_MESSAGE_PLACEMENT,
+  persistAcceptedMessageWithClaim,
+  persistMessage,
+} from "@/api/handlers/chat/chat-message-persistence";
+import { createChatTurnAcceptance } from "@/api/handlers/chat/chat-turn-persistence";
 import { createFileChatThread } from "@/api/handlers/chat/file-thread-shared";
+import { resolveTruncationTarget } from "@/api/handlers/chat/history-window";
 import acceptMessageRevision from "@/api/handlers/chat/messages/revisions/accept";
 import revertMessageRevision from "@/api/handlers/chat/messages/revisions/revert";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
@@ -126,6 +137,22 @@ const indexed = async (threadId: SafeId<"chatThread">) => {
     .where(eq(chatThreadSearchDocuments.threadId, threadId));
   const row = rows.at(0) ?? panic("The chat is not indexed");
   return { text: row.text.trim(), title: row.title };
+};
+
+/** The messages with a search document, and those the chat holds. */
+const messagesOf = async (threadId: SafeId<"chatThread">) => {
+  const documents = await testDb
+    .select({ id: chatMessageSearchDocuments.messageId })
+    .from(chatMessageSearchDocuments)
+    .where(eq(chatMessageSearchDocuments.threadId, threadId));
+  const messages = await testDb
+    .select({ id: chatMessages.id })
+    .from(chatMessages)
+    .where(eq(chatMessages.threadId, threadId));
+  return {
+    indexed: documents.map(({ id }) => id).toSorted(),
+    stored: messages.map(({ id }) => id).toSorted(),
+  };
 };
 
 const owed = async () =>
@@ -256,20 +283,90 @@ const rename: Edit = async ({ chat, database }) => {
   return "title" in answer ? Result.ok(answer) : Result.err(answer);
 };
 
+const say = async (
+  options: EditOptions,
+  role: "assistant" | "user",
+  content: string,
+) =>
+  await persist(options, {
+    type: "insert",
+    message: toPersistableChatMessage({
+      id: createSafeId<"chatMessage">(),
+      parts: [{ type: "text", content }],
+      role,
+    }),
+  });
+
+/** Rewrites the member's question, which removes the answer behind it. */
+const rewriteQuestion: Edit = async ({ chat: { threadId }, database }) => {
+  const question = saved(
+    await database(
+      async (tx) =>
+        await tx
+          .select({ id: chatMessages.id })
+          .from(chatMessages)
+          .where(
+            and(
+              eq(chatMessages.threadId, threadId),
+              eq(chatMessages.role, "user"),
+            ),
+          ),
+    ),
+  ).at(0);
+  if (question === undefined) {
+    return Result.err("The member has no question in this chat");
+  }
+  const target = saved(
+    await resolveTruncationTarget({
+      safeDb: database,
+      targetMessageId: question.id,
+      threadId,
+    }),
+  );
+  if (target === null) {
+    return Result.err("The question is not the member's to rewrite");
+  }
+  return await persistAcceptedMessageWithClaim({
+    deleteMessageIds: target.deleteMessageIdsBeforeLatest,
+    flushSearchRepairs: flushModule.flushChatThreadSearchRepairs,
+    persistencePlan: {
+      type: "update",
+      messageId: question.id,
+      message: toPersistableChatMessage({
+        id: question.id,
+        parts: [{ type: "text", content: "Who insures it?" }],
+        role: "user",
+      }),
+    },
+    placement: {
+      type: CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite,
+      kind: CHAT_MESSAGE_REWRITE_KIND.edit,
+    },
+    plannedContextMode: CHAT_THREAD_CONTEXT_MODE.private,
+    plannedOnHistory: target.snapshot,
+    recordAuditEvent,
+    safeDb: database,
+    threadId,
+    turnAcceptance: createChatTurnAcceptance({
+      organizationId: ids.orgA,
+      source: { type: "member" },
+      threadId,
+      userId: ids.userA1,
+      userMessageId: question.id,
+      workspaceId: null,
+    }),
+    userId: ids.userA1,
+    workspaceId: null,
+  });
+};
+
 /** The edits that flush their own mark. */
 const flushingCases: readonly EditCase[] = [
   {
     name: "a new message",
     form: "answered",
     edit: async (options) =>
-      await persist(options, {
-        type: "insert",
-        message: toPersistableChatMessage({
-          id: createSafeId<"chatMessage">(),
-          parts: [{ type: "text", content: "Who pays the deposit?" }],
-          role: "user",
-        }),
-      }),
+      await say(options, "user", "Who pays the deposit?"),
     stored: { title: TITLE, text: `${ANSWER} Who pays the deposit?` },
   },
   {
@@ -286,6 +383,16 @@ const flushingCases: readonly EditCase[] = [
         }),
       }),
     stored: { title: TITLE, text: "Rent of the warehouse" },
+  },
+  {
+    name: "a rewritten question whose answer goes",
+    form: "answered",
+    prepare: async (options) => {
+      saved(await say(options, "user", "Who pays the deposit?"));
+      return await say(options, "assistant", "The tenant pays it.");
+    },
+    edit: rewriteQuestion,
+    stored: { title: TITLE, text: `${ANSWER} Who insures it?` },
   },
   {
     name: "an accepted edit of an answer",
@@ -415,6 +522,8 @@ test.each([...cases])(
     await runScheduledSearchRepair(db);
 
     expect(await indexed(chat.threadId)).toEqual(editCase.stored);
+    const messages = await messagesOf(chat.threadId);
+    expect(messages.indexed).toEqual(messages.stored);
     expect(await owed()).toEqual([]);
   },
 );
