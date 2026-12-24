@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-case-law-search",
+    "file": "apps/web/src/features/case-law/open-decision-match.ts",
+    "search": "...(court ? { court } : {}),",
+    "replace": "...(court ? {} : {}),",
+    "expect": "the other court's decision leaves the list"
+  },
+  {
+    "tag": "@core-research-to-matter",
+    "file": "apps/api/src/handlers/case-law/matter-links/create.ts",
+    "search": "items: [body],",
+    "replace": "items: [{ decisionId: body.decisionId, note: null }],",
+    "expect": "the link keeps its note"
+  },
+  {
+    "tag": "@core-agent-connect",
+    "file": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx",
+    "search": "disconnect.mutate();",
+    "replace": "setIsOpen(false);",
+    "expect": "the disconnected app leaves the list"
+  }
+]
