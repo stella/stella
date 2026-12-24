@@ -22,7 +22,11 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { CONTENT_DELIVERY_AUDIT_ACTION } from "@/api/lib/audited-download";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DocxArchiveError } from "@/api/lib/docx-archive";
-import { injectStamp, isStampableDocx } from "@/api/lib/docx-stamp";
+import {
+  DocxStampError,
+  injectStamp,
+  isStampableDocx,
+} from "@/api/lib/docx-stamp";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { scrubDocumentProperties } from "@/api/lib/files/document-properties";
@@ -504,8 +508,11 @@ export const stampedDownloadHandler = async ({
         : new Error("Stamp injection failed", { cause }),
   });
   if (Result.isError(stampResult)) {
-    if (stampResult.error instanceof DocxArchiveError) {
-      // The stored bytes are not a DOCX archive this path can read, so no
+    if (
+      stampResult.error instanceof DocxArchiveError ||
+      stampResult.error instanceof DocxStampError
+    ) {
+      // The stored bytes are not a DOCX this path can read or stamp, so no
       // stamped rendition exists; answer as the metadata scrub below does.
       // The archive is the user's own upload, so this boundary classifies the
       // failure as a request the stored document cannot serve.

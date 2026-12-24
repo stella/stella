@@ -6,6 +6,7 @@ import type {
 } from "@stll/api-contract";
 import type { EmailFilingRefusal } from "@stll/api-contract/correspondence";
 import { DESKTOP_HANDOFF_FAILURE_REASONS } from "@stll/api-contract/desktop-handoff";
+import { DOCUMENT_REFERENCE_MAX_LENGTH } from "@stll/api-contract/document-reference";
 import type { DocumentTranslationSourceLanguageCode } from "@stll/api-contract/document-translation";
 
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
@@ -411,7 +412,7 @@ export const entityVersions = p.pgTable(
       reason: EmailFilingRefusal;
     }>(),
     /** Frozen human-readable reference (e.g. "2026/001/015.v3"). */
-    stamp: p.varchar("stamp", { length: 128 }),
+    stamp: p.varchar("stamp", { length: DOCUMENT_REFERENCE_MAX_LENGTH }),
     /** User-assigned workflow label (e.g. "Internal draft", "Final version"). */
     label: p.varchar("label", { length: 128 }),
     /** Free-text note describing this version. */
