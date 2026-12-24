@@ -132,31 +132,56 @@ test("fixture scope does not include similarly named directories", () => {
   ).toBe(false);
 });
 
-test("the owner of every changed-lines rollout asks which lines changed", () => {
+// The source of a guard names its rollout beside the owner it asks, or hands
+// the id to `confine-owner`, which asks for it. An import that nothing uses is
+// a lint error, so naming the owner means asking it.
+const asksForChangedLines = (id: string, source: string) =>
+  source.includes(`"${id}"`) &&
+  /\bguardEnforces(?:Line|File)\b|\brollout:/u.test(source);
+
+test("the guard of every changed-lines rollout asks which lines changed", () => {
   const root = path.resolve(import.meta.dirname, "..");
-  // A confined owner hands its rollout's id to the plugin that asks.
-  const asking = execFileSync(
+  const sources = execFileSync(
     "git",
-    [
-      "grep",
-      "-lE",
-      'guardEnforces(Line|File)\\(|rollout: "',
-      "--",
-      "*.ts",
-      ":!scripts/guard-rollouts*.ts",
-    ],
+    ["grep", "-lE", "guardEnforces(Line|File)|rollout:", "--", "*.ts"],
     { cwd: root, encoding: "utf-8" },
   )
     .trim()
     .split("\n")
-    .map((file) => readFileSync(path.join(root, file), "utf-8"));
+    .map((file) => ({
+      name: path.basename(file),
+      text: readFileSync(path.join(root, file), "utf-8"),
+    }));
   const judgesEveryLine = GUARD_ROLLOUTS.filter(
-    ({ id, type }) =>
+    ({ check, id, type }) =>
       type === "changed-lines" &&
-      !asking.some((source) => source.includes(`"${id}"`)),
+      !sources.some(
+        ({ name, text }) =>
+          // A test proves a guard; it is one only as the rollout's own check.
+          (!name.endsWith(".test.ts") ||
+            check.some((part) => path.basename(part) === name)) &&
+          asksForChangedLines(id, text),
+      ),
   );
   // Such a guard is in force everywhere already: its rollout is "full".
   expect(judgesEveryLine.map(({ id }) => id)).toEqual([]);
+});
+
+test("a guard asks when its source names the rollout and its scope's owner", () => {
+  const asks = (source: string) => asksForChangedLines("some-guard", source);
+  expect(asks('guardEnforcesLine({ guard: "some-guard", file, line })')).toBe(
+    true,
+  );
+  expect(
+    asks(
+      'const GUARD = "some-guard"; const r = ({ asks = guardEnforcesFile }) => asks;',
+    ),
+  ).toBe(true);
+  expect(asks('const id = "some-guard"; own({ rollout: id });')).toBe(true);
+  expect(asks('export default { meta: { name: "some-guard" } };')).toBe(false);
+  expect(asks('guardEnforcesLine({ guard: "other-guard", file, line })')).toBe(
+    false,
+  );
 });
 
 test("a rollout past its deadline still enforces only changed lines", () => {
