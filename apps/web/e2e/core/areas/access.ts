@@ -6,6 +6,11 @@ const tags = {
   inviteAccept: "@core-invite-accept",
   signUp: "@core-sign-up",
   legalHold: "@core-legal-hold",
+  twoTabs: "@core-organization-two-tabs",
+  twoTabsPhone: "@core-organization-two-tabs-phone",
+  switchDuringUpload: "@core-organization-switch-upload",
+  switchElsewhereDuringUpload: "@core-organization-upload-elsewhere",
+  formerPage: "@core-organization-former-page",
 } as const;
 
 export const accessArea = {
@@ -40,8 +45,29 @@ export const accessArea = {
       "matters",
       "matter-list",
     ],
+    [tags.twoTabs]: [
+      "activate",
+      "session",
+      "save-organization-settings",
+      "organization-settings",
+      "navigation",
+    ],
+    [tags.twoTabsPhone]: [
+      "activate",
+      "session",
+      "save-organization-settings",
+      "organization-settings",
+      "navigation",
+    ],
+    [tags.switchDuringUpload]: ["upload", "activate", "navigation", "tree"],
+    [tags.switchElsewhereDuringUpload]: ["activate", "upload", "tree"],
+    [tags.formerPage]: ["activate", "navigation", "session"],
   },
   writes: {
+    "save-organization-settings": {
+      pattern: /^POST \/v1\/organization-settings$/u,
+      domain: "organization-settings",
+    },
     activate: {
       pattern: /^POST \/api\/auth\/organization\/set-active$/u,
       domain: null,
@@ -62,6 +88,9 @@ export const accessArea = {
   },
   asks: {},
   reads: {
+    "organization-settings": {
+      pattern: /^GET \/v1\/organization-settings$/u,
+    },
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,
