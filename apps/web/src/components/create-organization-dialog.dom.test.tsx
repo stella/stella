@@ -11,6 +11,7 @@ import {
   ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE,
   ORGANIZATION_NAME_MAX_LENGTH,
 } from "@stll/api-contract/organization-create";
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import ar from "@/i18n/langs/ar.json";
@@ -381,7 +382,7 @@ const switchOrganization = async (button: HTMLElement) => {
 
 /** The organization's page is a new document; this one stays as it was. */
 const expectNewDocument = async () => {
-  await waitFor(() => expect(opened).toEqual(["/"]));
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
 };
 
 const expectCreated = async (messages: typeof en | typeof ar) => {

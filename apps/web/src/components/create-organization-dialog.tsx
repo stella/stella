@@ -29,7 +29,7 @@ import { Input } from "@stll/ui/input";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useSingleFlight } from "@/hooks/use-single-flight";
-import { openOrganization } from "@/lib/account/session-change";
+import { MEMBER_HOME, openOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
@@ -119,7 +119,7 @@ export const CreateOrganizationDialog = ({
               // A page the person went on to meanwhile stays the one they see.
               href: () => {
                 const { href } = router.state.location;
-                return href === location ? "/" : href;
+                return href === location ? MEMBER_HOME : href;
               },
             }),
           catch: transformUnknownError,
