@@ -4,7 +4,7 @@ import { Result } from "better-result";
 
 import { rootKeys } from "@/lib/account/auth-query-keys.logic";
 import { detached } from "@/lib/detached";
-import { APIError } from "@/lib/errors/api";
+import { APIError, toAPIError } from "@/lib/errors/api";
 import { isWorkspaceQueryKey } from "@/lib/workspace-realtime";
 import {
   workspaceOptions,
@@ -80,6 +80,101 @@ const empty = (query: Query) => {
   });
 };
 
+const MATTER_NOT_FOUND_STATUS = 404;
+
+/** A matter's pages on screen; "ended" once the matter closed under them. */
+type MatterPage = { status: "open" | "ended" };
+
+const matterPages = new WeakMap<QueryClient, Map<string, MatterPage>>();
+
+/**
+ * The matter's own queries no view holds. The page that is leaving held them,
+ * or they were only cached.
+ */
+const removeUnheldMatterQueries = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+): Promise<void> => {
+  const filters = {
+    predicate: (query: Query) =>
+      query.getObserversCount() === 0 && readsTheMatter(query, workspaceId),
+  };
+  await queryClient.cancelQueries(filters);
+  queryClient.removeQueries(filters);
+};
+
+/**
+ * Gives a view outside the matter's pages, such as a preview or a link, the
+ * answer the server has for the matter now, without asking: a removed or an
+ * emptied query would be read again by every view that holds it.
+ */
+const refuse = (query: Query): void => {
+  detached(
+    query.cancel({ revert: true, silent: true }),
+    "ended-matters.stop-read",
+  );
+  // A suspense view has no state of its own for a refusal: it would hand its
+  // whole page to the error screen. It keeps what it shows until it reads.
+  const keepsAnswer = query.observers.some(
+    ({ options }) => "suspense" in options && options.suspense === true,
+  );
+  query.setState({
+    ...(keepsAnswer ? {} : { data: undefined, dataUpdatedAt: 0 }),
+    error: toAPIError({ status: MATTER_NOT_FOUND_STATUS, value: null }),
+    isInvalidated: true,
+    status: "error",
+  });
+};
+
+/**
+ * Settles the matter's own queries that views still hold. While the matter's
+ * page is on screen nobody can tell its views from the others; they stay as
+ * they are, and the rest is settled once the page has left.
+ */
+const settleHeldMatterQueries = (
+  queryClient: QueryClient,
+  workspaceId: string,
+): void => {
+  const page = matterPages.get(queryClient)?.get(workspaceId);
+  if (page !== undefined) {
+    page.status = "ended";
+    return;
+  }
+  for (const query of queryClient.getQueryCache().getAll()) {
+    if (query.getObserversCount() > 0 && readsTheMatter(query, workspaceId)) {
+      refuse(query);
+    }
+  }
+};
+
+/**
+ * A matter's page is on screen. The returned function tells that it left; if
+ * the matter ended meanwhile, what the page held goes with it.
+ */
+export const showMatterPage = (
+  queryClient: QueryClient,
+  workspaceId: string,
+): (() => void) => {
+  const pages = matterPages.get(queryClient) ?? new Map<string, MatterPage>();
+  matterPages.set(queryClient, pages);
+  const page: MatterPage = { status: "open" };
+  pages.set(workspaceId, page);
+  const settleOnceLeft = async () => {
+    // The views inside the page let go of their queries right after it does.
+    await Promise.resolve();
+    await removeUnheldMatterQueries(queryClient, workspaceId);
+    settleHeldMatterQueries(queryClient, workspaceId);
+  };
+  return () => {
+    if (pages.get(workspaceId) === page) {
+      pages.delete(workspaceId);
+    }
+    if (page.status === "ended") {
+      detached(settleOnceLeft(), "ended-matters.page-left");
+    }
+  };
+};
+
 /**
  * A view whose question changed shows the answer before it until its own is
  * in. It holds that answer itself and does not look at it again, so each such
@@ -128,12 +223,14 @@ const dropKeptAnswers = (
  * it is declared to belong to another matter: it is only a cache, and a new
  * query is covered without being registered. An answer on screen that names the
  * matter is emptied and read again, so its view loads instead of showing the
- * old one; the others stay, so the reader's open work is left alone.
+ * old one; the others stay, so the reader's open work is left alone. A view of
+ * the matter itself is refused instead: reading it again would only meet that.
  */
 export const dropEndedMatterAnswers = (
   queryClient: QueryClient,
   workspaceId: string,
 ): void => {
+  settleHeldMatterQueries(queryClient, workspaceId);
   const cache = queryClient.getQueryCache();
   const judgeOnceAnswered = async (query: Query) => {
     await Promise.allSettled([query.promise]);
@@ -151,8 +248,6 @@ export const dropEndedMatterAnswers = (
     const observed = query.getObserversCount() > 0;
     if (
       AUTH_QUERY_HASHES.has(query.queryHash) ||
-      // A view of the matter itself is leaving; reading it again would only
-      // meet the same refusal.
       (observed && readsTheMatter(query, workspaceId))
     ) {
       continue;
@@ -212,7 +307,11 @@ export const watchEndedMatters = (
         }),
       catch: (error) => error,
     });
-    if (read.isErr() && APIError.is(read.error) && read.error.status === 404) {
+    if (
+      read.isErr() &&
+      APIError.is(read.error) &&
+      read.error.status === MATTER_NOT_FOUND_STATUS
+    ) {
       dropEndedMatterAnswers(queryClient, workspaceId);
     }
   };
@@ -241,11 +340,7 @@ export const removeMatterQueries = async (
   queryClient: QueryClient,
   workspaceId: string,
 ): Promise<void> => {
-  const filters = {
-    predicate: (query: Query) => readsTheMatter(query, workspaceId),
-  };
-  await queryClient.cancelQueries(filters);
-  queryClient.removeQueries(filters);
+  await removeUnheldMatterQueries(queryClient, workspaceId);
   dropEndedMatterAnswers(queryClient, workspaceId);
 };
 

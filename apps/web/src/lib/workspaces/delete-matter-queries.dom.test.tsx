@@ -20,6 +20,7 @@ import {
   deleteMatterQueries,
   dropEndedMatterAnswers,
   removeMatterQueries,
+  showMatterPage,
 } from "@/lib/workspaces/delete-matter-queries";
 import {
   overviewOptions,
@@ -164,26 +165,111 @@ describe("answers that name a matter closed to the reader", () => {
     },
   );
 
-  test("the matter's own views are left to close as they are", () => {
-    const queryClient = new QueryClient();
-    const own: Question[] = [
-      workspaceOptions(WORKSPACE_ID),
-      legalListsOptions(WORKSPACE_ID),
-    ];
-    const views = own.map((question) =>
+  const OWN: Question[] = [
+    workspaceOptions(WORKSPACE_ID),
+    legalListsOptions(WORKSPACE_ID),
+  ];
+  const ownViews = (queryClient: QueryClient) =>
+    OWN.map((question) =>
       viewOf(queryClient, question, {
         shown: answer(WORKSPACE_ID),
         next: answer(),
       }),
     );
+  const REFUSED = {
+    data: undefined,
+    error: { status: 404 },
+    fetchStatus: "idle",
+    status: "error",
+  };
+
+  test("the matter's own views are left to close as they are", async () => {
+    const queryClient = new QueryClient();
+    const leave = showMatterPage(queryClient, WORKSPACE_ID);
+    const views = ownViews(queryClient);
+    const outside = ownViews(queryClient);
 
     dropEndedMatterAnswers(queryClient, WORKSPACE_ID);
 
-    for (const { observer, reads, stop } of views) {
+    for (const { observer } of views) {
+      expect(observer.getCurrentResult().data).toEqual(answer(WORKSPACE_ID));
+    }
+
+    // The page lets go first, its views right after it.
+    leave();
+    for (const { stop } of views) {
+      stop();
+    }
+    await waitFor(
+      () => outside.every(({ observer }) => observer.getCurrentResult().error),
+      { description: "the views outside the page to end" },
+    );
+    for (const { observer } of outside) {
+      expect(observer.getCurrentResult()).toMatchObject(REFUSED);
+    }
+    for (const { reads, stop } of [...views, ...outside]) {
+      expect(reads).toEqual([]);
+      stop();
+    }
+    queryClient.clear();
+  });
+
+  test("a page that leaves a matter still open changes nothing", async () => {
+    const queryClient = new QueryClient();
+    const leave = showMatterPage(queryClient, WORKSPACE_ID);
+    const outside = ownViews(queryClient);
+    leave();
+    await Promise.resolve();
+    await Promise.resolve();
+    for (const { observer, reads, stop } of outside) {
       expect(observer.getCurrentResult().data).toEqual(answer(WORKSPACE_ID));
       expect(reads).toEqual([]);
       stop();
     }
+    queryClient.clear();
+  });
+
+  test("a read under way for a view outside the matter's page is stopped", async () => {
+    const queryClient = new QueryClient();
+    const late = Promise.withResolvers<ReturnType<typeof answer>>();
+    const observer = new QueryObserver(queryClient, {
+      ...OWN[0],
+      queryKey: workspaceOptions(WORKSPACE_ID).queryKey,
+      queryFn: async () => await late.promise,
+    });
+    const stop = observer.subscribe(() => undefined);
+
+    dropEndedMatterAnswers(queryClient, WORKSPACE_ID);
+    expect(observer.getCurrentResult()).toMatchObject(REFUSED);
+    late.resolve(answer(WORKSPACE_ID));
+    await late.promise;
+    await Promise.resolve();
+
+    expect(observer.getCurrentResult()).toMatchObject(REFUSED);
+    stop();
+    queryClient.clear();
+  });
+
+  test("a suspense view keeps its answer until it reads again", () => {
+    const queryClient = new QueryClient();
+    const { queryKey } = workspaceOptions(WORKSPACE_ID);
+    queryClient.setQueryData(queryKey, answer(WORKSPACE_ID));
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: async () => await Promise.resolve(answer()),
+      staleTime: Infinity,
+      suspense: true,
+    });
+    const stop = observer.subscribe(() => undefined);
+
+    dropEndedMatterAnswers(queryClient, WORKSPACE_ID);
+
+    expect(observer.getCurrentResult()).toMatchObject({
+      ...REFUSED,
+      data: answer(WORKSPACE_ID),
+    });
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+    stop();
     queryClient.clear();
   });
 
@@ -290,7 +376,7 @@ describe("answers that name a matter closed to the reader", () => {
 });
 
 describe("deleted entity query ownership", () => {
-  test("removes observed matter queries and the lists that held the matter", async () => {
+  test("ends observed matter queries and removes the others and the lists that held the matter", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -329,12 +415,14 @@ describe("deleted entity query ownership", () => {
       workspaceId: WORKSPACE_ID,
     });
 
-    expect(
-      queryClient
-        .getQueryCache()
-        .getAll()
-        .filter(({ queryKey }) => queryKey.includes(WORKSPACE_ID)),
-    ).toEqual([]);
+    const left = queryClient
+      .getQueryCache()
+      .getAll()
+      .filter(({ queryKey }) => queryKey.includes(WORKSPACE_ID));
+    expect(left).toHaveLength(unsubscribes.length);
+    for (const { state } of left) {
+      expect(state).toMatchObject({ data: undefined, status: "error" });
+    }
     expect(queryClient.isFetching()).toBe(0);
     // Nobody is looking at the list: it is read anew instead of shown stale.
     expect(queryClient.getQueryState(listKey)).toBeUndefined();

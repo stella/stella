@@ -433,8 +433,7 @@ export const useWorkspaceSSE = (
       workspaceId: string;
     }) => {
       notifyUserProblem("expected", t("errors.matterNotFound"));
-      // Leave first: dropping the cache while the matter's views are still
-      // mounted would only make them refetch into the same refusal.
+      // Leave first: what the matter's own views hold goes once they closed.
       await navigate({ to: "/workspaces", replace: true });
       if (!isObservedSessionQueryOwner(queryClient, owner)) {
         return;
