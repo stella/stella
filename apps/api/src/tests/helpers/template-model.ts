@@ -1,4 +1,7 @@
+import { withTestConfig } from "@stll/test-state";
+
 import { createMockTextAdapter } from "@/api/dev/register-mock-ai";
+import { env } from "@/api/env";
 
 import {
   installScriptedProvider,
@@ -27,3 +30,17 @@ export const captureTemplateModel = (
   });
   return { prompts, restore: provider.restore };
 };
+
+/** Answers every template model call of `run` with `data`. */
+export const withTemplateModel = async (
+  data: Record<string, unknown>,
+  run: (prompts: readonly string[]) => Promise<void>,
+) =>
+  await withTestConfig(env, async (testState) => {
+    const model = captureTemplateModel(testState, data);
+    try {
+      await run(model.prompts);
+    } finally {
+      model.restore();
+    }
+  });

@@ -3,7 +3,7 @@ import { spyOn } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
-import { createTestState } from "@stll/test-state";
+import { withTestConfig } from "@stll/test-state";
 
 import { legalListVerificationRuns } from "@/api/db/schema";
 import { env } from "@/api/env";
@@ -18,8 +18,6 @@ import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-conte
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
-
-const testState = createTestState({ file: import.meta.path, config: env });
 
 const context = (
   tx: unknown,
@@ -41,30 +39,14 @@ const context = (
   set: { headers: {} },
 });
 
-export const withVerificationPdf = async (
-  check: (fixture: {
-    input: (to: number) => Parameters<typeof create.handler>[0];
-    body: { entityId: string; fileFieldId: string };
-    lines: string[];
-    read: () => Promise<unknown>;
-  }) => Promise<void>,
-) => {
-  testState.setConfig("FEATURE_LEGAL_LISTS", true);
-  testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
-  testState.setConfig("AI_PROVIDER", "openrouter");
-  testState.setConfig("OPENROUTER_API_KEY", "test-openrouter-instance-key");
-  testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "legal-lists": [{ type: "organization", organizationId: "org_a" }],
-    "list-verification": [
-      {
-        type: "member",
-        organizationId: "org_a",
-        email: "member@example.test",
-      },
-    ],
-  });
+type VerificationPdfCheck = (fixture: {
+  input: (to: number) => Parameters<typeof create.handler>[0];
+  body: { entityId: string; fileFieldId: string };
+  lines: string[];
+  read: () => Promise<unknown>;
+}) => Promise<void>;
 
+const checkVerificationPdf = async (check: VerificationPdfCheck) => {
   const fileId = Bun.randomUUIDv7();
   const pdf = new PdfFixture();
   const lines = [
@@ -190,3 +172,23 @@ export const withVerificationPdf = async (
     store.stop();
   }
 };
+
+export const withVerificationPdf = async (check: VerificationPdfCheck) =>
+  await withTestConfig(env, async (testState) => {
+    testState.setConfig("FEATURE_LEGAL_LISTS", true);
+    testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
+    testState.setConfig("AI_PROVIDER", "openrouter");
+    testState.setConfig("OPENROUTER_API_KEY", "test-openrouter-instance-key");
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
+      "legal-lists": [{ type: "organization", organizationId: "org_a" }],
+      "list-verification": [
+        {
+          type: "member",
+          organizationId: "org_a",
+          email: "member@example.test",
+        },
+      ],
+    });
+    await checkVerificationPdf(check);
+  });
