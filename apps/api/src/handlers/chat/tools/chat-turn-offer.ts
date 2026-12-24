@@ -118,8 +118,10 @@ export class ChatTurnOffer {
             [DISCOVERY_TOOL_NAME]: CONNECTOR_DISCOVERY_TOOL,
           }),
       ...Object.fromEntries(
-        Object.values(CHAT_SUBAGENTS).flatMap(({ call }) =>
-          this.subagents.has(call.name) ? [[call.name, call]] : [],
+        Object.values(CHAT_SUBAGENTS).flatMap(({ parentTool }) =>
+          this.subagents.has(parentTool.name)
+            ? [[parentTool.name, parentTool]]
+            : [],
         ),
       ),
     };
@@ -130,12 +132,12 @@ export class ChatTurnOffer {
 const offeredSubagents = (tools: ChatToolMap): OfferedSubagents =>
   new Map(
     Object.values(CHAT_SUBAGENTS).flatMap(
-      ({ call, childTools }): [ChatSubagentName, ChatToolMap][] => {
+      ({ childTools, parentTool }): [ChatSubagentName, ChatToolMap][] => {
         const registered = Object.keys(childTools).map(
           (name) => [name, registeredChatTool(tools, name)] as const,
         );
         return registered.every(([, tool]) => tool !== undefined)
-          ? [[call.name, Object.fromEntries(registered)]]
+          ? [[parentTool.name, Object.fromEntries(registered)]]
           : [];
       },
     ),

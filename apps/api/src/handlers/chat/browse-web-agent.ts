@@ -505,7 +505,7 @@ export const createBrowseWebAgent = (
   dependencies: BrowseWebAgentDependencies = defaultDependencies,
 ): DefinedAgent =>
   defineAgent({
-    ...CHAT_SUBAGENTS[BROWSE_WEB_TOOL_NAME].call,
+    ...CHAT_SUBAGENTS[BROWSE_WEB_TOOL_NAME].parentTool,
     run: (ctx) => runBrowseWeb(options, dependencies, ctx),
   });
 
