@@ -1960,6 +1960,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "JOURNEY_WEB_STATUTES_URL",
   "JOURNEY_WEB_URL",
   "LANDING_SITE",
+  // Core journeys verdict: where the merged local run report leaves its part of it.
+  "LOCAL_RUN_VERDICT_FILE",
   // Release pull request refresh: the main commit it plans from.
   "MAIN_SHA",
   "MARKETING_CAPTURE",

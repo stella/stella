@@ -287,6 +287,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/core-journeys.yml/local-runs": {
+    "kind": "ordinary",
+    "qualifier": "Calls the browser suite for chats on the member's computer with read-only repository, package and artifact tokens; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/core-journeys.yml/verdict": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
@@ -401,7 +405,7 @@
   },
   "candidate:.github/workflows/local-run-e2e.yml/local-runs": {
     "kind": "ordinary",
-    "qualifier": "Runs the browser suite for chats on the member's computer on pull requests and main with read-only repository and package tokens; no registry secret, publication or deployment."
+    "qualifier": "Runs the browser suite for chats on the member's computer on pull requests, on main and in the nightly core journeys with read-only repository and package tokens; no registry secret, publication or deployment."
   },
   "candidate:.github/workflows/main-heavy.yml/status": {
     "kind": "support",

@@ -22,6 +22,13 @@ import {
   requiredAnnotations,
   type WorkflowTag,
 } from "../apps/web/e2e/core/workflows";
+import {
+  evidenceNote,
+  type ExpectedTest,
+  expectedTests,
+  harnessTag,
+  LOCAL_RUN_EVIDENCE_ANNOTATION,
+} from "../apps/web/e2e/local-run/scenarios";
 import { ANNOTATION_TITLE } from "./core-journeys";
 import { compareCodeUnit } from "./e2e-spec-shards-core";
 
@@ -29,13 +36,41 @@ const root = path.resolve(import.meta.dir, "..");
 const web = path.join(root, "apps/web");
 const tags = Object.values(CORE_WORKFLOW);
 
-// What a journey of the fixture suite does instead of passing with evidence.
+// What a test of a fixture suite does instead of passing with evidence.
 const FAULT = {
   fails: "fails",
+  failsOnce: "fails-once",
   noEvidence: "no-evidence",
   skips: "skips",
 } as const;
-type Faults = Partial<Record<WorkflowTag, (typeof FAULT)[keyof typeof FAULT]>>;
+type Fault = (typeof FAULT)[keyof typeof FAULT];
+/** By the title of the test. */
+type Faults = Readonly<Record<string, Fault>>;
+
+// Without the "@": Playwright reads a tag in a title as one more tag.
+const journeyTitle = (tag: WorkflowTag) => `journey ${tag.slice(1)}`;
+const scenarioTitle = ({
+  tag,
+  harness,
+}: Pick<ExpectedTest, "tag" | "harness">) => `${tag.slice(1)} on ${harness}`;
+
+/** The two suites of a night, as Playwright and the verdict see them. */
+const SUITES = {
+  journeys: tags.map((tag) => ({
+    title: journeyTitle(tag),
+    tag: [tag],
+    annotations: requiredAnnotations(tag),
+  })),
+  localRuns: expectedTests().map(({ tag, harness, evidence }) => ({
+    title: scenarioTitle({ tag, harness }),
+    tag: [tag, harnessTag(harness)],
+    annotations: evidence.map((kind) => ({
+      type: LOCAL_RUN_EVIDENCE_ANNOTATION,
+      description: evidenceNote(harness, kind),
+    })),
+  })),
+} as const;
+type Suite = keyof typeof SUITES;
 
 const run = (command: string[], cwd: string, env: Record<string, string>) => {
   const result = Bun.spawnSync(command, {
@@ -48,15 +83,22 @@ const run = (command: string[], cwd: string, env: Record<string, string>) => {
   };
 };
 
-type PartOptions = { name: string; select: string; faults?: Faults };
+type PartOptions = {
+  suite?: Suite;
+  name: string;
+  select: readonly string[];
+  faults?: Faults;
+};
 
 type PartReports = { first?: string; second?: string };
 
 /** The parts that ran in one attempt, with the reports they uploaded. */
 type Attempt = Record<number, PartReports>;
+/** The local run suite's parts of the night's only attempt. */
+type LocalParts = Record<number, string | undefined>;
 
 /**
- * A directory with the fixture suite, for one test case only: the reports,
+ * A directory with the fixture suites, for one test case only: the reports,
  * faults and spec files of a case never reach another one.
  */
 const journeyCase = () => {
@@ -66,30 +108,39 @@ const journeyCase = () => {
     path.join(directory, "node_modules"),
   );
   writeFileSync(path.join(directory, "package.json"), '{"type":"module"}');
-  writeFileSync(
-    path.join(directory, "playwright.config.ts"),
-    `import { defineConfig } from "@playwright/test";
+  for (const [suite, tests] of Object.entries(SUITES)) {
+    const folder = path.join(directory, suite);
+    mkdirSync(folder);
+    writeFileSync(
+      path.join(folder, "playwright.config.ts"),
+      `import { defineConfig } from "@playwright/test";
 export default defineConfig({ testDir: ".", fullyParallel: true, workers: 1, retries: 0 });`,
-  );
-  writeFileSync(
-    path.join(directory, "journeys.spec.ts"),
-    `import { expect, test } from "@playwright/test";
+    );
+    writeFileSync(
+      path.join(folder, "suite.spec.ts"),
+      `import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
-const required = ${JSON.stringify(tags.map((tag) => [tag, requiredAnnotations(tag)]))};
-const faults = JSON.parse(readFileSync(new URL("faults.json", import.meta.url), "utf-8"));
-for (const [tag, annotations] of required) {
-  test("journey " + tag.slice(1), { tag }, ({}, info) => {
-    test.skip(faults[tag] === "${FAULT.skips}");
-    if (faults[tag] !== "${FAULT.noEvidence}") {
+const faults = JSON.parse(readFileSync(new URL("../faults.json", import.meta.url), "utf-8"));
+for (const { title, tag, annotations } of ${JSON.stringify(tests)}) {
+  test(title, { tag }, ({}, info) => {
+    test.skip(faults[title] === "${FAULT.skips}");
+    if (faults[title] !== "${FAULT.noEvidence}") {
       info.annotations.push(...annotations);
     }
-    expect(faults[tag]).not.toBe("${FAULT.fails}");
+    expect(faults[title]).not.toBe("${FAULT.fails}");
+    expect(info.retry === 0 && faults[title] === "${FAULT.failsOnce}").toBe(false);
   });
 }`,
-  );
+    );
+  }
 
   /** One part, run by Playwright itself; returns its blob report. */
-  const runPart = ({ name, select, faults = {} }: PartOptions) => {
+  const runPart = ({
+    suite = "journeys",
+    name,
+    select,
+    faults = {},
+  }: PartOptions) => {
     writeFileSync(path.join(directory, "faults.json"), JSON.stringify(faults));
     const result = run(
       [
@@ -97,10 +148,10 @@ for (const [tag, annotations] of required) {
         "--bun",
         path.join(web, "node_modules/.bin/playwright"),
         "test",
-        select,
+        ...select,
         "--reporter=blob",
       ],
-      directory,
+      path.join(directory, suite),
       {
         PLAYWRIGHT_BLOB_OUTPUT_FILE: path.join(
           directory,
@@ -121,7 +172,11 @@ for (const [tag, annotations] of required) {
    * merge exits 0 whatever its reporters say, so only the report carries the
    * verdict.
    */
-  const judge = (name: string, attempts: readonly Attempt[]) => {
+  const judge = (
+    name: string,
+    attempts: readonly Attempt[],
+    localParts: LocalParts,
+  ) => {
     const base = path.join(directory, name);
     const jobs = path.join(base, "jobs");
     const artifacts = path.join(base, "artifacts");
@@ -137,6 +192,13 @@ for (const [tag, annotations] of required) {
     };
     // GitHub lists a job that did not run again with its original start time.
     const listed = new Map<string, string>();
+    for (const [part, file] of Object.entries(localParts)) {
+      listed.set(
+        `Local runs / Chats on the member's computer (part ${part})`,
+        "2026-12-01T03:27:00Z",
+      );
+      upload(`local-run-part-${part}-attempt-1`, file);
+    }
     for (const [index, parts] of attempts.entries()) {
       const attempt = index + 1;
       for (const [part, { first, second }] of Object.entries(parts)) {
@@ -199,23 +261,16 @@ for (const [tag, annotations] of required) {
         { PLAYWRIGHT_JSON_OUTPUT_FILE: secondRun },
       );
     }
-    const commit = "a".repeat(40);
     const localRuns = path.join(base, "local-runs.json");
-    writeFileSync(
-      localRuns,
-      JSON.stringify({
-        workflow_runs: [
-          {
-            run_number: 1,
-            event: "push",
-            head_branch: "main",
-            head_sha: commit,
-            status: "completed",
-            conclusion: "success",
-            html_url: "https://example.test/runs/1",
-          },
-        ],
-      }),
+    run(
+      [
+        process.execPath,
+        "run",
+        "report:e2e:local-run",
+        path.join(reports, "local-runs"),
+      ],
+      web,
+      { LOCAL_RUN_VERDICT_FILE: localRuns },
     );
     const reportNow = () =>
       run(
@@ -230,10 +285,6 @@ for (const [tag, annotations] of required) {
           secondRun,
           "--local-runs",
           localRuns,
-          "--commit",
-          commit,
-          "--ref",
-          "refs/heads/main",
           // Before any gap's last day, so the clock never decides this test.
           "--today",
           "2026-12-24",
@@ -244,10 +295,22 @@ for (const [tag, annotations] of required) {
     return { merge, report: reportNow(), reportNow, secondRun };
   };
 
+  /** The local run suite in one part, every scenario passed. */
+  const passedLocalRuns = (): LocalParts => {
+    const { exitCode, file, output } = runPart({
+      suite: "localRuns",
+      name: "local-passed",
+      select: [],
+    });
+    expect(exitCode, output).toBe(0);
+    return { 1: file };
+  };
+
   return {
     directory,
     runPart,
     judge,
+    passedLocalRuns,
     [Symbol.dispose]: () => rmSync(directory, { force: true, recursive: true }),
   };
 };
@@ -258,29 +321,33 @@ const nameOf = (tag: string) => tag.replace("@core-", "");
 test("real part reports keep evidence, completeness and the second run through the merge", () => {
   using fixture = journeyCase();
   const { runPart, judge } = fixture;
+  const localRuns = fixture.passedLocalRuns();
   const [broken, flaky, unproven, skipped] = tags;
   if (!broken || !flaky || !unproven || !skipped) {
     panic("The first part needs four journeys");
   }
   const one = runPart({
     name: "part-1",
-    select: "--shard=1/2",
+    select: ["--shard=1/2"],
     faults: {
-      [broken]: FAULT.fails,
-      [flaky]: FAULT.fails,
-      [unproven]: FAULT.noEvidence,
-      [skipped]: FAULT.fails,
+      [journeyTitle(broken)]: FAULT.fails,
+      [journeyTitle(flaky)]: FAULT.fails,
+      [journeyTitle(unproven)]: FAULT.noEvidence,
+      [journeyTitle(skipped)]: FAULT.fails,
     },
   });
   expect(one.exitCode, one.output).toBe(1);
   // Only the failed journeys run again: one passes, one is skipped.
   const second = runPart({
     name: "second-run-1",
-    select: "--last-failed",
-    faults: { [broken]: FAULT.fails, [skipped]: FAULT.skips },
+    select: ["--last-failed"],
+    faults: {
+      [journeyTitle(broken)]: FAULT.fails,
+      [journeyTitle(skipped)]: FAULT.skips,
+    },
   });
-  const two = runPart({ name: "part-2", select: "--shard=2/2" });
-  const again = runPart({ name: "part-1-again", select: "--shard=1/2" });
+  const two = runPart({ name: "part-2", select: ["--shard=2/2"] });
+  const again = runPart({ name: "part-1-again", select: ["--shard=1/2"] });
   expect(two.exitCode, two.output).toBe(0);
   expect(again.exitCode, again.output).toBe(0);
   const firstAttempt = {
@@ -288,7 +355,7 @@ test("real part reports keep evidence, completeness and the second run through t
     2: { first: two.file },
   };
 
-  const red = judge("red", [firstAttempt]);
+  const red = judge("red", [firstAttempt], localRuns);
   expect(red.report.exitCode).toBe(1);
   expect(red.report.output).toContain(
     `::error title=${ANNOTATION_TITLE}::Failed: ${[broken, unproven, skipped].map(nameOf).join(", ")}. Flaky: ${nameOf(flaky)}\n`,
@@ -302,7 +369,11 @@ test("real part reports keep evidence, completeness and the second run through t
   );
   expect(unread.output).toContain("The second run could not be read");
 
-  const green = judge("green", [firstAttempt, { 1: { first: again.file } }]);
+  const green = judge(
+    "green",
+    [firstAttempt, { 1: { first: again.file } }],
+    localRuns,
+  );
   expect(green.merge.exitCode, green.merge.output).toBe(0);
   expect(green.report.exitCode, green.report.output).toBe(0);
   expect(green.report.output).toContain(
@@ -312,13 +383,17 @@ test("real part reports keep evidence, completeness and the second run through t
   expect(green.report.output).not.toContain("::error");
 
   // The part that ran is green on its own; only the merge sees the gap.
-  const partial = judge("partial", [{ 1: {}, 2: { first: two.file } }]);
+  const partial = judge(
+    "partial",
+    [{ 1: {}, 2: { first: two.file } }],
+    localRuns,
+  );
   expect(partial.report.exitCode).toBe(1);
   expect(partial.report.output).toContain(
     `::error title=${ANNOTATION_TITLE}::Not run: `,
   );
 
-  const none = judge("none", [{ 1: {}, 2: {} }]);
+  const none = judge("none", [{ 1: {}, 2: {} }], localRuns);
   expect(none.report.exitCode).toBe(1);
   expect(none.report.output).toContain("No complete result");
 }, 120_000);
@@ -369,13 +444,85 @@ test(${JSON.stringify(title)}, { tag: ${JSON.stringify(tag)} }, () => {});`;
     { PLAYWRIGHT_BLOB_OUTPUT_FILE: blob },
   );
   expect(real.exitCode, real.output).toBe(0);
-  const { report } = judge("real", [{ 1: { first: blob } }]);
+  const { report } = judge(
+    "real",
+    [{ 1: { first: blob } }],
+    fixture.passedLocalRuns(),
+  );
   expect(report.exitCode).toBe(1);
   expect(report.output).toContain(
     `Unregistered tests: ${String(cases.length)}`,
   );
   for (const [title] of cases) {
     expect(report.output).toContain(`registered workflow for "${title}"`);
+  }
+}, 120_000);
+
+// timeout: starts Playwright several times; the limit only catches a hang.
+test("real reports name each scenario on the member's computer that is not proven", () => {
+  using fixture = journeyCase();
+  const { runPart, judge } = fixture;
+  const [skipped, retried, twice] = expectedTests();
+  const inCloud = expectedTests().find(({ evidence }) => evidence.length > 0);
+  if (!skipped || !retried || !twice || !inCloud) {
+    panic("The local run suite needs four scenarios");
+  }
+  const journeys = runPart({ name: "journeys", select: [] });
+  expect(journeys.exitCode, journeys.output).toBe(0);
+  const night = (name: string, localParts: LocalParts) =>
+    judge(name, [{ 1: { first: journeys.file } }], localParts).report;
+  const part = (name: string, select: readonly string[], faults?: Faults) =>
+    runPart({ suite: "localRuns", name, select, ...(faults && { faults }) });
+  const total = String(expectedTests().length);
+
+  const one = part("local-1", ["--shard=1/2"]);
+  const two = part("local-2", ["--shard=2/2"]);
+  const green = night("local-green", { 1: one.file, 2: two.file });
+  expect(green.exitCode, green.output).toBe(0);
+  expect(green.output).toContain(
+    `- Local run suite: ${total} of ${total} scenarios passed`,
+  );
+
+  // Playwright ends each of these runs as passed.
+  const quiet = part("local-quiet", ["--retries=1"], {
+    [scenarioTitle(skipped)]: FAULT.skips,
+    [scenarioTitle(retried)]: FAULT.failsOnce,
+    [scenarioTitle(inCloud)]: FAULT.noEvidence,
+  });
+  expect(quiet.exitCode, quiet.output).toBe(0);
+  const lineOf = (result: string, { tag, harness }: ExpectedTest) =>
+    `  - ${result} · ${tag} · ${harness}`;
+  const red = night("local-quiet", { 1: quiet.file });
+  expect(red.exitCode).toBe(1);
+  expect(red.output).toContain(`::error title=${ANNOTATION_TITLE}::Local run`);
+  expect(red.output).toContain(lineOf("skipped", skipped));
+  expect(red.output).toContain(lineOf("retried", retried));
+  expect(red.output).toContain(`${lineOf("failed", inCloud)} · no agent-ran`);
+
+  // Two parts that ran the same scenarios prove none of them.
+  const again = part("local-again", []);
+  const all = part("local-all", []);
+  const doubled = night("local-doubled", { 1: all.file, 2: again.file });
+  expect(doubled.exitCode).toBe(1);
+  expect(doubled.output).toContain(`0 of ${total} scenarios passed`);
+
+  const lost = night("local-lost", { 1: undefined, 2: two.file });
+  expect(lost.exitCode).toBe(1);
+  expect(lost.output).toContain("part 1 left no report in attempt 1");
+  expect(lost.output).toContain(lineOf("missing", skipped));
+
+  const cut = path.join(fixture.directory, "blobs", "local-cut.zip");
+  writeFileSync(cut, "cut");
+  for (const [name, localParts] of [
+    ["local-cut", { 1: one.file, 2: cut }],
+    ["local-none", { 1: undefined, 2: undefined }],
+    ["local-never", {}],
+  ] as const) {
+    const unknown = night(name, localParts);
+    expect(unknown.exitCode, name).toBe(1);
+    expect(unknown.output).toContain(
+      `::error title=${ANNOTATION_TITLE}::Local run suite: unknown, it left no complete report`,
+    );
   }
 }, 120_000);
 

@@ -40,6 +40,7 @@
     "test:e2e:core": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun playwright test --config e2e/playwright.core.config.ts",
     "report:e2e:core": "bun --bun playwright merge-reports --reporter list,html,./e2e/core/reporter.ts",
     "report:e2e:core:second-run": "bun --bun playwright merge-reports --reporter json",
+    "report:e2e:local-run": "bun --bun playwright merge-reports --reporter list,./e2e/local-run/reporter.ts",
     "test:e2e:soak": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun playwright test --config e2e/playwright.soak.config.ts",
     "test:e2e:anonymized-export": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun playwright test --config e2e/playwright.anonymized-export.config.ts",
     "test:e2e:stack-redaction": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun playwright test --config e2e/playwright.stack-redaction.config.ts",
