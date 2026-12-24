@@ -580,7 +580,17 @@ const loadOnboardingWindow = async (
   });
 };
 
-/** Opens the setup window on one snapshot of the native flow. */
+/** What a setup screen holds once it has read its state: its picture, the
+ *  opening, or the note that the state could not be read. */
+const READ_SETUP_SCREEN = [
+  "[data-setup-scene]",
+  "[data-opening]",
+  "main [role=alert]",
+].join(", ");
+
+/** Opens the setup window on one snapshot of the native flow. A step shows its
+ *  title while it still reads its state, so the title alone is no sign that
+ *  the screen is there. */
 export const openOnboardingWindow = async (
   page: Page,
   snapshot: OnboardingSnapshot,
@@ -588,6 +598,7 @@ export const openOnboardingWindow = async (
 ) => {
   await loadOnboardingWindow(page, snapshot, options);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator(READ_SETUP_SCREEN)).not.toHaveCount(0);
   if (options.typefaces === undefined) {
     await settle(page);
   }
