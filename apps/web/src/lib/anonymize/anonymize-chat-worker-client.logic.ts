@@ -1,12 +1,11 @@
 import { Result } from "better-result";
 
-import type { ChatAnonResult } from "@stll/anonymize-chat";
-
 import { ClientOperationError } from "@/lib/errors/client";
 
 import type {
   AnonymizeChatWorkerRequest,
   AnonymizeChatWorkerResponse,
+  AnonymizeChatWorkerResult,
 } from "./anonymize-chat-worker-protocol";
 
 type AnonymizeChatWorkerEventListener = ((
@@ -22,7 +21,7 @@ type AnonymizeChatWorker = {
 };
 
 type PendingRequest = {
-  resolve: (result: ChatAnonResult) => void;
+  resolve: (result: AnonymizeChatWorkerResult) => void;
   reject: (error: ClientOperationError) => void;
   timeout: ScheduledTimeout;
 };
@@ -36,10 +35,7 @@ type AnonymizeChatWorkerClientOptions = {
   scheduleTimeout?: (callback: () => void, delayMs: number) => ScheduledTimeout;
 };
 
-type AnonymizeChatRequest = Omit<
-  AnonymizeChatWorkerRequest,
-  "gazetteerEntries" | "id" | "locale"
->;
+type AnonymizeChatRequest = Omit<AnonymizeChatWorkerRequest, "id" | "locale">;
 
 export const createAnonymizeChatWorkerClient = ({
   createWorker,
@@ -115,7 +111,7 @@ export const createAnonymizeChatWorkerClient = ({
 
   const anonymize = async (
     request: AnonymizeChatRequest,
-  ): Promise<ChatAnonResult> => {
+  ): Promise<AnonymizeChatWorkerResult> => {
     if (pendingRequests.size >= maxPendingRequests) {
       return await Promise.reject(
         new ClientOperationError({

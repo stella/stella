@@ -32,6 +32,11 @@ export default {
         reason: "PDF first-page thumbnail renders hold the pdf-render pool.",
       },
       {
+        path: "apps/api/src/lib/files/document-mask-search.ts",
+        reason:
+          "Searches of a document for the listed terms hold the document-mask pool.",
+      },
+      {
         path: "apps/api/src/lib/web-search/native-reader.ts",
         reason:
           "PDF text of a page the chat reads holds the heavy-sidecar pool.",

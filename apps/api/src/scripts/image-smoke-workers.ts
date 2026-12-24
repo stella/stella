@@ -37,6 +37,7 @@ import {
 } from "@/api/lib/runtime-worker-path";
 import { STANDALONE_ATTACHMENT_MODE } from "@/api/lib/search/extraction-worker-attachments";
 import { spawnWorker } from "@/api/lib/subprocess";
+import { checkDocumentMaskWorker } from "@/api/scripts/image-smoke-document-mask";
 import { checkBundledSanctionsMatcher } from "@/api/scripts/image-smoke-sanctions";
 import { checkTypstInvoiceRenderer } from "@/api/scripts/image-smoke-typst";
 
@@ -211,6 +212,7 @@ const checkRecordingReaderWorker = async () => {
 };
 
 export const RUNTIME_WORKER_PROBES = {
+  documentMask: checkDocumentMaskWorker,
   extraction: checkExtractionWorker,
   officeEvidence: checkOfficeEvidenceWorker,
   ocrLocal: checkLocalOcrWorker,
