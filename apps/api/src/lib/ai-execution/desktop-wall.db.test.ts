@@ -1922,7 +1922,7 @@ describe("what reads a chat on the member's computer runs there, never on a usab
           computer,
           onComputer(target, async () => await OWNED_KIND_DRIVERS[kind](deps)),
         );
-        expect(result.text).toContain(nonce);
+        expect(result.text).toContain(ANSWER_MARKERS[kind]?.(nonce) ?? nonce);
         expect(result.ranOn).toEqual({
           target: "desktop",
           harness: "claude-code",
@@ -1968,12 +1968,12 @@ describe("what reads a chat on the member's computer runs there, never on a usab
       usagePolicyId: policyId,
       status: "active",
       seats: 1,
-      currentPeriodStart: new Date(clock.now() - 60_000),
-      currentPeriodEnd: new Date(clock.now() + 60_000),
+      currentPeriodStart: new Date(Date.UTC(2020, 0, 1)),
+      currentPeriodEnd: new Date(Date.UTC(2099, 0, 1)),
+      source: "manual",
     });
     await testDb.insert(usageSeatAssignments).values({
       id: assignmentId,
-      entitlementId,
       organizationId: ids.orgA,
       userId: ids.userA1,
     });
