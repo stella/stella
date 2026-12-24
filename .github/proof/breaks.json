@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-draft-invoice-edit",
+    "file": "apps/api/src/handlers/invoices/lines/delete.ts",
+    "search": "if (line.timeEntryId) {",
+    "replace": "if (line.timeEntryId && line.expenseId) {",
+    "expect": "the removed time can be billed again"
+  }
+]
