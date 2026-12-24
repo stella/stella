@@ -7,7 +7,9 @@ import { panic } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type {
   ChatLocalRunReadiness,
   ChatLocalRunTarget,
@@ -21,6 +23,7 @@ import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
+import type { ChatQueueItem } from "@/features/chat/chat-queue";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
@@ -197,6 +200,28 @@ const clients: InstanceType<typeof QueryClient>[] = [];
 const checks: unknown[] = [];
 /** Every turn posted, as the endpoint would receive it. */
 const turns: unknown[] = [];
+/** Every message the page queued behind the chat's turn. */
+const queuedMessages: unknown[] = [];
+
+/** The server took the turn and answered it. */
+const answered = () =>
+  new Response(
+    [
+      { type: "RUN_STARTED", timestamp: 1 },
+      { type: "RUN_FINISHED", finishReason: "stop", timestamp: 2 },
+    ]
+      .map((event) =>
+        JSON.stringify({ ...event, runId: "run-1", threadId: THREAD_ID }),
+      )
+      .map((event) => `data: ${event}\n\n`)
+      .join(""),
+    {
+      headers: {
+        "content-type": "text/event-stream",
+        [CHAT_RESPONSE_HEADER.turnId]: "00000000-0000-7000-8000-0000000000b1",
+      },
+    },
+  );
 
 type ServeOptions = {
   thread: ServedThread;
@@ -204,12 +229,15 @@ type ServeOptions = {
   availability?: () => "read" | "failed" | Promise<"read" | "failed">;
   /** The member's computers; the read stays open until they are known. */
   computers?: Promise<ChatLocalRunReadiness>;
+  /** How the server answers a posted turn; it takes none unless told to. */
+  answerTurn?: () => Promise<Response> | undefined;
 };
 
 const serve = ({
   thread,
   availability = () => "read",
   computers,
+  answerTurn = () => undefined,
 }: ServeOptions) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -223,7 +251,23 @@ const serve = ({
         );
       }
       if (/\/chat\/threads\/[^/]+\/queue$/u.test(pathname)) {
-        return Response.json({ hold: null, items: [] });
+        if (request.method === "GET") {
+          return Response.json({ hold: null, items: [] });
+        }
+        queuedMessages.push(await request.json());
+        return Response.json({
+          item: {
+            attachmentCount: 0,
+            createdAt: "2026-01-01T00:00:20.000Z",
+            id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c9"),
+            position: 1,
+            preview: "",
+            revision: 0,
+            runTarget: null,
+            senderUserId: user.id,
+            sendMode: CHAT_SEND_MODE.rawOverride,
+          } satisfies ChatQueueItem,
+        });
       }
       if (
         pathname.endsWith("/organization-settings/ai-availability") &&
@@ -236,6 +280,10 @@ const serve = ({
       }
       if (pathname.endsWith("/v1/chat") && request.method === "POST") {
         turns.push(await request.json());
+        const answer = await answerTurn();
+        if (answer !== undefined) {
+          return answer;
+        }
       }
       if (pathname.endsWith("/case/citations/check")) {
         checks.push(await request.json());
@@ -266,15 +314,15 @@ afterEach(() => {
   clients.length = 0;
   checks.length = 0;
   turns.length = 0;
+  queuedMessages.length = 0;
   __resetChatRequestStateForTests();
   useChatDraftStore.setState({ draftsByThreadKey: {} });
   useChatRunOnPreferenceStore.setState({ byOrganization: {} });
   // What a case left waiting or refused is not the next one's question.
+  settleQueuedChatSend(threadRef, "sent");
   queueChatSend(threadRef, "");
-  const left = claimQueuedChatSend(threadRef);
-  if (left !== null) {
-    settleQueuedChatSend(left, "sent");
-  }
+  claimQueuedChatSend(threadRef);
+  settleQueuedChatSend(threadRef, "sent");
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   globalThis.fetch = previousFetch;
 });
@@ -671,6 +719,57 @@ test("a question asked into a new chat tab waits for the chat's place, and goes 
   await testing.waitFor(() => expect(turns).toHaveLength(2));
   expect(JSON.stringify(turns.at(1))).toContain(NEXT_QUESTION);
 });
+
+test.each([
+  { first: "is taken", answer: answered, notices: 0 },
+  {
+    first: "is refused",
+    answer: () => Response.json({ message: "Not allowed" }, { status: 403 }),
+    notices: 1,
+  },
+])(
+  "a question asked while another one of its chat is sent goes after it, once that one $first",
+  async ({ answer, notices }) => {
+    const first = Promise.withResolvers<Response>();
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      answerTurn: async () =>
+        await (turns.length === 1
+          ? first.promise
+          : Promise.resolve(answered())),
+    });
+    queueChatSend(threadRef, `<p>${QUESTION}</p>`);
+    await openSurface(() => (
+      <ChatTabPanel
+        onClose={() => undefined}
+        onLabelContextMenu={() => undefined}
+        tab={{ type: "chat", id: THREAD_ID, label: "", contextMatterIds: [] }}
+      />
+    ));
+    await testing.waitFor(() => expect(turns).toHaveLength(1));
+    queueChatSend(threadRef, `<p>${NEXT_QUESTION}</p>`);
+
+    first.resolve(answer());
+    await testing.waitFor(() =>
+      expect(queuedChatSendStatus(threadRef)).toBeUndefined(),
+    );
+    // The next one starts its own turn, or waits in the chat's queue behind
+    // an answer that still arrives.
+    const sent = [...turns, ...queuedMessages].map((message) =>
+      JSON.stringify(message),
+    );
+    expect(sent).toHaveLength(2);
+    expect(sent.at(0)).toContain(QUESTION);
+    expect(sent.at(1)).toContain(NEXT_QUESTION);
+    // Why the first one did not go is said, the next one notwithstanding.
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.queryAllByText(messages.errors.apiCodes.forbidden)
+          .length,
+      ).toBe(notices),
+    );
+  },
+);
 
 /**
  * Two chat tabs of the inspector. One panel shows each chat tab in turn; it is

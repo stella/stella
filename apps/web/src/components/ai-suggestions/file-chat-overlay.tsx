@@ -1701,6 +1701,7 @@ const FileChatOverlayInner = ({
   });
   useQueuedChatSend({
     isPageReady: !readerTargetPending && sendDisabledReason === undefined,
+    onSubmitError: capturePromptSubmitError,
     sendGate,
     submit: handlePromptSubmit,
     threadRef,

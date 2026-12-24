@@ -38,12 +38,9 @@ const openedThreadIds = () =>
 // The tab takes the question and sends it: claim, then report it sent.
 const claim = (threadId: ChatThreadId) => {
   const threadRef = { scope: "global", threadId } as const;
-  const claimed = claimQueuedChatSend(threadRef);
-  if (claimed === null) {
-    return null;
-  }
-  settleQueuedChatSend(claimed, "sent");
-  return claimed.html;
+  const html = claimQueuedChatSend(threadRef);
+  settleQueuedChatSend(threadRef, "sent");
+  return html;
 };
 
 beforeEach(() => {

@@ -629,6 +629,7 @@ const LoadedChatTabPanel = ({
 
   useQueuedChatSend({
     isPageReady: composerModels.models.state.type !== "loading",
+    onSubmitError: capturePromptSubmitError,
     sendGate,
     submit: handlePromptSubmit,
     threadRef,

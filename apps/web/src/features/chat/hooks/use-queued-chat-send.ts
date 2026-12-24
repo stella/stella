@@ -1,5 +1,3 @@
-import { useRef } from "react";
-
 import { Result } from "better-result";
 
 import {
@@ -21,7 +19,6 @@ import {
   settleQueuedChatSend,
   subscribeQueuedChatSend,
 } from "@/features/chat/queued-chat-sends";
-import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 
@@ -33,6 +30,9 @@ type QueuedChatSendOptions = {
    * go back to.
    */
   isPageReady: boolean;
+  /** What the composer does with a submit that breaks off: the member hears
+   *  of a question that way too. */
+  onSubmitError: (error: unknown) => void;
   sendGate: Pick<ChatSendGate, "availability" | "ensureAvailable">;
   /** The composer's own submit, so a queued question takes its session. */
   submit: (message: {
@@ -49,41 +49,52 @@ type QueuedChatSendOptions = {
  * typed message takes. The question is claimed only once the page is ready
  * and that check passes. Until then it stays queued, and goes when the page
  * becomes ready, when the check opens (a key was connected, a failed check
- * read again) or when it is asked again. One the page took and could not send
- * is refused: it goes only when it is asked again.
+ * read again) or when it is asked again. One asked while another is being sent
+ * goes after it. One the page took and could not send is refused: it goes only
+ * when it is asked again.
  */
 export const useQueuedChatSend = ({
   isPageReady,
+  onSubmitError,
   sendGate,
   submit,
   threadRef,
 }: QueuedChatSendOptions): void => {
   // The thread by its parts: the ref itself is a new object every render.
   const { threadId } = threadRef;
-  // By thread: a page goes from one to the next while a send still runs.
-  const inFlight = useRef(new Set<string>());
   const isMounted = useIsMounted();
   const isReadyFor = useLatestCallback(
     (askedThreadId: string) =>
       isMounted() && isPageReady && askedThreadId === threadId,
   );
   const sendQueued = useLatestCallback(async () => {
-    if (
-      inFlight.current.has(threadId) ||
-      !isReadyFor(threadId) ||
-      queuedChatSendStatus(threadRef) !== "queued"
-    ) {
+    if (!isReadyFor(threadId) || queuedChatSendStatus(threadRef) !== "queued") {
       return;
     }
-    inFlight.current.add(threadId);
-    await sendQueuedQuestion({
-      canClaim: () => isReadyFor(threadId),
-      sendGate,
-      submit,
-      threadRef,
-    }).finally(() => {
-      inFlight.current.delete(threadId);
+    // The page is read again after the check: by then it may be gone, hold its
+    // Send back, or show another chat, which `submit` would send this question
+    // into. Checks may run side by side; the claim gives the question to one.
+    if (!(await sendGate.ensureAvailable()) || !isReadyFor(threadId)) {
+      return;
+    }
+    const prompt = claimQueuedChatSend(threadRef);
+    if (prompt === null) {
+      return;
+    }
+    const outcome = await Result.tryPromise({
+      try: async () =>
+        await submit({ destination: THREAD_MESSAGE, files: [], prompt }),
+      catch: (error) => error,
     });
+    if (Result.isError(outcome)) {
+      settleQueuedChatSend(threadRef, "refused");
+      onSubmitError(outcome.error);
+      return;
+    }
+    settleQueuedChatSend(
+      threadRef,
+      outcome.value.kind === "sent" ? "sent" : "refused",
+    );
   });
   const workspaceId =
     threadRef.scope === "workspace" ? threadRef.workspaceId : undefined;
@@ -104,49 +115,4 @@ export const useQueuedChatSend = ({
       detached(sendQueued(), "chat.send-queued");
     }
   }, [isGateOpen, sendQueued]);
-};
-
-type SendQueuedQuestionOptions = Omit<QueuedChatSendOptions, "isPageReady"> & {
-  /**
-   * Read after the gate answered: by then the page may be gone, hold its Send
-   * back, or show another chat, which `submit` would send this question into.
-   */
-  canClaim: () => boolean;
-};
-
-const sendQueuedQuestion = async ({
-  canClaim,
-  sendGate,
-  submit,
-  threadRef,
-}: SendQueuedQuestionOptions): Promise<void> => {
-  if (!(await sendGate.ensureAvailable()) || !canClaim()) {
-    return;
-  }
-  const claimed = claimQueuedChatSend(threadRef);
-  if (claimed === null) {
-    return;
-  }
-  // A submit that breaks off refuses its question too: left as being sent, the
-  // question would ignore every later ask.
-  const outcome = await Result.tryPromise(
-    async () =>
-      await submit({
-        destination: THREAD_MESSAGE,
-        files: [],
-        prompt: claimed.html,
-      }),
-  );
-  if (Result.isError(outcome)) {
-    settleQueuedChatSend(claimed, "refused");
-    getAnalytics().captureError(outcome.error, {
-      fingerprintKey: "useQueuedChatSend:failure",
-      scope: { type: "handler", handlerId: "useQueuedChatSend:failure" },
-    });
-    return;
-  }
-  settleQueuedChatSend(
-    claimed,
-    outcome.value.kind === "sent" ? "sent" : "refused",
-  );
 };
