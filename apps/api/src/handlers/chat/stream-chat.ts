@@ -6805,6 +6805,8 @@ export const localRunAttachmentsOf = async ({
           (!binaryOnly ||
             COMPLETION_ATTACHMENT_MIME_TYPES.has(file.mimeType.toLowerCase()))
         ) {
+          // Attached twice in one message, it counts where it came last.
+          attached.delete(file.id);
           attached.set(file.id, {
             path: localRunFilePath(file),
             fileId: file.id,

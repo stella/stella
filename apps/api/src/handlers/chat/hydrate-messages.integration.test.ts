@@ -347,6 +347,33 @@ describe("chat attachment hydration provenance", () => {
     }
   });
 
+  test("a file attached twice in one message counts where it came last", async () => {
+    const message = asTestRaw<ChatMessage>({
+      id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+      role: "user",
+      parts: [ownXlsxFileId, ownFileId, ownXlsxFileId].map((fileId) =>
+        createChatAttachmentPart({
+          filename: "renamed-by-client",
+          mimeType: PLAIN_TEXT_MIME_TYPE,
+          url: toUserFileUrl(fileId),
+        }),
+      ),
+    });
+    for (const [maxFiles, copied] of [
+      [1, [ownXlsxFileId]],
+      [2, [ownFileId, ownXlsxFileId]],
+    ] as const) {
+      const attachments = await localRunAttachmentsOf({
+        maxFiles,
+        messages: [message],
+        safeDb,
+      });
+      expect(attachments.unwrap().map(({ fileId }) => fileId)).toEqual([
+        ...copied,
+      ]);
+    }
+  });
+
   test("a turn on the computer copies no file of a thread the member does not read", async () => {
     const attachments = await localRunAttachmentsOf({
       messages: [attachmentMessage(foreignFileId, "other-tenant-brief.txt")],
