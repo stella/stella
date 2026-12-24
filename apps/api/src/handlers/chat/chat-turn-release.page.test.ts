@@ -75,9 +75,9 @@ const LAW_QUESTION = {
   secret: false,
 } as const satisfies ChatLocalRunQuestion;
 
-const said = (delta: string): HarnessEvent => ({
+const said = (delta: string, messageId = "answer"): HarnessEvent => ({
   type: "text.delta",
-  messageId: "answer",
+  messageId,
   delta,
 });
 const commandDone: HarnessEvent = {
@@ -134,6 +134,16 @@ const TURNS: LocalTurn[] = [
     ],
   },
   {
+    turn: "two messages in a row",
+    words: ["The lease ends in 2027.\n\nIt renews each year."],
+    events: [
+      said("The lease ends"),
+      said(" in 2027.\n"),
+      said("\nIt renews", "second"),
+      said(" each year.", "second"),
+    ],
+  },
+  {
     turn: "a command the member approves",
     words: ["Running the tests. ", "All tests pass."],
     events: [
@@ -162,7 +172,7 @@ const TURNS: LocalTurn[] = [
   QUESTION_TURN,
 ];
 
-const turnChunks = async ({ words, events }: LocalTurn) =>
+const turnChunks = async ({ events }: LocalTurn) =>
   await harnessChunks([
     {
       type: "session.started",
@@ -170,7 +180,6 @@ const turnChunks = async ({ words, events }: LocalTurn) =>
       continuation: { type: "fresh" },
     },
     ...events,
-    { type: "text.completed", messageId: "answer", text: words.join("") },
     { type: "turn.completed", usage: null, boundary: null },
   ]);
 
