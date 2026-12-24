@@ -237,7 +237,8 @@ export const loadResolvedThreadMessagePage = async ({
       docxEditMode: null,
       templateAuthoring: false,
       documentReview: false,
-      webResearch: webSearchAvailable && webSearchEnabled,
+      webResearch:
+        webSearchAvailable && webSearchEnabled ? "search_and_fetch" : "none",
       folioAgentDocTools: false,
       library: false,
       subagents: areSubagentToolsRegistered({ delegationDepth: 0 }),

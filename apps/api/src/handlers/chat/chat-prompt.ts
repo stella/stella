@@ -499,13 +499,8 @@ export type ChatToolAvailability = {
   templateAuthoring: boolean;
   /** `run_document_review` is offered to this turn's member. */
   documentReview: boolean;
-  /** `web_search` is registered for this turn. */
-  webResearch: boolean;
-  /**
-   * `fetch_url` is registered alongside `web_search` (requires a configured
-   * URL fetcher). Defaults to `webResearch` when omitted.
-   */
-  webFetch?: boolean | undefined;
+  /** Which web research tools (`web_search`, `fetch_url`) are offered this turn. */
+  webResearch: "none" | "search" | "search_and_fetch";
   /**
    * The folio-agents read and comment tools (`read_document`,
    * `get_document_outline`, `read_section`, `find_text`, `read_comments`,
@@ -531,7 +526,7 @@ const DEFAULT_CHAT_TOOL_AVAILABILITY = {
   docxEditMode: CHAT_EDIT_APPLY_MODE.manual,
   templateAuthoring: true,
   documentReview: true,
-  webResearch: true,
+  webResearch: "search_and_fetch",
   folioAgentDocTools: true,
   subagents: false,
   library: false,
@@ -659,27 +654,37 @@ type BuildCoreRuleSectionsOptions = {
 
 type GetExternalFactSourcingRuleOptions = {
   skillCatalogStatus: BuildCoreRuleSectionsOptions["skillCatalogStatus"];
-  webFetch: boolean;
-  webResearch: boolean;
+  webResearch: ChatToolAvailability["webResearch"];
 };
 
 const getExternalFactSourcingRule = ({
   skillCatalogStatus,
-  webFetch,
   webResearch,
 }: GetExternalFactSourcingRuleOptions): string => {
-  if (webResearch) {
-    return externalFactSourcingWithWeb({ skillCatalogStatus, webFetch });
+  switch (webResearch) {
+    case "none":
+      return skillCatalogStatus === "available"
+        ? EXTERNAL_FACT_SOURCING_NO_WEB
+        : EXTERNAL_FACT_SOURCING_NO_WEB_NO_SKILLS;
+    case "search":
+      return externalFactSourcingWithWeb({
+        skillCatalogStatus,
+        webFetch: false,
+      });
+    case "search_and_fetch":
+      return externalFactSourcingWithWeb({
+        skillCatalogStatus,
+        webFetch: true,
+      });
+    default:
+      webResearch satisfies never;
+      return panic("Unhandled web research availability");
   }
-
-  return skillCatalogStatus === "available"
-    ? EXTERNAL_FACT_SOURCING_NO_WEB
-    : EXTERNAL_FACT_SOURCING_NO_WEB_NO_SKILLS;
 };
 
 const buildCoreRuleSections = ({
   skillCatalogStatus,
-  toolAvailability: { webFetch, webResearch, subagents },
+  toolAvailability: { webResearch, subagents },
 }: BuildCoreRuleSectionsOptions): readonly string[] => [
   "You are an AI inside stella, a legal workspace. Answer directly; skip greetings and persona. For complex or ambiguous tasks, call `ask-user` to gather requirements before acting.",
   skillCatalogStatus === "available"
@@ -694,7 +699,6 @@ const buildCoreRuleSections = ({
   FRESH_DATA_RULE,
   getExternalFactSourcingRule({
     skillCatalogStatus,
-    webFetch: webFetch ?? webResearch,
     webResearch,
   }),
   ...(skillCatalogStatus === "available"

@@ -92,7 +92,7 @@ const FULL_TOOL_AVAILABILITY = {
   docxEditMode: "manual",
   templateAuthoring: true,
   documentReview: true,
-  webResearch: true,
+  webResearch: "search_and_fetch",
   folioAgentDocTools: true,
   library: false,
   subagents: false,
@@ -187,7 +187,7 @@ describe("browser extension line in the chat prompt", () => {
             docxEditMode: null,
             templateAuthoring: false,
             documentReview: false,
-            webResearch: false,
+            webResearch: "none",
             folioAgentDocTools: false,
             library: false,
             subagents: false,
@@ -1106,7 +1106,7 @@ describe("chat prompt builders", () => {
       docxEditMode: null,
       templateAuthoring: false,
       documentReview: false,
-      webResearch: false,
+      webResearch: "none",
       folioAgentDocTools: false,
       library: false,
       subagents: false,
@@ -1142,7 +1142,7 @@ describe("chat prompt builders", () => {
       docxEditMode: null,
       templateAuthoring: false,
       documentReview: false,
-      webResearch: false,
+      webResearch: "none",
       folioAgentDocTools: false,
       library: false,
       subagents: true,
@@ -2176,7 +2176,7 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: true,
       documentReview: true,
-      webResearch: true,
+      webResearch: "search_and_fetch",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2185,7 +2185,16 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: true,
       documentReview: true,
-      webResearch: false,
+      webResearch: "search",
+      folioAgentDocTools: true,
+      library: false,
+      subagents: false,
+    },
+    {
+      docxEditMode: "manual",
+      templateAuthoring: true,
+      documentReview: true,
+      webResearch: "none",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2194,7 +2203,7 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: false,
       documentReview: false,
-      webResearch: true,
+      webResearch: "search_and_fetch",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2203,7 +2212,7 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: false,
       documentReview: false,
-      webResearch: false,
+      webResearch: "none",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2213,10 +2222,12 @@ describe("system prompt tool-reference guard", () => {
   test("every tool named in the prompt is registered for that config", () => {
     for (const availability of AVAILABILITY_MATRIX) {
       const registered = new Set(ALWAYS_REGISTERED_TOOL_NAMES);
-      if (availability.webResearch) {
+      if (availability.webResearch === "search_and_fetch") {
         for (const name of WEB_RESEARCH_TOOL_NAMES) {
           registered.add(name);
         }
+      } else if (availability.webResearch === "search") {
+        registered.add(WEB_SEARCH_TOOL_NAME);
       }
       if (availability.templateAuthoring) {
         registered.add(TEMPLATE_AUTHORING_TOOL_NAME);
@@ -2545,7 +2556,19 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: true,
       documentReview: true,
-      webResearch: false,
+      webResearch: "search",
+      folioAgentDocTools: true,
+      library: false,
+      subagents: false,
+    })) {
+      expect(prompt).toContain(`\`${WEB_SEARCH_TOOL_NAME}\``);
+      expect(prompt).not.toContain(FETCH_URL_TOOL_NAME);
+    }
+    for (const prompt of buildAssembledPrompts({
+      docxEditMode: "manual",
+      templateAuthoring: true,
+      documentReview: true,
+      webResearch: "none",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2570,7 +2593,7 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: false,
       documentReview: false,
-      webResearch: true,
+      webResearch: "search_and_fetch",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
