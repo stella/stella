@@ -37,6 +37,18 @@ const foldedWords = (text: string): string[] =>
 const isLowerCase = (text: string): boolean =>
   text === text.toLowerCase() && text !== text.toUpperCase();
 
+/**
+ * Matches where a sentence starts. A period also follows a title, an initial or
+ * a number, so it ends a sentence only after five lower-case letters.
+ */
+const SENTENCE_START =
+  /(?<=(?:^|(?:[!?…]|\p{Ll}{5}\.)[\p{Ps}\p{Pe}\p{Pi}\p{Pf}"']*\s)[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}"']*)/uy;
+
+const startsSentence = (text: string, index: number): boolean => {
+  SENTENCE_START.lastIndex = index;
+  return SENTENCE_START.test(text);
+};
+
 /** Whether the words of a term appear in order, each bare or with a genitive ending. */
 const spellsInflected = (
   surface: readonly string[],
@@ -205,7 +217,8 @@ export const createListedTermFinder = <
       const words = foldedWords(surface);
       if (
         score === TYPO_MATCH_SCORE &&
-        isLowerCase(surface) &&
+        // A sentence gives any word it starts with a capital.
+        isLowerCase(startsSentence(text, start) ? surface.slice(1) : surface) &&
         !spellings.some((spelling) => spellsInflected(words, spelling))
       ) {
         continue;

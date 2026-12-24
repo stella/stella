@@ -346,6 +346,35 @@ describe("words one typo away from a listed term", () => {
     },
   );
 
+  test.each([
+    "Contact the office.",
+    "The office is closed. Contact the clerk.",
+    "The office is closed!\n„Contact the clerk.“",
+    "(The office is closed.) Contrast it with the annex.",
+  ])("the capital of a sentence is no name in %j", async (text) => {
+    expect(await blackedOut(text, LISTED)).toBe(text);
+  });
+
+  test.each([
+    ["", "Contract", " is signed."],
+    ["The office is closed. ", "Contracts", " are signed."],
+    ["", "CONTRAKT", " is signed."],
+    ["They met Ing. ", "Harbur", " there."],
+    ["They met J. ", "Harbur", " there."],
+    ["Clause 5. ", "Harbur", " pays."],
+    ["The clerk of the court\n", "Harbur", " pays."],
+  ])("%j%j%j hides the term", async (lead, name, rest) => {
+    expect(await blackedOut(`${lead}${name}${rest}`, LISTED)).toBe(
+      `${lead}${"█".repeat(name.length)}${rest}`,
+    );
+  });
+
+  test("a whole name one typo away is blacked out where a sentence starts", async () => {
+    expect(
+      await blackedOut("Jan Novotmý přišel.", [term("Jan Novotný", "person")]),
+    ).toBe("███████████ přišel.");
+  });
+
   test.each(["Contrakt", "CONTRAKT", "Harbur"])(
     "%j is written like a name and is blacked out",
     async (word) => {
@@ -403,7 +432,13 @@ const mentionArb = fc.constantFrom(...NAMES).chain(({ forms, typo }) =>
 const documentArb = fc.array(
   fc.record({
     mention: mentionArb,
-    lead: fc.constantFrom("viz", "der Vertrag mit", "dopis pro", "§ 5"),
+    lead: fc.constantFrom(
+      "viz",
+      "der Vertrag mit",
+      "dopis pro",
+      "§ 5",
+      "Konec dopisu.",
+    ),
     gap: fc.constantFrom(" ", "\n", ", ", " 😀 "),
   }),
   { minLength: 1, maxLength: 6 },
@@ -443,10 +478,14 @@ test(
         ).unwrap();
         const inChat = chat.fields.at(0) ?? panic("one field in, one out");
         const inDocument = await blackedOut(text, terms);
-        for (const { mention } of parts) {
-          // The one exception: lower case that only the typo rule relates to a term.
+        for (const { lead, mention } of parts) {
+          // The one exception: a word only the typo rule relates to a term, in
+          // lower case but for the capital a sentence gives it.
+          const written = lead.endsWith(".")
+            ? mention.text.slice(1)
+            : mention.text;
           const readable =
-            mention.typoOnly && mention.text === mention.text.toLowerCase();
+            mention.typoOnly && written === written.toLowerCase();
           if (readable || inChat.includes(mention.text)) {
             continue;
           }
