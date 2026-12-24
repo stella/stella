@@ -27,6 +27,7 @@ const tags = {
   chatCreatesDocument: "@core-chat-creates-document",
   memory: "@core-memory",
   aiSettings: "@core-ai-settings",
+  skillProposal: "@core-skill-proposal",
 } as const;
 
 /**
@@ -72,6 +73,7 @@ export const chatArea = {
     },
     [tags.memory]: { screens: ["/settings/account/memory"] },
     [tags.aiSettings]: { screens: ["/settings/organization/anonymization"] },
+    [tags.skillProposal]: { screens: ["/knowledge/tools/skills/$skillId"] },
   },
   required: {
     [tags.chatShare]: [
@@ -165,6 +167,14 @@ export const chatArea = {
       "navigation",
       "messages",
     ],
+    [tags.skillProposal]: [
+      "update-skill-proposal-base",
+      "review-skill-proposal",
+      "skill",
+      "navigation",
+      "send",
+      "skill-access",
+    ],
   },
   writes: {
     "update-skill": {
@@ -222,6 +232,15 @@ export const chatArea = {
     "update-anonymization-blacklist": {
       pattern: /^PATCH \/v1\/organization-settings\/anonymization-blacklist$/u,
       domain: "organization-settings",
+    },
+    "update-skill-proposal-base": {
+      pattern: /^PUT \/v1\/skills\/(?<skillId>[^/]+)\/proposals\/[^/]+\/base$/u,
+      domain: "skills",
+    },
+    "review-skill-proposal": {
+      pattern:
+        /^POST \/v1\/skills\/(?<skillId>[^/]+)\/proposals\/[^/]+\/review$/u,
+      domain: "skills",
     },
   },
   asks: {},
