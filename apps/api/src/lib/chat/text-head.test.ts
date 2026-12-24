@@ -10,7 +10,7 @@ test("headOf is the longest start of whole characters that fits", () => {
     "headOf is the longest start of whole characters that fits",
     fc.property(
       fc.string({ unit: "binary", maxLength: 40 }),
-      fc.nat({ max: 90 }),
+      fc.integer({ min: -10, max: 90 }),
       (text, max) => {
         const head = headOf(text, max);
         let whole = "";

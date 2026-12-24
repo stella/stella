@@ -391,6 +391,7 @@ import {
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
+import { headOf } from "@/api/lib/chat/text-head";
 import {
   refuseComputerWhileCoworking,
   sharedScopeRefusalOf,
@@ -5204,7 +5205,7 @@ const readActiveFileFallbackForModel = async ({
       }
       const fallback: ActiveFileFallbackForModel = {
         type: "extracted-text",
-        content: extracted.value.slice(0, LIMITS.chatContextFileMaxChars),
+        content: headOf(extracted.value, LIMITS.chatContextFileMaxChars),
         fileName: source.fileName,
         sourceVersion,
         truncated: extracted.value.length > LIMITS.chatContextFileMaxChars,

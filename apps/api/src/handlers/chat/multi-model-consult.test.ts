@@ -265,6 +265,31 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     ]);
   });
 
+  // One of the two starts puts a two-unit character across the cut.
+  test.each(["", "a"])(
+    "ends the evidence with the message it cut (start %p)",
+    (start) => {
+      const evidence = buildConsultEvidenceSnapshot([
+        {
+          id: "older",
+          role: "user",
+          parts: [{ type: "text", content: "Older question" }],
+        },
+        {
+          id: "newest",
+          role: "user",
+          parts: [
+            { type: "text", content: `${start}${"\u{20BB7}".repeat(30_000)}` },
+          ],
+        },
+      ]);
+
+      expect(evidence.messages.map(({ id }) => id)).toEqual(["newest"]);
+      expect(JSON.stringify(evidence.messages)).not.toMatch(/\\ud[89a-f]/u);
+      expect(JSON.stringify(evidence.messages)).toContain("[truncated]");
+    },
+  );
+
   test("wraps completed worker answers in untrusted fences and discloses failures", () => {
     const prompt = buildConsultSynthesisInstructions([
       {

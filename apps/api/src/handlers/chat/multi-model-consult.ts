@@ -697,13 +697,18 @@ export const buildConsultEvidenceSnapshot = (
       let clipped: string;
       if (joined.length <= remainingChars) {
         clipped = joined;
-      } else if (remainingChars > truncationMarker.length) {
-        clipped = `${joined.slice(0, remainingChars - truncationMarker.length)}${truncationMarker}`;
+        remainingChars -= joined.length;
       } else {
-        clipped = joined.slice(0, remainingChars);
+        clipped =
+          remainingChars > truncationMarker.length
+            ? `${headOf(joined, remainingChars - truncationMarker.length)}${truncationMarker}`
+            : headOf(joined, remainingChars);
+        // Nothing older follows a message that was cut.
+        remainingChars = 0;
       }
-      remainingChars -= clipped.length;
-      parts.push({ type: "text", content: clipped });
+      if (clipped.length > 0) {
+        parts.push({ type: "text", content: clipped });
+      }
     }
     for (const attachment of attachmentParts) {
       parts.push(attachment);

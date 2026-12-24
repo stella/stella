@@ -238,6 +238,7 @@ import {
   CHAT_ENTITY_REF_PREFIX,
   type ChatRefRegistry,
 } from "@/api/lib/chat/ref-registry";
+import { headOf } from "@/api/lib/chat/text-head";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
@@ -1913,7 +1914,7 @@ export const extractTitle = (parts: ChatMessage["parts"]) => {
   const plainText = $.text().replaceAll(/\s+/gu, " ").trim();
 
   if (plainText.length > TITLE_MAX_LENGTH) {
-    return `${plainText.slice(0, TITLE_MAX_LENGTH)}…`;
+    return `${headOf(plainText, TITLE_MAX_LENGTH)}…`;
   }
 
   return plainText || CHAT_THREAD_PLACEHOLDER_TITLE;

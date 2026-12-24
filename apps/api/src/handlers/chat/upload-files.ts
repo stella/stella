@@ -52,6 +52,7 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
   settleObjectCleanupIntentsAfterWriter,
 } from "@/api/lib/buffer-intent-reconciliation";
+import { headOf } from "@/api/lib/chat/text-head";
 import {
   isDataUrlSizeLimitError,
   parseDataUrl,
@@ -521,7 +522,7 @@ const extractChatAttachmentText = async (
     })
   ).map((extracted) => {
     const text = extracted?.trim();
-    return text ? text.slice(0, LIMITS.chatContextFileMaxChars) : null;
+    return text ? headOf(text, LIMITS.chatContextFileMaxChars) : null;
   });
 
 export const hydrateFilePart = async ({
@@ -592,9 +593,10 @@ export const hydrateFilePart = async ({
             fileName,
             // Cap like the DOCX branch: a text/csv/md attachment can be up to
             // the full upload size, and the model context budget is bounded.
-            content: decodeDeclared(bytes, {
-              contentType: storedMimeType,
-            }).text.slice(0, LIMITS.chatContextFileMaxChars),
+            content: headOf(
+              decodeDeclared(bytes, { contentType: storedMimeType }).text,
+              LIMITS.chatContextFileMaxChars,
+            ),
           }),
         ),
         type: "anonymizable",
@@ -609,8 +611,8 @@ export const hydrateFilePart = async ({
       const markdown = yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            (await scannedDocxToMarkdown(stored)).slice(
-              0,
+            headOf(
+              await scannedDocxToMarkdown(stored),
               LIMITS.chatContextFileMaxChars,
             ),
           catch: (cause) =>
