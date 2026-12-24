@@ -47,9 +47,13 @@ const policy = testNetworkPolicy(
 );
 const refusedReports = new Set<string>();
 
-/** Replaces a way to connect, which has to be the one everybody finds. */
-const replace = (owner: object, name: string, replacement: unknown): void => {
-  if (!Reflect.set(owner, name, replacement)) {
+/**
+ * Takes the outcome of a `Reflect.set`: the replacement has to be what
+ * everybody finds. The caller sets it itself, because no check of what starts
+ * a program can follow `Bun` or `globalThis` into a function.
+ */
+const replaced = (name: string, done: boolean): void => {
+  if (!done) {
     panic(`The network guard could not replace ${name}`);
   }
 };
@@ -198,7 +202,7 @@ class GuardedWebSocket extends globalThis.WebSocket {
     super(...args);
   }
 }
-replace(globalThis, "WebSocket", GuardedWebSocket);
+replaced("WebSocket", Reflect.set(globalThis, "WebSocket", GuardedWebSocket));
 
 type ConnectTarget =
   /** A socket file, or this machine by default. */
@@ -298,47 +302,53 @@ const nodeConnect: unknown = Reflect.get(Socket.prototype, "connect");
 const processConnect = isFunction(nodeConnect)
   ? nodeConnect
   : panic("node:net sockets have no connect");
-replace(
-  Socket.prototype,
-  "connect",
-  function connect(this: Socket, ...args: unknown[]): unknown {
-    const target = connectTarget(args);
-    switch (target.type) {
-      case "local":
-        return Reflect.apply(processConnect, this, args);
-      case "host": {
-        const refusal = refusalOf(target.host);
-        return refusal === null
-          ? Reflect.apply(processConnect, this, args)
-          : this.destroy(refusal);
+replaced(
+  "Socket.prototype.connect",
+  Reflect.set(
+    Socket.prototype,
+    "connect",
+    function connect(this: Socket, ...args: unknown[]): unknown {
+      const target = connectTarget(args);
+      switch (target.type) {
+        case "local":
+          return Reflect.apply(processConnect, this, args);
+        case "host": {
+          const refusal = refusalOf(target.host);
+          return refusal === null
+            ? Reflect.apply(processConnect, this, args)
+            : this.destroy(refusal);
+        }
+        case "resolved":
+          return Reflect.apply(processConnect, this, [
+            {
+              ...target.options,
+              lookup: checkedLookup(target.lookup, callSite()),
+            },
+            target.listener,
+          ]);
+        default:
+          target satisfies never;
+          return panic("Unhandled connect target");
       }
-      case "resolved":
-        return Reflect.apply(processConnect, this, [
-          {
-            ...target.options,
-            lookup: checkedLookup(target.lookup, callSite()),
-          },
-          target.listener,
-        ]);
-      default:
-        target satisfies never;
-        return panic("Unhandled connect target");
-    }
-  },
+    },
+  ),
 );
 
 const bunConnect: unknown = Reflect.get(Bun, "connect");
 const processBunConnect = isFunction(bunConnect)
   ? bunConnect
   : panic("Bun has no connect");
-replace(Bun, "connect", (options: unknown): unknown => {
-  // Without a host name the options name a socket file.
-  const host = isRecord(options) ? options["hostname"] : undefined;
-  const refusal = typeof host === "string" ? refusalOf(host) : null;
-  return refusal === null
-    ? processBunConnect(options)
-    : Promise.reject(refusal);
-});
+replaced(
+  "Bun.connect",
+  Reflect.set(Bun, "connect", (options: unknown): unknown => {
+    // Without a host name the options name a socket file.
+    const host = isRecord(options) ? options["hostname"] : undefined;
+    const refusal = typeof host === "string" ? refusalOf(host) : null;
+    return refusal === null
+      ? processBunConnect(options)
+      : Promise.reject(refusal);
+  }),
+);
 
 const NAME_QUERY = /^(?:lookup|resolve|reverse)/u;
 
@@ -416,7 +426,7 @@ const guardNameQueries = (owner: object): void => {
       guardedQuery,
       Object.getOwnPropertyDescriptors(query),
     );
-    replace(owner, name, guardedQuery);
+    replaced(name, Reflect.set(owner, name, guardedQuery));
   }
 };
 for (const owner of [
