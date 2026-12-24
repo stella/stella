@@ -12,7 +12,7 @@
  * element is late or gone. Choosing the next click that way stays allowed; the
  * assertion belongs after the branch.
  */
-import type { Context, Plugin } from "@oxlint/plugins";
+import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -47,13 +47,13 @@ const calledMember = (call: AstNode) => {
 };
 
 const callArguments = (call: AstNode): readonly unknown[] =>
-  Array.isArray(call["arguments"]) ? call["arguments"] : [];
+  Array.isArray(call.arguments) ? call.arguments : [];
 
 /** The call a statement awaits, or null for any other statement. */
 const awaitedCall = (statement: AstNode): AstNode | null => {
   const expression =
     statement.type === "ExpressionStatement"
-      ? unwrapExpression(statement["expression"])
+      ? unwrapExpression(statement.expression)
       : null;
   const call =
     expression?.type === "AwaitExpression"
@@ -74,7 +74,7 @@ const isCommitNavigation = (statement: AstNode) => {
       everyNode(argument).some(
         (node) =>
           node.type === "Property" &&
-          getPropertyName(node["key"]) === "waitUntil" &&
+          getPropertyName(node.key) === "waitUntil" &&
           staticStringValue(node.value) === "commit",
       ),
     )
@@ -88,11 +88,11 @@ const isAbsenceCheck = (call: AstNode) => {
   if (!matcher || !name) {
     return false;
   }
-  const receiver = unwrapExpression(matcher["object"]);
+  const receiver = unwrapExpression(matcher.object);
   const negated =
     receiver?.type === "MemberExpression" &&
     getPropertyName(receiver.property) === "not";
-  const subject = negated ? unwrapExpression(receiver["object"]) : receiver;
+  const subject = negated ? unwrapExpression(receiver.object) : receiver;
   if (
     subject?.type !== "CallExpression" ||
     !isIdentifier(subject.callee, "expect")
@@ -136,19 +136,24 @@ const isVisibilityQuestion = (node: AstNode) => {
   return member !== null && getPropertyName(member.property) === "isVisible";
 };
 
-const holdsAssertion = (branch: unknown) =>
-  everyNode(branch).some(
+const assertionsIn = (branch: unknown) =>
+  everyNode(branch).filter(
     (node) =>
       node.type === "CallExpression" && isIdentifier(node.callee, "expect"),
   );
 
-/** The rules judge changed lines until their rollout ends. */
-const enforced = (context: Context, node: AstNode) =>
-  guardEnforcesLine({
-    guard: "e2e-proven-presence",
-    file: filenameForContext(context),
-    line: context.sourceCode.getLocFromIndex(node.range[0]).line,
-  });
+/** The rules judge what a change touched until their rollout ends. */
+const enforced = (context: Context, { range: [start, end] }: Ranged) => {
+  const file = filenameForContext(context);
+  const lineAt = (index: number) =>
+    context.sourceCode.getLocFromIndex(index).line;
+  for (let line = lineAt(start); line <= lineAt(end); line += 1) {
+    if (guardEnforcesLine({ guard: "e2e-proven-presence", file, line })) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export default {
   meta: { name: "e2e-proven-presence" },
@@ -173,7 +178,7 @@ export default {
               for (const next of statements.slice(index + 1)) {
                 const call = awaitedCall(next);
                 if (call && isAbsenceCheck(call)) {
-                  if (enforced(context, next)) {
+                  if (enforced(context, statement) || enforced(context, next)) {
                     context.report({ node: next, messageId: "seeFirst" });
                   }
                 } else if (!drawsNothing(next)) {
@@ -196,11 +201,15 @@ export default {
       createOnce(context) {
         return {
           IfStatement(node) {
+            if (!everyNode(node.test).some(isVisibilityQuestion)) {
+              return;
+            }
+            const assertions = [node.consequent, node.alternate].flatMap(
+              assertionsIn,
+            );
             if (
-              everyNode(node.test).some(isVisibilityQuestion) &&
-              (holdsAssertion(node.consequent) ||
-                holdsAssertion(node.alternate)) &&
-              enforced(context, node)
+              assertions.length > 0 &&
+              [node.test, ...assertions].some((part) => enforced(context, part))
             ) {
               context.report({ node: node.test, messageId: "alwaysAssert" });
             }

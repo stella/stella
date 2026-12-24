@@ -18,8 +18,18 @@ test.each([
 
 test.each([
   '"/v1/mcp/connectors"',
+  'import("../helpers/mcp")',
   '"@stll/api-contract/mcp-web-handoff"',
   `\`\${origin}/mcp/\${name}\``,
 ])("accepts a longer address: %s", async (value) => {
   expect(await lint(value)).toEqual([]);
+});
+
+test("accepts importing the owner without its extension", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-e2e-mcp-call",
+      'import { callMcpTool } from "../helpers/mcp";\nexport { refusedMcpTool } from "../helpers/mcp";\nexport const call = callMcpTool;',
+    ),
+  ).toEqual([]);
 });

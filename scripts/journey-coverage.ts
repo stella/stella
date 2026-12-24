@@ -33,6 +33,7 @@ import {
   isJourneyExceptionSource,
   JOURNEY_EXCEPTION_DIRECTORY as EXCEPTIONS,
   type JourneyException,
+  journeyExceptionSource,
   type JourneyGaps,
   parseJourneyException,
   parseJourneyGaps,
@@ -368,6 +369,9 @@ if (import.meta.main) {
       if (open.length > 0) {
         panic(`No journey covers yet:\n${open.join("\n")}`);
       }
+      console.log(
+        `Journeys cover all of it: remove ${journeyExceptionSource(exception.id)}`,
+      );
       break;
     }
     default:
