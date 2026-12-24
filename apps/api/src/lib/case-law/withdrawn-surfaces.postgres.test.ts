@@ -928,6 +928,10 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
         return {
           chatRunLogEntries: entries,
           chatRunLogs: entries,
+          documentCitations: {
+            kind: "reference-only",
+            marker,
+          },
           libraryCitationOccurrences: {
             kind: "reference-only",
             marker,

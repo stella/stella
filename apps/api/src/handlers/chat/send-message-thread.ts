@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, notExists, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { ChatSendRequest } from "@stll/api-contract/chat";
 import {
@@ -25,10 +25,9 @@ import {
   resolveSendThreadFields,
   resolveSendThreadSkill,
   type SendThreadFields,
-  sendThreadFieldsAuditChanges,
-  sendThreadFieldsChanged,
   type SendThreadFieldsRequest,
 } from "@/api/handlers/chat/send-thread-fields";
+import type { EmptyThreadAdoption } from "@/api/handlers/chat/send-thread-settings";
 import type {
   ChatMessage,
   PersistedChatMessageContent,
@@ -52,7 +51,6 @@ import {
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR, pgErrorFields } from "@/api/lib/pg-error";
-import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 
 /** The send-decided fields a stored thread row holds. */
 const storedSendThreadFieldsOf = (row: {
@@ -299,22 +297,12 @@ type LoadThreadProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-/**
- * What a send stores when it adopts a thread stored before its first message
- * (`adoptEmptyThread`): the fields its first message decides and, while the
- * title is still the placeholder, the send's title.
- */
-type EmptyThreadAdoption = {
-  fields: SendThreadFields;
-  stored: SendThreadFields;
-  title: string | null;
-};
-
 export type ChatThreadState =
   | {
       type: "existing";
       data: ChatThreadRecord;
-      /** Null when the thread holds a message or nothing would change. */
+      /** What accepting this send stores (`applySendThreadSettingsOnTx`);
+       *  null when its first message is not this send's to decide on. */
       adoption: EmptyThreadAdoption | null;
     }
   | {
@@ -324,70 +312,6 @@ export type ChatThreadState =
     };
 
 type ExistingChatThreadState = Extract<ChatThreadState, { type: "existing" }>;
-
-/**
- * Stores what `loadThread` planned for a thread stored before its first
- * message. The send calls it after its last disconnect check before durable
- * changes, so a disconnected send changes nothing. The write is guarded on
- * the thread still holding no message: when a concurrent send's message
- * landed first, the thread keeps what that send stored.
- */
-export const adoptEmptyThread = async ({
-  organizationId,
-  recordAuditEvent,
-  safeDb,
-  thread,
-  userId,
-  workspaceId,
-}: {
-  organizationId: SafeId<"organization">;
-  recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
-  thread: ChatThreadState;
-  userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | null;
-}): Promise<Result<void, SafeDbError>> => {
-  if (thread.type === "created" || thread.adoption === null) {
-    return Result.ok(undefined);
-  }
-  const { fields, stored, title } = thread.adoption;
-  const threadId = thread.data.id;
-  return await safeDb(async (tx) => {
-    const adopted = await tx
-      .update(chatThreads)
-      .set({ ...fields, ...(title === null ? {} : { title }) })
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.organizationId, organizationId),
-          eq(chatThreads.userId, userId),
-          notExists(
-            tx
-              .select({ id: chatMessages.id })
-              .from(chatMessages)
-              .where(eq(chatMessages.threadId, threadId)),
-          ),
-        ),
-      )
-      .returning({ id: chatThreads.id });
-    if (adopted.length === 0) {
-      return;
-    }
-    if (title !== null) {
-      await enqueueChatThreadSearchRepairs(tx, [threadId]);
-    }
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-      resourceId: threadId,
-      workspaceId,
-      changes: {
-        ...(title === null ? {} : { titleChanged: { old: false, new: true } }),
-        ...sendThreadFieldsAuditChanges(stored, fields),
-      },
-    });
-  });
-};
 
 type LoadThreadError = HandlerError<400 | 403 | 404 | 409> | SafeDbError;
 
@@ -450,11 +374,14 @@ const loadThreadAttempt = async ({
     if (workspaceId !== null && !sendDataWorkspaceIds.includes(workspaceId)) {
       sendDataWorkspaceIds.unshift(workspaceId);
     }
-    const sendRequest: SendThreadFieldsRequest = {
+    const adoptionRequest: EmptyThreadAdoption["request"] = {
       activeSkill: initialActiveSkill,
-      contextMatterIds: initialContextMatterIds,
       dataWorkspaceIds: sendDataWorkspaceIds,
       subjectDecisionId,
+    };
+    const sendRequest: SendThreadFieldsRequest = {
+      ...adoptionRequest,
+      contextMatterIds: initialContextMatterIds,
     };
 
     const reader = { organizationId, userId };
@@ -575,8 +502,8 @@ const loadThreadAttempt = async ({
     // send (a setting chosen in a new chat's composer, an empty chat a surface
     // opened). This send writes its first message, so it decides the thread's
     // send fields and its placeholder title exactly as if it had created the
-    // row. Nothing is written here: the send stores the adoption with
-    // `adoptEmptyThread` once it knows its client is still connected.
+    // row. Nothing is written here: accepting the send stores the adoption,
+    // so a refused send leaves the row as it was.
     const planEmptyThreadAdoption = (
       existing: ExistingThreadRow,
       state: ExistingChatThreadState,
@@ -596,24 +523,19 @@ const loadThreadAttempt = async ({
         request: sendRequest,
         stored: { fields: storedFields, hasMessages: false },
       });
-      const refreshTitle = shouldRefreshEmptyThreadTitle({
-        messageCount: 0,
-        title: existing.title,
-      });
       state.data.firstSend = true;
       state.data.sendFields = fields;
       state.data.contextMatterIds = fields.contextMatterIds;
       state.data.dataWorkspaceIds = fields.dataWorkspaceIds;
-      if (refreshTitle) {
+      if (
+        shouldRefreshEmptyThreadTitle({
+          messageCount: 0,
+          title: existing.title,
+        })
+      ) {
         state.data.title = title;
       }
-      if (refreshTitle || sendThreadFieldsChanged(storedFields, fields)) {
-        state.adoption = {
-          fields,
-          stored: storedFields,
-          title: refreshTitle ? title : null,
-        };
-      }
+      state.adoption = { request: adoptionRequest, title };
     };
 
     const retryAfterClaimRace = async (): Promise<

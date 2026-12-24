@@ -10,11 +10,11 @@ import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scop
 import { LIMITS } from "@/api/lib/limits";
 import { encodeCursor } from "@/api/lib/search/cursor";
 import { escapeAndHighlight } from "@/api/lib/search/highlight";
-import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 import {
   buildContentSearchQueries,
   buildDocumentSearchQueries,
 } from "@/api/lib/search/pg-fts-search-query";
+import { indexEntityProjection } from "@/api/lib/search/projection-repair-queue";
 import { parseEntityKind } from "@/api/lib/search/types";
 import type {
   ContentSearchHit,
@@ -131,7 +131,8 @@ const searchContent = async (
 };
 
 const indexEntity = async (entityId: SafeId<"entity">): Promise<void> => {
-  await upsertSearchDocument(entityId);
+  // Requests index through here as well, so the lookup is left to the job.
+  await indexEntityProjection(rootDb, { entityId, lookup: "later" });
 };
 
 // Upsert all entities without deleting first to avoid search

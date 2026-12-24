@@ -1405,6 +1405,7 @@
       "addRule": "Rule",
       "adoptAsIdeal": "Adopt as ideal language",
       "all": "All playbooks",
+      "allDescription": "Your own rules for reading a contract. stella checks a document against them and marks what to change.",
       "approval": {
         "approve": "Approve",
         "approveFailed": "Failed to approve playbook",
@@ -1424,10 +1425,12 @@
         "positionsNeedAttention": "Not saved: {count, plural, one {# position needs} other {# positions need}} attention"
       },
       "buildWithAi": {
-        "description": "Answer a few questions in a chat and the playbook is saved as you go.",
-        "title": "Build with AI"
+        "description": "Say what you always accept and what you never sign; stella writes the rules as you go.",
+        "title": "Write your own in a chat"
       },
       "check": "Use an exact rule instead of AI",
+      "checkContract": "Check a contract",
+      "checkFirstWords": "Check the attached contract against the playbook “{name}”.",
       "checkHint": "For measurable conditions, such as payment term ≤ 30 days.",
       "checkKind": {
         "constraint": "Test the answer against a condition",
@@ -1485,7 +1488,6 @@
       "gradedNeedsContent": "Add at least one rule, fallback entry, or ideal language.",
       "guidanceLabel": "Add review instructions",
       "guidancePlaceholder": "Add an exception or instruction not covered by the rules above.",
-      "homeDescription": "Set your review standards once, then apply them consistently to every document.",
       "idealFromClause": "From clause library",
       "idealInline": "Inline text",
       "idealInlinePlaceholder": "Paste the ideal wording…",
@@ -1522,7 +1524,8 @@
       "positionRemoved": "Position removed",
       "positions": "Positions",
       "recent": "Recently used",
-      "recommended": "Recommended starters",
+      "recommended": "Start from a ready-made one",
+      "recommendedDescription": "It becomes yours, and you can change any rule.",
       "redLinePlaceholder": "Wording that is never acceptable",
       "referenceStandard": "From the reference",
       "removeCheck": "Remove check",
@@ -1568,9 +1571,9 @@
       "starters": {
         "addedToast": "Playbook added",
         "browseButton": "Browse starter playbooks",
+        "checksCount": "{count, plural, one {Checks # point} other {Checks # points}}",
         "positionCount": "{count, plural, one {# position} other {# positions}}",
-        "title": "Starter playbooks",
-        "useStarter": "Use this starter"
+        "title": "Starter playbooks"
       },
       "switchToAuto": "Generate question and format automatically",
       "switchToManual": "Customize question and answer format",

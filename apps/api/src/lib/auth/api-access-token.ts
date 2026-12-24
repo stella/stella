@@ -298,6 +298,10 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:matters_write",
     handler: "apps/api/src/handlers/tasks/assignees/remove.ts",
   },
+  "GET /v1/entities/:workspaceId/entity/:entityId/citations": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/entities/citations/list.ts",
+  },
   "GET /v1/entities/:workspaceId/entity/:entityId/versions": {
     scope: "stella:read",
     handler: "apps/api/src/handlers/entities/versions/list.ts",

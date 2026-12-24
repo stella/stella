@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { CHAT_FILE_INPUT_ACCEPT } from "@stll/api-contract/chat-file-types";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -13,10 +14,16 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { PlusIcon } from "@stll/ui/icons";
+import { openFilePicker } from "@stll/ui/file-picker";
 import { stellaToast } from "@stll/ui/toast";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
+import {
+  takeChatFiles,
+  useChatFileRefusalNotice,
+} from "@/components/chat/chat-files";
+import { useOpenChatInInspector } from "@/components/chat/use-request-chat-about";
+import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   PLAYBOOK_BUILDER_SKILL_NAME,
@@ -38,36 +45,48 @@ import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PlaybookListItem } from "@/lib/knowledge/playbook-types";
+import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 type PlaybookListProps = {
   playbooks: PlaybookListItem[];
-  nextCursor: string | null;
-  loading: boolean;
   organizationId: string;
   onNewPlaybook: () => void;
   onSelect: (playbookId: string) => void;
-  onLoadMore: () => void;
-  onRefresh: () => void;
   /** A ready-made playbook chosen before sign-in, still to be confirmed. */
   starterIntent?: string | undefined;
   /** Drops the chosen playbook from the page's query once it is settled. */
   onStarterIntentSettled?: (() => void) | undefined;
 };
 
+const CheckContractButton = ({ onCheck }: { onCheck: () => void }) => {
+  const t = useTranslations();
+  return (
+    <CapabilityAction action={{ capability: "ai" }} surface="control">
+      {(capabilityProps) => (
+        <Button
+          onClick={onCheck}
+          size="xs"
+          type="button"
+          variant="outline"
+          {...capabilityProps}
+        >
+          {t("knowledge.playbooks.checkContract")}
+        </Button>
+      )}
+    </CapabilityAction>
+  );
+};
+
 /** The organization's playbooks: the shared page with the member's starters,
  *  recent and full lists, and the create button in its toolbar. */
 export const PlaybookList = ({
   playbooks,
-  nextCursor,
-  loading,
   organizationId,
   onNewPlaybook,
   onSelect,
-  onLoadMore,
-  onRefresh,
   starterIntent,
   onStarterIntentSettled,
 }: PlaybookListProps) => {
@@ -89,6 +108,9 @@ export const PlaybookList = ({
   );
   const playbookActions =
     memberKnowledgeActions.usePlaybookActions(organizationId);
+  const openChat = useOpenChatInInspector();
+  const warnRefusedFiles = useChatFileRefusalNotice();
+  const canChat = usePermissions({ chat: ["create"] });
   const navigate = useNavigate();
 
   const isMobile = useIsMobile();
@@ -114,6 +136,25 @@ export const PlaybookList = ({
       "playbook-list.build-with-ai",
     );
   };
+
+  // The contract first: the request reads "the attached contract", so no chat
+  // opens for a file it cannot take.
+  const check = ({ name }: { name: string }) =>
+    openFilePicker({
+      accept: CHAT_FILE_INPUT_ACCEPT,
+      onPick: (files) => {
+        const { attachments, refusals } = takeChatFiles({ current: [], files });
+        warnRefusedFiles(refusals);
+        if (attachments.length === 0) {
+          return;
+        }
+        openChat({
+          attachments,
+          contextMatterIds: [],
+          text: t("knowledge.playbooks.checkFirstWords", { name }),
+        });
+      },
+    });
 
   const create = useMutation({
     mutationFn: playbookActions.createFromStarter,
@@ -216,8 +257,11 @@ export const PlaybookList = ({
             : undefined,
           buildWithAi: canCreate ? buildWithAi : undefined,
           open: onSelect,
-          loadMore: onLoadMore,
-          refresh: onRefresh,
+          renderCheck: canChat
+            ? (playbook) => (
+                <CheckContractButton onCheck={() => check(playbook)} />
+              )
+            : undefined,
         }}
         source={{
           starters: {
@@ -225,21 +269,19 @@ export const PlaybookList = ({
             pendingStarterId: create.isPending ? create.variables : null,
           },
           recent,
-          library: {
-            playbooks,
-            hasNextPage: Boolean(nextCursor),
-            isFetchingNextPage: loading,
-          },
+          library: { playbooks },
         }}
-        toolbar={
+        create={
           canCreate && (
             <Button
-              className="h-11 shrink-0"
+              aria-label={t("knowledge.playbooks.createPlaybook")}
               onClick={onNewPlaybook}
+              size="xs"
               {...guideAnchor(GUIDE_ANCHORS.playbooksCreate)}
             >
-              <PlusIcon />
-              {t("knowledge.playbooks.createPlaybook")}
+              <CollectionCreateContent
+                label={t("knowledge.playbooks.createPlaybook")}
+              />
             </Button>
           )
         }

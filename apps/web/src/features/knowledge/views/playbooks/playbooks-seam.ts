@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { PlaybookListItem } from "@/lib/knowledge/playbook-types";
 
 type PlaybookStatus = PlaybookListItem["status"];
@@ -47,14 +49,8 @@ export type PlaybooksSource = {
   };
   /** A library's recently used playbooks; absent where there is no library. */
   recent?: Loadable<KnowledgeRecentPlaybook> | undefined;
-  /** A library's playbooks; absent where there is no library. */
-  library?:
-    | {
-        playbooks: readonly KnowledgePlaybook[];
-        hasNextPage: boolean;
-        isFetchingNextPage: boolean;
-      }
-    | undefined;
+  /** All of a library's playbooks; absent where there is no library. */
+  library?: { playbooks: readonly KnowledgePlaybook[] } | undefined;
 };
 
 /** What the playbooks page can do. The route decides what each one means. */
@@ -64,6 +60,7 @@ export type PlaybooksActions = {
   /** Present when the viewer may draft a playbook in a chat. */
   buildWithAi?: (() => void) | undefined;
   open: (playbookId: string) => void;
-  loadMore: () => void;
-  refresh: () => void;
+  /** The control that checks a document against the playbook, where the viewer
+   *  may; it decides itself whether that is possible right now. */
+  renderCheck?: ((playbook: { name: string }) => ReactNode) | undefined;
 };

@@ -12,6 +12,7 @@ import { organizationSettings } from "@/api/db/schema";
 import { readMemberOrganizationSsoProviders } from "@/api/handlers/auth/routes";
 import { readBillingDraftSettings } from "@/api/handlers/desktop-time-entries/billing-draft-settings";
 import resolveDesktopMatters from "@/api/handlers/desktop-time-entries/resolve";
+import listEntityCitations from "@/api/handlers/entities/citations/list";
 import readFilesystemTree from "@/api/handlers/entities/filesystem-tree/get";
 import readEntities from "@/api/handlers/entities/list";
 import readGroupCounts from "@/api/handlers/entities/read-group-counts";
@@ -52,6 +53,7 @@ import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { measureDesktopBillingDraftSettings } from "@/api/tests/read-scaling/desktop-billing-drafts";
 import { measureDesktopMatterResolve } from "@/api/tests/read-scaling/desktop-matter-resolve";
+import { measureDocumentCitations } from "@/api/tests/read-scaling/document-citations";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 import { measureReadFilesystemTree } from "@/api/tests/read-scaling/filesystem-tree";
 import {
@@ -169,6 +171,12 @@ export const readScalingScenarios = [
           rows: response.versions.length,
         };
       }),
+  },
+  {
+    name: "document citations",
+    expectedRows: 10,
+    definition: listEntityCitations,
+    measure: measureDocumentCitations,
   },
   {
     name: "desktop billing draft settings",

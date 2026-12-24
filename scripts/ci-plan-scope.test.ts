@@ -103,6 +103,24 @@ const detectors = (
   ...overrides,
 });
 
+test("one plan asks the disk about a path once or twice, however often it is imported", () => {
+  const run = Bun.spawnSync(
+    [
+      process.execPath,
+      nodePath.join(import.meta.dir, "__fixtures__/count-plan-file-lookups.ts"),
+    ],
+    { cwd: nodePath.resolve(import.meta.dir, ".."), stderr: "pipe" },
+  );
+  expect(run.exitCode, run.stderr.toString()).toBe(0);
+  const { paths, lookups } = v.parse(
+    v.object({ paths: v.number(), lookups: v.number() }),
+    JSON.parse(run.stdout.toString().trim().split("\n").at(-1) ?? ""),
+  );
+  // The whole import graph of the API, not an early return.
+  expect(paths).toBeGreaterThan(1000);
+  expect(lookups).toBeLessThan(2 * paths);
+});
+
 test("pull requests and merge groups fail closed when package detection is unavailable or malformed", () => {
   for (const eventName of ["pull_request", "merge_group"]) {
     for (const { packageChecks, expected } of [

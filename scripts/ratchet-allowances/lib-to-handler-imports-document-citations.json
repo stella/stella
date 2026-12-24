@@ -1,0 +1,5 @@
+{
+  "metric": "lib-to-handler-imports",
+  "delta": 2,
+  "reason": "The document indexer reads located mentions and their stored identity from the same two case-law modules that populate the citation graph. Reusing both pure readers keeps offsets, court hints and lookup keys consistent for upload, reindex and backfill."
+}

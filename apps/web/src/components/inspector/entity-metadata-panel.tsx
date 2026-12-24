@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from "react";
+import type { ComponentProps, PropsWithChildren, ReactNode } from "react";
 import {
   lazy,
   Suspense,
@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import {
+  useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -25,6 +26,7 @@ import { CheckIcon, SparklesIcon as Sparkles } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
+import { DocumentCitations } from "@/components/inspector/document-citations";
 import { DocumentPropertiesSection } from "@/components/inspector/document-properties-section";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
@@ -51,7 +53,11 @@ import {
   isPlaybookVerdictProperty,
   playbookVerdictByAskId,
 } from "@/lib/workspaces/playbook-verdicts";
-import { entityOptions } from "@/lib/workspaces/queries/entities";
+import {
+  entitiesKeys,
+  entityOptions,
+  fetchEntityCitationsPage,
+} from "@/lib/workspaces/queries/entities";
 import { invalidateEveryEntity } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
@@ -96,6 +102,15 @@ type EntityMetadataContentProps = {
   activeJustificationFieldId: string | null;
   onAiFieldClick: ((args: AiFieldClickArgs) => void) | undefined;
   entity: {
+    extractionFileFieldId?: string | null;
+    currentVersionId?: string | null;
+    citations?:
+      ComponentProps<typeof DocumentCitations>["citations"] | undefined;
+    citationsStatus?:
+      ComponentProps<typeof DocumentCitations>["citationsStatus"] | undefined;
+    citationsRetry?: ComponentProps<typeof DocumentCitations>["citationsRetry"];
+    hasMoreCitations?: boolean | undefined;
+    nextCitationsCursor?: string | null | undefined;
     kind: EntityKind;
     entityId: EntityId;
     fields: EntityField[];
@@ -574,6 +589,11 @@ const EntityMetadataContent = ({
           ) : null}
         </div>
 
+        <DocumentCitationsPanelSection
+          entity={entity}
+          fileFieldId={fileFieldId}
+          workspaceId={workspaceId}
+        />
         {fileFieldId !== null && (
           <>
             <SectionHeading>
@@ -617,6 +637,51 @@ const EntityMetadataContent = ({
         {extractionAction}
       </div>
     </div>
+  );
+};
+
+const DocumentCitationsPanelSection = ({
+  entity,
+  fileFieldId,
+  workspaceId,
+}: {
+  entity: EntityMetadataContentProps["entity"];
+  fileFieldId: string | null;
+  workspaceId: string;
+}) => {
+  const queryClient = useQueryClient();
+  const retryCitations = useMutation({
+    mutationFn: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: entitiesKeys.detail(workspaceId, entity.entityId),
+      });
+    },
+  });
+  if (
+    entity.kind !== "document" ||
+    (fileFieldId !== null && entity.extractionFileFieldId !== fileFieldId)
+  ) {
+    return null;
+  }
+  const loadMoreCitations = async (cursor: string) =>
+    await fetchEntityCitationsPage({
+      workspaceId,
+      entityId: entity.entityId,
+      cursor,
+    });
+  const readAgain = async () => await retryCitations.mutateAsync();
+  return (
+    <DocumentCitations
+      citations={entity.citations}
+      citationsRetry={entity.citationsRetry}
+      citationsStatus={entity.citationsStatus ?? "not_indexed"}
+      hasMore={entity.hasMoreCitations === true}
+      heading={(title) => <SectionHeading>{title}</SectionHeading>}
+      key={entity.entityId}
+      nextCursor={entity.nextCitationsCursor ?? null}
+      onLoadMore={loadMoreCitations}
+      onRetry={readAgain}
+    />
   );
 };
 
