@@ -148,7 +148,7 @@ test("the guard of every changed-lines rollout asks which lines changed", () => 
   const sources = execFileSync(
     "git",
     ["grep", "-lE", "guardEnforces(Line|File)|rollout:", "--", "*.ts"],
-    { cwd: root, encoding: "utf-8" },
+    { cwd: root, encoding: "utf-8", maxBuffer: 2 ** 30 },
   )
     .trim()
     .split("\n")
