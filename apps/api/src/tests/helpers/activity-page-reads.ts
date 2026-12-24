@@ -241,6 +241,10 @@ const readsBetween = (
   ),
 });
 
+export const disturbance: { run: () => Promise<void> } = {
+  run: async () => {},
+};
+
 type ReadPageOptions = {
   matter: ActivityMatter;
   query: ActivityQuery;
@@ -265,6 +269,7 @@ const readPage = async (
           // A parallel worker's reads miss the counters.
           await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
           const before = await countReads(tx);
+          await disturbance.run();
           const value = await read(tx);
           const after = await countReads(tx);
           counted.push(readsBetween(before, after));

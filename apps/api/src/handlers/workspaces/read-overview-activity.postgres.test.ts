@@ -14,6 +14,7 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   createStatementLog,
+  disturbance,
   EARLIER_ENTRIES,
   measurePagesOfUnknownMatter,
   mintEarlierOrganizations,
@@ -265,6 +266,31 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           async ({ openClient }) => {
             const { statements, logger } = createStatementLog();
             const { db } = openClient({ max: 1, logger });
+            const elsewhere = openClient({ max: 1 }).db;
+            let calls = 0;
+            disturbance.run = async () => {
+              calls += 1;
+              if (calls <= 3) {
+                // More changes in one commit than the shared queue holds.
+                await elsewhere.execute(sql`DO $$ BEGIN
+                  FOR i IN 1..500 LOOP
+                    EXECUTE format('CREATE TABLE proof_flood_%s (id int PRIMARY KEY)', i);
+                    EXECUTE format('DROP TABLE proof_flood_%s', i);
+                  END LOOP;
+                END $$`);
+                return;
+              }
+              await elsewhere.execute(sql`DO $$ DECLARE name text; BEGIN
+                FOR name IN SELECT index.relname FROM pg_index AS entry
+                  JOIN pg_class AS index ON index.oid = entry.indexrelid
+                  JOIN pg_am AS method ON method.oid = index.relam
+                  WHERE entry.indrelid = 'public.audit_logs'::regclass
+                    AND method.amname = 'btree'
+                LOOP
+                  EXECUTE format('ALTER INDEX public.%I SET (fillfactor = 90)', name);
+                END LOOP;
+              END $$`);
+            };
             const matter = await seedTimeEntryReportScaling(db, 1);
             const other = await seedTimeEntryReportScaling(db, 1);
             const earlierOrganizationIds = mintEarlierOrganizations(earlier);
