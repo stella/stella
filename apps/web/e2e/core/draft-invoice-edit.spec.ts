@@ -68,7 +68,11 @@ test(
       await apiGet<TimeEntry>(request, `/time-entries/${matter.id}/${entryId}`);
     const draft = await read();
     // 2.5 hours at 3,600.00, and 21 % VAT on them.
-    expect(draft).toMatchObject({ status: "draft", totalAmount: 1_089_000 });
+    expect(draft).toMatchObject({
+      status: "draft",
+      currency: BILLING_CURRENCY,
+      totalAmount: 1_089_000,
+    });
     const lineId = (description: string) =>
       draft.lines.find((line) => line.description === description)?.id ??
       panic("The draft misses a line");
@@ -174,6 +178,7 @@ test(
       // Two hours at 3,600.00, and 21 % VAT on them.
       expect(final, "the draft bills only what was kept").toMatchObject({
         status: "draft",
+        currency: BILLING_CURRENCY,
         netAmount: 720_000,
         vatAmount: 151_200,
         totalAmount: 871_200,
@@ -196,6 +201,15 @@ test(
     await expect(
       page.getByRole("textbox", { name: "Quantity", exact: true }),
     ).toHaveCount(1);
+
+    await page.goto(`/workspaces/${matter.id}/invoices`, {
+      waitUntil: "commit",
+    });
+    await expect(
+      page.getByRole("row").filter({ hasText: "CZK 8,712.00" }),
+      "the list shows the corrected draft",
+    ).toHaveCount(1, ready);
+    await expect(listed).toHaveCount(0);
 
     // The hours a colleague recorded are not the invoice's to change.
     expect(await readTime(drafting.id)).toMatchObject({
