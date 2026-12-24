@@ -76,7 +76,6 @@ export const SwitchCard = ({
   );
 };
 
-
 /** The state could not be read: says so and offers to read again. */
 export const Unread = ({ onReload }: { onReload: () => void }) => {
   const t = useTranslations("onboarding");

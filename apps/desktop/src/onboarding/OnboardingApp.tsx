@@ -217,10 +217,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         >
           {flowContent()}
         </main>
-        <SetupStage
-          className="w-1/2"
-          {...glassOf(flow)}
-        >
+        <SetupStage className="w-1/2" {...glassOf(flow)}>
           <div className="absolute inset-0" ref={setStage} />
         </SetupStage>
       </div>
