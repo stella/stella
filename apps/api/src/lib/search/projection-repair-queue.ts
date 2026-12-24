@@ -418,9 +418,11 @@ const claimQueuedRepairs = async ({
   ).map(claimedRepairFromRow);
 
 /**
- * Due rows, oldest dirt first. A row the repair could not fix carries a
- * retry time in the future and is skipped until it arrives, so one
- * unrepairable source cannot hold the head of every batch.
+ * Due rows, one of each kind in turn and the oldest of a kind first, so a kind
+ * with many due rows holds up no other, and what a kind leaves of its share
+ * goes to the rest. A row the repair could not fix carries a retry time in the
+ * future and is skipped until it arrives, so one unrepairable source cannot
+ * hold the head of every batch.
  */
 const claimDueRepairs = async ({
   db,
@@ -428,19 +430,33 @@ const claimDueRepairs = async ({
 }: {
   db: SearchProjectionRepairDb;
   limit: number;
-}): Promise<ClaimedRepair[]> =>
-  (
-    await db
-      .select(claimedColumns)
-      .from(searchProjectionRepairQueue)
-      .where(repairDue())
-      .orderBy(
-        asc(searchProjectionRepairQueue.enqueuedAt),
-        asc(searchProjectionRepairQueue.kind),
-        asc(searchProjectionRepairQueue.sourceId),
-      )
-      .limit(limit)
-  ).map(claimedRepairFromRow);
+}): Promise<ClaimedRepair[]> => {
+  const due = db
+    .select({
+      ...claimedColumns,
+      enqueuedAt: searchProjectionRepairQueue.enqueuedAt,
+      turn: sql<number>`row_number() OVER (
+        PARTITION BY ${searchProjectionRepairQueue.kind}
+        ORDER BY ${searchProjectionRepairQueue.enqueuedAt},
+          ${searchProjectionRepairQueue.sourceId}
+      )`.as("turn"),
+    })
+    .from(searchProjectionRepairQueue)
+    .where(repairDue())
+    .as("due");
+  const rows = await db
+    .select({
+      attempts: due.attempts,
+      kind: due.kind,
+      organizationId: due.organizationId,
+      revision: due.revision,
+      sourceId: due.sourceId,
+    })
+    .from(due)
+    .orderBy(asc(due.turn), asc(due.enqueuedAt), asc(due.kind))
+    .limit(limit);
+  return rows.map(claimedRepairFromRow);
+};
 
 /**
  * Both settlements match on the revision that was claimed. A mutation that

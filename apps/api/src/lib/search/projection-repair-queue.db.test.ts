@@ -490,6 +490,147 @@ test("a drain claims at most one batch and leaves the rest queued", async () => 
   );
 });
 
+/** Due marks of one kind, a second apart, the first `afterSeconds` after the seed time. */
+const queueDue = async ({
+  afterSeconds,
+  count,
+  firstId,
+  kind,
+}: {
+  afterSeconds: number;
+  count: number;
+  firstId: number;
+  kind: SearchProjectionKind;
+}): Promise<string[]> => {
+  const marks = Array.from({ length: count }, (_unused, index) => ({
+    enqueuedAt: new Date(SEED_AT.getTime() + (afterSeconds + index) * 1000),
+    kind,
+    nextAttemptAt: SEED_AT,
+    organizationId: toSafeId<"organization">(ORGANIZATION_ID),
+    revision: Bun.randomUUIDv7(),
+    sourceId: uuid(firstId + index),
+  }));
+  await db.insert(searchProjectionRepairQueue).values(marks);
+  return marks.map(({ sourceId }) => sourceId);
+};
+
+test("a kind with a full batch due does not hold up a later mark of another kind", async () => {
+  const chats = await queueDue({
+    afterSeconds: 0,
+    count: 3 * SEARCH_PROJECTION_REPAIR_BATCH_SIZE,
+    firstId: 1000,
+    kind: "chat-thread",
+  });
+  const documents = await queueDue({
+    afterSeconds: 3600,
+    count: 2,
+    firstId: 2000,
+    kind: "entity",
+  });
+  const matters = await queueDue({
+    afterSeconds: 7200,
+    count: 1,
+    firstId: 3000,
+    kind: "workspace",
+  });
+
+  const log = emptyLog();
+  await drainSearchProjectionRepairQueue({ deps: repairDeps(log) });
+
+  // The two other kinds wait for no chat, and the chats take all they leave.
+  expect(log.repaired.toSorted()).toEqual(
+    [
+      ...chats.slice(0, SEARCH_PROJECTION_REPAIR_BATCH_SIZE - 3),
+      ...documents,
+      ...matters,
+    ].toSorted(),
+  );
+});
+
+test("kinds that all have a full batch due share it evenly, oldest first", async () => {
+  const share = SEARCH_PROJECTION_REPAIR_BATCH_SIZE / 4;
+  const queued = [
+    await queueDue({
+      afterSeconds: 0,
+      count: 40,
+      firstId: 1000,
+      kind: "chat-thread",
+    }),
+    await queueDue({
+      afterSeconds: 100,
+      count: 40,
+      firstId: 2000,
+      kind: "entity",
+    }),
+    await queueDue({
+      afterSeconds: 200,
+      count: 40,
+      firstId: 3000,
+      kind: "contact",
+    }),
+    await queueDue({
+      afterSeconds: 300,
+      count: 40,
+      firstId: 4000,
+      kind: "workspace",
+    }),
+  ];
+
+  const log = emptyLog();
+  await drainSearchProjectionRepairQueue({ deps: repairDeps(log) });
+
+  expect(log.repaired.toSorted()).toEqual(
+    queued.flatMap((ids) => ids.slice(0, share)).toSorted(),
+  );
+});
+
+test("a claim reads the queue once and sorts thousands of due marks in memory", async () => {
+  await queueDue({
+    afterSeconds: 0,
+    count: 4000,
+    firstId: 10_000,
+    kind: "chat-thread",
+  });
+  await queueDue({
+    afterSeconds: 0,
+    count: 1000,
+    firstId: 20_000,
+    kind: "entity",
+  });
+  await db.execute(sql`ANALYZE search_projection_repair_queue`);
+  const claims: { params: unknown[]; query: string }[] = [];
+  const observed = drizzle({
+    client,
+    logger: {
+      logQuery: (query, params) => {
+        if (query.includes("row_number()")) {
+          claims.push({ params, query });
+        }
+      },
+    },
+  });
+  await drainSearchProjectionRepairQueue({
+    deps: {
+      ...repairDeps(emptyLog()),
+      db: asTestRaw<SearchProjectionRepairDeps["db"]>(observed),
+    },
+  });
+
+  expect(claims).toHaveLength(1);
+  const [claim] = claims;
+  const { rows } = await client.query<{ "QUERY PLAN": string }>(
+    `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ${claim?.query}`,
+    claim?.params,
+  );
+  const plan = rows.map((row) => row["QUERY PLAN"]);
+  expect(
+    plan.filter((line) => line.includes("on search_projection_repair_queue")),
+  ).toHaveLength(1);
+  const sorts = plan.filter((line) => line.includes("Sort Method:"));
+  expect(sorts).not.toHaveLength(0);
+  expect(sorts.filter((line) => line.includes("Disk:"))).toEqual([]);
+});
+
 test("removing a party marks its matter, which nothing else records", async () => {
   const matter = await seedWorkspace(workspaceId(1));
   const party = await seedContact(contactId(20));
