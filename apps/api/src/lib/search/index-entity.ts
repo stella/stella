@@ -530,7 +530,7 @@ const planCitations = async ({
   }
   const basis = citationsBasis(extractedAtToken, doc.jurisdictions);
   if (
-    doc.storedCitations?.citationsBasis === basis &&
+    doc.storedCitations?.citationsBasis === "" &&
     isCitationsOutcomeSettled(doc.storedCitations.citationsOutcome)
   ) {
     return { type: "keep" };
