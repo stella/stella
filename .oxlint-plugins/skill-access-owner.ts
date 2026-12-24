@@ -16,10 +16,12 @@
 // an existing skill, and an endpoint's `permissions` config, which admits the
 // role before the handler asks about the skill.
 
-import type { Plugin, Ranged } from "@oxlint/plugins";
+import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   everyNode,
+  filenameForContext,
   getCalleeName,
   getPropertyName,
   isAstNode,
@@ -94,6 +96,19 @@ const asksSkillWrite = (
   return name === null || WRITE_ACTIONS.has(name);
 };
 
+/** The rule judges what a change touched until its rollout ends. */
+const enforced = (context: Context, { range: [start, end] }: Ranged) => {
+  const file = filenameForContext(context);
+  const lineAt = (index: number) =>
+    context.sourceCode.getLocFromIndex(index).line;
+  for (let line = lineAt(start); line <= lineAt(end); line += 1) {
+    if (guardEnforcesLine({ guard: "skill-access-owner", file, line })) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export default {
   meta: { name: "skill-access-owner" },
   rules: {
@@ -108,7 +123,9 @@ export default {
       },
       createOnce(context) {
         const report = (node: Ranged) => {
-          context.report({ node, messageId: "skillAccessOwner" });
+          if (enforced(context, node)) {
+            context.report({ node, messageId: "skillAccessOwner" });
+          }
         };
         return {
           before() {
