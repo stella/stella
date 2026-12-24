@@ -1568,6 +1568,8 @@ if (!databaseUrl || !runPostgres) {
           ${scenario.clientId}::uuid, '2026-10-16'::date, 'EUR', 'draft'
         FROM generate_series(1, ${LIMITS.invoicesPerWorkspace - 2})`);
         await mark("line 1558");
+        await db.execute(sql`ANALYZE invoices`);
+        await mark("analyze");
         expect(await readQuota()).toEqual([
           { first: "2", second: String(LIMITS.invoicesPerWorkspace) },
         ]);
