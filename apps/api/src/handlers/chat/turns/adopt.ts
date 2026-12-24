@@ -38,16 +38,18 @@ import {
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
 import {
+  admitChatCloudModels,
+  chatSideModelsOf,
+} from "@/api/handlers/chat/turn-place";
+import {
   type CompletedTurnFollowUps,
   loadStoredTurnSettlement,
   persistStreamedTurn,
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
-import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selection";
 import { answerChatTurnAdopterDoorbell } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import { createContextNoticeStamp } from "@/api/lib/chat/context-notice";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -146,12 +148,6 @@ const runAdoptedTurnFollowUps = async ({
   if (context.turn.sendMode === CHAT_SEND_MODE.anonymized) {
     return;
   }
-  const settings = await caller.getOrgAISettings();
-  // A send refuses outright while the organization's AI settings cannot be
-  // read; the follow-ups' model choices depend on them the same way.
-  if (settings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-    return;
-  }
   const read = await caller.safeDb(async (tx) =>
     (
       await tx
@@ -177,19 +173,19 @@ const runAdoptedTurnFollowUps = async ({
   if (thread === undefined) {
     return;
   }
+  // The turn's answer is stored: settings that name no model leave out only
+  // what stella's models would have done.
+  const sideModels = chatSideModelsOf({
+    admitted: admitChatCloudModels(await caller.getOrgAISettings()),
+    thread,
+  });
   if (messagesAfterAssistantPersist !== null) {
     await steps.markCompactionDue({
-      chatModelOverride: resolveEffectiveChatModelSelection({
-        devModelId: undefined,
-        threadChatModel: thread.chatModel,
-        threadReasoningEffort: thread.chatReasoningEffort,
-        orgAIConfig: settings.orgAIConfig,
-      }).modelId,
       messages: messagesAfterAssistantPersist,
       modelTier,
       organizationId: caller.session.activeOrganizationId,
-      orgAIConfig: settings.orgAIConfig,
       safeDb: caller.safeDb,
+      sideModels,
       threadId,
     });
   }
@@ -210,12 +206,10 @@ const runAdoptedTurnFollowUps = async ({
       initialTitle: extractTitle(opening.parts),
       messages: [opening, resolvedResponseMessage],
       organizationId: caller.session.activeOrganizationId,
-      orgAIConfig: settings.orgAIConfig,
-      managedAIResidency: settings.managedAIResidency,
-      promptCachingEnabled: settings.promptCachingEnabled,
       recordAuditEvent: caller.recordAuditEvent,
       safeDb: caller.safeDb,
       organizationStateDb: caller.scopedDb,
+      sideModels,
       threadId,
       threadWorkspaceId: workspaceId,
       userId,

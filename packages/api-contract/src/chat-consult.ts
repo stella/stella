@@ -250,13 +250,19 @@ export const parseChatConsultActivityContent = (
   return parsed.success ? parsed.output : null;
 };
 
+/** A consult whose every participant answers on a member's computer. */
+export type ChatLocalConsultRequest = ChatConsultRequest & {
+  workers: ChatConsultLocalTarget[];
+  synthesizer?: ChatConsultLocalTarget | undefined;
+};
+
 /**
  * True when every consult participant (and any explicit synthesizer) targets a
  * local harness, so the turn needs no cloud model or cloud provider config.
  */
 export const isAllLocalConsultRequest = (
   consult: ChatConsultRequest | undefined,
-): boolean =>
+): consult is ChatLocalConsultRequest =>
   consult !== undefined &&
   consult.workers.length > 0 &&
   consult.workers.every((worker) => worker.kind === "local") &&

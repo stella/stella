@@ -122,11 +122,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: ANONYMIZED_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
@@ -148,11 +150,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: true,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
@@ -173,11 +177,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("openai", "gpt-5.4"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("openai", "gpt-5.4"),
       safeDb: passthroughSafeDb,
     });
 
@@ -209,11 +215,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 

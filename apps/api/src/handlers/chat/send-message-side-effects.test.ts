@@ -44,8 +44,6 @@ const threadData: ChatThreadState["data"] = {
     contextMode: "private",
     runTargets: "any",
   },
-  chatModel: null,
-  chatReasoningEffort: null,
   chatLocalRunTarget: null,
   chatCloudApprovals: null,
   contextMatterIds: [],

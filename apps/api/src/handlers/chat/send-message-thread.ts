@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 import { and, eq, notExists, sql } from "drizzle-orm";
 
-import type { ReasoningEffort } from "@stll/ai-catalog";
 import type { ChatSendRequest } from "@stll/api-contract/chat";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -16,6 +15,7 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads } from "@/api/db/schema";
+import type { ChatThreadModelSelection } from "@/api/handlers/chat/cloud-turn-model";
 import {
   EMPTY_CHAT_HISTORY_SNAPSHOT,
   loadWindowedThreadHistory,
@@ -88,6 +88,8 @@ type ThreadValidationState = {
     content: PersistedChatMessageContent;
     role: ChatMessage["role"];
   } | null;
+  /** The model the thread's cloud turns run on; none chosen when it is new. */
+  modelSelection: ChatThreadModelSelection;
   /** Where the thread runs its turns; cloud for a thread the send creates. */
   runTarget: ChatRunTarget;
   /** Every name the thread's history holds. */
@@ -130,6 +132,8 @@ export const readThreadValidationState = async ({
           columns: {
             userId: true,
             activeSkill: true,
+            chatModel: true,
+            chatReasoningEffort: true,
             chatLocalRunTarget: true,
             chatCloudApprovals: true,
             contextMatterIds: true,
@@ -183,6 +187,7 @@ export const readThreadValidationState = async ({
             activeSkill: initialActiveSkill,
             stored: null,
           }) ?? undefined,
+        modelSelection: { chatModel: null, chatReasoningEffort: null },
         persistedMessage: null,
         runTarget: CHAT_CLOUD_RUN_TARGET,
         threadNames: EMPTY_CHAT_THREAD_NAMES_READ,
@@ -218,6 +223,10 @@ export const readThreadValidationState = async ({
     });
     return Result.ok({
       activeSkill: activeSkill ?? undefined,
+      modelSelection: {
+        chatModel: thread.chatModel,
+        chatReasoningEffort: thread.chatReasoningEffort,
+      },
       persistedMessage:
         persistedMessage === undefined
           ? null
@@ -250,8 +259,6 @@ type ChatThreadRecord = {
   contextMatterIds: SafeId<"workspace">[];
   dataWorkspaceIds: SafeId<"workspace">[];
   webSearchEnabled: boolean;
-  chatModel: string | null;
-  chatReasoningEffort: ReasoningEffort | null;
   /** The stored run target's columns (`storedChatRunTarget`). */
   chatLocalRunTarget: ChatLocalRunTarget | null;
   chatCloudApprovals: DesktopRunnerApprovalMode | null;
@@ -422,8 +429,6 @@ const loadThreadAttempt = async ({
       dataWorkspaceIds: SafeId<"workspace">[];
       subjectDecisionId: SafeId<"caseLawDecision"> | null;
       webSearchEnabled: boolean;
-      chatModel: string | null;
-      chatReasoningEffort: ReasoningEffort | null;
       chatLocalRunTarget: ChatLocalRunTarget | null;
       chatCloudApprovals: DesktopRunnerApprovalMode | null;
       rollbackToken: string | null;
@@ -471,8 +476,6 @@ const loadThreadAttempt = async ({
             dataWorkspaceIds: true,
             subjectDecisionId: true,
             webSearchEnabled: true,
-            chatModel: true,
-            chatReasoningEffort: true,
             chatLocalRunTarget: true,
             chatCloudApprovals: true,
             rollbackToken: true,
@@ -518,8 +521,6 @@ const loadThreadAttempt = async ({
           contextMatterIds: existing.contextMatterIds,
           dataWorkspaceIds: existing.dataWorkspaceIds,
           webSearchEnabled: existing.webSearchEnabled,
-          chatModel: existing.chatModel,
-          chatReasoningEffort: existing.chatReasoningEffort,
           chatLocalRunTarget: existing.chatLocalRunTarget,
           chatCloudApprovals: existing.chatCloudApprovals,
           messages: [],
@@ -754,8 +755,6 @@ const loadThreadAttempt = async ({
         contextMatterIds: fields.contextMatterIds,
         dataWorkspaceIds: fields.dataWorkspaceIds,
         webSearchEnabled: false,
-        chatModel: null,
-        chatReasoningEffort: null,
         chatLocalRunTarget: null,
         chatCloudApprovals: null,
         messages: [],

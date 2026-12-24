@@ -1,7 +1,6 @@
 import { panic, Result, UnhandledException } from "better-result";
 import type { InferOk } from "better-result";
 import { and, eq } from "drizzle-orm";
-import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -19,12 +18,7 @@ import {
 import { isHarnessChatToolCall } from "@stll/api-contract/chat";
 import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
 import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
-import {
-  type ChatConsultRequest,
-  chatConsultRequestSchema,
-  hasLocalConsultTargets,
-  isAllLocalConsultRequest,
-} from "@stll/api-contract/chat-consult";
+import { hasLocalConsultTargets } from "@stll/api-contract/chat-consult";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
@@ -40,7 +34,6 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
-import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { resolveUiLocale } from "@stll/locales";
@@ -204,7 +197,6 @@ import type {
   LocalRunAppIssuer,
 } from "@/api/handlers/chat/local-run-chunks";
 import {
-  LOCAL_RUN_MCP_MODE,
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
 } from "@/api/handlers/chat/local-run-plan";
@@ -230,7 +222,7 @@ import {
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   compactMessagesForContext,
-  historyForStepCompaction,
+  historyForResponse,
   markChatCompactionDue,
   selectMessagesForContextInput,
 } from "@/api/handlers/chat/send-message-compaction";
@@ -334,7 +326,16 @@ import {
 } from "@/api/handlers/chat/tools/tool-scope";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
+import {
+  chatSideModelsOfPlace,
+  type ChatTurnPlace,
+  decideChatTurnPlace,
+} from "@/api/handlers/chat/turn-place";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
+import {
+  chatConsultParticipants,
+  chatStreamPlaceOf,
+} from "@/api/handlers/chat/turn-stream-place";
 import {
   type AssistantTurnFailure,
   type CompletedTurnFollowUps,
@@ -359,17 +360,9 @@ import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
-import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import {
-  ACCOUNT_ACCESS,
-  authorizeHandlerUsage,
-  createSafeRootHandler,
-} from "@/api/lib/api-handlers";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { CONTENT_DELIVERY_AUDIT_ACTION } from "@/api/lib/audited-download";
@@ -382,18 +375,16 @@ import type { ServerStartedChatTurn } from "@/api/lib/auth/member-caller";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { getOrganizationRegistryDispatch } from "@/api/lib/business-registries/credentials";
-import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selection";
 import {
   canUseChatThreadForGeneratedDocumentDraft,
   createGeneratedDocumentActiveDraftContext,
   hasPersistedGeneratedDocumentActiveDraftContext,
 } from "@/api/lib/chat/active-draft-context";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
 import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
-import { readLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
 import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
@@ -462,26 +453,16 @@ import {
 } from "@/api/lib/search/extract-content";
 import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { memberSessionStreamBinding } from "@/api/lib/sse";
-import {
-  requireTanStackAIAvailableForTask,
-  validateTanStackDevModelOverride,
-} from "@/api/lib/tanstack-ai-models";
+import { validateTanStackDevModelOverride } from "@/api/lib/tanstack-ai-models";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
-import type { UsageLaneDecision } from "@/api/lib/usage/lane-routing";
 import { previewVisual } from "@/api/lib/visual-preview";
 import { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
-import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 const COMPLETED_TURN_FOLLOW_UPS_FAILED = failureSink({
   event: "chat.turn.completed_follow_ups_failed",
-  expected: [],
-});
-
-const LOCAL_CONSULT_AUDIT_FAILED = failureSink({
-  event: "chat.local_consult.audit_failed",
   expected: [],
 });
 
@@ -493,25 +474,20 @@ const NETWORK_REFUSAL_AUDIT_FAILED = failureSink({
 
 /**
  * Dev model overrides (`body.devModelId`) are local-only: reject them outside
- * dev, otherwise validate the override against the org's provider config.
+ * dev. A cloud turn's override is then checked against the organization's
+ * provider config (`decideChatTurnPlace`).
  */
 const assertDevModelOverride = (
   devModelId: string | undefined,
-  orgAIConfig: OrgAIConfig | null,
-): Result<void, HandlerError<400>> => {
-  if (!devModelId) {
-    return Result.ok(undefined);
-  }
-  if (!isLocalDevOpen()) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "Dev model overrides are only available locally.",
-      }),
-    );
-  }
-  return validateTanStackDevModelOverride(devModelId, orgAIConfig);
-};
+): Result<void, HandlerError<400>> =>
+  !devModelId || isLocalDevOpen()
+    ? Result.ok(undefined)
+    : Result.err(
+        new HandlerError({
+          status: 400,
+          message: "Dev model overrides are only available locally.",
+        }),
+      );
 
 type SubagentToolsAvailableForTurnOptions = {
   /** The turn's active skill, resolved from the same request the streaming
@@ -556,27 +532,9 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   responseMediaType: SSE_MEDIA_TYPE,
   mcp: { type: "internal", reason: "realtime_stream" },
+  // Its turn's place decides whether the send spends a budget
+  // (`decideChatTurnPlace`), so the wrapper meters none.
   body: agUiSendMessageBodySchema,
-  requiresUsage: { actionType: "chat", laneRouting: true },
-  skipUsageForBody: (body) => {
-    if (typeof body !== "object" || body === null) {
-      return false;
-    }
-    const forwardedProps =
-      "forwardedProps" in body ? body.forwardedProps : undefined;
-    if (
-      typeof forwardedProps !== "object" ||
-      forwardedProps === null ||
-      !("consult" in forwardedProps)
-    ) {
-      return false;
-    }
-    return isAllLocalConsultRequest(
-      v.is(chatConsultRequestSchema, forwardedProps.consult)
-        ? forwardedProps.consult
-        : undefined,
-    );
-  },
 } satisfies HandlerConfig;
 
 /**
@@ -1738,7 +1696,7 @@ type AcceptIncomingTurnOptions = {
   effectiveContextMatterIds: SafeId<"workspace">[];
   lifecycle: ChatSendLifecycle;
   organizationId: SafeId<"organization">;
-  managedAIResidency: ManagedAIResidency;
+  place: ChatTurnPlace;
   recordAuditEvent: AuditRecorder;
   /** The interrupts a continuation answers (`validateMessage`). */
   answeredInterrupts: AnsweredInterrupts;
@@ -1802,7 +1760,7 @@ const acceptIncomingTurn = async ({
   effectiveContextMatterIds,
   lifecycle,
   organizationId,
-  managedAIResidency,
+  place,
   recordAuditEvent,
   answeredInterrupts,
   safeDb,
@@ -1962,12 +1920,12 @@ const acceptIncomingTurn = async ({
       accessibleWorkspaceIds,
     });
     const sandboxRunResult =
-      body.runMode === CHAT_RUN_MODE.agent
+      place.type === "cloud" && body.runMode === CHAT_RUN_MODE.agent
         ? await Result.tryPromise({
             try: async () =>
               await resolveChatSandboxPlan({
                 dataClass: "customer",
-                managedAIResidency,
+                managedAIResidency: place.models.managedAIResidency,
                 organizationId,
                 runId: Bun.randomUUIDv7(),
                 userId,
@@ -2291,11 +2249,8 @@ type PrepareValidatedIncomingMessageOptions = {
     >;
     editApplyMode: NonNullable<ChatToolsInput["editApplyMode"]>;
     externalMcpToolsLoader: LazyExternalMcpToolsLoader;
-    orgAIConfig: OrgAIConfig | null;
-    managedAIResidency: ManagedAIResidency;
     refRegistry: ReturnType<typeof createChatRefRegistry>;
     toolDefectMemo: ReturnType<typeof createChatToolDefectMemo>;
-    usageLane: UsageLaneDecision | undefined;
     validationActiveSkillContext: ActiveChatSkillContext | null;
   };
 };
@@ -2339,11 +2294,8 @@ const prepareValidatedIncomingMessage = async ({
     docxEditRepresentation,
     editApplyMode,
     externalMcpToolsLoader,
-    orgAIConfig,
-    managedAIResidency,
     refRegistry,
     toolDefectMemo,
-    usageLane,
     validationActiveSkillContext,
   },
 }: PrepareValidatedIncomingMessageOptions) =>
@@ -2417,8 +2369,6 @@ const prepareValidatedIncomingMessage = async ({
       featureAccessSnapshot,
       organizationId,
       memberRole,
-      orgAIConfig,
-      managedAIResidency,
       pinServerValidatedWorkspaceId,
       requestWorkspaceId: workspaceId,
       refRegistry,
@@ -2596,69 +2546,6 @@ const prepareValidatedIncomingMessage = async ({
       }),
     );
 
-    // The thread's persisted chat-model override wins over the org/instance
-    // default, but the dev-only body override still wins over everything
-    // (matches `assertDevModelOverride` above). Re-validated here (not just
-    // at write time in update-thread-model.ts) so a provider key removal or
-    // a catalog bump that drops the model falls back to the org default
-    // silently instead of failing the send.
-    const {
-      modelId: selectedChatModel,
-      reasoningEffort: selectedReasoningEffort,
-    } = resolveEffectiveChatModelSelection({
-      devModelId: body.devModelId,
-      threadChatModel: thread.data.chatModel,
-      threadReasoningEffort: thread.data.chatReasoningEffort,
-      orgAIConfig,
-    });
-
-    // Budget routing. Inside the included budget any selection
-    // stands. When the pre-flight resolved the reduced-cost lane, an
-    // unselected turn is served on the lane's own model. Two cases
-    // instead fall through to the pool, which must be able to cover
-    // them — the same 402 a pool-only org would see: an explicit
-    // model selection, and an agent-mode send (machine work never
-    // settles an interactive budget).
-    let chatModelOverride = selectedChatModel;
-    let chatReasoningEffort = selectedReasoningEffort;
-    let turnLane = usageLane ?? { lane: "pool" as const };
-    const explicitSelectionNeedsPool =
-      turnLane.lane === "fallback" &&
-      selectedChatModel !== undefined &&
-      selectedChatModel !== turnLane.forcedModelSelection;
-    const agentModeNeedsPool =
-      turnRunModeOf(body) === CHAT_RUN_MODE.agent && turnLane.lane !== "pool";
-    if (explicitSelectionNeedsPool || agentModeNeedsPool) {
-      const poolCheck = yield* Result.await(
-        Result.tryPromise({
-          try: async () =>
-            await authorizeHandlerUsage({
-              metering: { actionType: "chat" },
-              organizationId,
-              orgAIConfig,
-              workspaceId: null,
-              userId,
-              safeDb,
-            }),
-          catch: (cause) =>
-            new HandlerError({
-              status: 500,
-              message: "Usage check failed",
-              cause,
-            }),
-        }),
-      );
-      if (Result.isError(poolCheck)) {
-        return Result.err(poolCheck.error);
-      }
-      turnLane = await poolCheck.value.execute(
-        async () => await Promise.resolve({ lane: "pool" as const }),
-      );
-    } else if (turnLane.lane === "fallback") {
-      chatModelOverride = turnLane.forcedModelSelection;
-      chatReasoningEffort = undefined;
-    }
-
     // For an existing thread, accept a non-empty body update as
     // "user changed scope, persist it"; an omitted/empty body keeps
     // the stored value so re-sends from cached transports don't
@@ -2746,14 +2633,11 @@ const prepareValidatedIncomingMessage = async ({
     lifecycle.trackUploadedFiles(uploadResult.value.uploadedFiles);
 
     return Result.ok({
-      chatModelOverride,
-      chatReasoningEffort,
       effectiveContextMatterIds,
       initialThreadTitle,
       answeredInterrupts: validatedMessage.answeredInterrupts,
       thirdPartyBoundary,
       thread,
-      turnLane,
       uploadedMessage: uploadResult.value.message,
       webSearchProviders,
     });
@@ -2913,7 +2797,6 @@ const currentExecutionContextReader = (dependencies: SendMessageDependencies) =>
   dependencies.resolveCurrentExecutionContext ??
   resolveCredentialMemberExecutionContext;
 
-/** A turn on the computer gets its files, unless a raw copy would defeat anonymization. */
 /**
  * A coding agent on the member's computer answers with its own tools, so its
  * prompt names none of stella's cloud tools or settings, and says how its web
@@ -2961,6 +2844,7 @@ const loadTurnPromptTarget = async ({
   return skillTools.map((tools) => turnPromptTarget(runTarget, tools));
 };
 
+/** A turn on the computer gets its files, unless a raw copy would defeat anonymization. */
 const turnCopiesFiles = (
   localRun: LocalChatRun | undefined,
   sendMode: ChatSendMode,
@@ -2977,26 +2861,6 @@ const localRunForTurn = (
   origin: LocalRunAppIssuer,
 ): LocalChatRun | undefined =>
   localRun?.withAttachments(attachments).withResourceOrigin(origin);
-
-const requireCloudChatAvailableUnlessAllLocalConsult = ({
-  consult,
-  configStatus,
-  orgConfig,
-}: {
-  consult: ChatConsultRequest | undefined;
-  configStatus: Parameters<
-    typeof requireTanStackAIAvailableForTask
-  >[0]["configStatus"];
-  orgConfig: OrgAIConfig | null;
-}) =>
-  isAllLocalConsultRequest(consult)
-    ? Result.ok(undefined)
-    : requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus,
-        orgConfig,
-        task: "chat",
-      });
 
 const validateConsultTurn = ({
   consult,
@@ -3128,7 +2992,6 @@ export const createSendMessage = (
       scopedDb,
       session,
       set,
-      usageLane,
       user,
       getOrgAISettings,
     }) {
@@ -3152,22 +3015,6 @@ export const createSendMessage = (
         );
       }
 
-      const {
-        managedAIResidency,
-        orgAIConfig,
-        orgAIConfigStatus,
-        promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
-      yield* requireCloudChatAvailableUnlessAllLocalConsult({
-        consult: requestedBody.consult,
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-      });
-
       if (hasAgUiEnvelopeCorrelationMismatch(transportBody)) {
         return Result.err(
           new HandlerError({
@@ -3178,7 +3025,7 @@ export const createSendMessage = (
         );
       }
 
-      yield* assertDevModelOverride(requestedBody.devModelId, orgAIConfig);
+      yield* assertDevModelOverride(requestedBody.devModelId);
       if (parentRunId === requestedBody.runId) {
         return Result.err(
           new HandlerError({
@@ -3354,22 +3201,6 @@ export const createSendMessage = (
           ),
         ),
       );
-      await refreshAutomaticEditTarget({
-        accessibleWorkspaceIds,
-        activeFile,
-        editApplyMode,
-        hasActiveDocxEditClient,
-        memberRole,
-        organizationId: session.activeOrganizationId,
-        recordAuditEvent,
-        safeDb,
-        userId: user.id,
-        workspaceId,
-        workspaceStatusById,
-      });
-      const boundActiveFile = yield* Result.await(
-        bindActiveFile({ activeFile, editApplyMode, safeDb, workspaceId }),
-      );
       const validationThreadState = yield* Result.await(
         readThreadValidationState({
           caseLawDb: dependencies.caseLawDb,
@@ -3404,6 +3235,37 @@ export const createSendMessage = (
       yield* refuseComputerWhileCoworking(
         body.runTarget,
         validationThreadState.writeAccess,
+      );
+      // Before anything is written: a turn stella's models cannot answer
+      // leaves nothing behind, and one on a computer goes on without them.
+      const place = yield* Result.await(
+        decideChatTurnPlace({
+          consult: body.consult,
+          devModelId: body.devModelId,
+          getOrgAISettings,
+          organizationId: session.activeOrganizationId,
+          runMode: body.runMode,
+          runTarget: body.runTarget,
+          safeDb,
+          thread: validationThreadState.modelSelection,
+          userId: user.id,
+        }),
+      );
+      await refreshAutomaticEditTarget({
+        accessibleWorkspaceIds,
+        activeFile,
+        editApplyMode,
+        hasActiveDocxEditClient,
+        memberRole,
+        organizationId: session.activeOrganizationId,
+        recordAuditEvent,
+        safeDb,
+        userId: user.id,
+        workspaceId,
+        workspaceStatusById,
+      });
+      const boundActiveFile = yield* Result.await(
+        bindActiveFile({ activeFile, editApplyMode, safeDb, workspaceId }),
       );
       // Validation only builds tool schemas and never shows the model a ref;
       // the registry that does is built once this request owns the turn.
@@ -3540,24 +3402,18 @@ export const createSendMessage = (
               docxEditRepresentation,
               editApplyMode,
               externalMcpToolsLoader,
-              orgAIConfig,
-              managedAIResidency,
               refRegistry: validationRefRegistry,
               toolDefectMemo,
-              usageLane,
               validationActiveSkillContext,
             },
           }),
         );
         const {
-          chatModelOverride,
-          chatReasoningEffort,
           effectiveContextMatterIds,
           initialThreadTitle,
           answeredInterrupts,
           thirdPartyBoundary,
           thread,
-          turnLane,
           uploadedMessage,
           webSearchProviders,
         } = preparedIncomingMessage;
@@ -3673,7 +3529,7 @@ export const createSendMessage = (
 
         const acceptedTurnResult = await acceptIncomingTurn({
           source: session.serverStartedTurn ?? { type: "member" },
-          managedAIResidency,
+          place,
           accessibleSet,
           accessibleWorkspaceIds,
           body,
@@ -3844,22 +3700,19 @@ export const createSendMessage = (
 
         // Never fails the turn: a failed compaction carries the newest history
         // that fits instead (`compactChatMessages`).
-        const messagesForContext = await compactBeforeResponse({
+        const messagesForContext = await historyForResponse({
           body,
           compact: dependencies.compactMessagesForContext,
+          place,
           input: {
             abortSignal: createMeteredAIAbortSignal(),
             admission: modelAdmission,
             boundary: thirdPartyBoundary,
-            chatModelOverride,
             messages: messagesForContextInput,
             organizationId: session.activeOrganizationId,
-            orgAIConfig,
-            managedAIResidency,
             safeDb,
             tenantWorkspaceIds: accessibleWorkspaceIds,
             threadId: body.threadId,
-            usageLane: turnLane.lane,
             userId: user.id,
             workspaceId,
           },
@@ -3955,10 +3808,6 @@ export const createSendMessage = (
           createAIAbortSignal: createMeteredAIAbortSignal,
           organizationId: session.activeOrganizationId,
           memberRole,
-          orgAIConfig,
-          managedAIResidency,
-          promptCachingEnabled,
-          usageLane: turnLane.lane,
           pinServerValidatedWorkspaceId,
           requestWorkspaceId: workspaceId,
           refRegistry,
@@ -4198,47 +4047,59 @@ export const createSendMessage = (
           authorizedHistory,
           owningAssistantMessageId,
         );
-        const chatTools = applyChatToolGrants({
-          answeredApprovalToolNames: answeredApprovalToolNamesOf({
-            incomingMessage: body.message,
-            persistedMessage: validationThreadState.persistedMessage,
-          }),
-          externalConnectors,
-          grants: chatToolGrants,
-          tools: getChatTools({
-            ...chatToolContext,
-            downloadSource: callerDownloadSource(session),
-            interfaceLanguage: interfaceLanguageOf(body.userContext),
-            // The same selection `streamChat` runs the turn on: a `deep`
-            // subagent runs on the parent's own model.
-            subagentTurnModel: resolveChatTurnModel({
-              messages: chatContext.hydratedMessages,
-              owningAssistantMessageId,
-              requestedModelId: chatModelOverride,
-              requestedReasoningEffort: chatReasoningEffort,
-              canServe: (modelId) =>
-                Result.isOk(
-                  validateTanStackDevModelOverride(modelId, orgAIConfig),
-                ),
-            }),
-            sourceScopes,
-            mentionedEntities: chatContext.mentionedEntities,
-            latestUserMessageUrls,
-            externalConnectors,
-            modelAdmission,
-            externalTools: externalMcpTools?.tools,
-            organizationAIInstructions: chatContext.organizationAIInstructions,
-            skillMetadata: chatContext.skillMetadata,
-            skillBindingScope: chatContext.skillBindingScope,
-            activeSkillContext: chatContext.activeSkillContext,
-            onSkillLoaded: (skillId) => {
-              usedSkillIds.add(skillId);
-            },
-            skillUseOperationKey: chatSkillUseOperationKey(
-              chatContext.hydratedMessages,
-            ),
-          }),
-        });
+        // Only a turn on stella's models is offered these. A harness reaches
+        // its tools through its own MCP session, and a consult's participants
+        // on a computer are offered none.
+        const chatTools: ChatToolMap =
+          place.type === "cloud"
+            ? applyChatToolGrants({
+                answeredApprovalToolNames: answeredApprovalToolNamesOf({
+                  incomingMessage: body.message,
+                  persistedMessage: validationThreadState.persistedMessage,
+                }),
+                externalConnectors,
+                grants: chatToolGrants,
+                tools: getChatTools({
+                  ...chatToolContext,
+                  ...place.models,
+                  usageLane: place.usageLane,
+                  downloadSource: callerDownloadSource(session),
+                  interfaceLanguage: interfaceLanguageOf(body.userContext),
+                  // The same selection `streamChat` runs the turn on: a `deep`
+                  // subagent runs on the parent's own model.
+                  subagentTurnModel: resolveChatTurnModel({
+                    messages: chatContext.hydratedMessages,
+                    owningAssistantMessageId,
+                    requestedModelId: place.modelId,
+                    requestedReasoningEffort: place.reasoningEffort,
+                    canServe: (modelId) =>
+                      Result.isOk(
+                        validateTanStackDevModelOverride(
+                          modelId,
+                          place.models.orgAIConfig,
+                        ),
+                      ),
+                  }),
+                  sourceScopes,
+                  mentionedEntities: chatContext.mentionedEntities,
+                  latestUserMessageUrls,
+                  externalConnectors,
+                  modelAdmission,
+                  externalTools: externalMcpTools?.tools,
+                  organizationAIInstructions:
+                    chatContext.organizationAIInstructions,
+                  skillMetadata: chatContext.skillMetadata,
+                  skillBindingScope: chatContext.skillBindingScope,
+                  activeSkillContext: chatContext.activeSkillContext,
+                  onSkillLoaded: (skillId) => {
+                    usedSkillIds.add(skillId);
+                  },
+                  skillUseOperationKey: chatSkillUseOperationKey(
+                    chatContext.hydratedMessages,
+                  ),
+                }),
+              })
+            : {};
         // A named scope narrows the streaming turn to its server-defined
         // allowlist (validation above stays broad so persisted tool parts
         // keep validating). The scope name is schema-validated; unknown
@@ -4348,6 +4209,7 @@ export const createSendMessage = (
           uses: promptSources.value.requestedSkills.uses,
         });
 
+        const sideModels = chatSideModelsOfPlace(place);
         // A completed, non-anonymized turn marks compaction due and titles a
         // new thread; neither affects whether the turn itself settled.
         const runCompletedTurnFollowUps = async (
@@ -4362,12 +4224,11 @@ export const createSendMessage = (
             body.sendMode !== CHAT_SEND_MODE.anonymized
           ) {
             await markChatCompactionDue({
-              chatModelOverride,
               messages: messagesAfterAssistantPersist,
               modelTier: modelAdmission.modelTier,
               organizationId: session.activeOrganizationId,
-              orgAIConfig,
               safeDb,
+              sideModels,
               threadId: body.threadId,
             });
           }
@@ -4387,11 +4248,9 @@ export const createSendMessage = (
                 initialTitle: initialThreadTitle,
                 messages: [parsedMessage.message, resolvedResponseMessage],
                 organizationId: session.activeOrganizationId,
-                orgAIConfig,
-                managedAIResidency,
-                promptCachingEnabled,
                 recordAuditEvent,
                 safeDb,
+                sideModels,
                 organizationStateDb: scopedDb,
                 threadId: body.threadId,
                 threadWorkspaceId: workspaceId,
@@ -4502,76 +4361,32 @@ export const createSendMessage = (
                         await runCompletedTurnFollowUps(run, followUps),
                       threadId: body.threadId,
                     }),
-                  orgAIConfig,
-                  managedAIResidency,
                   organizationId: session.activeOrganizationId,
-                  devModelId: chatModelOverride,
-                  reasoningEffort: chatReasoningEffort,
                   promptCacheKey: chatContext.promptCacheKey,
-                  promptCachingEnabled,
-                  runMode: turnRunModeOf(body),
-                  sandboxRun,
-                  localRun: localRunForTurn(
-                    localRun,
-                    chatContext.localRunAttachments,
-                    visualOrigin,
-                  ),
-                  ...(body.consult === undefined
-                    ? {}
-                    : {
-                        consult: body.consult,
-                        consultLocal: {
-                          attachments: chatContext.localRunAttachments,
-                          localAgentsEnabled:
-                            validationThreadState.writeAccess.runTargets !==
-                              "cloud_only" &&
-                            isFeatureEnabled(
-                              featureAccessSnapshot,
-                              DESKTOP_RUNNER_FEATURE_ID,
-                              {
-                                organizationId: session.activeOrganizationId,
-                                userId: user.id,
-                              },
-                            ),
-                          readDesktopAIActionPolicy: async () =>
-                            await readDesktopAIActionPolicy(
-                              safeDb,
-                              session.activeOrganizationId,
-                            ),
-                          toolRun: {
-                            mcp: {
-                              serverName: "stella",
-                              url: getMcpResourceUrl(LOCAL_RUN_MCP_MODE),
-                            },
-                            workspaceIds: accessibleWorkspaceIds,
-                            readNetworkPolicy: async () =>
-                              await readLocalRunNetworkPolicy(
-                                safeDb,
-                                session.activeOrganizationId,
-                              ),
-                          },
-                          recordAudit: async (record) => {
-                            const auditResult = await safeDb(async (tx) => {
-                              await recordAuditEvent(tx, {
-                                action: AUDIT_ACTION.UPDATE,
-                                resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-                                resourceId: body.threadId,
-                                workspaceId,
-                                metadata: {
-                                  localConsult: record,
-                                },
-                              });
-                            });
-                            if (auditResult.isErr()) {
-                              observeFailure(auditResult.error, {
-                                sink: LOCAL_CONSULT_AUDIT_FAILED,
-                                ctx: { threadId: body.threadId },
-                              });
-                            }
-                          },
-                        },
+                  place: chatStreamPlaceOf({
+                    body,
+                    localRun: localRunForTurn(
+                      localRun,
+                      chatContext.localRunAttachments,
+                      visualOrigin,
+                    ),
+                    participants: () =>
+                      chatConsultParticipants({
+                        accessibleWorkspaceIds,
+                        attachments: chatContext.localRunAttachments,
+                        featureAccessSnapshot,
+                        organizationId: session.activeOrganizationId,
+                        recordAuditEvent,
+                        runTargets:
+                          validationThreadState.writeAccess.runTargets,
+                        safeDb,
+                        threadId: body.threadId,
+                        userId: user.id,
+                        workspaceId,
                       }),
-                  usageLane: turnLane.lane,
+                    place,
+                    sandboxRun,
+                  }),
                   passageStamper: combinePassageStampers([
                     createTurnDecisionPassageStamper({
                       caseLawDb: dependencies.caseLawDb,
@@ -4771,32 +4586,6 @@ const turnRunModeOf = (
   body: Pick<ChatSendRequest, "runMode" | "runTarget">,
 ): ChatSendRequest["runMode"] =>
   body.runTarget?.kind === "local" ? CHAT_RUN_MODE.agent : body.runMode;
-
-type CompactBeforeResponseOptions = {
-  body: Pick<ChatSendRequest, "consult" | "runMode" | "runTarget">;
-  compact: SendMessageDependencies["compactMessagesForContext"];
-  input: Parameters<SendMessageDependencies["compactMessagesForContext"]>[0];
-};
-
-/**
- * A harness and a consult's participants read the history as the send hands it
- * over, and an anonymized turn masks all of it, so these turns compact it
- * before the response starts. Every other turn brings it within budget at its
- * own model steps, the first included, inside the open response, where a
- * summary has the time it needs.
- */
-const compactBeforeResponse = async ({
-  body,
-  compact,
-  input,
-}: CompactBeforeResponseOptions): ReturnType<
-  SendMessageDependencies["compactMessagesForContext"]
-> =>
-  turnRunModeOf(body) === CHAT_RUN_MODE.agent ||
-  body.consult !== undefined ||
-  input.boundary.type !== "raw"
-    ? await compact(input)
-    : historyForStepCompaction(input);
 
 type PrepareChatContextProps = {
   /** What the turn may draw on that is one person's own. */
