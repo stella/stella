@@ -60,6 +60,7 @@
     "files.repairDerivatives",
     "flow.run",
     "flows.reconcileOrphanRuns",
+    "flows.reconcileSchedules",
     "inboundMail.receive",
     "infosoud.syncTrackedCases",
     "legalHolds.finishMatterDeletions",

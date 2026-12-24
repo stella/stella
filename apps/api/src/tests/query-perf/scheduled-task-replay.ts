@@ -7,6 +7,7 @@ import { createAggregateSavepointDatabase } from "@/api/lib/db/aggregate-lock";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import type {
+  SchedulerJob,
   SchedulerTask,
   SchedulerTaskContext,
 } from "@/api/lib/scheduler/types";
@@ -89,6 +90,8 @@ type ScheduledTaskReplayOptions = {
   task: SchedulerTask;
   /** The slot the run is due for and claimed at. */
   now: Date;
+  /** The leased row of a job that keeps its place in it, already stored. */
+  job?: SchedulerJob;
 };
 
 /**
@@ -102,6 +105,7 @@ export const measureScheduledTaskReplay = async ({
   label,
   task,
   now,
+  job,
 }: ScheduledTaskReplayOptions) => {
   const captured: CapturedStatement[] = [];
   let recording = false;
@@ -125,6 +129,8 @@ export const measureScheduledTaskReplay = async ({
           // `withAggregateTransaction` included, nest under the measured one.
           db: createAggregateSavepointDatabase(tx),
           dueAt: DueSlot.of({ nextRunAt: now, lockedAt: now }),
+          job,
+          payload: job?.payload,
           logger,
           runId: createSafeId<"schedulerJobRun">(),
           // A continuation is a later run's work, measured as its own run.
