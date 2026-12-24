@@ -60,9 +60,12 @@ const REPLIES = {
   lost: "lost",
   /** The request never reaches the server. */
   dropped: "dropped",
-  /** The server refuses what it has not accepted before, and the page hears
-   *  it. */
+  /** A check of the server refuses it, which then looks for the command's
+   *  receipt, and the page hears it. */
   refused: "refused",
+  /** Something ahead of the server's receipts refuses it (a sign-in check, a
+   *  rate limit, a proxy), whatever became of earlier attempts. */
+  turnedAway: "turnedAway",
 } as const;
 type Reply = keyof typeof REPLIES;
 
@@ -306,6 +309,20 @@ const createServer = () => {
         );
   };
 
+  /** The server's refusal of a command it holds no receipt of. */
+  const refusalOf = (
+    { commandId }: Post,
+    status: number,
+    body: { code?: string; message: string },
+  ): Response =>
+    Response.json(body, {
+      headers:
+        commandId === null
+          ? {}
+          : { [CHAT_RESPONSE_HEADER.commandNotAccepted]: commandId },
+      status,
+    });
+
   /** What the server makes of a request that reached it. */
   const decide = (post: Post): Response => {
     const replayed = replayOf(post);
@@ -325,25 +342,19 @@ const createServer = () => {
       return accept(NEXT_TURN_ID);
     }
     if (isSuperseded) {
-      return Response.json(
-        {
-          code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
-          message: "The turn was superseded",
-        },
-        { status: 409 },
-      );
+      return refusalOf(post, 409, {
+        code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
+        message: "The turn was superseded",
+      });
     }
     const given = CARDS.map((card) =>
       message.parts.find(({ approval }) => approval?.id === approvalIdOf(card)),
     ).map((part) => part?.approval?.approved);
     if (decisions.size > 0 || given.includes(undefined)) {
-      return Response.json(
-        {
-          code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-          message: "The continuation does not match its awaited interaction",
-        },
-        { status: 400 },
-      );
+      return refusalOf(post, 400, {
+        code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+        message: "The continuation does not match its awaited interaction",
+      });
     }
     for (const [index, card] of CARDS.entries()) {
       decisions.set(card, {
@@ -379,8 +390,12 @@ const createServer = () => {
           return undefined;
         case "refused":
           post.answer(
-            replayOf(post) ??
-              Response.json({ message: "Not allowed" }, { status: 403 }),
+            replayOf(post) ?? refusalOf(post, 403, { message: "Not allowed" }),
+          );
+          return undefined;
+        case "turnedAway":
+          post.answer(
+            Response.json({ message: "Not allowed" }, { status: 403 }),
           );
           return undefined;
         default:
@@ -690,6 +705,7 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
         choice<Act>({ op: "reply", reply: REPLIES.lost }, 2),
         choice<Act>({ op: "reply", reply: REPLIES.dropped }, 2),
         choice<Act>({ op: "reply", reply: REPLIES.refused }, 2),
+        choice<Act>({ op: "reply", reply: REPLIES.turnedAway }, 2),
       );
     }
     return out;
@@ -709,12 +725,14 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
         "sent-only-when-the-server-took-it",
         `${said}, and the server has ${JSON.stringify(decided ?? null)}`,
       );
-      // An answer may follow one that arrived without the page hearing so.
+      // A page that read the thread anew may answer again what arrived from
+      // the one before it, without having heard so.
       const isRepeated = answers
         .slice(0, index)
         .some(
           (earlier) =>
             earlier.tab === tab &&
+            earlier.reading !== reading &&
             earlier.card === card &&
             earlier.approved === approved &&
             (earlier.delivery === "sent" || earlier.delivery === "unknown"),

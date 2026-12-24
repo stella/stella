@@ -2,22 +2,26 @@ import { Result } from "better-result";
 import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import {
+  CHAT_COMMAND_CONFIRMATION_MS,
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
 } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { APIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 
 import {
-  chatCommandFetchClient,
-  ChatCommandReplayedError,
   chatFetchClient,
+  createChatCommandClient,
+  postChatRequest,
 } from "./chat-fetch";
+import type { ChatCommand } from "./chat-fetch";
 import { findChatRequestError } from "./chat-request-error";
+import { commandRefusal } from "./chat-test-fixtures";
 
 const originalFetch = globalThis.fetch;
 
@@ -256,8 +260,20 @@ describe("a member's command sent through the chat transport", () => {
 
   const TURN_ID = toSafeId<"chatTurn">("0198c0de-0000-7000-8000-000000000001");
 
+  const COMMAND: ChatCommand = {
+    content: "Summarise the lease",
+    newMessageId: toSafeId<"chatMessage">(
+      "0198c0de-0000-7000-8000-0000000000a1",
+    ),
+  };
+
+  /** What answers an attempt; a throw is a lost response. */
+  type Attempt = (
+    init: RequestInit | undefined,
+  ) => Response | Promise<Response>;
+
   /** The server: answers each request in turn, recording its command id. */
-  const serve = (answers: readonly (() => Response)[]) => {
+  const serve = (answers: readonly Attempt[]) => {
     const commandIds: (string | null)[] = [];
     globalThis.fetch = Object.assign(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -266,26 +282,39 @@ describe("a member's command sent through the chat transport", () => {
         if (answer === undefined) {
           throw new TypeError("Failed to fetch");
         }
-        return await Promise.resolve(answer());
+        return await answer(init);
       },
       { preconnect: originalFetch.preconnect },
     );
     return commandIds;
   };
 
-  const send = async () =>
-    await Result.tryPromise({
-      try: async () =>
-        await chatCommandFetchClient("https://example.test/v1/chat/", {
-          body: "{}",
-          method: "POST",
-        }),
-      catch: (error) => error,
-    });
+  const openClient = () => {
+    const client = createChatCommandClient();
+    const send = async (command = COMMAND) =>
+      await client.post(command, "https://example.test/v1/chat/", {
+        body: "{}",
+        method: "POST",
+      });
+    return { send };
+  };
+  const send = async () => await openClient().send();
 
-  const lost = () => {
+  const lost: Attempt = () => {
     throw new TypeError("Failed to fetch");
   };
+  const refusedEarly: Attempt = () =>
+    Response.json({ message: "Too many requests" }, { status: 429 });
+  const refusedWithoutReceipt: Attempt = (init) =>
+    commandRefusal(init, { code: "forbidden", message: "Not allowed" }, 403);
+  const replayed: Attempt = () =>
+    Response.json(
+      {
+        code: CHAT_COMMAND_ERROR_CODE.replayed,
+        message: "The command was accepted earlier; join its turn",
+      },
+      { headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID }, status: 409 },
+    );
 
   test("is sent again under the same id after a lost response", async () => {
     const commandIds = serve([
@@ -293,7 +322,7 @@ describe("a member's command sent through the chat transport", () => {
       () => new Response("data: {}\n\n", { status: 200 }),
     ]);
     const outcome = await send();
-    expect(Result.isOk(outcome) && outcome.value.status).toBe(200);
+    expect(outcome.type === "answered" && outcome.response.status).toBe(200);
     expect(commandIds).toHaveLength(2);
     expect(commandIds[0]).toMatch(/^[0-9a-f-]{36}$/u);
     expect(commandIds[1]).toBe(commandIds[0] ?? "");
@@ -302,8 +331,8 @@ describe("a member's command sent through the chat transport", () => {
   test(`is sent at most ${String(CHAT_COMMAND_MAX_RETRIES + 1)} times`, async () => {
     const commandIds = serve([]);
     const outcome = await send();
-    expect(Result.isError(outcome)).toBe(true);
-    if (Result.isError(outcome)) {
+    expect(outcome).toMatchObject({ type: "failed", delivery: "unknown" });
+    if (outcome.type === "failed") {
       expect(findChatRequestError(outcome.error)?.kind).toBe(
         "connection_failed",
       );
@@ -313,52 +342,167 @@ describe("a member's command sent through the chat transport", () => {
   });
 
   test("a replay of an earlier attempt names its turn and is no refusal", async () => {
-    serve([
-      lost,
-      () =>
-        Response.json(
-          {
-            code: CHAT_COMMAND_ERROR_CODE.replayed,
-            message: "The command was accepted earlier; join its turn",
-          },
-          { headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID }, status: 409 },
-        ),
-    ]);
-    const outcome = await send();
-    expect(Result.isError(outcome)).toBe(true);
-    if (Result.isError(outcome)) {
-      expect(ChatCommandReplayedError.is(outcome.error)).toBe(true);
-      expect(
-        ChatCommandReplayedError.is(outcome.error) && outcome.error.turnId,
-      ).toBe(TURN_ID);
-    }
+    serve([lost, replayed]);
+    expect(await send()).toEqual({ type: "replayed", turnId: TURN_ID });
   });
 
   test("a refusal is the server's, and not sent again", async () => {
-    const commandIds = serve([
-      () =>
-        Response.json(
-          { code: "chat_turn_running", message: "A turn is running" },
-          { headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID }, status: 409 },
-        ),
-    ]);
+    const commandIds = serve([refusedWithoutReceipt]);
     const outcome = await send();
-    expect(Result.isError(outcome)).toBe(true);
-    if (Result.isError(outcome)) {
-      expect(APIError.is(outcome.error)).toBe(true);
-      expect(APIError.is(outcome.error) && outcome.error.status).toBe(409);
+    expect(outcome).toMatchObject({ type: "failed", delivery: "not_sent" });
+    if (outcome.type === "failed") {
+      expect(APIError.is(outcome.error) && outcome.error.status).toBe(403);
     }
     expect(commandIds).toHaveLength(1);
   });
 
-  test("a plain chat request carries no command id", async () => {
-    const commandIds = serve([
-      () => new Response("data: {}\n\n", { status: 200 }),
-    ]);
-    await chatFetchClient("https://example.test/v1/chat/", {
+  test.each([
+    {
+      name: "refused by a server that holds no receipt",
+      attempts: [refusedWithoutReceipt],
+      delivery: "not_sent",
+      next: "another",
+    },
+    {
+      name: "lost, then refused by a server that holds no receipt",
+      attempts: [lost, refusedWithoutReceipt],
+      delivery: "not_sent",
+      next: "another",
+    },
+    {
+      name: "refused before anything looked",
+      attempts: [refusedEarly],
+      delivery: "unknown",
+      next: "the same",
+    },
+    {
+      name: "lost, then refused before anything looked",
+      attempts: [lost, refusedEarly],
+      delivery: "unknown",
+      next: "the same",
+    },
+    {
+      name: "never answered",
+      attempts: [lost, lost, lost],
+      delivery: "unknown",
+      next: "the same",
+    },
+    {
+      name: "refused in the turn it took",
+      attempts: [
+        () =>
+          Response.json(
+            { message: "Internal server error" },
+            {
+              headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID },
+              status: 500,
+            },
+          ),
+      ],
+      delivery: "unknown",
+      next: "another",
+    },
+    {
+      name: "accepted earlier in a turn the thread no longer holds",
+      attempts: [
+        lost,
+        () =>
+          Response.json(
+            { code: CHAT_COMMAND_ERROR_CODE.replayed, message: "Accepted" },
+            { status: 409 },
+          ),
+      ],
+      delivery: "unknown",
+      next: "another",
+    },
+  ] as const)(
+    "$name is $delivery, and the next try of it goes out under $next id",
+    async ({ attempts, delivery, next }) => {
+      const commandIds = serve([...attempts, replayed]);
+      const { send: sendAgain } = openClient();
+      expect(await sendAgain()).toMatchObject({ type: "failed", delivery });
+      expect(await sendAgain()).toMatchObject({ type: "replayed" });
+      expect(new Set(commandIds.slice(0, attempts.length)).size).toBe(1);
+      expect(commandIds.at(-1) === commandIds[0]).toBe(next === "the same");
+    },
+  );
+
+  test("may have arrived while an earlier attempt is still on its way", async () => {
+    jest.useFakeTimers();
+    try {
+      const preparing = Promise.withResolvers<Response>();
+      const commandIds = serve([
+        async () => await preparing.promise,
+        refusedWithoutReceipt,
+        replayed,
+      ]);
+      const { send: sendAgain } = openClient();
+      const outcome = sendAgain();
+      jest.advanceTimersByTime(CHAT_COMMAND_CONFIRMATION_MS);
+      expect(await outcome).toMatchObject({
+        type: "failed",
+        delivery: "unknown",
+      });
+      preparing.resolve(new Response("data: {}\n\n", { status: 200 }));
+      expect(await sendAgain()).toMatchObject({ type: "replayed" });
+      expect(commandIds).toHaveLength(3);
+      expect(new Set(commandIds).size).toBe(1);
+    } finally {
+      restoreRealTimers();
+    }
+  });
+});
+
+describe("a chat request that is no command", () => {
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const post = async (answer: () => Response) => {
+    const commandIds: (string | null)[] = [];
+    globalThis.fetch = Object.assign(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        commandIds.push(new Headers(init?.headers).get(CHAT_COMMAND_ID_HEADER));
+        return await Promise.resolve(answer());
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const outcome = await postChatRequest("https://example.test/v1/chat/", {
       body: "{}",
       method: "POST",
     });
+    return { commandIds, outcome };
+  };
+
+  test("carries no command id", async () => {
+    const { commandIds, outcome } = await post(
+      () => new Response("data: {}\n\n", { status: 200 }),
+    );
+    expect(outcome.type).toBe("answered");
     expect(commandIds).toEqual([null]);
+  });
+
+  test.each([
+    { status: 409, delivery: "not_sent" },
+    { status: 429, delivery: "not_sent" },
+    { status: 408, delivery: "unknown" },
+    { status: 503, delivery: "unknown" },
+  ] as const)(
+    "is sent once, so a $status speaks for all of it",
+    async ({ delivery, status }) => {
+      const { commandIds, outcome } = await post(() =>
+        Response.json({ message: "Refused" }, { status }),
+      );
+      expect(outcome).toMatchObject({ type: "failed", delivery });
+      expect(commandIds).toHaveLength(1);
+    },
+  );
+
+  test("may have arrived when its response is lost", async () => {
+    const { commandIds, outcome } = await post(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    expect(outcome).toMatchObject({ type: "failed", delivery: "unknown" });
+    expect(commandIds).toHaveLength(1);
   });
 });

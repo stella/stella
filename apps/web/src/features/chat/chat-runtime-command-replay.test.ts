@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
@@ -7,12 +8,16 @@ import {
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
 import {
+  chatRuntimeMessageWriter,
   createChatRuntime,
   resetChatRequestStateForTests,
   sendThreadChatMessageUntilAccepted,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
-import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import {
+  commandRefusal,
+  UNREAD_APPROVAL_CEILING,
+} from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -34,8 +39,24 @@ const requestAction = (input: RequestInfo | URL): string => {
   return url.pathname.split("/").at(-1) ?? "";
 };
 
-/** The API: the first send's response is lost, the retry is a replay. */
-const installServer = (): Posted[] => {
+/** The connection fails: the server may have the request or not. */
+const lost = (): Response => {
+  throw new TypeError("Failed to fetch");
+};
+
+const replayed = () =>
+  Response.json(
+    {
+      code: CHAT_COMMAND_ERROR_CODE.replayed,
+      message: "The command was accepted earlier; join its turn",
+    },
+    { headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID }, status: 409 },
+  );
+
+/** The API, answering the page's requests in turn. */
+const installServer = (
+  answers: readonly ((init: RequestInit | undefined) => Response)[],
+): Posted[] => {
   const posted: Posted[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -45,16 +66,8 @@ const installServer = (): Posted[] => {
         commandId: new Headers(init?.headers).get(CHAT_COMMAND_ID_HEADER),
         method: init?.method ?? "GET",
       });
-      if (posted.length === 1) {
-        throw new TypeError("Failed to fetch");
-      }
-      return Response.json(
-        {
-          code: CHAT_COMMAND_ERROR_CODE.replayed,
-          message: "The command was accepted earlier; join its turn",
-        },
-        { headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID }, status: 409 },
-      );
+      const answer = answers[posted.length - 1] ?? panic("One post too many");
+      return answer(init);
     },
     { preconnect: () => undefined },
   );
@@ -111,7 +124,7 @@ describe("a send whose response was lost and whose retry is a replay", () => {
   });
 
   test("is sent, shows no error, and the page reads the thread to follow its turn", async () => {
-    const posted = installServer();
+    const posted = installServer([lost, replayed]);
     const page = openPage();
     const unsubscribe = page.runtime.subscribe(() => undefined);
     try {
@@ -137,6 +150,128 @@ describe("a send whose response was lost and whose retry is a replay", () => {
       expect(page.errors).toEqual([]);
     } finally {
       unsubscribe();
+    }
+  });
+});
+
+// The repeat of a lost send can be refused before the server looks for what
+// became of the first attempt. The page then knows no more than before, so the
+// member's next try of the same message must reach the server as the same
+// command, or it could be answered twice.
+describe("a send whose response was lost and whose repeat is refused", () => {
+  beforeEach(() => {
+    resetChatRequestStateForTests();
+  });
+  afterEach(() => {
+    globalThis.fetch = previousFetch;
+  });
+
+  const NEXT_MESSAGE_ID = toSafeId<"chatMessage">(
+    "018f0000-0000-7000-8000-0000000000f3",
+  );
+  const LAST_MESSAGE_ID = toSafeId<"chatMessage">(
+    "018f0000-0000-7000-8000-0000000000f4",
+  );
+  const WORDS = "Summarise the lease";
+
+  /** A page and the member's sends on it, each concluded before the next. */
+  const openSender = () => {
+    const page = openPage();
+    const unsubscribe = page.runtime.subscribe(() => undefined);
+    const send = async (content: string, id = NEXT_MESSAGE_ID) => {
+      const { status } = await sendThreadChatMessageUntilAccepted(
+        page.runtime,
+        { content, id },
+      );
+      await settle(page.runtime);
+      return status;
+    };
+    return { ...page, close: unsubscribe, send };
+  };
+
+  const refusedEarly = (status: number) => () =>
+    Response.json({ message: "Refused" }, { status });
+  const refusedWithoutReceipt = (init: RequestInit | undefined) =>
+    commandRefusal(init, { code: "forbidden", message: "Refused" }, 403);
+
+  test.each([401, 403, 429, 500, 503])(
+    "goes out as the same command when the member sends it again (%d)",
+    async (status) => {
+      const posted = installServer([lost, refusedEarly(status), replayed]);
+      const { close, reloads, send } = openSender();
+      try {
+        expect(await send(WORDS, MESSAGE_ID)).toBe("failed");
+        const readBefore = reloads();
+        expect(await send(WORDS)).toBe("accepted");
+        expect(posted).toHaveLength(3);
+        expect(new Set(posted.map(({ commandId }) => commandId)).size).toBe(1);
+        // The page reads the thread to follow the turn of the first attempt.
+        expect(reloads()).toBe(readBefore + 1);
+      } finally {
+        close();
+      }
+    },
+  );
+
+  test("is a new command once the server said that it holds no receipt", async () => {
+    const posted = installServer([lost, refusedWithoutReceipt, replayed]);
+    const { close, send } = openSender();
+    try {
+      expect(await send(WORDS, MESSAGE_ID)).toBe("failed");
+      expect(await send(WORDS)).toBe("accepted");
+      const [first, repeat, again] = posted.map(({ commandId }) => commandId);
+      expect(repeat).toBe(first ?? "");
+      expect(again).not.toBe(first);
+    } finally {
+      close();
+    }
+  });
+
+  test("shares its command with no other message", async () => {
+    const refused = refusedEarly(429);
+    const posted = installServer([lost, refused, refused, replayed]);
+    const { close, send } = openSender();
+    try {
+      expect(await send(WORDS, MESSAGE_ID)).toBe("failed");
+      expect(await send("Summarise the annex")).toBe("failed");
+      expect(await send(WORDS)).toBe("accepted");
+      const [first, , other, again] = posted.map(({ commandId }) => commandId);
+      expect(other).not.toBe(first);
+      expect(again).toBe(first ?? "");
+    } finally {
+      close();
+    }
+  });
+
+  test("is another message once the thread shows the first", async () => {
+    const posted = installServer([lost, refusedEarly(503), replayed]);
+    const { close, runtime, send } = openSender();
+    try {
+      expect(await send(WORDS, MESSAGE_ID)).toBe("failed");
+      chatRuntimeMessageWriter(runtime).showStored([
+        {
+          id: MESSAGE_ID,
+          parts: [{ content: WORDS, type: "text" }],
+          role: "user",
+        },
+      ]);
+      expect(await send(WORDS)).toBe("accepted");
+      expect(posted.at(-1)?.commandId).not.toBe(posted[0]?.commandId);
+    } finally {
+      close();
+    }
+  });
+
+  test("is another message once the server took a later one", async () => {
+    const posted = installServer([lost, refusedEarly(503), replayed, replayed]);
+    const { close, send } = openSender();
+    try {
+      expect(await send(WORDS, MESSAGE_ID)).toBe("failed");
+      expect(await send("Summarise the annex")).toBe("accepted");
+      expect(await send(WORDS, LAST_MESSAGE_ID)).toBe("accepted");
+      expect(posted.at(-1)?.commandId).not.toBe(posted[0]?.commandId);
+    } finally {
+      close();
     }
   });
 });
