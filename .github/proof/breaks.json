@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-member-removed",
+    "file": "apps/api/src/lib/member-assignment-offboarding.ts",
+    "search": "  await clearMemberTaskAssignments(options);\n",
+    "replace": "",
+    "expect": "assigneeIds"
+  },
+  {
+    "tag": "@core-permissions-two-people",
+    "file": "apps/web/src/lib/workspaces/delete-matter-queries.ts",
+    "search": "for (const query of cache.getAll()) {",
+    "replace": "for (const query of cache.getAll().slice(0, 0)) {",
+    "expect": "Kestrel acquisition"
+  },
+  {
+    "tag": "@core-document-search",
+    "file": "apps/api/src/lib/search/index-entity.ts",
+    "search": "        fieldTexts.push(docxReviewMarkupToSearchText(plaintext));\n",
+    "replace": "",
+    "expect": "both files are found by a word of their text"
+  }
+]
