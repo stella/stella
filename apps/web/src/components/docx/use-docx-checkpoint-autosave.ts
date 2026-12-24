@@ -27,7 +27,7 @@ import {
 } from "./docx-edit-mode.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
-import type { DocumentRecord, SnapshotEditor } from "./editor-snapshot";
+import type { SnapshotEditor, SnapshotRecord } from "./editor-snapshot";
 import type { EditSession } from "./use-edit-session";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
@@ -38,7 +38,7 @@ type UseDocxCheckpointAutosaveOptions = {
   hasSessionChangesRef: RefObject<boolean>;
   isCollaborativeEditing: boolean;
   isUnlocked: boolean;
-  record: Pick<DocumentRecord, "markStored" | "markUnsaved">;
+  record: SnapshotRecord;
   saveCheckpoint: EditSession["saveCheckpoint"];
   sessionId: string | null;
   setAutosaveStatus: (status: AutosaveStatus) => void;
@@ -118,7 +118,7 @@ const useCheckpointWriter = ({
       mode,
       connection,
       changeRevision,
-      record: { markStored: record.markStored, markUnsaved },
+      record: { ...record, markUnsaved },
       saveCheckpoint,
       setAutosaveStatus,
     });
@@ -157,13 +157,10 @@ const useCheckpointWriter = ({
     } else {
       timer.cancel();
     }
-    if (result.type === "superseded") {
-      setAutosaveStatus("pending");
-      return;
-    }
     if (
       owner !== connection.current ||
       revision !== changeRevision.current ||
+      result.type === "superseded" ||
       result.type === "outdated"
     ) {
       return;

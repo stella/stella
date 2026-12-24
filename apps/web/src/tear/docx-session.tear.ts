@@ -9,22 +9,50 @@ import {
 import { shouldFinalizeEditSession } from "@/components/docx/docx-browser-editor.logic";
 import {
   createDocumentRecord,
+  type DocumentRecord,
   holdsUnwrittenChanges,
 } from "@/components/docx/editor-snapshot";
 import { createTypingEditor } from "@/components/docx/editor-snapshot.test-fixtures";
 import {
+  type CheckpointLeaveAction,
   checkpointLeaveAction,
   type CheckpointOutcome,
 } from "@/components/docx/use-edit-session.logic";
+import { keysOf } from "@/lib/arrays";
+import { APIError } from "@/lib/errors/api";
 
 /** What the page learns of an upload, and whether its bytes were stored. */
-type Answer = { outcome: CheckpointOutcome; isStored: boolean };
-const SAVED: Answer = { outcome: { type: "saved" }, isStored: true };
-const FAILURES: readonly Answer[] = [
-  { outcome: { type: "unreachable", error: "offline" }, isStored: false },
-  { outcome: { type: "unreachable", error: "no reply" }, isStored: true },
-  { outcome: { type: "noSession" }, isStored: false },
-];
+const ANSWERS = {
+  saved: { outcome: { type: "saved" }, isStored: true },
+  offline: {
+    outcome: { type: "unreachable", error: "offline" },
+    isStored: false,
+  },
+  "no reply": {
+    outcome: { type: "unreachable", error: "no reply" },
+    isStored: true,
+  },
+  "no session": { outcome: { type: "noSession" }, isStored: false },
+  refused: {
+    outcome: {
+      type: "refused",
+      error: new APIError({ status: 500, message: "Refused" }),
+    },
+    isStored: false,
+  },
+  "taken over": {
+    outcome: {
+      type: "recover",
+      recover: async () => await Promise.resolve(false),
+    },
+    isStored: false,
+  },
+} as const satisfies Record<
+  string,
+  { outcome: CheckpointOutcome; isStored: boolean }
+>;
+type Answer = keyof typeof ANSWERS;
+const FAILURES = keysOf(ANSWERS).filter((answer) => answer !== "saved");
 
 type Action =
   | { op: "type" }
@@ -35,10 +63,25 @@ type Action =
   | { op: "write"; canWrite: boolean }
   | { op: "answer"; answer: Answer }
   | { op: "switchSession" }
+  /** The editor leaves the page, for good or until it is shown again. */
+  | { op: "detach" }
+  | { op: "attach" }
   /** Nobody types, the editor has told of everything, the server answers. */
   | { op: "rest" };
 
+/** How a leave that ended just now ended, unless it made a version. */
+type Left = {
+  /** What the person is told; null when nothing happens. */
+  says: Exclude<CheckpointLeaveAction["type"], "finalize"> | null;
+  /** Whether the server's last answer to it was a refusal. */
+  isRefused: boolean;
+  hasMovedOn: boolean;
+  /** How much of the text its last bytes hold. */
+  copied: number;
+};
+
 type Snapshot = {
+  isAttached: boolean;
   typed: number;
   reported: number;
   stored: number;
@@ -51,6 +94,7 @@ type Snapshot = {
   saidSaved: number | null;
   /** The text a leave that ended just now turns into the version. */
   finalizes: number | null;
+  left: Left | null;
   uploadsOfRun: number;
   hasRetry: boolean;
   isRested: boolean;
@@ -72,6 +116,33 @@ const createGate = <T>() => {
   };
 };
 
+/** Lets the code under test run until it waits for the model again. */
+const settle = async () => {
+  for (let turn = 0; turn < 32; turn++) {
+    await Promise.resolve();
+  }
+};
+
+type Typing = ReturnType<typeof createTypingEditor>;
+type EditorSlot = { current: Typing["editor"] | null };
+type ShowOptions = {
+  typing: Typing;
+  editorRef: EditorSlot;
+  record: DocumentRecord;
+};
+
+/** Shows the editor as the page does, and returns what takes it away. */
+const show = ({ typing, editorRef, record }: ShowOptions) => {
+  typing.setOnPage(true);
+  const detachFromRecord = record.attachEditor(typing.editor);
+  editorRef.current = typing.editor;
+  return () => {
+    detachFromRecord?.();
+    editorRef.current = null;
+    typing.setOnPage(false);
+  };
+};
+
 const connect = (): CheckpointConnection => ({
   generation: 0,
   retryAfter: null,
@@ -80,8 +151,9 @@ const connect = (): CheckpointConnection => ({
 const open = () => {
   const writing = createGate<boolean>();
   const answering = createGate<Answer>();
-  const { editor, text, type } = createTypingEditor({ writing: writing.pass });
-  const editorRef = { current: editor };
+  const typing = createTypingEditor({ writing: writing.pass });
+  const { editor, text, type } = typing;
+  const editorRef: EditorSlot = { current: null };
   const connection: { current: CheckpointConnection } = { current: connect() };
   const changeRevision = { current: 0 };
   let isDirty = false;
@@ -91,15 +163,18 @@ const open = () => {
   let uploadsOfRun = 0;
   let saidSaved: number | null = null;
   let finalizes: number | null = null;
+  let left: Left | null = null;
+  let lastAnswer: Answer | null = null;
+  let copied = 0;
   let isRested = false;
   let running: Promise<void> | null = null;
 
-  const record = createDocumentRecord({
-    editorRef,
-    onChange: (isUnsaved) => {
-      isDirty = isUnsaved;
-    },
+  const record = createDocumentRecord((isUnsaved) => {
+    isDirty = isUnsaved;
   });
+  const attach = () => show({ typing, editorRef, record });
+  let detach: (() => void) | null = attach();
+  record.begin();
   const markUnsaved = () => {
     hasSessionChanges = true;
     record.markUnsaved();
@@ -110,13 +185,18 @@ const open = () => {
       mode,
       connection,
       changeRevision,
-      record: { markStored: record.markStored, markUnsaved },
+      record: { ...record, markUnsaved },
       setAutosaveStatus: () => undefined,
       saveCheckpoint: async (buffer) => {
         uploadsOfRun++;
-        const { outcome, isStored } = await answering.pass();
+        copied = buffer.byteLength;
+        lastAnswer = await answering.pass();
+        const { outcome, isStored } = ANSWERS[lastAnswer];
         if (isStored) {
           stored = buffer.byteLength;
+        }
+        if (outcome.type === "recover") {
+          record.markUnsaved();
         }
         return outcome;
       },
@@ -148,27 +228,35 @@ const open = () => {
       finalizes = stored;
       return;
     }
+    lastAnswer = null;
+    const end = (says: Left["says"]): Left => ({
+      says,
+      isRefused: lastAnswer !== null && lastAnswer !== "saved",
+      hasMovedOn: owner !== connection.current,
+      copied,
+    });
     const snapshot = await checkpointBeforeLeave(
       () => (owner === connection.current ? begin(owner, "final") : null),
       editorRef,
-      () => undefined,
+      () => {
+        left = end("report");
+      },
     );
-    if (
-      snapshot &&
-      checkpointLeaveAction(snapshot.checkpoint, { userEdited: true }).type ===
-        "finalize"
-    ) {
-      finalizes = snapshot.buffer.byteLength;
-      hasSessionChanges = false;
+    if (!snapshot) {
+      left ??= end(null);
+      return;
     }
+    const { type: says } = checkpointLeaveAction(snapshot, {
+      userEdited: hasSessionChanges,
+    });
+    if (says !== "finalize") {
+      left = end(says);
+      return;
+    }
+    finalizes = snapshot.buffer.byteLength;
+    hasSessionChanges = false;
   };
 
-  /** Lets the code under test run until it waits for the model again. */
-  const settle = async () => {
-    for (let turn = 0; turn < 32; turn++) {
-      await Promise.resolve();
-    }
-  };
   const run = (start: () => Promise<void>) => {
     uploadsOfRun = 0;
     running = start().finally(() => {
@@ -179,7 +267,7 @@ const open = () => {
   const finishRunning = async () => {
     while (isRunning()) {
       writing.open(true);
-      answering.open(SAVED);
+      answering.open("saved");
       await settle();
     }
   };
@@ -187,6 +275,7 @@ const open = () => {
   const act = async (action: Action) => {
     saidSaved = null;
     finalizes = null;
+    left = null;
     isRested = false;
     switch (action.op) {
       case "type":
@@ -209,6 +298,13 @@ const open = () => {
         break;
       case "switchSession":
         connection.current = connect();
+        break;
+      case "detach":
+        detach?.();
+        detach = null;
+        break;
+      case "attach":
+        detach = attach();
         break;
       case "rest":
         await finishRunning();
@@ -233,6 +329,7 @@ const open = () => {
   return {
     act,
     observe: (): Snapshot => ({
+      isAttached: detach !== null,
       typed: text().length,
       reported,
       stored,
@@ -241,6 +338,7 @@ const open = () => {
       seals: !record.holdsUnsavedWork() && !answering.isWaiting(),
       saidSaved,
       finalizes,
+      left,
       uploadsOfRun,
       hasRetry: connection.current.retryAfter !== null,
       isRested,
@@ -268,20 +366,25 @@ export default test<Action, Record<string, never>, { editor: typeof editor }>({
   hosts: { editor },
   state: () => ({}),
   choices({ snapshots }): Choice<Action>[] {
-    const { typed, reported, waitsFor } = snapshots.editor;
-    const actions = [
-      choice<Action>({ op: "type" }, 3),
-      choice<Action>({ op: "rest" }, 1),
-    ];
-    if (reported < typed) {
+    const { isAttached, typed, reported, waitsFor } = snapshots.editor;
+    const actions = isAttached
+      ? [
+          choice<Action>({ op: "type" }, 3),
+          choice<Action>({ op: "rest" }, 1),
+          choice<Action>({ op: "detach" }, 1),
+        ]
+      : [choice<Action>({ op: "attach" }, 2)];
+    if (isAttached && reported < typed) {
       actions.push(choice<Action>({ op: "report" }, 2));
     }
     switch (waitsFor) {
       case "nothing":
-        actions.push(
-          choice<Action>({ op: "save" }, 3),
-          choice<Action>({ op: "leave" }, 2),
-        );
+        if (isAttached) {
+          actions.push(
+            choice<Action>({ op: "save" }, 3),
+            choice<Action>({ op: "leave" }, 2),
+          );
+        }
         break;
       case "writing":
         actions.push(
@@ -292,7 +395,7 @@ export default test<Action, Record<string, never>, { editor: typeof editor }>({
         break;
       case "answer":
         actions.push(
-          choice<Action>({ op: "answer", answer: SAVED }, 4),
+          choice<Action>({ op: "answer", answer: "saved" }, 4),
           choice<Action>({ op: "switchSession" }, 1),
         );
         for (const answer of FAILURES) {
@@ -329,6 +432,23 @@ export default test<Action, Record<string, never>, { editor: typeof editor }>({
       expect(actual.stored, "a-version-comes-from-stored-bytes").toEqual(
         actual.typed,
       );
+    }
+    if (actual.left !== null) {
+      const { copied, hasMovedOn, isRefused, says } = actual.left;
+      expect(
+        says !== null || !isRefused || hasMovedOn,
+        "a-refused-leave-tells-the-person",
+      ).toEqual(true);
+      expect(
+        says !== "close" || !lacksText,
+        "closing-without-a-word-loses-nothing",
+      ).toEqual(true);
+      expect(
+        says !== "recover" ||
+          copied === actual.typed ||
+          actual.uploadsOfRun === UPLOADS_OF_A_LEAVE,
+        "the-copy-to-give-up-is-the-newest",
+      ).toEqual(true);
     }
     if (actual.isRested) {
       expect(lacksText, "a-quiet-save-stores-everything").toEqual(false);

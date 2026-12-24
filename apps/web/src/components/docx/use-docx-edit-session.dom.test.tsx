@@ -18,6 +18,7 @@ import {
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import type { SnapshotEditor } from "./editor-snapshot";
 import { createTypingEditor } from "./editor-snapshot.test-fixtures";
 
 registerDomEnvironment({
@@ -36,6 +37,7 @@ const {
   RouterContextProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { useComposedRefs } = await import("@stll/ui/effects-refs");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");
@@ -44,6 +46,7 @@ const { AuthenticatedUserProvider } =
 const { useSharepointPushAfterPublish } =
   await import("@/features/sharepoint/sync/use-sharepoint-push-after-publish");
 const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { stellaToast } = await import("@stll/ui/toast");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
@@ -80,28 +83,37 @@ type EditSession = ReturnType<typeof useDocxEditSession> &
   > &
   ReturnType<typeof useDocxSessionFinish>;
 
-type EditorRef = Parameters<typeof useDocxSessionFinish>[0]["editorRef"];
-const NO_EDITOR: EditorRef = { current: null };
+/** The document's editor, which hands out its handle as the real one does. */
+const DocumentEditor = ({
+  editor,
+  ref,
+}: {
+  editor: SnapshotEditor;
+  ref: Ref<SnapshotEditor>;
+}) => {
+  useImperativeHandle(ref, () => editor, [editor]);
+  return null;
+};
 
 /** The browser editor's wiring: the push hook, the autosave and the finish
  *  beside the edit session. */
 const Editor = ({
-  editorRef,
+  editor,
   onClose,
   sessionRef,
   setAutosaveStatus,
 }: {
-  editorRef: EditorRef;
+  editor: SnapshotEditor | null;
   onClose: () => void;
   sessionRef: Ref<EditSession>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 }) => {
+  const editorRef = useRef<SnapshotEditor | null>(null);
   const sharepoint = useSharepointPushAfterPublish({
     workspaceId: WORKSPACE_ID,
     entityId: ENTITY_ID,
   });
   const editSession = useDocxEditSession({
-    editorRef,
     entityId: ENTITY_ID,
     fieldId: "019a0000-0000-7000-8000-000000000006",
     finalizedBufferRef: { current: null },
@@ -180,7 +192,11 @@ const Editor = ({
     handleFinalize,
     handleLockedEditAttempt,
   }));
-  return null;
+  const editorHandle = useComposedRefs<SnapshotEditor>(
+    editorRef,
+    editSession.record.attachEditor,
+  );
+  return editor && <DocumentEditor editor={editor} ref={editorHandle} />;
 };
 
 type FinalizeAnswer =
@@ -196,7 +212,7 @@ type FinalizeAnswer =
 const mount = (
   finalized: FinalizeAnswer = FINALIZED,
   download?: { resumedFromCheckpoint: boolean; read: () => Promise<Response> },
-  editorRef = NO_EDITOR,
+  editor: SnapshotEditor | null = null,
 ) => {
   const checkpoints: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
@@ -330,7 +346,7 @@ const mount = (
   const onClose = mock(() => {});
   const router = createRouter({ history, routeTree: createRootRoute() });
   const sessionRef: { current: EditSession | null } = { current: null };
-  const editor = render(
+  const page = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <AuthenticatedUserProvider
@@ -344,7 +360,7 @@ const mount = (
         >
           <RouterContextProvider router={router}>
             <Editor
-              editorRef={editorRef}
+              editor={editor}
               onClose={onClose}
               sessionRef={sessionRef}
               setAutosaveStatus={(status) => {
@@ -395,7 +411,7 @@ const mount = (
     releases,
     pushes,
     onClose,
-    editor,
+    page,
     queryClient,
     opened,
     holdFinalizeAnswer,
@@ -432,7 +448,7 @@ test("the version is still written when the editor closes before the save lands"
     finishing = session().finalize();
   });
   await held.sent();
-  server.editor.unmount();
+  server.page.unmount();
   held.answer();
   expect(await finishing).toBe(true);
 
@@ -554,7 +570,7 @@ test("unmount leaves a persisted browser draft available for recovery", async ()
       type: "saved",
     });
   });
-  server.editor.unmount();
+  server.page.unmount();
   await settled(server);
   expect(server.releases).toHaveLength(0);
 });
@@ -771,7 +787,7 @@ test("a finish whose reply is lost is asked for once more", async () => {
 /** An open document whose editor never tells of a change: every test ends before that. */
 const openLateEditor = async () => {
   const { editor, type } = createTypingEditor();
-  const server = mount(FINALIZED, undefined, { current: editor });
+  const server = mount(FINALIZED, undefined, editor);
   const session = await server.opened();
   return {
     server,
@@ -830,6 +846,20 @@ test("typing without a pause is asked about on closing the tab, and never sealed
   await waitFor(() => expect(server.finalizedRequests).toHaveLength(1));
 });
 
+test("closing the document finishes its session only when it holds nothing unsaved", async () => {
+  const untouched = await openLateEditor();
+  untouched.server.page.unmount();
+  await waitFor(() =>
+    expect(untouched.server.finalizedRequests).toHaveLength(1),
+  );
+
+  const typedInto = await openLateEditor();
+  typedInto.type(LATE);
+  typedInto.server.page.unmount();
+  await settled(typedInto.server);
+  expect(typedInto.server.finalizedRequests).toHaveLength(0);
+});
+
 test("hiding the page checkpoints typing the editor has not told of", async () => {
   const { sentTexts, server, type } = await openLateEditor();
   await act(async () => switchToAnotherTab());
@@ -843,10 +873,8 @@ test("hiding the page checkpoints typing the editor has not told of", async () =
 
 test("a document that is not being edited is never asked about", async () => {
   mount(FINALIZED, undefined, {
-    current: {
-      hasPendingChanges: () => true,
-      save: async () => panic("Nothing is stored"),
-    },
+    hasPendingChanges: () => true,
+    save: async () => panic("Nothing is stored"),
   });
   expect(asksBeforeClosing()).toBe(false);
   expect(hasUnsavedWork()).toBe(false);
@@ -935,7 +963,7 @@ for (const [name, start] of Object.entries(CHECKPOINT_STARTS)) {
     test(`an edit made just before ${name} is unsaved when that does not get through${after}`, async () => {
       const opened = await openAfterFailedCheckpoint();
       await expectUnsaved(opened);
-      opened.server.editor.unmount();
+      opened.server.page.unmount();
       await settled(opened.server);
       expect(opened.server.finalizedRequests).toHaveLength(0);
     });
@@ -993,3 +1021,76 @@ for (const [name, start] of Object.entries(STARTS_THAT_WAIT)) {
     expect(hasUnsavedWork()).toBe(false);
   });
 }
+
+/** Leaves with `EARLIER`; `LATE` comes in before the server gives `answers`. */
+const leaveWhileTyping = async (answers: (Response | Error)[]) => {
+  const opened = await openLateEditor();
+  const { server, session, type } = opened;
+  type(EARLIER);
+  const [first = panic("The server gives no answer"), ...rest] = answers;
+  const answer = Promise.withResolvers<Response>();
+  server.checkpointAnswers.push(answer.promise, ...rest);
+  let finished = Promise.resolve(true);
+  act(() => {
+    finished = session().handleFinalize();
+  });
+  await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+  type(LATE);
+  await act(async () => {
+    if (first instanceof Error) {
+      answer.reject(first);
+    } else {
+      answer.resolve(first);
+    }
+  });
+  return { ...opened, finished };
+};
+
+test.each([
+  {
+    name: "refuses",
+    answers: () =>
+      Array.from({ length: 20 }, () =>
+        Response.json({ message: "Refused." }, { status: 422 }),
+      ),
+  },
+  { name: "cannot be reached", answers: lostReplies },
+])(
+  "leaving says so when the server $name while more is typed",
+  async ({ answers }) => {
+    const addToast = jest.spyOn(stellaToast, "add");
+    try {
+      const { finished, ...opened } = await leaveWhileTyping(answers());
+      await act(async () => {
+        expect(await finished).toBe(false);
+      });
+      expect(addToast).toHaveBeenCalledTimes(1);
+      expect(opened.server.autosaveStatuses.at(-1)).toBe("failed");
+      await expectUnsaved(opened);
+      await expectLeavingStores(opened, `${EARLIER}${LATE}`);
+    } finally {
+      addToast.mockRestore();
+    }
+  },
+);
+
+test("leaving a document edited elsewhere asks about a copy with all that was typed", async () => {
+  const { finished, server, session } = await leaveWhileTyping([
+    Response.json(
+      { code: "desktop_edit_session_taken_over", message: "Session moved." },
+      { status: 409 },
+    ),
+  ]);
+  await waitFor(() => expect(session().conflict).not.toBeNull());
+  const { file, resolve } =
+    session().conflict ?? panic("The person was not asked");
+  expect(await file.text()).toBe(`${EARLIER}${LATE}`);
+  expect(server.checkpoints).toHaveLength(1);
+  await act(async () => {
+    resolve(false);
+    expect(await finished).toBe(false);
+  });
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  expect(hasUnsavedWork()).toBe(true);
+  expect(server.finalizedRequests).toHaveLength(0);
+});

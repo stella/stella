@@ -6,7 +6,6 @@
  */
 
 import { useRef, useState } from "react";
-import type { RefObject } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -33,7 +32,6 @@ import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 import { createDocumentRecord } from "./editor-snapshot";
-import type { SnapshotEditor } from "./editor-snapshot";
 import {
   resolveCheckpointFailure,
   resolveEditSessionFailure,
@@ -55,7 +53,6 @@ type FinalizeEditSessionResult =
   | { outcome: "no_changes" };
 
 type UseEditSessionOptions = {
-  editorRef: RefObject<SnapshotEditor | null>;
   workspaceId: string;
   entityId: string;
   fieldId: string;
@@ -110,7 +107,6 @@ const finishDetachedSession = async (session: SessionCredentials) => {
 };
 
 export const useEditSession = ({
-  editorRef,
   workspaceId,
   entityId,
   fieldId,
@@ -142,9 +138,7 @@ export const useEditSession = ({
   const isMountedRef = useRef(true);
   const isMounted = () => isMountedRef.current;
 
-  const [record] = useState(() =>
-    createDocumentRecord({ editorRef, onChange: setIsDirty }),
-  );
+  const [record] = useState(() => createDocumentRecord(setIsDirty));
 
   useUnsavedWork({
     surface: "docx-edit-session",
@@ -237,7 +231,7 @@ export const useEditSession = ({
     // preview bytes while the authoritative draft is still downloading.
     sessionRef.current = { fileName, sessionId, sessionToken };
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
-    record.markStored();
+    record.begin();
     setState({
       status: "editing",
       sessionId,
@@ -287,7 +281,7 @@ export const useEditSession = ({
         localOnly.current = null;
         unanswered.current = null;
         sessionRef.current = null;
-        record.markStored();
+        record.end();
         setState({ status: "idle" });
         onFinalized?.({ outcome: "no_changes" });
         return true;
@@ -514,7 +508,7 @@ export const useEditSession = ({
       return false;
     }
     sessionRef.current = null;
-    record.markStored();
+    record.end();
 
     const finalizedFieldId =
       response.data.outcome === "finalized" ? response.data.fieldId : fieldId;

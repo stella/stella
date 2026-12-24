@@ -3,8 +3,8 @@ import { panic } from "better-result";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { storeEditorDocument } from "./editor-snapshot";
 import type {
-  DocumentRecord,
   SnapshotEditor,
+  SnapshotRecord,
   SnapshotResult,
 } from "./editor-snapshot";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
@@ -25,7 +25,7 @@ type CheckpointWriterOptions = {
   mode: "autosave" | "final";
   connection: { readonly current: CheckpointConnection | null };
   changeRevision: { readonly current: number };
-  record: Pick<DocumentRecord, "markStored" | "markUnsaved">;
+  record: SnapshotRecord;
   saveCheckpoint: (buffer: ArrayBuffer) => Promise<CheckpointOutcome>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 };
@@ -48,8 +48,8 @@ export const prepareSnapshot = ({
   if (mode === "autosave") {
     owner.retryAfter = null;
   }
-  return async (editor) =>
-    await storeEditorDocument({
+  return async (editor) => {
+    const result = await storeEditorDocument({
       editor,
       record,
       wasChanged: () => revision !== changeRevision.current,
@@ -71,18 +71,27 @@ export const prepareSnapshot = ({
         return checkpoint;
       },
     });
+    if (result.type === "superseded") {
+      setAutosaveStatus("pending");
+    }
+    return result;
+  };
 };
 
 // Folio can deliver the last change notification after the locked snapshot
-// was taken. Re-read once under the same lock only after a successful upload.
-// A second invalidation leaves the editor open with its dirty guard intact.
+// was taken. Re-read once under the same lock, only where the newest bytes
+// decide: after a successful upload, and for a copy the person may be asked to
+// give up. A second invalidation of an upload leaves the editor open with its
+// dirty guard intact.
 const FINAL_SNAPSHOT_LIMIT = 2;
 
+/** Every answer of the server that is not outdated reaches the caller. */
 export const checkpointBeforeLeave = async (
   prepare: Parameters<FinishAfterDrain>[0],
   editorRef: { readonly current: SnapshotEditor | null },
   onUnavailable: (reason: "editorUnmounted" | "serializeFailed") => void,
 ) => {
+  let answered: Extract<SnapshotResult, { type: "answered" }> | null = null;
   for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
     const checkpointSnapshot = prepare();
     if (!checkpointSnapshot) {
@@ -96,8 +105,16 @@ export const checkpointBeforeLeave = async (
     const result = await checkpointSnapshot(editor);
     switch (result.type) {
       case "answered":
-        return result;
+        if (
+          result.checkpoint.type !== "recover" ||
+          result.unsaved !== "newer"
+        ) {
+          return result;
+        }
+        answered = result;
+        break;
       case "superseded":
+        answered = null;
         break;
       case "unwritten":
         onUnavailable("serializeFailed");
@@ -109,5 +126,5 @@ export const checkpointBeforeLeave = async (
         return panic("Unhandled snapshot result");
     }
   }
-  return null;
+  return answered;
 };

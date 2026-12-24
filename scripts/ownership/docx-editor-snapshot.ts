@@ -8,8 +8,10 @@ export default {
     "The editor tells its host of a change some time after it was made, and " +
     "calls its changes saved once it has written them. " +
     "`storeEditorDocument` reads the editor before it writes and again after " +
-    "the server answered, and alone calls the document stored. " +
-    "`createDocumentRecord` tells whether the server lacks any of it.",
+    "the server answered, alone calls the document stored, and says with " +
+    "every answer what the server still lacks. `createDocumentRecord` follows " +
+    "the editor through its ref and tells the same at any time, also once the " +
+    "editor has left the page.",
   enforcement: {
     kind: "member-call",
     method: "save",

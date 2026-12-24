@@ -259,7 +259,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     collaborationRuntime;
 
   const editSession = useDocxEditSession({
-    editorRef,
     entityId,
     fieldId,
     finalizedBufferRef,
@@ -304,7 +303,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
   useDocxWheelZoom(containerRef, editorRef);
-  const editorHandle = useComposedRefs(attachEditor, view.attachScroll);
+  const editorHandle = useComposedRefs<DocxEditorRef>(
+    attachEditor,
+    editSession.record.attachEditor,
+    view.attachScroll,
+  );
 
   const evidence = useEvidenceReferenceInsertion({
     canUnlock,

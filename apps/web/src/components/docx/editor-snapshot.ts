@@ -13,50 +13,98 @@ export const holdsUnwrittenChanges = (
   editor: Pick<SnapshotEditor, "hasPendingChanges"> | null,
 ): boolean => editor?.hasPendingChanges() === true;
 
+type WatchedEditor = Pick<SnapshotEditor, "hasPendingChanges">;
+
 export type DocumentRecord = {
+  /** The ref callback of the editor that shows the document. */
+  attachEditor: (editor: WatchedEditor | null) => (() => void) | undefined;
   markUnsaved: () => void;
   /** Only `storeEditorDocument` knows that this is so. */
   markStored: () => void;
+  /** A session opens, with the document as the server has it. */
+  begin: () => void;
+  /** The session is over, and nothing of it is left to store. */
+  end: () => void;
   /** Whether the document holds something the server does not have. */
   holdsUnsavedWork: () => boolean;
 };
 
-type DocumentRecordOptions = {
-  editorRef: { readonly current: SnapshotEditor | null };
-  onChange: (isUnsaved: boolean) => void;
-};
-
 /** Keeps whether the server has the document an editor shows. */
-export const createDocumentRecord = ({
-  editorRef,
-  onChange,
-}: DocumentRecordOptions): DocumentRecord => {
+export const createDocumentRecord = (
+  onChange: (isUnsaved: boolean) => void,
+): DocumentRecord => {
+  let attached: WatchedEditor | null = null;
+  let isOpen = false;
   let isUnsaved = false;
   const mark = (next: boolean) => {
     isUnsaved = next;
     onChange(next);
   };
   return {
+    attachEditor: (editor) => {
+      attached = editor;
+      if (editor === null) {
+        return undefined;
+      }
+      // React takes the editor away before the cleanup that decides whether
+      // the session ends, so what it still held is kept here.
+      return () => {
+        attached = null;
+        if (isOpen && holdsUnwrittenChanges(editor)) {
+          mark(true);
+        }
+      };
+    },
     markUnsaved: () => mark(true),
-    markStored: () => mark(false),
-    holdsUnsavedWork: () =>
-      isUnsaved || holdsUnwrittenChanges(editorRef.current),
+    markStored: () => {
+      // An editor that left during the upload can no longer say whether it
+      // held anything newer.
+      if (attached !== null) {
+        mark(false);
+      }
+    },
+    begin: () => {
+      isOpen = true;
+      mark(false);
+    },
+    end: () => {
+      isOpen = false;
+      mark(false);
+    },
+    holdsUnsavedWork: () => isUnsaved || holdsUnwrittenChanges(attached),
   };
 };
 
+/**
+ * What the server lacks of the document: nothing, what the snapshot's own
+ * buffer holds, or changes newer than that buffer.
+ */
+export type UnsavedPart = "nothing" | "written" | "newer";
+
 export type SnapshotResult =
-  /** What the server said of the document as the editor still shows it. */
-  | { type: "answered"; buffer: ArrayBuffer; checkpoint: CheckpointOutcome }
+  /** What the server said of the document, and what it lacks of it now. */
+  | {
+      type: "answered";
+      buffer: ArrayBuffer;
+      checkpoint: CheckpointOutcome;
+      unsaved: UnsavedPart;
+    }
   /** The editor could not write the document. */
   | { type: "unwritten" }
-  /** It was stored, and the editor holds newer changes by now. */
+  /** It was stored, and the editor holds newer changes by now, or left. */
   | { type: "superseded" }
   /** The session or the document moved on: it says nothing of either now. */
   | { type: "outdated" };
 
+/** What storing a document tells of it and asks about it. */
+export type SnapshotRecord = Pick<
+  DocumentRecord,
+  "holdsUnsavedWork" | "markStored" | "markUnsaved"
+>;
+
 type StoreEditorDocumentOptions = {
   editor: SnapshotEditor;
-  record: Pick<DocumentRecord, "markStored" | "markUnsaved">;
+  record: SnapshotRecord;
   /** Whether the editor has told of a change since this began. */
   wasChanged: () => boolean;
   /** Null once the session the document belongs to is no longer open. */
@@ -90,14 +138,18 @@ export const storeEditorDocument = async ({
   const isNewer = wasChanged() || holdsUnwrittenChanges(editor);
   if (isNewer) {
     record.markUnsaved();
-  }
-  if (checkpoint.type === "saved") {
-    if (isNewer) {
-      return { type: "superseded" };
-    }
+  } else if (checkpoint.type === "saved") {
     record.markStored();
   }
-  return isNewer && checkpoint.type !== "unreachable"
-    ? { type: "outdated" }
-    : { type: "answered", buffer, checkpoint };
+  const isUnsaved = isNewer || record.holdsUnsavedWork();
+  if (checkpoint.type === "saved" && isUnsaved) {
+    return { type: "superseded" };
+  }
+  const written = isUnsaved ? "written" : "nothing";
+  return {
+    type: "answered",
+    buffer,
+    checkpoint,
+    unsaved: isNewer ? "newer" : written,
+  };
 };

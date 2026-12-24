@@ -61,7 +61,6 @@ const notifySaveUnavailable = (reason: DocxSaveUnavailableError["reason"]) => {
 };
 
 type UseDocxEditSessionOptions = {
-  editorRef: RefObject<SnapshotEditor | null>;
   entityId: string;
   fieldId: string;
   finalizedBufferRef: RefObject<ArrayBuffer | null>;
@@ -86,7 +85,6 @@ type UseDocxEditSessionOptions = {
  * showing them while the preview refetches.
  */
 export const useDocxEditSession = ({
-  editorRef,
   entityId,
   fieldId,
   finalizedBufferRef,
@@ -100,7 +98,6 @@ export const useDocxEditSession = ({
   workspaceId,
 }: UseDocxEditSessionOptions) =>
   useEditSession({
-    editorRef,
     workspaceId,
     entityId,
     fieldId,
@@ -252,8 +249,8 @@ export const useDocxSessionFinish = ({
     if (!snapshot) {
       return false;
     }
-    const { checkpoint, buffer } = snapshot;
-    const leave = checkpointLeaveAction(checkpoint, {
+    const { buffer } = snapshot;
+    const leave = checkpointLeaveAction(snapshot, {
       userEdited: hasSessionChangesRef.current,
     });
     switch (leave.type) {

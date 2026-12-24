@@ -6,7 +6,7 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { changedEditor } from "./editor-snapshot.test-fixtures";
+import { changedEditor, UNWATCHED } from "./editor-snapshot.test-fixtures";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
 import type { EditSession } from "./use-edit-session";
@@ -76,7 +76,7 @@ const renderDesktopSession = (
         hasSessionChangesRef,
         isCollaborativeEditing: false,
         isUnlocked: true,
-        record: { markStored: () => {}, markUnsaved: () => {} },
+        record: UNWATCHED,
         saveCheckpoint: editSession.saveCheckpoint,
         sessionId: "session-1",
         setAutosaveStatus,

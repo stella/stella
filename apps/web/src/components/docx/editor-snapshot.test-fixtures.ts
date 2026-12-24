@@ -1,4 +1,11 @@
-import type { SnapshotEditor } from "./editor-snapshot";
+import type { SnapshotEditor, SnapshotRecord } from "./editor-snapshot";
+
+/** A record nothing asks: the test looks at the checkpoints alone. */
+export const UNWATCHED: SnapshotRecord = {
+  holdsUnsavedWork: () => false,
+  markStored: () => undefined,
+  markUnsaved: () => undefined,
+};
 
 /** An editor holding changes it writes, and has written, once `save` answers. */
 export const changedEditor = (save: SnapshotEditor["save"]): SnapshotEditor => {
@@ -26,8 +33,9 @@ type TypingEditorOptions = {
 export const createTypingEditor = ({ writing }: TypingEditorOptions = {}) => {
   let text = "";
   let written = "";
+  let isOnPage = true;
   const editor: SnapshotEditor = {
-    hasPendingChanges: () => text !== written,
+    hasPendingChanges: () => isOnPage && text !== written,
     save: async () => {
       const taken = text;
       if (writing && !(await writing())) {
@@ -41,6 +49,10 @@ export const createTypingEditor = ({ writing }: TypingEditorOptions = {}) => {
   };
   return {
     editor,
+    /** An editor taken off the page answers for its text no longer. */
+    setOnPage: (next: boolean) => {
+      isOnPage = next;
+    },
     text: () => text,
     type: (typed: string) => {
       text += typed;

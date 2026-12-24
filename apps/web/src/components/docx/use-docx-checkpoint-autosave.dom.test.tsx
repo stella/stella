@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { SnapshotEditor } from "./editor-snapshot";
+import { UNWATCHED } from "./editor-snapshot.test-fixtures";
 import type { EditSession } from "./use-edit-session";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
@@ -53,7 +54,7 @@ test("a settled edit checkpoints without requestIdleCallback", async () => {
         isCollaborativeEditing: false,
         isUnlocked: true,
         sessionId: "session-1",
-        record: { markStored: () => {}, markUnsaved: () => {} },
+        record: UNWATCHED,
         saveCheckpoint,
         setAutosaveStatus,
         timingSurface: "full-view",
@@ -87,7 +88,7 @@ test("continuous typing checkpoints before the user pauses", async () => {
       isCollaborativeEditing: false,
       isUnlocked: true,
       sessionId: "session-1",
-      record: { markStored: () => {}, markUnsaved: () => {} },
+      record: UNWATCHED,
       saveCheckpoint: async () => ({ type: "saved" }),
       setAutosaveStatus: () => {},
       timingSurface: "full-view",
@@ -116,7 +117,7 @@ test("moving to full view while opening cannot checkpoint the preview over a res
         isCollaborativeEditing: false,
         isUnlocked: editing,
         sessionId: editing ? "session-1" : null,
-        record: { markStored: () => {}, markUnsaved: () => {} },
+        record: UNWATCHED,
         saveCheckpoint,
         setAutosaveStatus,
         timingSurface: "inspector",
@@ -166,7 +167,7 @@ const delayedUpload = (retry?: CheckpointOutcome) => {
         hasSessionChangesRef: { current: false },
         isCollaborativeEditing: false,
         isUnlocked: true,
-        record: { markStored: () => {}, markUnsaved: () => {} },
+        record: UNWATCHED,
         saveCheckpoint,
         sessionId,
         setAutosaveStatus,
@@ -327,7 +328,7 @@ test("reconnecting retries a lost checkpoint once without waiting for another ed
       isCollaborativeEditing: false,
       isUnlocked: true,
       sessionId: "session-1",
-      record: { markStored: () => {}, markUnsaved: () => {} },
+      record: UNWATCHED,
       saveCheckpoint: async () =>
         online
           ? { type: "saved" }
