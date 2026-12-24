@@ -2203,7 +2203,7 @@ test("branching an own computer chat keeps its run target so follow-ups and a ne
           orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
           promptCachingEnabled: false,
           managedAIResidency: "eu",
-          desktopAIActions: "on",
+          desktopAIActions: "preferred",
         }),
     }),
   );
@@ -2227,7 +2227,7 @@ test("branching an own computer chat keeps its run target so follow-ups and a ne
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         promptCachingEnabled: false,
         managedAIResidency: "eu",
-        desktopAIActions: "on",
+        desktopAIActions: "preferred",
       }),
     organizationId: ids.orgA,
     runMode: undefined,

@@ -74,10 +74,19 @@ const tableWithinByteLimit = ({
 
 export const tableChartTableSchema = v.pipe(
   v.strictObject(tableShapeEntries),
-  v.check(tableHasRectangularRows, "Table rows must match the headers"),
-  v.check(tableWithinCharLimit, "Table exceeds the chart size limit"),
+  v.check(
+    (table) => tableHasRectangularRows(table),
+    "Table rows must match the headers",
+  ),
+  v.check(
+    (table) => tableWithinCharLimit(table),
+    "Table exceeds the chart size limit",
+  ),
   // Leave room for repeated headers, question rubrics and the model envelope.
-  v.check(tableWithinByteLimit, "Table exceeds the chart byte limit"),
+  v.check(
+    (table) => tableWithinByteLimit(table),
+    "Table exceeds the chart byte limit",
+  ),
 );
 
 export const tableChartRequestSchema = v.pipe(
@@ -85,9 +94,18 @@ export const tableChartRequestSchema = v.pipe(
     threadId: v.pipe(v.string(), v.uuid()),
     ...tableShapeEntries,
   }),
-  v.check(tableHasRectangularRows, "Table rows must match the headers"),
-  v.check(tableWithinCharLimit, "Table exceeds the chart size limit"),
-  v.check(tableWithinByteLimit, "Table exceeds the chart byte limit"),
+  v.check(
+    (table) => tableHasRectangularRows(table),
+    "Table rows must match the headers",
+  ),
+  v.check(
+    (table) => tableWithinCharLimit(table),
+    "Table exceeds the chart size limit",
+  ),
+  v.check(
+    (table) => tableWithinByteLimit(table),
+    "Table exceeds the chart byte limit",
+  ),
 );
 
 export const tableChartPlanSchema = v.pipe(

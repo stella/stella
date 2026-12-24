@@ -358,6 +358,7 @@ const startOwner = async ({
       resume: undefined,
       abortSignal: run.control.abortController.signal,
       handOverSignal: run.control.handOverSignal,
+      historyTrimmed: false,
     }),
     run,
     safeDb,
@@ -496,6 +497,7 @@ const uninterrupted = async (chunks: readonly StreamChunk[]) => {
       resume: undefined,
       abortSignal: never,
       handOverSignal: never,
+      historyTrimmed: false,
     }),
     onFinish: ({ responseMessage }) => {
       finished.answer = responseMessage;

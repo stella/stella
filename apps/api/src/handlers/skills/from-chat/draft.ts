@@ -47,7 +47,10 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
+import {
+  type ReadableStoredChat,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -207,10 +210,7 @@ const buildDraftPromptOptions = ({
   >[0]["modelAdmission"];
   orgAISettings: ReturnType<typeof aiWorkSettings>;
   organizationId: SafeId<"organization">;
-  storedChat: Exclude<
-    Awaited<ReturnType<typeof loadRecapMessageWindow>>["sendMode"],
-    typeof THREAD_STORED_CONTENT_SEND_MODE.anonymized
-  >;
+  storedChat: ReadableStoredChat;
   transcript: string;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;

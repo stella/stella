@@ -532,6 +532,7 @@ const adoptChatTurn = async ({
       resume: undefined,
       abortSignal: run.control.abortController.signal,
       handOverSignal: run.control.handOverSignal,
+      historyTrimmed: false,
     }),
     run,
     safeDb: caller.safeDb,

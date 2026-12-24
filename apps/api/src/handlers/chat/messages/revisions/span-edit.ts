@@ -195,17 +195,15 @@ const buildSpanGenerationOptions = ({
   instruction: string;
   loadedThread: Parameters<typeof threadTenantWorkspaceIds>[0];
   orgAISettings: ReturnType<typeof aiWorkSettings>;
-  organizationId: Parameters<
-    typeof createTanStackAIAnalyticsCallbacks
-  >[0]["usageMetering"]["organizationId"];
+  organizationId: SafeId<"organization">;
   requestSignal: AbortSignal;
   selection: ReturnType<typeof resolveEffectiveChatModelSelection>;
   threadId: string;
-}): SpanGenerationOptions => ({
+}) => ({
   userId: admission.userId,
-  dataClass: "customer",
+  dataClass: "customer" as const,
   admission,
-  task: "chat",
+  task: "chat" as const,
   orgAIConfig: orgAISettings.orgAIConfig,
   managedAIResidency: orgAISettings.managedAIResidency,
   organizationId,
@@ -230,7 +228,7 @@ const buildSpanGenerationOptions = ({
     },
   }),
   outputSchema,
-  serviceTier: "standard",
+  serviceTier: "standard" as const,
   maxOutputTokens: 8192,
   abortSignal: AbortSignal.any([
     requestSignal,

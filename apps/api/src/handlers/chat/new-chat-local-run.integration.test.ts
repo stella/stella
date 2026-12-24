@@ -580,6 +580,7 @@ const startedWith = async (
     chatRunId: "run-open-document",
     chatTurnId: toSafeId<"chatTurn">(Bun.randomUUIDv7()),
     handOverSignal: signal,
+    historyTrimmed: false,
     instructions: "Answer the member.",
     messages: [{ role: "user", content: "Summarise the open lease" }],
     resume: undefined,

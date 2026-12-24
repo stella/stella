@@ -175,6 +175,7 @@ describe("table chart decisions", () => {
     expect(
       await planned({
         completion: cloudOnlyCompletionDeps(),
+        storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
         table: { ...table, rows: [["2024", "1,234"]] },
         decide: askWith(decisions()),
         decisionOptions: {
@@ -190,6 +191,7 @@ describe("table chart decisions", () => {
     let calls = 0;
     const result = await planned({
       completion: cloudOnlyCompletionDeps(),
+      storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
       table: {
         headers: ["Situace", "Následek"],
         rows: [
