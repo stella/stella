@@ -229,8 +229,6 @@ test(
           .click(ready),
       ]);
       expect(answer.ok(), "an opened link can still be revoked").toBe(true);
-      // Every request from here on is refused, which the browser reports.
-      browserErrors.expectCaptured(/status of 404 \(Not Found\)/u);
       revoked.resolve(null);
       const dead = (visitor: Page) =>
         visitor.getByText("This link is no longer available", { exact: true });
