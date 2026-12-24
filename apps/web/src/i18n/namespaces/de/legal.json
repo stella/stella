@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Sucht französische Unternehmen nach Name oder Nummer (SIREN oder SIRET) im amtlichen Register.",
       "rpo": "Sucht slowakische Unternehmen, Einzelunternehmer, Vereine und öffentliche Stellen nach Name oder Nummer (IČO).",
       "vies": "Prüft, ob die Umsatzsteuer-ID eines Unternehmens in der EU gültig ist und, sofern das Land es mitteilt, wem sie gehört.",
-      "webSearch": "Sucht im öffentlichen Web nach Antworten auf Ihre Frage, zuerst bei Gerichten und in amtlichen Gesetzessammlungen."
+      "webSearch": "Sucht im öffentlichen Web nach Antworten auf Ihre Frage und liest die gefundenen Seiten."
     },
     "toolNames": {
       "anonymize": "Anonymisieren",

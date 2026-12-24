@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Vyhľadajte francúzsku spoločnosť podľa názvu alebo čísla (SIREN alebo SIRET) v štátnom registri.",
       "rpo": "Vyhľadajte ktorúkoľvek slovenskú spoločnosť, živnostníka, združenie alebo verejnú inštitúciu podľa názvu alebo IČO.",
       "vies": "Overte, či je IČ DPH spoločnosti z EÚ platné, a ak to daná krajina zverejňuje, aj komu patrí.",
-      "webSearch": "Hľadá odpoveď na vašu otázku na verejnom webe, najskôr na stránkach súdov a v oficiálnych zbierkach zákonov."
+      "webSearch": "Hľadá odpoveď na vašu otázku na verejnom webe a prečíta stránky, ktoré nájde."
     },
     "toolNames": {
       "anonymize": "Anonymizovať",

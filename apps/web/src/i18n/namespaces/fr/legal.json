@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Recherche une entreprise française par nom ou numéro (SIREN ou SIRET) dans le registre officiel.",
       "rpo": "Recherche une entreprise, un entrepreneur individuel, une association ou un organisme public slovaque par nom ou numéro (IČO).",
       "vies": "Vérifie si le numéro de TVA d’une entreprise de l’UE est valide et, lorsque le pays le communique, à qui il appartient.",
-      "webSearch": "Cherche la réponse à votre question sur le web public, en commençant par les juridictions et les recueils officiels de lois."
+      "webSearch": "Cherche la réponse à votre question sur le web public et lit les pages trouvées."
     },
     "toolNames": {
       "anonymize": "Anonymiser",

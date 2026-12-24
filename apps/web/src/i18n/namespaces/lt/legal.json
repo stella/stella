@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Raskite Prancūzijos įmonę valstybės registre pagal pavadinimą arba kodą (SIREN ar SIRET).",
       "rpo": "Raskite bet kurią Slovakijos įmonę, individualią veiklą vykdantį asmenį, asociaciją ar valdžios instituciją pagal pavadinimą arba kodą (IČO).",
       "vies": "Patikrinkite, ar įmonės ES PVM mokėtojo kodas galioja ir, jei šalis tai skelbia, kam jis priklauso.",
-      "webSearch": "Ieško atsakymo į jūsų klausimą viešajame internete, pirmiausia teismų svetainėse ir oficialiuose teisės aktų rinkiniuose."
+      "webSearch": "Ieško atsakymo į jūsų klausimą viešajame internete ir perskaito rastus puslapius."
     },
     "toolNames": {
       "anonymize": "Anonimizuoti",

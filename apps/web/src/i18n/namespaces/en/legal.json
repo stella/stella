@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Look up a French company by its name or number (SIREN or SIRET) in the state register.",
       "rpo": "Look up any Slovak company, sole trader, association or public body by its name or number (IČO).",
       "vies": "Check that a company's EU VAT number is valid and, where the country shares it, whose it is.",
-      "webSearch": "Searches the public web for your question, starting with courts and official collections of laws."
+      "webSearch": "Searches the public web for your question and reads the pages it finds."
     },
     "toolNames": {
       "anonymize": "Anonymise",

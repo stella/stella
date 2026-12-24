@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Cerca un’impresa francese per nome o numero (SIREN o SIRET) nel registro ufficiale.",
       "rpo": "Cerca un’impresa, una ditta individuale, un’associazione o un ente pubblico in Slovacchia per nome o numero (IČO).",
       "vies": "Verifica se la partita IVA di un’impresa dell’UE è valida e, se il paese lo comunica, a chi appartiene.",
-      "webSearch": "Cerca sul web pubblico la risposta alla tua domanda, partendo dalle autorità giudiziarie e dalle raccolte ufficiali di leggi."
+      "webSearch": "Cerca sul web pubblico la risposta alla tua domanda e legge le pagine che trova."
     },
     "toolNames": {
       "anonymize": "Anonimizza",

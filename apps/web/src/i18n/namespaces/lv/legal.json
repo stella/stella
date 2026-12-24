@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Atrodiet Francijas uzņēmumu valsts reģistrā pēc nosaukuma vai numura (SIREN vai SIRET).",
       "rpo": "Atrodiet jebkuru Slovākijas uzņēmumu, individuālo komersantu, biedrību vai publisku iestādi pēc nosaukuma vai numura (IČO).",
       "vies": "Pārbaudiet, vai uzņēmuma ES PVN numurs ir derīgs un, ja valsts to atklāj, kam tas pieder.",
-      "webSearch": "Meklē atbildi uz jūsu jautājumu publiskajā tīmeklī, vispirms tiesu vietnēs un oficiālos tiesību aktu krājumos."
+      "webSearch": "Meklē atbildi uz jūsu jautājumu publiskajā tīmeklī un izlasa atrastās lapas."
     },
     "toolNames": {
       "anonymize": "Anonimizēt",

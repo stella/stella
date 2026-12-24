@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Francia cégek keresése név vagy azonosítószám (SIREN vagy SIRET) alapján az állami nyilvántartásban.",
       "rpo": "Bármely szlovák cég, egyéni vállalkozó, egyesület vagy közintézmény keresése név vagy azonosítószám (IČO) alapján.",
       "vies": "Ellenőrizze, hogy egy cég közösségi adószáma érvényes-e, és ha az adott ország közzéteszi, azt is, hogy kié.",
-      "webSearch": "A nyilvános weben keres választ a kérdésére, elsőként a bíróságok oldalain és a hivatalos jogszabálygyűjteményekben."
+      "webSearch": "A nyilvános weben keres választ a kérdésére, és elolvassa a talált oldalakat."
     },
     "toolNames": {
       "anonymize": "Anonimizálás",

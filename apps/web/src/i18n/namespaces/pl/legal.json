@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Wyszukaj francuską firmę po nazwie lub numerze (SIREN lub SIRET) w państwowym rejestrze.",
       "rpo": "Wyszukaj dowolną słowacką spółkę, jednoosobową działalność gospodarczą, stowarzyszenie lub instytucję publiczną po nazwie lub numerze (IČO).",
       "vies": "Sprawdź, czy numer VAT UE firmy jest ważny, a jeśli dany kraj to udostępnia, także do kogo należy.",
-      "webSearch": "Szuka odpowiedzi na Twoje pytanie w publicznym internecie, zaczynając od stron sądów i oficjalnych zbiorów przepisów."
+      "webSearch": "Szuka odpowiedzi na Twoje pytanie w publicznym internecie i czyta znalezione strony."
     },
     "toolNames": {
       "anonymize": "Anonimizuj",

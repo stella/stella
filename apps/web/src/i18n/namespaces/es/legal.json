@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Busca una empresa francesa por su nombre o número (SIREN o SIRET) en el registro oficial.",
       "rpo": "Busca cualquier empresa, autónomo, asociación u organismo público de Eslovaquia por su nombre o número (IČO).",
       "vies": "Comprueba si el número de IVA de una empresa de la UE es válido y, cuando el país lo comunica, a quién pertenece.",
-      "webSearch": "Busca en la web pública la respuesta a tu pregunta, empezando por los tribunales y las fuentes oficiales de legislación."
+      "webSearch": "Busca en la web pública la respuesta a tu pregunta y lee las páginas que encuentra."
     },
     "toolNames": {
       "anonymize": "Anonimizar",

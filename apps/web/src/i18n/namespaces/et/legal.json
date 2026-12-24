@@ -508,7 +508,7 @@
       "rechercheEntreprises": "Leidke Prantsuse ettevõte riiklikust registrist nime või registrikoodi (SIREN või SIRET) järgi.",
       "rpo": "Leidke Slovakkia ettevõte, füüsilisest isikust ettevõtja, ühing või avalik asutus nime või registrikoodi (IČO) järgi.",
       "vies": "Kontrollige, kas ettevõtte ELi käibemaksukohustuslase number kehtib ja kellele see kuulub, kui riik seda avaldab.",
-      "webSearch": "Otsib teie küsimusele vastust avalikust veebist, esmalt kohtute lehtedelt ja ametlikest õigusaktide kogudest."
+      "webSearch": "Otsib teie küsimusele vastust avalikust veebist ja loeb leitud lehti."
     },
     "toolNames": {
       "anonymize": "Anonüümimine",

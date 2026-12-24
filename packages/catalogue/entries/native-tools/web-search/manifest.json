@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "web-search",
   "displayName": "Web search",
-  "description": "Searches the public web for your question, starting with courts and official collections of laws.",
+  "description": "Searches the public web for your question and reads the pages it finds.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",
