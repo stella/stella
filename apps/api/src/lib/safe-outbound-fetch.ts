@@ -1,7 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { lookup, Resolver } from "node:dns/promises";
 import { request as requestHttp } from "node:http";
-import type { ClientRequest, IncomingMessage } from "node:http";
+import type { ClientRequest, IncomingMessage, RequestOptions } from "node:http";
 import { request as requestHttps } from "node:https";
 import { isIP } from "node:net";
 import type { LookupFunction, TcpSocketConnectOpts } from "node:net";
@@ -115,7 +115,7 @@ const attachRequestGuards = ({
   request: ClientRequest;
   signal: AbortSignal | undefined;
   timeoutMs: number;
-}): RequestGuards | null => {
+}): RequestGuards => {
   const timeout = setTimeout(() => {
     request.destroy(
       new SafeOutboundFetchError({ message: REQUEST_TIMED_OUT_MESSAGE }),
@@ -133,13 +133,6 @@ const attachRequestGuards = ({
     reject(cause);
   });
   request.on("close", cleanup);
-  if (signal?.aborted) {
-    const error = abortReasonToError(signal.reason);
-    clearTimeout(timeout);
-    request.destroy(error);
-    reject(error);
-    return null;
-  }
   signal?.addEventListener("abort", abort, { once: true });
   return {
     clearHeaderTimeout: () => {
@@ -148,6 +141,11 @@ const attachRequestGuards = ({
     cleanup,
   };
 };
+
+const toOutboundFailure = (cause: unknown): SafeOutboundFetchError =>
+  SafeOutboundFetchError.is(cause)
+    ? cause
+    : new SafeOutboundFetchError({ message: "Outbound request failed", cause });
 
 type SafeOutboundRedirectMode = "error" | "manual";
 
@@ -172,9 +170,15 @@ const createPinnedLookup =
     callback(null, primaryAddress.address, primaryAddress.family);
   };
 
-const AUTO_SELECT_FAMILY_OPTIONS = {
+/**
+ * A connection belongs to one request, as the address it is opened to does:
+ * the request opens it and closes it when it is done. No agent shares it.
+ */
+const OWN_CONNECTION_OPTIONS = {
+  agent: false,
   autoSelectFamily: true,
-} as const satisfies Pick<TcpSocketConnectOpts, "autoSelectFamily">;
+} as const satisfies Pick<RequestOptions, "agent"> &
+  Pick<TcpSocketConnectOpts, "autoSelectFamily">;
 
 /** Finite authentication metadata keeps a total deadline and a fixed 64 KiB cap. */
 export type BoundedMetadataTransferPolicy = {
@@ -276,6 +280,10 @@ const executeResolvedAddressRequest = async (
     );
   }
 
+  if (signal?.aborted === true) {
+    return Result.err(toOutboundFailure(abortReasonToError(signal.reason)));
+  }
+
   return await Result.tryPromise({
     try: async () =>
       await new Promise<SafeOutboundFetchResponse>((resolve, reject) => {
@@ -291,7 +299,7 @@ const executeResolvedAddressRequest = async (
         )(
           // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- this is the safe outbound boundary: the target was validated and its DNS answer pinned above
           {
-            ...AUTO_SELECT_FAMILY_OPTIONS,
+            ...OWN_CONNECTION_OPTIONS,
             headers: headersToObject(requestHeaders),
             hostname: url.hostname,
             lookup: createPinnedLookup({ addresses, primaryAddress }),
@@ -347,22 +355,13 @@ const executeResolvedAddressRequest = async (
           },
         );
         guards = attachRequestGuards({ reject, request, signal, timeoutMs });
-        if (guards === null) {
-          return;
-        }
 
         if (bodyBytes) {
           request.write(bodyBytes);
         }
         request.end();
       }),
-    catch: (cause) =>
-      SafeOutboundFetchError.is(cause)
-        ? cause
-        : new SafeOutboundFetchError({
-            message: "Outbound request failed",
-            cause,
-          }),
+    catch: toOutboundFailure,
   });
 };
 
@@ -404,6 +403,10 @@ const executeResolvedAddressStreamRequest = async ({
     );
   }
 
+  if (signal?.aborted === true) {
+    return Result.err(toOutboundFailure(abortReasonToError(signal.reason)));
+  }
+
   return await Result.tryPromise({
     try: async () =>
       await new Promise<SafeOutboundFetchStreamResponse>((resolve, reject) => {
@@ -419,7 +422,7 @@ const executeResolvedAddressStreamRequest = async ({
         )(
           // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- this is the safe outbound boundary: the target was validated and its DNS answer pinned above
           {
-            ...AUTO_SELECT_FAMILY_OPTIONS,
+            ...OWN_CONNECTION_OPTIONS,
             headers: headersToObject(requestHeaders),
             hostname: url.hostname,
             lookup: createPinnedLookup({ addresses, primaryAddress }),
@@ -458,22 +461,13 @@ const executeResolvedAddressStreamRequest = async ({
           },
         );
         guards = attachRequestGuards({ reject, request, signal, timeoutMs });
-        if (guards === null) {
-          return;
-        }
 
         if (bodyBytes) {
           request.write(bodyBytes);
         }
         request.end();
       }),
-    catch: (cause) =>
-      SafeOutboundFetchError.is(cause)
-        ? cause
-        : new SafeOutboundFetchError({
-            message: "Outbound request failed",
-            cause,
-          }),
+    catch: toOutboundFailure,
   });
 };
 
