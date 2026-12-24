@@ -55,7 +55,10 @@ import {
   SEARCH_PROJECTION_KIND,
 } from "@/api/lib/search/projection-repair-queue";
 import type { SearchProjectionRepairOutcome } from "@/api/lib/search/projection-repair-queue";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import {
   executeRowsDatabase,
   executeRowsSafeDb,
@@ -182,9 +185,7 @@ const persist = async (
   persistencePlan: MessagePersistencePlan,
 ) =>
   await persistMessage({
-    indexThread: async (id) => {
-      await flushModule.flushChatThreadSearchRepairs([id]);
-    },
+    flushSearchRepairs: flushModule.flushChatThreadSearchRepairs,
     persistencePlan,
     recordAuditEvent,
     safeDb: database,
@@ -198,6 +199,7 @@ const requestOf = (database: SafeDb) => ({
   getWorkspaceAccess: async () => null,
   memberRole: sessionMemberRole("owner"),
   safeDb: database,
+  scopedDb: NO_DB,
   session: { activeOrganizationId: ids.orgA },
   user: { id: ids.userA1 },
 });

@@ -1,12 +1,10 @@
 import {
   afterAll,
-  afterEach,
   beforeAll,
   beforeEach,
   describe,
   expect,
   mock,
-  spyOn,
   test,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
@@ -48,7 +46,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import * as flushModule from "@/api/lib/search/projection-repair-flush";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import {
   createSearchProjectionRepairDeps,
   flushSearchRepairs,
@@ -77,22 +75,6 @@ beforeEach(() => {
   streamChatMock.mockReset();
   streamChatMock.mockImplementation(streamChatDefault);
   flushes.splice(0);
-  // The production flush, over the test database instead of the root one.
-  spyOn(flushModule, "flushChatThreadSearchRepairs").mockImplementation(
-    async (sourceIds) => {
-      const flush = flushSearchRepairs({
-        deps: createSearchProjectionRepairDeps(executeRowsDatabase(testDb)),
-        kind: SEARCH_PROJECTION_KIND["chat-thread"],
-        sourceIds,
-      });
-      flushes.push(flush);
-      return await flush;
-    },
-  );
-});
-
-afterEach(() => {
-  mock.restore();
 });
 
 type StreamResponse = NonNullable<
@@ -176,7 +158,15 @@ const loadExternalMcpToolsForTest = async () => {
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: SEND_MESSAGE_DEPENDENCIES.indexThread,
+  flushSearchRepairs: async (sourceIds) => {
+    const flush = flushSearchRepairs({
+      deps: createSearchProjectionRepairDeps(executeRowsDatabase(testDb)),
+      kind: SEARCH_PROJECTION_KIND["chat-thread"],
+      sourceIds,
+    });
+    flushes.push(flush);
+    return await flush;
+  },
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async () => ({
     urlFetcher: null,
@@ -375,6 +365,12 @@ describe("settling a turn whose generation fails after the stream opened", () =>
 });
 
 describe("a completed send", () => {
+  test("flushes its marks through the search repair owner", () => {
+    expect(SEND_MESSAGE_DEPENDENCIES.flushSearchRepairs).toBe(
+      flushChatThreadSearchRepairs,
+    );
+  });
+
   test("leaves no search mark behind and is searchable by both messages", async () => {
     const threadId = await seedEmptyThread();
     streamChatMock.mockImplementationOnce(

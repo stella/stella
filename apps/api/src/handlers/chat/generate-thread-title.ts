@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { CHAT_TITLE_SOURCE } from "@/api/db/schema";
-import type { IndexChatThread } from "@/api/handlers/chat/chat-message-persistence";
+import type { FlushChatSearchRepairs } from "@/api/handlers/chat/chat-message-persistence";
 import { readThreadTitleInput } from "@/api/handlers/chat/thread-title-input";
 import {
   buildThreadTitlePrompt,
@@ -30,7 +30,11 @@ import {
   projectArtefactText,
   writeThreadArtefactTitle,
 } from "@/api/lib/ai-generation/provenance";
-import { captureError, createErrorCapture } from "@/api/lib/analytics/capture";
+import {
+  captureError,
+  createErrorCapture,
+  detached,
+} from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -39,6 +43,7 @@ import {
   type ManagedAIResidency,
 } from "@/api/lib/chat/ai-data-policy";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -72,7 +77,7 @@ const TITLE_ADMISSION_FAILED = failureSink({
 type GenerateThreadTitleProps = {
   /** Refreshes the thread's search document once the title changed; the
    *  caller supplies it so the title's database access stays with its own. */
-  indexThread: IndexChatThread;
+  flushSearchRepairs: FlushChatSearchRepairs;
   initialTitle: string;
   messages: [ChatMessage, ChatMessage]; // [userMessage, AIMessage]
   organizationId: SafeId<"organization">;
@@ -101,7 +106,7 @@ export const generateAdmittedThreadTitle = async ({
   completionDeps = customerCompletionDeps,
   admissionSignal,
   modelAdmission,
-  indexThread,
+  flushSearchRepairs,
   initialTitle,
   messages,
   organizationId,
@@ -276,15 +281,23 @@ export const generateAdmittedThreadTitle = async ({
     return;
   }
 
-  // Re-index so the new AI-generated title is searchable. Best effort:
-  // a failure is reported, never thrown. Awaited, so whoever waits for
-  // this title (the turn's follow-ups) waits for its indexing too.
+  // Acceleration only: the title committed its search mark, and the standing
+  // drain repairs whatever a lost flush leaves behind.
   if (updateResult.value) {
-    await indexThread(threadId).catch(
-      createErrorCapture(
-        handlerErrorContext("generateAdmittedThreadTitle.indexThread"),
-      ),
-    );
+    afterCommit(() => {
+      // recovered-by: search.repairProjections
+      detached(
+        async () =>
+          flushSearchRepairs([threadId]).catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "generateAdmittedThreadTitle.flushSearchRepairs",
+              ),
+            ),
+          ),
+        "generate-thread-title.flush-search-repairs",
+      );
+    });
   }
 };
 

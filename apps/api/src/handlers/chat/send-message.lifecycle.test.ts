@@ -34,7 +34,7 @@ describe("send lifecycle checkpoint indexing", () => {
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: toSafeId<"organization">("organization_lifecycle"),
         mode: "raw",
-        indexThread: async () => undefined,
+        flushSearchRepairs: async () => undefined,
         startAdmission: async (options) => {
           expect(options.mode).toBe("concurrency-only");
           return Result.ok({
@@ -178,8 +178,8 @@ describe("send lifecycle checkpoint indexing", () => {
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: toSafeId<"organization">("organization_lifecycle"),
         mode: "raw",
-        indexThread: async (indexedThreadId) => {
-          indexedThreads.push(indexedThreadId);
+        flushSearchRepairs: async (threadIds) => {
+          indexedThreads.push(...threadIds);
         },
         startAdmission: async (options) => {
           expect(options).toMatchObject({

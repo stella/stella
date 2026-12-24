@@ -516,7 +516,10 @@ const insertMessages = async ({
 };
 
 /** Brings a chat's search documents up to its committed messages and title. */
-export type IndexChatThread = (threadId: SafeId<"chatThread">) => Promise<void>;
+/** Settles the search marks these chats committed; the outcome is telemetry. */
+export type FlushChatSearchRepairs = (
+  threadIds: readonly SafeId<"chatThread">[],
+) => Promise<unknown>;
 
 export type PersistMessageProps = {
   acceptedSendMode?: ChatSendMode | null;
@@ -532,7 +535,7 @@ export type PersistMessageProps = {
   workspaceId: SafeId<"workspace"> | null;
   persistencePlan: MessagePersistencePlan;
   /** Refreshes the thread's search document once its messages changed. */
-  indexThread: IndexChatThread;
+  flushSearchRepairs: FlushChatSearchRepairs;
 };
 
 export const persistMessage = async (props: PersistMessageProps) => {
@@ -552,13 +555,13 @@ export const persistMessage = async (props: PersistMessageProps) => {
       detached(
         async () =>
           props
-            .indexThread(props.threadId)
+            .flushSearchRepairs([props.threadId])
             .catch(
               createErrorCapture(
-                handlerErrorContext("persistMessage.props_indexThread"),
+                handlerErrorContext("persistMessage.props_flushSearchRepairs"),
               ),
             ),
-        "chat-message-persistence.index-thread",
+        "chat-message-persistence.flush-search-repairs",
       );
     });
   }
@@ -776,7 +779,7 @@ export const finalizeAssistantTurn = async ({
   threadId,
   userId,
   workspaceId,
-  indexThread,
+  flushSearchRepairs,
 }: {
   acceptedSendMode: ChatSendMode | null;
   dataScopeExpansion?: ChatDataScopeExpansion | undefined;
@@ -792,7 +795,7 @@ export const finalizeAssistantTurn = async ({
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
-  indexThread: IndexChatThread;
+  flushSearchRepairs: FlushChatSearchRepairs;
 }) => {
   const persistResult = await settleHonouringStop(async (stopped) => {
     // The run streamed: it may have started any approved call.
@@ -832,7 +835,7 @@ export const finalizeAssistantTurn = async ({
       },
       userId,
       workspaceId,
-      indexThread,
+      flushSearchRepairs,
     });
     if (Result.isError(persisted)) {
       return Result.err(persisted.error);
@@ -906,7 +909,7 @@ const reportStoredTurnDefects = ({
 
 type StoreTerminalAssistantTurnProps = {
   execution: ChatTurnExecution;
-  indexThread: PersistMessageProps["indexThread"];
+  flushSearchRepairs: PersistMessageProps["flushSearchRepairs"];
   failure?:
     | {
         code: ChatTurnFailureCode;
@@ -931,7 +934,7 @@ type StoreTerminalAssistantTurnProps = {
 
 const storeTerminalAssistantTurn = async ({
   execution,
-  indexThread,
+  flushSearchRepairs,
   failure,
   outcome,
   owningAssistantMessage,
@@ -951,7 +954,7 @@ const storeTerminalAssistantTurn = async ({
       unstarted,
     });
     return await persistMessage({
-      indexThread,
+      flushSearchRepairs,
       persistencePlan:
         owningAssistantMessage === undefined
           ? { type: "insert", message: settlement.message }
@@ -1029,7 +1032,7 @@ type HandedOverChatTurn =
  */
 export const persistHandedOverChatTurn = async ({
   execution,
-  indexThread,
+  flushSearchRepairs,
   owningAssistantMessage,
   recordAuditEvent,
   responseMessage,
@@ -1058,7 +1061,7 @@ export const persistHandedOverChatTurn = async ({
         unstarted: NO_UNSTARTED_APPROVALS,
       });
       const ended = await persistMessage({
-        indexThread,
+        flushSearchRepairs,
         persistencePlan: planOf(settlement.message),
         recordAuditEvent,
         safeDb,
@@ -1084,7 +1087,7 @@ export const persistHandedOverChatTurn = async ({
       responseMessage,
     });
     const released = await persistMessage({
-      indexThread,
+      flushSearchRepairs,
       persistencePlan: planOf(answer),
       recordAuditEvent,
       safeDb,
@@ -1156,7 +1159,7 @@ export const persistFailedChatTurn = async ({
   code,
   error = "unknown",
   execution,
-  indexThread,
+  flushSearchRepairs,
   recordAuditEvent,
   retryable,
   owningAssistantMessage,
@@ -1170,7 +1173,7 @@ export const persistFailedChatTurn = async ({
   /** What the turn tells the member; a failure nothing explained is unknown. */
   error?: AIErrorKind | undefined;
   execution: ChatTurnExecution;
-  indexThread: PersistMessageProps["indexThread"];
+  flushSearchRepairs: PersistMessageProps["flushSearchRepairs"];
   recordAuditEvent: AuditRecorder;
   retryable: boolean;
   owningAssistantMessage?: PersistableChatMessage | undefined;
@@ -1184,7 +1187,7 @@ export const persistFailedChatTurn = async ({
   return await persistTerminalAssistantTurn({
     execution,
     failure: { code, retryable },
-    indexThread,
+    flushSearchRepairs,
     outcome,
     owningAssistantMessage,
     recordAuditEvent,
@@ -1199,7 +1202,7 @@ export const persistFailedChatTurn = async ({
 /** Persist a pre-stream client disconnect as a reloadable terminal turn. */
 export const persistInterruptedChatTurn = async ({
   execution,
-  indexThread,
+  flushSearchRepairs,
   owningAssistantMessage,
   recordAuditEvent,
   safeDb,
@@ -1210,7 +1213,7 @@ export const persistInterruptedChatTurn = async ({
 }: Omit<PersistTerminalAssistantTurnProps, "failure" | "outcome">) =>
   await persistTerminalAssistantTurn({
     execution,
-    indexThread,
+    flushSearchRepairs,
     outcome: { type: "interrupted", reason: "client-disconnected" },
     owningAssistantMessage,
     recordAuditEvent,
@@ -1868,15 +1871,15 @@ export const persistAcceptedMessageWithClaim = async ({
     detached(
       async () =>
         persistenceProps
-          .indexThread(persistenceProps.threadId)
+          .flushSearchRepairs([persistenceProps.threadId])
           .catch(
             createErrorCapture(
               handlerErrorContext(
-                "persistAcceptedMessageWithClaim.persistenceProps_indexThread",
+                "persistAcceptedMessageWithClaim.persistenceProps_flushSearchRepairs",
               ),
             ),
           ),
-      "chat-message-persistence.index-thread",
+      "chat-message-persistence.flush-search-repairs",
     );
   });
   return Result.ok(result.value.value);
@@ -1947,15 +1950,15 @@ export const persistClaimedReplayMessage = async ({
     detached(
       async () =>
         persistenceProps
-          .indexThread(persistenceProps.threadId)
+          .flushSearchRepairs([persistenceProps.threadId])
           .catch(
             createErrorCapture(
               handlerErrorContext(
-                "persistClaimedReplayMessage.persistenceProps_indexThread",
+                "persistClaimedReplayMessage.persistenceProps_flushSearchRepairs",
               ),
             ),
           ),
-      "chat-message-persistence.index-thread",
+      "chat-message-persistence.flush-search-repairs",
     );
   });
   return Result.ok({

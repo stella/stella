@@ -93,7 +93,7 @@ import {
   withoutSettlementRefusal,
 } from "@/api/handlers/chat/chat-message-persistence";
 import type {
-  IndexChatThread,
+  FlushChatSearchRepairs,
   StoredContinuationAnswers,
 } from "@/api/handlers/chat/chat-message-persistence";
 import {
@@ -656,7 +656,7 @@ type ClaimedChatTurnOwnership =
 type ChatSendLifecycleOptions = {
   ownership?: ChatTurnOwnership;
   startAdmission?: typeof startExecutionAdmission;
-  indexThread: IndexChatThread;
+  flushSearchRepairs: FlushChatSearchRepairs;
   externalMcpToolsLoader: LazyExternalMcpToolsLoader;
   /** The boundary mode the turn's settlement is counted under. */
   mode: ChatTurnObservation["mode"];
@@ -927,7 +927,7 @@ export class ChatSendLifecycle {
         interaction,
         owner: {
           execution: this.claimedTurn.execution,
-          indexThread: this.options.indexThread,
+          flushSearchRepairs: this.options.flushSearchRepairs,
           recordAuditEvent: this.options.recordAuditEvent,
           safeDb: this.options.safeDb,
           threadId: this.options.threadId,
@@ -977,7 +977,7 @@ export class ChatSendLifecycle {
       bound: chatTurnRunBoundOf(runsOn),
       mode: this.options.mode,
       owner: {
-        indexThread: this.options.indexThread,
+        flushSearchRepairs: this.options.flushSearchRepairs,
         execution: this.claimedTurn.execution,
         owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
         recordAuditEvent: this.options.recordAuditEvent,
@@ -1006,7 +1006,7 @@ export class ChatSendLifecycle {
     const failureResult = await persistFailedChatTurn({
       code,
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       recordAuditEvent: this.options.recordAuditEvent,
       retryable,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
@@ -1076,7 +1076,7 @@ export class ChatSendLifecycle {
       unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
     });
     if (Result.isError(settled)) {
       return Result.err(
@@ -1098,7 +1098,7 @@ export class ChatSendLifecycle {
     }
     const settlementResult = await persistStoppedChatTurn({
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
@@ -1123,7 +1123,7 @@ export class ChatSendLifecycle {
     }
     const settlementResult = await persistInterruptedChatTurn({
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
@@ -1180,7 +1180,7 @@ export class ChatSendLifecycle {
         const failureResult = await persistFailedChatTurn({
           code: failureToPersist.failure.code,
           execution: failureToPersist.execution,
-          indexThread: this.options.indexThread,
+          flushSearchRepairs: this.options.flushSearchRepairs,
           owningAssistantMessage: failureToPersist.owningAssistantMessage,
           recordAuditEvent: this.options.recordAuditEvent,
           retryable: failureToPersist.failure.retryable,
@@ -1691,7 +1691,7 @@ type AcceptIncomingTurnOptions = {
   userId: SafeId<"user">;
   validationThreadState: ThreadValidationState;
   workspaceId: SafeId<"workspace"> | null;
-  indexThread: IndexChatThread;
+  flushSearchRepairs: FlushChatSearchRepairs;
   /** The member's command the request carries, its receipt already read. */
   command: ChatCommand | undefined;
 };
@@ -1788,7 +1788,7 @@ const acceptIncomingTurn = async ({
   userId,
   validationThreadState,
   workspaceId,
-  indexThread,
+  flushSearchRepairs,
   command,
 }: AcceptIncomingTurnOptions) =>
   await Result.gen(async function* () {
@@ -1989,7 +1989,7 @@ const acceptIncomingTurn = async ({
         recomputedDataWorkspaceIds === null
           ? { newWorkspaceIds: incomingMessageWorkspaceIds }
           : undefined,
-      indexThread,
+      flushSearchRepairs,
     } as const;
 
     let turnExecution: ChatTurnExecution | null;
@@ -2737,7 +2737,7 @@ export type SendMessageDependencies = {
   startAdmission?: typeof startExecutionAdmission;
   compactMessagesForContext: typeof compactMessagesForContext;
   createRefRegistry: typeof createChatRefRegistry;
-  indexThread: IndexChatThread;
+  flushSearchRepairs: FlushChatSearchRepairs;
   loadExternalMcpTools: typeof loadExternalMcpToolsForUser;
   loadWebSearchProviders: typeof loadWebSearchProvidersForOrg;
   /**
@@ -2769,9 +2769,7 @@ export type SendMessageDependencies = {
 export const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async (threadId) => {
-    await flushChatThreadSearchRepairs([threadId]);
-  },
+  flushSearchRepairs: flushChatThreadSearchRepairs,
   loadExternalMcpTools: loadExternalMcpToolsForUser,
   loadWebSearchProviders: loadWebSearchProvidersForOrg,
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
@@ -3333,7 +3331,7 @@ export const createSendMessage = (
       );
       const lifecycle = new ChatSendLifecycle({
         startAdmission: dependencies.startAdmission ?? startExecutionAdmission,
-        indexThread: dependencies.indexThread,
+        flushSearchRepairs: dependencies.flushSearchRepairs,
         externalMcpToolsLoader,
         mode: CHAT_TURN_BOUNDARY_MODE[body.sendMode],
         organizationId: session.activeOrganizationId,
@@ -3561,7 +3559,7 @@ export const createSendMessage = (
           userId: user.id,
           validationThreadState,
           workspaceId,
-          indexThread: dependencies.indexThread,
+          flushSearchRepairs: dependencies.flushSearchRepairs,
           command,
           answerAgain,
         });
@@ -4241,7 +4239,7 @@ export const createSendMessage = (
             const title = async () =>
               await generateThreadTitle({
                 completionDeps: dependencies.titleCompletionDeps,
-                indexThread: dependencies.indexThread,
+                flushSearchRepairs: dependencies.flushSearchRepairs,
                 initialTitle: initialThreadTitle,
                 messages: [parsedMessage.message, resolvedResponseMessage],
                 organizationId: session.activeOrganizationId,
@@ -4331,7 +4329,7 @@ export const createSendMessage = (
                       ? { ownership: "cloud", tools: streamingTools }
                       : { ownership: "harness" },
                   member: { recordAuditEvent, safeDb },
-                  indexThread: dependencies.indexThread,
+                  flushSearchRepairs: dependencies.flushSearchRepairs,
                 } satisfies StreamedTurnSettlementContext;
 
                 const outcome = await dependencies.streamResponse({

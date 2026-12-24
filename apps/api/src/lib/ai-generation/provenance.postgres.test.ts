@@ -525,7 +525,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
         recordAuditEvent: async () => {
           recorded++;
         },
-        indexThread: async () => {
+        flushSearchRepairs: async () => {
           indexed++;
         },
         completionDeps: cloudOnlyCompletionDeps,

@@ -34,7 +34,10 @@ import {
   flushSearchRepairs,
   SEARCH_PROJECTION_KIND,
 } from "@/api/lib/search/projection-repair-queue";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import {
   executeRowsDatabase,
   executeRowsSafeDb,
@@ -187,6 +190,7 @@ const copyDocument = async ({
       getWorkspaceAccess: async () => ({ id: ids.wsA2, status: "active" }),
       memberRole: sessionMemberRole("owner"),
       safeDb: database,
+      scopedDb: NO_DB,
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },
       workspaceId: ids.wsA1,
@@ -290,7 +294,7 @@ test.each([...flushingCases])(
   "the matter of $name is flushed only once the write has committed",
   async ({ write }) => {
     const entityId = await seedIndexedDocument();
-    const flush = mock(flushNothing);
+    const flush = mock<FlushSearchRepairs>(flushNothing);
 
     saved(
       await withDeferredCommitEffects(
@@ -314,7 +318,7 @@ test.each([...flushingCases])(
   "the matter of $name is neither marked nor flushed when the write rolls back",
   async ({ write }) => {
     const entityId = await seedIndexedDocument();
-    const flush = mock(flushNothing);
+    const flush = mock<FlushSearchRepairs>(flushNothing);
 
     const outcome = await withDeferredCommitEffects(
       async () =>
@@ -371,7 +375,7 @@ test.each([...flushingCases])(
 test.each([...flushingCases])(
   "$name is refused, unmarked and unflushed for a document of another matter",
   async ({ write }) => {
-    const flush = mock(flushNothing);
+    const flush = mock<FlushSearchRepairs>(flushNothing);
 
     const outcome = await write({
       database: safeDb,
