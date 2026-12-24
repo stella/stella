@@ -292,6 +292,8 @@ export const createDocumentTranslationRunHandler = ({
             }
 
             afterCommit(() => {
+              // loss-ok: every five minutes the translation worker queues each
+              // run still marked as queued
               detached(
                 async () =>
                   await checked.handoff({

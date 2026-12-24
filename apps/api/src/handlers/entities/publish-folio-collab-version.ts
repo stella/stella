@@ -33,14 +33,16 @@ import type {
 } from "@/api/lib/entity-versions/publish-folio-collab-checkpoint";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { enqueuePdfDerivativeOrMarkFailed } from "@/api/lib/file-derivative-queue";
+import {
+  enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
+} from "@/api/lib/file-derivative-queue";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_CHECKPOINT_MAX_BYTES } from "@/api/lib/folio-collab-room-contract";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
@@ -370,28 +372,21 @@ const startPublicationFollowUps = async ({
       }),
     );
   });
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueuePdfDerivativeOrMarkFailed({
-          encrypted: PUBLISHED_FILE_ENCRYPTION.encrypted,
-          entityId: publication.entityId,
-          fieldId: publication.fieldId,
-          mimeType: DOCX_MIME_TYPE,
-          organizationId,
-          userId: brandPersistedUserId(userId),
-          workspaceId,
-        }).catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("publication.enqueuePdfDerivative", {
-              entityId: publication.entityId,
-              fieldId: publication.fieldId,
-            }),
-          );
-        }),
-      "publish-folio-collab-version.enqueue-pdf-derivative-or-mark-failed",
-    );
+  startFileDerivativeAfterCommit({
+    enqueue: enqueuePdfDerivativeOrMarkFailed,
+    file: {
+      encrypted: PUBLISHED_FILE_ENCRYPTION.encrypted,
+      entityId: publication.entityId,
+      fieldId: publication.fieldId,
+      mimeType: DOCX_MIME_TYPE,
+      organizationId,
+      userId: brandPersistedUserId(userId),
+      workspaceId,
+    },
+    context: handlerErrorContext("publication.enqueuePdfDerivative", {
+      entityId: publication.entityId,
+      fieldId: publication.fieldId,
+    }),
   });
   detached(
     async () =>

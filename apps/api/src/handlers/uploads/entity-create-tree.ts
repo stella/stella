@@ -11,7 +11,6 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { entityUploadRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -30,12 +29,14 @@ import {
 } from "@/api/lib/entity-versions/insert-entity-batch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { resolveUploadMime } from "@/api/lib/files/upload-mime";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { presignUploadUrl } from "@/api/lib/s3-presign";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
   checkEntityCreateCapacityForInsert,
@@ -698,16 +699,10 @@ const entityCreateTree = createSafeHandler(
       );
     }
 
-    afterCommit(() => {
-      detached(
-        async () =>
-          flushEntitySearchRepairs(writeResult.indexedDirectoryIds).catch(
-            createErrorCapture(
-              handlerErrorContext("entityCreateTree.flushEntitySearchRepairs"),
-            ),
-          ),
-        "entity-create-tree.flush-entity-search-repairs",
-      );
+    flushSearchRepairsAfterCommit({
+      flush: flushEntitySearchRepairs,
+      ids: writeResult.indexedDirectoryIds,
+      context: handlerErrorContext("entityCreateTree.flushEntitySearchRepairs"),
     });
 
     return Result.ok({

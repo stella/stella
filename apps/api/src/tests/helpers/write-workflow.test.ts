@@ -423,6 +423,7 @@ test("a creation nested in the answer is found there, alone and with a matching 
   const exercise = async (
     result: unknown,
     expected: (key: string) => unknown,
+    idIn: string | readonly string[] = "made",
   ) => {
     const rows: string[] = [];
     await verifyWrite(
@@ -444,7 +445,7 @@ test("a creation nested in the answer is found there, alone and with a matching 
           before: [],
           seededIds: [],
           created: (returned) => [returned],
-          createdResponse: { idKey: "id", idIn: "made", expected },
+          createdResponse: { idKey: "id", idIn, expected },
         }),
     );
   };
@@ -459,6 +460,16 @@ test("a creation nested in the answer is found there, alone and with a matching 
   );
   await rejects(
     exercise({ made: [{ id }], more: true }, one),
+    /unexpected creation response/u,
+  );
+  const deep = (key: string) => ({ kept: true, made: { row: { id: key } } });
+  await exercise(deep(id), deep, ["made", "row"]);
+  await rejects(
+    exercise({ kept: true, made: { id } }, deep, ["made", "row"]),
+    /missing generated ID/u,
+  );
+  await rejects(
+    exercise({ ...deep(id), kept: false }, deep, ["made", "row"]),
     /unexpected creation response/u,
   );
 });

@@ -214,6 +214,8 @@ const runAdoptedTurnFollowUps = async ({
       threadWorkspaceId: workspaceId,
       userId,
     });
+  // loss-ok: the chat keeps its opening words as its title, and the member can
+  // rename it
   detached(
     async () => run.followUpAfterSettlement(title),
     "chat-turn-adopter.generate-thread-title",
@@ -685,6 +687,7 @@ export const startChatTurnAdopter = (): (() => void) => {
       return;
     }
     sweeping = true;
+    // loss-ok: the next sweep, on any API task, looks for the same turns
     detached(async () => {
       const swept = await Result.tryPromise(async () => await adopter.sweep());
       sweeping = false;
@@ -694,6 +697,7 @@ export const startChatTurnAdopter = (): (() => void) => {
     }, "chat-turn-adopter.sweep");
   }, CHAT_TURN_ADOPTION_SWEEP_INTERVAL_MS);
   const stopAnswering = answerChatTurnAdopterDoorbell((turn) => {
+    // loss-ok: the sweep above also finds a turn nobody rang for
     detached(async () => await adopter.adopt(turn), "chat-turn-adopter.ring");
   });
   return () => {

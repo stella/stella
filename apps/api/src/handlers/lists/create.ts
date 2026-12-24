@@ -106,6 +106,8 @@ const createList = createSafeHandler(
 
     // The matter may have just become active for document understanding:
     // its files are described ahead of a request, after this commit.
+    // loss-ok: the document worker's description census asks for the same
+    // descriptions later
     detached(async () => {
       await requestMatterDescriptionsAsOwner(workspaceId);
     }, "lists.request-descriptions");
