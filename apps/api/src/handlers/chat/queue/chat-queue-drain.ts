@@ -198,20 +198,20 @@ const sendNextQueuedChatMessage = async ({
   // A message queued without a target (the phone's, one queued before sends
   // named theirs) runs where the thread runs now: it waits for the thread's
   // computer below, and the turn is placed there rather than left to guess.
-  const target = await turnRunTarget({
+  const placed = await turnRunTarget({
     readApprovalCeiling: async () =>
       await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
     send,
     thread: threadRunTarget,
   });
-  if (target.isErr()) {
-    observeFailure(target.error, {
+  if (placed.isErr()) {
+    observeFailure(placed.error, {
       sink: queuedSendFailed,
       ctx: { feature: "chat.queue", step: "run-target", threadId },
     });
     return { type: "retry-later" };
   }
-  const runTarget = target.value;
+  const { runTarget } = placed.value;
   // Every refusal below was met outside the thread lock: it holds the queue
   // only while this message is still the due head, so a pause, an edit or a
   // turn since then stands.
@@ -300,7 +300,7 @@ const sendNextQueuedChatMessage = async ({
         type: "queue",
         queuedMessageId: head.id,
         revision: head.revision,
-        runTarget,
+        placement: placed.value,
       },
     },
   } satisfies SendContext;

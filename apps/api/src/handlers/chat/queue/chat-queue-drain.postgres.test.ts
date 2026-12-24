@@ -177,11 +177,13 @@ const drainerWith = (route: LocalRunRoute) => {
     send: asTestRaw<ChatQueueDrainDependencies["send"]>(
       async (context: {
         body: { forwardedProps: { runTarget?: unknown } };
-        session: { serverStartedTurn?: { runTarget?: unknown } };
+        session: {
+          serverStartedTurn?: { placement: { runTarget: unknown } };
+        };
       }) => {
         sent.push({
           named: context.body.forwardedProps.runTarget,
-          placed: context.session.serverStartedTurn?.runTarget,
+          placed: context.session.serverStartedTurn?.placement.runTarget,
         });
         return await Promise.resolve(new Response(null));
       },
@@ -236,10 +238,12 @@ if (!databaseUrl || !enabled) {
         const fixture = await seedThread(runsOn, "ask");
         try {
           await enqueue(fixture, undefined);
-          const { drainer, sent } = drainerWith(ROUTED);
+          const { drainer, routed, sent } = drainerWith(ROUTED);
 
           await drainer.drain(fixture.threadId);
 
+          // A computer is asked for the level the turn then runs at.
+          expect(routed).toEqual(placed.kind === "local" ? [placed] : []);
           expect(sent).toEqual([{ named: undefined, placed }]);
         } finally {
           await fixture.cleanUp();

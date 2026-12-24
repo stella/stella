@@ -885,6 +885,7 @@
     "sendError": "Nosūtot ziņu, radās problēma. Ja kļūda nepazūd, sazinieties ar atbalsta dienestu.",
     "sendErrorActiveFileNoText": "Atvērtajā failā nav teksta, ko stella varētu izlasīt. Aizveriet to vai atveriet citu failu.",
     "sendErrorActiveFileTooLarge": "Atvērtais fails ir pārāk liels tērzēšanai. Aizveriet to vai atveriet mazāku failu.",
+    "sendErrorAgentRunAtPlan": "Aģenta izpilde maina datus, bet šī tērzēšana ir režīmā „{planLevel}”. Izvēlieties „{askLevel}” un nosūtiet ziņojumu vēlreiz.",
     "sendErrorAgentRunsDisabled": "Aģenta izpildes šeit nav pieejamas. Sazinieties ar darba telpas administratoru.",
     "sendErrorAnonymizationBlocked": "stella nevarēja anonimizēt vienu pielikumu, tāpēc nekas netika nosūtīts. Noņemiet failu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAnonymizationFailed": "stella nevarēja anonimizēt šo ziņu, tāpēc nekas netika nosūtīts. Pēc brīža mēģiniet vēlreiz.",

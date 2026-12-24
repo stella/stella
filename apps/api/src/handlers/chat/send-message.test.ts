@@ -10,7 +10,9 @@ import {
 } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
+import { chatCloudRunTarget } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import {
   LEGAL_HOLD_ACTIVE,
   LEGAL_HOLD_REASON_ISSUE_CODE,
@@ -347,6 +349,7 @@ const createContext = ({
   request = new Request("http://localhost/v1/chat"),
   onSafeDbTransaction,
   runMode,
+  runTarget,
   truncateAfterMessageId,
   turnIntent,
   transaction = {
@@ -362,6 +365,7 @@ const createContext = ({
   request?: Request;
   onSafeDbTransaction?: (() => void) | undefined;
   runMode?: SendMessageInput["runMode"];
+  runTarget?: SendMessageInput["runTarget"];
   truncateAfterMessageId?: SendMessageInput["truncateAfterMessageId"];
   turnIntent?: SendMessageInput["turnIntent"];
   transaction?: unknown;
@@ -388,6 +392,7 @@ const createContext = ({
     ...(truncateAfterMessageId === undefined ? {} : { truncateAfterMessageId }),
     ...(turnIntent === undefined ? {} : { turnIntent }),
     ...(runMode === undefined ? {} : { runMode }),
+    ...(runTarget === undefined ? {} : { runTarget }),
   };
 
   return asTestRaw<SendMessageCtx>({
@@ -578,14 +583,14 @@ describe("send message context-matter authorization", () => {
 });
 
 describe("agent sandbox preflight", () => {
-  test("fails before persisting the incoming message when sandbox runs are disabled", async () => {
+  const sendAgentTurn = async (approvals: DesktopRunnerApprovalMode) => {
     const insertValues = mock(async () => undefined);
     const deleteReturning = mock(async () => [{ id: threadId }]);
-
     const result = await sendMessage.handler(
       createContext({
         contextMatterIds: [],
         runMode: CHAT_RUN_MODE.agent,
+        runTarget: chatCloudRunTarget(approvals),
         transaction: {
           delete: () => ({
             where: () => ({ returning: deleteReturning }),
@@ -601,6 +606,12 @@ describe("agent sandbox preflight", () => {
         },
       }),
     );
+    return { deleteReturning, insertValues, result };
+  };
+
+  test("fails before persisting the incoming message when sandbox runs are disabled", async () => {
+    const { deleteReturning, insertValues, result } =
+      await sendAgentTurn("ask");
 
     expect(result).toEqual({
       code: 422,
@@ -611,6 +622,18 @@ describe("agent sandbox preflight", () => {
     });
     expect(insertValues).toHaveBeenCalledTimes(1);
     expect(deleteReturning).toHaveBeenCalledTimes(1);
+  });
+
+  test("a turn at Plan stores nothing and says which level to choose", async () => {
+    const { deleteReturning, insertValues, result } =
+      await sendAgentTurn("plan");
+
+    expect(result).toMatchObject({
+      code: 422,
+      response: { code: CHAT_INPUT_REFUSAL_CODE.agentRunAtPlan },
+    });
+    expect(insertValues).not.toHaveBeenCalled();
+    expect(deleteReturning).not.toHaveBeenCalled();
   });
 });
 

@@ -1,11 +1,10 @@
-import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
-
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { SnapshotSafeDb } from "@/api/db/scoped";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { TurnPlacement } from "@/api/lib/chat/run-target";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { SseStreamBinding } from "@/api/lib/sse";
@@ -19,11 +18,11 @@ import type { McpSession } from "@/api/mcp/auth";
  * (`handlers/chat/limit-reminder/limit-resume.ts`). The turn's acceptance
  * takes what it names, once.
  *
- * It runs at `runTarget`, where the server found it could run before starting
+ * It runs at `placement`, where the server found it could run before starting
  * it, whatever the thread stores by then. That is no choice of the member's: a
  * target they named is in the send itself.
  */
-export type ServerStartedChatTurn = { readonly runTarget: ChatRunTarget } & (
+export type ServerStartedChatTurn = { readonly placement: TurnPlacement } & (
   | {
       readonly type: "queue";
       readonly queuedMessageId: SafeId<"chatMessage">;

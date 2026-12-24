@@ -6,7 +6,7 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_RUN_TARGET_KIND,
-  type ChatLocalRunTarget,
+  type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_HARNESS_STATE } from "@stll/api-contract/desktop-runner";
@@ -33,7 +33,8 @@ import {
   endChatLimitResumeOnTx,
   endRefusedChatLimitResumeOnTx,
 } from "@/api/lib/chat/limit-reset-notification";
-import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
+import { chatRunTargetOf, turnRunTarget } from "@/api/lib/chat/run-target";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
@@ -164,8 +165,8 @@ type ChatLimitResumeRead =
       type: "due";
       workspaceId: SafeId<"workspace"> | null;
       usedAnonymization: boolean;
-      /** Where the stopped turn ran; null when the thread now runs on stella's models. */
-      runTarget: ChatLocalRunTarget | null;
+      /** Where the thread runs now, as it stores it. */
+      threadRunTarget: ChatRunTarget;
       /** The stopped turn's message as the thread stores it, as Resend sends it. */
       message: {
         id: string;
@@ -175,8 +176,8 @@ type ChatLimitResumeRead =
     };
 
 /**
- * The stopped turn's message and where it ran, while that turn is still the
- * thread's latest and failed. The caller holds the thread lock.
+ * The stopped turn's message and where its thread runs, while that turn is
+ * still the thread's latest and failed. The caller holds the thread lock.
  */
 const readChatLimitResumeOnTx = async ({
   threadId,
@@ -230,12 +231,11 @@ const readChatLimitResumeOnTx = async ({
   if (asked?.role !== "user") {
     return { type: "moot" };
   }
-  const runTarget = chatRunTargetOf(thread);
   return {
     type: "due",
     workspaceId: thread.workspaceId,
     usedAnonymization: thread.usedAnonymization,
-    runTarget: runTarget.kind === CHAT_RUN_TARGET_KIND.local ? runTarget : null,
+    threadRunTarget: chatRunTargetOf(thread),
     message: {
       id: asked.id,
       role: "user",
@@ -357,7 +357,19 @@ export const resumeChatAfterLimit = async ({
       return panic("Unhandled limit resume read");
   }
   const resend = read.value;
-  if (resend.runTarget === null) {
+  // The level was picked under the ceiling of its day: the resend names none,
+  // so it runs at the most the organization allows now.
+  const placed = await turnRunTarget({
+    readApprovalCeiling: async () =>
+      await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
+    send: {},
+    thread: resend.threadRunTarget,
+  });
+  if (placed.isErr()) {
+    return retryLater("run-target", placed.error);
+  }
+  const { runTarget } = placed.value;
+  if (runTarget.kind !== CHAT_RUN_TARGET_KIND.local) {
     // The thread runs on stella's own models now: no computer limit to wait out.
     return await end("notify");
   }
@@ -366,7 +378,7 @@ export const resumeChatAfterLimit = async ({
       organizationId: caller.session.activeOrganizationId,
       userId: caller.user.id,
     },
-    target: resend.runTarget,
+    target: runTarget,
   });
   if (Result.isError(route)) {
     return retryLater("route", route.error);
@@ -413,7 +425,7 @@ export const resumeChatAfterLimit = async ({
       serverStartedTurn: {
         type: "limit-resume",
         failedTurnId: turnId,
-        runTarget: resend.runTarget,
+        placement: placed.value,
       },
     },
   } satisfies SendContext;

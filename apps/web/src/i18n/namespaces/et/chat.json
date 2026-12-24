@@ -885,6 +885,7 @@
     "sendError": "Sõnumi saatmisel tekkis probleem. Kui viga püsib, võta ühendust toega.",
     "sendErrorActiveFileNoText": "Avatud failis pole teksti, mida stella lugeda saaks. Sulge see või ava mõni teine fail.",
     "sendErrorActiveFileTooLarge": "Avatud fail on vestluse jaoks liiga suur. Sulge see või ava väiksem fail.",
+    "sendErrorAgentRunAtPlan": "Agendi käivitus muudab andmeid, kuid see vestlus on režiimis „{planLevel}“. Vali „{askLevel}“ ja saada sõnum uuesti.",
     "sendErrorAgentRunsDisabled": "Agendi käivitused pole siin saadaval. Võta ühendust töökoha administraatoriga.",
     "sendErrorAnonymizationBlocked": "stella ei saanud üht manust anonüümida, seega midagi ei saadetud. Eemalda fail või saada see sõnum anonüümimiseta.",
     "sendErrorAnonymizationFailed": "stella ei saanud seda sõnumit anonüümida, seega midagi ei saadetud. Proovige hetke pärast uuesti.",

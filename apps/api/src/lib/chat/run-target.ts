@@ -92,6 +92,24 @@ type SendPlacement = {
 };
 
 /**
+ * Where `turnRunTarget` placed a turn. Only that rule builds one: a turn the
+ * server starts carries it, so none starts at its thread's level without the
+ * organization's ceiling.
+ */
+class TurnPlacement {
+  readonly #target: ChatRunTarget;
+
+  constructor(target: ChatRunTarget) {
+    this.#target = target;
+  }
+
+  get runTarget(): ChatRunTarget {
+    return this.#target;
+  }
+}
+export type { TurnPlacement };
+
+/**
  * Where a turn runs: the target its send names, otherwise where its thread
  * runs, so every client that leaves the target out (the phone, a queued
  * message, a script) gets the thread's computer rather than stella's models.
@@ -111,28 +129,33 @@ export const turnRunTarget = async <E>({
   thread,
 }: {
   /** A turn the server starts itself, placed by this rule before the send. */
-  serverStarted?: { readonly runTarget: ChatRunTarget } | undefined;
+  serverStarted?: { readonly placement: TurnPlacement } | undefined;
   /** Read only for a level some organizations do not allow. */
   readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
   send: SendPlacement;
   /** The thread's stored target; cloud for a thread the send creates. */
   thread: ChatRunTarget;
-}): Promise<Result<ChatRunTarget, E>> => {
-  const decided = serverStarted?.runTarget ?? runTarget;
-  if (decided !== undefined) {
-    return Result.ok(decided);
+}): Promise<Result<TurnPlacement, E>> => {
+  if (serverStarted !== undefined) {
+    return Result.ok(serverStarted.placement);
+  }
+  if (runTarget !== undefined) {
+    return Result.ok(new TurnPlacement(runTarget));
   }
   const runsOn =
     consult === undefined && runMode !== CHAT_RUN_MODE.agent
       ? thread
       : cloudRunTargetWithinThread(thread);
   if (isApprovalModeWithin(runsOn.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
-    return Result.ok(runsOn);
+    return Result.ok(new TurnPlacement(runsOn));
   }
-  return (await readApprovalCeiling()).map((ceiling) => ({
-    ...runsOn,
-    approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
-  }));
+  return (await readApprovalCeiling()).map(
+    (ceiling) =>
+      new TurnPlacement({
+        ...runsOn,
+        approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
+      }),
+  );
 };
 
 /**

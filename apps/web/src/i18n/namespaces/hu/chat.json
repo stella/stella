@@ -885,6 +885,7 @@
     "sendError": "Probléma történt az üzenet elküldésekor. Ha a hiba továbbra is fennáll, lépjen kapcsolatba az ügyfélszolgálattal.",
     "sendErrorActiveFileNoText": "A megnyitott fájl nem tartalmaz olyan szöveget, amelyet a stella el tud olvasni. Zárja be, vagy nyisson meg egy másik fájlt.",
     "sendErrorActiveFileTooLarge": "A megnyitott fájl túl nagy a csevegéshez. Zárja be, vagy nyisson meg egy kisebb fájlt.",
+    "sendErrorAgentRunAtPlan": "Az ügynökfuttatás adatokat módosít, ez a csevegés pedig „{planLevel}” módban van. Válassza a „{askLevel}” lehetőséget, majd küldje el újra az üzenetét.",
     "sendErrorAgentRunsDisabled": "Az ügynökfuttatások itt nem érhetők el. Forduljon a munkaterület adminisztrátorához.",
     "sendErrorAnonymizationBlocked": "A stella nem tudta anonimizálni az egyik mellékletet, ezért semmi sem lett elküldve. Távolítsa el a fájlt, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAnonymizationFailed": "A stella nem tudta anonimizálni ezt az üzenetet, ezért semmi sem lett elküldve. Próbálja újra kis idő múlva.",
