@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -7,18 +9,23 @@ import type { MarkdownHybridEditorProps } from "@stll/markdown-editor";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/cs.json";
-import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 
 import type { SkillCommentRow } from "./skill-history.logic";
+import type { SkillBodyReview } from "./use-skill-body-review";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { act, cleanup, fireEvent, render, screen } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { useExternalSyncEffect } = await import("@stll/ui/effects");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { knowledgeKeys } = await import("@/lib/knowledge/queries");
 const { SkillNoteEditor } = await import("./skill-note-editor");
+const { placeNotes } = await import("./skill-notes.logic");
+const { SkillReviewMenu } = await import("./skill-review-panel");
 afterEach(cleanup);
 afterAll(unregisterDomEnvironment);
 
@@ -200,4 +207,235 @@ test("a click elsewhere puts the offer away, and Escape does too", () => {
 test("without the comment permission a selection offers nothing", () => {
   setup({ published: SHOWN, selected: "quote", writable: false });
   expect(noteButton()).toBeNull();
+});
+
+const NOTES: readonly SkillCommentRow[] = ["quote", "here"].map(
+  (anchorText, index) => ({
+    anchorText,
+    authorId: "user",
+    body: `Note on ${anchorText}`,
+    createdAt: "2026-01-01T10:00:00Z",
+    id: toSafeId<"agentSkillComment">(
+      `00000000-0000-4000-8000-00000000001${String(index)}`,
+    ),
+    proposalId: null,
+    rangeEnd: 1,
+    rangeStart: 0,
+    resolvedAt: null,
+    resolvedBy: null,
+    revisionId,
+  }),
+);
+
+/** Reports the active passage the way the engine does, `top` px down. */
+const enginePlacing = (top: number) => {
+  const PlacingEditor = ({
+    findHighlights,
+    markdown,
+    onActiveHighlight,
+  }: MarkdownHybridEditorProps) => {
+    const active = findHighlights?.(markdown).find(
+      ({ state }) => state === "active",
+    )?.start;
+    useExternalSyncEffect(() => {
+      const host = screen.getByTestId("text");
+      onActiveHighlight?.(
+        active === undefined
+          ? null
+          : { doc: document, host, rect: new DOMRect(100, top, 40, 18) },
+      );
+    }, [active, onActiveHighlight]);
+    return <p data-testid="text">{markdown}</p>;
+  };
+  return PlacingEditor;
+};
+
+/** The panel in the header and the text below it, as the page holds them. */
+const showPage = ({ top = 100 }: { top?: number } = {}) => {
+  const calls: string[] = [];
+  const Editor = enginePlacing(top);
+  const Page = () => {
+    const [rows, setRows] = useState(NOTES);
+    const [openId, setOpenId] = useState<string | null>(null);
+    const notes = placeNotes(rows, SHOWN);
+    const noteActions: SkillBodyReview["noteActions"] = {
+      authorName: () => "Ada",
+      canDelete: () => true,
+      canResolve: true,
+      onDelete: async ({ id }) => {
+        setRows((current) => current.filter((row) => row.id !== id));
+        return "done";
+      },
+      onToggleResolved: ({ body }) => {
+        calls.push(body);
+      },
+    };
+    const comments: SkillBodyReview["views"]["comments"] = {
+      type: "items",
+      items: { items: [...rows] },
+      retry: async () => await Promise.reject(new TypeError("not asked")),
+    };
+    const review = {
+      actions: { drafting: null },
+      authorName: () => "Ada",
+      canPropose: false,
+      noteActions,
+      notes,
+      openCount: notes.length,
+      openNote: ({ id }: { id: string }) => setOpenId(id),
+      openProposal: () => undefined,
+      openProposalId: null,
+      proposals: [],
+      proposeFromNotes: async () => {},
+      suggestImprovements: async () => {},
+      views: { comments },
+    };
+    const note = notes.find(({ id }) => id === openId);
+    return (
+      <>
+        <SkillReviewMenu compact={false} review={review} />
+        <button type="button">{messages.common.close}</button>
+        <SkillNoteEditor
+          Editor={Editor}
+          comments={rows}
+          editor={{
+            allowsImageSource: () => false,
+            label: "Body",
+            markdown: SHOWN,
+            onMarkdownChange: () => {},
+            onOpenLink: () => {},
+          }}
+          onSave={async () => Result.ok(undefined)}
+          opened={
+            note === undefined
+              ? null
+              : { actions: noteActions, note, onClose: () => setOpenId(null) }
+          }
+          publishedRevisionId={revisionId}
+          skillId="skill"
+          writable
+        />
+      </>
+    );
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AuthenticatedUserProvider user={USER}>
+        <IntlProvider locale="cs" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="cs" timeZone="UTC">
+            <Page />
+          </FormattingProvider>
+        </IntlProvider>
+      </AuthenticatedUserProvider>
+    </QueryClientProvider>,
+  );
+  const text = screen.getByTestId("text");
+  for (let node = text.parentElement; node; node = node.parentElement) {
+    node.style.overflowX = "visible";
+    node.style.overflowY = "visible";
+  }
+  return { calls };
+};
+
+const reviewButton = () =>
+  screen.getByRole("button", {
+    name: new RegExp(messages.skillHistory.proposals, "u"),
+  });
+const card = () => screen.queryByRole("group", { name: messages.common.note });
+
+const openFromPanel = async (passage: string) => {
+  const trigger = reviewButton();
+  trigger.focus();
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("button", { name: passage }));
+};
+
+const cardOn = async (passage: string) => {
+  await openFromPanel(passage);
+  const opened = await screen.findByRole("group", {
+    name: messages.common.note,
+  });
+  await waitFor(() => expect(document.activeElement === opened).toBe(true));
+  return within(opened);
+};
+
+const focusIsBack = async () =>
+  await waitFor(() => {
+    expect(card() === null).toBe(true);
+    expect(document.activeElement === reviewButton()).toBe(true);
+  });
+
+test("a note opened from the panel stands beside its passage, one at a time", async () => {
+  const { calls } = showPage();
+  const first = await cardOn("quote");
+  expect(first.getByText("Note on quote")).toBeTruthy();
+  expect(first.getByText("Ada")).toBeTruthy();
+  fireEvent.click(
+    first.getByRole("button", { name: messages.skillHistory.resolveNote }),
+  );
+  expect(calls).toEqual(["Note on quote"]);
+  expect(card() === null).toBe(false);
+
+  const second = await cardOn("here");
+  expect(second.getByText("Note on here")).toBeTruthy();
+  expect(screen.queryByText("Note on quote") === null).toBe(true);
+});
+
+test("Escape closes the note and the focus returns to the panel's button", async () => {
+  showPage();
+  await cardOn("quote");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await focusIsBack();
+});
+
+test("a click outside closes the note and leaves the focus where it went", async () => {
+  showPage();
+  const opened = await cardOn("quote");
+  fireEvent.click(opened.getByText("Note on quote"));
+  expect(card() === null).toBe(false);
+  const elsewhere = screen.getByRole("button", {
+    name: messages.common.close,
+  });
+  elsewhere.focus();
+  fireEvent.click(elsewhere);
+  await waitFor(() => expect(card() === null).toBe(true));
+  const { promise, resolve } = Promise.withResolvers<number>();
+  requestAnimationFrame(resolve);
+  await promise;
+  expect(document.activeElement === elsewhere).toBe(true);
+});
+
+test("the question before deleting keeps the note, and deleting returns the focus", async () => {
+  showPage();
+  const opened = await cardOn("quote");
+  const ask = async () => {
+    fireEvent.click(
+      opened.getByRole("button", { name: messages.common.delete }),
+    );
+    return within(await screen.findByRole("alertdialog"));
+  };
+  const cancelled = await ask();
+  fireEvent.click(
+    cancelled.getByRole("button", { name: messages.common.cancel }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog") === null).toBe(true),
+  );
+  expect(card() === null).toBe(false);
+  const confirmed = await ask();
+  await act(async () => {
+    fireEvent.click(
+      confirmed.getByRole("button", { name: messages.common.delete }),
+    );
+  });
+  await focusIsBack();
+});
+
+test("a note whose passage is out of view waits for it", async () => {
+  showPage({ top: 100_000 });
+  await openFromPanel("quote");
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "quote" }) === null).toBe(true),
+  );
+  expect(card() === null).toBe(true);
 });

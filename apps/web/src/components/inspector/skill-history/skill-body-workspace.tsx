@@ -126,7 +126,15 @@ export const SkillBodyWorkspace = ({
       }}
       onSave={actions.addComment}
       publishedRevisionId={latestRevisionId}
-      shownPassage={review.shownPassage}
+      opened={
+        review.shownNote === null
+          ? null
+          : {
+              actions: review.noteActions,
+              note: review.shownNote,
+              onClose: review.closeNote,
+            }
+      }
       skillId={skillId}
       writable={
         review.canComment &&

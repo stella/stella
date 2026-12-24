@@ -10,6 +10,7 @@ import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { detached } from "@/lib/detached";
 import {
   skillCommentsOptions,
   skillDetailOptions,
@@ -29,6 +30,7 @@ import {
   hasDraftInstructions,
   isProposableOrigin,
 } from "./skill-history.logic";
+import type { SkillNoteActions } from "./skill-note-list";
 import {
   findPassage,
   isOpenNote,
@@ -68,6 +70,21 @@ type UseSkillBodyReviewOptions = {
 
 export type SkillBodyReview = ReturnType<typeof useSkillBodyReview>;
 
+const noteWrites = ({
+  deleteComment,
+  setCommentResolved,
+}: Pick<
+  ReturnType<typeof useSkillHistoryActions>,
+  "deleteComment" | "setCommentResolved"
+>): Pick<SkillNoteActions, "onDelete" | "onToggleResolved"> => ({
+  onDelete: async ({ id }) => await deleteComment(id),
+  onToggleResolved: (note) =>
+    detached(
+      setCommentResolved(note.id, isOpenNote(note)),
+      "skill-history.resolve-comment",
+    ),
+});
+
 /**
  * The review of a skill's instructions: revisions, notes and change
  * proposals. The page holds it above the text, because its controls stand in
@@ -102,9 +119,9 @@ export const useSkillBodyReview = ({
     }
     setLocalMode(next);
   };
-  const [shownPassage, setShownPassage] = useState<string | null>(null);
+  const [openNoteId, setOpenNoteId] = useState<SkillNote["id"] | null>(null);
   const show = (next: BodyMode) => {
-    setShownPassage(null);
+    setOpenNoteId(null);
     onShow?.(next.type);
     setMode(next);
   };
@@ -173,18 +190,18 @@ export const useSkillBodyReview = ({
     }
   };
 
+  const authorName = createMemberNameLookup({
+    members:
+      organizationView.type === "items"
+        ? organizationView.items.members
+        : undefined,
+    fallback: t("common.unknownUser"),
+  });
+  const canComment = canCommentOnSkill(memberRole);
   return {
     actions,
-    authorName: createMemberNameLookup({
-      members:
-        organizationView.type === "items"
-          ? organizationView.items.members
-          : undefined,
-      fallback: t("common.unknownUser"),
-    }),
-    canComment: canCommentOnSkill(memberRole),
-    canDeleteNote: ({ authorId }: SkillNote) =>
-      canManage || authorId === user.id,
+    authorName,
+    canComment,
     canManage,
     canPropose:
       isProposable &&
@@ -203,9 +220,19 @@ export const useSkillBodyReview = ({
     // Every published body records a revision: the newest is what notes are
     // written on.
     latestRevisionId: rowsOf(revisionsView).at(0)?.id ?? null,
+    /** What may be done with a note, wherever it is shown. */
+    noteActions: {
+      authorName,
+      canDelete: ({ authorId }: SkillNote) => canManage || authorId === user.id,
+      canResolve: canComment,
+      ...noteWrites(actions),
+    } satisfies SkillNoteActions,
     notes,
-    /** The passage of the note opened last, while the text is on screen. */
-    shownPassage,
+    /** The note shown beside its passage, while the text still has it. */
+    shownNote:
+      notes.find(({ id, place }) => id === openNoteId && place === "text") ??
+      null,
+    closeNote: () => setOpenNoteId(null),
     /** Proposals waiting for a decision, and notes nobody has resolved. */
     openCount:
       countOpenProposals(rowsOf(proposalsView)) +
@@ -229,14 +256,14 @@ export const useSkillBodyReview = ({
         compareRevisionId: revisionId,
       }),
     /** Goes to a note's passage, or to the proposal it was written on. */
-    openNote: ({ anchorText, proposalId }: SkillNote) => {
+    openNote: ({ anchorText, id, proposalId }: SkillNote) => {
       if (proposalId !== null) {
         show({ type: "proposal", proposalId });
         return;
       }
       awaited.current = anchorText;
       show(LIVE_MODE);
-      setShownPassage(anchorText);
+      setOpenNoteId(id);
       revealAwaited();
     },
     onEditorReady: revealAwaited,

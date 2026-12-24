@@ -5,6 +5,7 @@ import type { MarkdownHybridEditorProps } from "./markdown-hybrid-editor.impl";
 
 export type {
   MarkdownHighlight,
+  MarkdownHighlightPlace,
   MarkdownSelection,
   MarkdownHybridEditorHandle,
   MarkdownHybridEditorProps,

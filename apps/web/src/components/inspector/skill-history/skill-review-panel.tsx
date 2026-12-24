@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -24,13 +24,51 @@ import { detached } from "@/lib/detached";
 
 import { ProposalList } from "./proposal-panel";
 import { SkillNoteList } from "./skill-note-list";
-import { chooseNotes, isOpenNote, type SkillNote } from "./skill-notes.logic";
+import { chooseNotes, type SkillNote } from "./skill-notes.logic";
 import type { SkillBodyReview } from "./use-skill-body-review";
+
+/** The part of the review the panel shows and acts on. */
+type ShownReview = Pick<
+  SkillBodyReview,
+  | "authorName"
+  | "canPropose"
+  | "noteActions"
+  | "notes"
+  | "openCount"
+  | "openNote"
+  | "openProposal"
+  | "openProposalId"
+  | "proposals"
+  | "proposeFromNotes"
+  | "suggestImprovements"
+> & {
+  actions: Pick<SkillBodyReview["actions"], "drafting">;
+  views: Pick<SkillBodyReview["views"], "comments">;
+};
+
+/**
+ * What is opened from the panel comes on screen once the panel is gone and has
+ * handed the focus back, so that it finds the focus where it should return.
+ */
+const useLeavingFor = (close: () => void) => {
+  const next = useRef<(() => void) | null>(null);
+  return {
+    leave: (then?: () => void) => {
+      next.current = then ?? null;
+      close();
+    },
+    onOpenChangeComplete: () => {
+      const then = next.current;
+      next.current = null;
+      then?.();
+    },
+  };
+};
 
 type SkillReviewMenuProps = {
   /** Too little room for the words: the count stays, a reader hears both. */
   compact: boolean;
-  review: SkillBodyReview;
+  review: ShownReview;
 };
 
 /** Proposed changes and notes of a skill, counted while they are open. */
@@ -38,8 +76,13 @@ export const SkillReviewMenu = ({ compact, review }: SkillReviewMenuProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const [open, setOpen] = useState(false);
+  const { leave, onOpenChangeComplete } = useLeavingFor(() => setOpen(false));
   return (
-    <Popover onOpenChange={setOpen} open={open}>
+    <Popover
+      onOpenChange={setOpen}
+      onOpenChangeComplete={onOpenChangeComplete}
+      open={open}
+    >
       <PopoverTrigger
         render={
           <Button
@@ -59,11 +102,7 @@ export const SkillReviewMenu = ({ compact, review }: SkillReviewMenuProps) => {
         }
       />
       <PopoverContent align="end" className="w-96" padding="none">
-        <SkillReviewPanel
-          onLeave={() => setOpen(false)}
-          review={review}
-          surface="popover"
-        />
+        <SkillReviewPanel onLeave={leave} review={review} surface="popover" />
       </PopoverContent>
     </Popover>
   );
@@ -72,7 +111,7 @@ export const SkillReviewMenu = ({ compact, review }: SkillReviewMenuProps) => {
 type SkillReviewSheetProps = {
   onOpenChange: (open: boolean) => void;
   open: boolean;
-  review: SkillBodyReview;
+  review: ShownReview;
 };
 
 /** The same on a phone, which has no room for it beside the text. */
@@ -82,26 +121,29 @@ export const SkillReviewSheet = ({
   review,
 }: SkillReviewSheetProps) => {
   const t = useTranslations();
+  const { leave, onOpenChangeComplete } = useLeavingFor(() =>
+    onOpenChange(false),
+  );
   return (
-    <Sheet onOpenChange={onOpenChange} open={open}>
+    <Sheet
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+      open={open}
+    >
       <SheetPopup closeLabel={t("common.close")} side="block-end">
         <SheetHeader>
           <SheetTitle>{t("skillHistory.proposals")}</SheetTitle>
         </SheetHeader>
-        <SkillReviewPanel
-          onLeave={() => onOpenChange(false)}
-          review={review}
-          surface="sheet"
-        />
+        <SkillReviewPanel onLeave={leave} review={review} surface="sheet" />
       </SheetPopup>
     </Sheet>
   );
 };
 
 type SkillReviewPanelProps = {
-  /** Something on the page is to be looked at: the panel steps aside. */
-  onLeave: () => void;
-  review: SkillBodyReview;
+  /** Steps aside for something on the page, which `then` opens. */
+  onLeave: (then?: () => void) => void;
+  review: ShownReview;
   surface: "popover" | "sheet";
 };
 
@@ -162,22 +204,9 @@ const SkillReviewPanel = ({
           </p>
         )}
         <SkillNoteList
-          actions={{
-            authorName: review.authorName,
-            canDelete: review.canDeleteNote,
-            canResolve: review.canComment,
-            onDelete: async ({ id }) => await actions.deleteComment(id),
-            onOpen: (note) => {
-              onLeave();
-              review.openNote(note);
-            },
-            onToggleResolved: (note) =>
-              detached(
-                actions.setCommentResolved(note.id, isOpenNote(note)),
-                "skill-history.resolve-comment",
-              ),
-          }}
+          actions={review.noteActions}
           notes={notes}
+          onOpen={(note) => onLeave(() => review.openNote(note))}
           picker={
             isPicking && review.canPropose
               ? {
@@ -203,7 +232,7 @@ const SkillReviewPanel = ({
       loading={actions.drafting === "notes"}
       onClick={() =>
         detached(
-          review.proposeFromNotes(chosen).then(onLeave),
+          review.proposeFromNotes(chosen).then(() => onLeave()),
           "skill-history.propose-from-notes",
         )
       }
@@ -220,7 +249,7 @@ const SkillReviewPanel = ({
       loading={actions.drafting === "improvements"}
       onClick={() =>
         detached(
-          review.suggestImprovements().then(onLeave),
+          review.suggestImprovements().then(() => onLeave()),
           "skill-history.suggest-improvements",
         )
       }

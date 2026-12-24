@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -30,20 +30,20 @@ const NOTE_TIME_FORMAT = {
   month: "short",
 } as const satisfies Intl.DateTimeFormatOptions;
 
-type NoteListActions = {
+export type SkillNoteActions = {
   authorName: MemberNameLookup;
   canDelete: (note: SkillNote) => boolean;
   /** Without the comment permission a note can only be read. */
   canResolve: boolean;
   onDelete: (note: SkillNote) => Promise<DestructiveConfirmOutcome>;
-  /** Goes to the passage, or to the proposal the note is on. */
-  onOpen: (note: SkillNote) => void;
   onToggleResolved: (note: SkillNote) => void;
 };
 
 type SkillNoteListProps = {
-  actions: NoteListActions;
+  actions: SkillNoteActions;
   notes: readonly SkillNote[];
+  /** Goes to the passage, or to the proposal the note is on. */
+  onOpen: (note: SkillNote) => void;
   /** Null while every open note goes into the next proposal. */
   picker: {
     canPick: (note: SkillNote) => boolean;
@@ -56,9 +56,10 @@ type SkillNoteListProps = {
 export const SkillNoteList = ({
   actions,
   notes,
+  onOpen,
   picker,
 }: SkillNoteListProps) => (
-  <ul className="divide-y" style={PANEL_TEXT_SCALE}>
+  <ul className="divide-y">
     {notes.map((note) => (
       <li className="flex items-start gap-2 px-3 py-2" key={note.id}>
         {picker !== null && isOpenNote(note) && note.proposalId === null && (
@@ -73,26 +74,30 @@ export const SkillNoteList = ({
         <div
           className={cn("min-w-0 flex-1", !isOpenNote(note) && "opacity-60")}
         >
-          <NoteRow actions={actions} note={note} />
+          <SkillNoteCard
+            actions={actions}
+            note={note}
+            quote={<NotePassage note={note} onOpen={() => onOpen(note)} />}
+          />
         </div>
       </li>
     ))}
   </ul>
 );
 
-type NoteRowProps = { actions: NoteListActions; note: SkillNote };
+type SkillNoteCardProps = {
+  actions: SkillNoteActions;
+  note: SkillNote;
+  /** Left out beside the passage itself. */
+  quote?: ReactNode;
+};
 
-const NoteRow = ({
-  actions: {
-    authorName,
-    canDelete,
-    canResolve,
-    onDelete,
-    onOpen,
-    onToggleResolved,
-  },
+/** A note with its author, time and what may be done with it. */
+export const SkillNoteCard = ({
+  actions: { authorName, canDelete, canResolve, onDelete, onToggleResolved },
   note,
-}: NoteRowProps) => {
+  quote,
+}: SkillNoteCardProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const [deleting, setDeleting] = useState(false);
@@ -107,7 +112,8 @@ const NoteRow = ({
           {format.dateTime(new Date(note.createdAt), NOTE_TIME_FORMAT)}
         </time>
       }
-      quote={<NotePassage note={note} onOpen={() => onOpen(note)} />}
+      quote={quote}
+      style={PANEL_TEXT_SCALE}
       text={note.body}
     >
       {canResolve && (

@@ -43,10 +43,11 @@ const note = (number: number, change: Partial<SkillNote> = {}): SkillNote => ({
 
 const show = ({
   notes,
+  onOpen = () => undefined,
   picker = null,
   ...actions
 }: Pick<ComponentProps<typeof SkillNoteList>, "notes"> &
-  Partial<Pick<ComponentProps<typeof SkillNoteList>, "picker">> &
+  Partial<Pick<ComponentProps<typeof SkillNoteList>, "onOpen" | "picker">> &
   Partial<ComponentProps<typeof SkillNoteList>["actions"]>) =>
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -61,11 +62,11 @@ const show = ({
                 canDelete: () => true,
                 canResolve: true,
                 onDelete: async () => "done",
-                onOpen: () => undefined,
                 onToggleResolved: () => undefined,
                 ...actions,
               }}
               notes={notes}
+              onOpen={onOpen}
               picker={picker}
             />
           </PopoverContent>

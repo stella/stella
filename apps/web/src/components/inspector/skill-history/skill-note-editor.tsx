@@ -5,13 +5,16 @@ import { useTranslations } from "use-intl";
 
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import type {
+  MarkdownHighlightPlace,
   MarkdownHybridEditorProps,
   MarkdownSelection,
 } from "@stll/markdown-editor";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { AddCommentIcon } from "@stll/ui/icons";
+import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { isUnderDialog } from "@/components/page-escape";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   type CommentWrite,
@@ -19,6 +22,7 @@ import {
 } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
 import { selectionToolbarAnchor } from "@/components/selection-toolbar.logic";
+import { useSelectionToolbarSurfaces } from "@/components/use-selection-toolbar-surfaces";
 import type { TranslationKey } from "@/i18n/types";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillRevisionOptions } from "@/lib/knowledge/queries";
@@ -26,10 +30,12 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import type { SkillCommentRow } from "./skill-history.logic";
+import { type SkillNoteActions, SkillNoteCard } from "./skill-note-list";
 import {
   noteHighlights,
   type PassageMatch,
   publishedPassage,
+  type SkillNote,
 } from "./skill-notes.logic";
 
 type PublishedRange = { start: number; end: number; revisionId: string };
@@ -38,15 +44,24 @@ type Selected = Pick<MarkdownSelection, "anchorRect" | "doc" | "text"> & {
   boundaryRect: DOMRect;
 };
 
+/** Places a bar over text of the editor's, while it is in view. */
+const anchorOver = (host: HTMLElement, rect: DOMRect) =>
+  selectionToolbarAnchor({
+    // The editor ends with its last line; the note may reach past it, rather
+    // than turn upwards over the text being read.
+    root: host.parentElement ?? host,
+    range: { caretRect: rect },
+  });
+
 type SkillNoteEditorProps = {
   Editor?: typeof MarkdownHybridEditor;
   comments: readonly SkillCommentRow[];
   editor: MarkdownHybridEditorProps;
   onSave: (note: PublishedRange & { body: string }) => CommentWrite;
+  /** The note the reader has opened, shown beside its passage. */
+  opened?: Omit<OpenedNoteProps, "place"> | null;
   /** The newest published revision, which new notes are written on. */
   publishedRevisionId: string | null;
-  /** The passage of the note the reader has just opened. */
-  shownPassage?: string | null;
   skillId: string;
   writable: boolean;
 };
@@ -61,8 +76,8 @@ export const SkillNoteEditor = ({
   comments,
   editor,
   onSave,
+  opened = null,
   publishedRevisionId,
-  shownPassage = null,
   skillId,
   writable,
 }: SkillNoteEditorProps) => {
@@ -71,17 +86,14 @@ export const SkillNoteEditor = ({
     (Selected & Pick<MarkdownSelection, "clear" | "host">) | null
   >(null);
   const [draft, setDraft] = useState<(Selected & PublishedRange) | null>(null);
+  const [passagePlace, setPassagePlace] =
+    useState<MarkdownHighlightPlace | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const select = (next: MarkdownSelection | null) => {
     const geometry =
       next === null || next.text.trim() === ""
         ? null
-        : selectionToolbarAnchor({
-            // The editor ends with its last line; the note may reach past it,
-            // rather than turn upwards over the text being read.
-            root: next.host.parentElement ?? next.host,
-            range: { caretRect: next.anchorRect },
-          });
+        : anchorOver(next.host, next.anchorRect);
     setSelection(
       next === null || geometry === null
         ? null
@@ -135,9 +147,16 @@ export const SkillNoteEditor = ({
     <>
       <Editor
         {...editor}
-        findHighlights={noteHighlights(comments, draft?.text ?? shownPassage)}
+        findHighlights={noteHighlights(
+          comments,
+          draft?.text ?? opened?.note.anchorText ?? null,
+        )}
+        onActiveHighlight={setPassagePlace}
         onRangeSelection={writable ? select : undefined}
       />
+      {opened !== null && passagePlace !== null && bar === null && (
+        <OpenedNote key={opened.note.id} place={passagePlace} {...opened} />
+      )}
       {writable && bar && (
         <SelectionToolbar
           anchorRect={bar.anchorRect}
@@ -175,6 +194,106 @@ export const SkillNoteEditor = ({
         </SelectionToolbar>
       )}
     </>
+  );
+};
+
+type OpenedNoteProps = {
+  actions: SkillNoteActions;
+  note: SkillNote;
+  onClose: () => void;
+  place: MarkdownHighlightPlace;
+};
+
+/**
+ * The note beside its passage. It takes the focus when it opens and gives it
+ * back when it goes, unless the reader has moved on to something else. While
+ * the passage is scrolled out of view it only steps aside.
+ */
+const OpenedNote = ({ actions, note, onClose, place }: OpenedNoteProps) => {
+  const t = useTranslations();
+  const { doc, host, rect } = place;
+  const surfaces = useSelectionToolbarSurfaces(doc);
+  const card = useRef<HTMLDivElement>(null);
+  const isDismissedBy = useLatestCallback(surfaces.isDismissedBy);
+  const owns = useLatestCallback(surfaces.owns);
+  const close = useLatestCallback(onClose);
+  useExternalSyncEffect(() => {
+    const press = (event: Event) => {
+      // Deleting asks in a dialog of its own, outside the card.
+      if (!owns(event) && !isUnderDialog(card.current)) {
+        close();
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        isDismissedBy(event, card.current ?? host)
+      ) {
+        close();
+      }
+    };
+    // A click, not the press: a finger that scrolls the text closes nothing.
+    doc.addEventListener("click", press, true);
+    doc.addEventListener("keydown", escape);
+    return () => {
+      doc.removeEventListener("click", press, true);
+      doc.removeEventListener("keydown", escape);
+    };
+  }, [close, doc, host, isDismissedBy, owns]);
+  const anchor = anchorOver(host, rect);
+  const isShown = anchor !== null;
+  const origin = useRef<Element | null>(null);
+  useExternalSyncEffect(() => {
+    if (!isShown || origin.current !== null) {
+      return undefined;
+    }
+    // The panel it was opened from hands its own focus back first.
+    const frame = requestAnimationFrame(() => {
+      origin.current = doc.activeElement ?? doc.body;
+      card.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [doc, isShown]);
+  useExternalSyncEffect(
+    () => () => {
+      const before = origin.current;
+      // Asked once the card has left: its focus has fallen to the page by then.
+      requestAnimationFrame(() => {
+        if (
+          (doc.activeElement === null || doc.activeElement === doc.body) &&
+          before instanceof HTMLElement
+        ) {
+          before.focus({ preventScroll: true });
+        }
+      });
+    },
+    [doc],
+  );
+  return anchor === null ? null : (
+    <SelectionToolbar
+      anchorExtent={{
+        bottom: Math.min(anchor.rect.bottom, anchor.bounds.bottom),
+        top: Math.max(anchor.rect.top, anchor.bounds.top),
+      }}
+      anchorRect={anchor.rect}
+      boundaryRect={anchor.bounds}
+      className="reader-chrome flex"
+      doc={doc}
+      onAttach={surfaces.attachBar}
+    >
+      <div
+        aria-label={t("common.note")}
+        className="flex w-72 outline-none"
+        ref={card}
+        role="group"
+        tabIndex={-1}
+      >
+        <ScrollArea className="max-h-64 w-full">
+          <SkillNoteCard actions={actions} note={note} />
+        </ScrollArea>
+      </div>
+    </SelectionToolbar>
   );
 };
 
