@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { SKILL_PROPOSAL_COMMENTS_MAX } from "@stll/api-contract/agent-skills";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { AiActionIcon, GitPullRequestIcon } from "@stll/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -50,8 +51,14 @@ type ShownReview = Pick<
  * What is opened from the panel comes on screen once the panel is gone and has
  * handed the focus back, so that it finds the focus where it should return.
  */
-const useLeavingFor = (close: () => void) => {
+const useLeavingFor = (open: boolean, close: () => void) => {
   const next = useRef<(() => void) | null>(null);
+  // Opened again, by its button or by the page: what was chosen is dropped.
+  useExternalSyncEffect(() => {
+    if (open) {
+      next.current = null;
+    }
+  }, [open]);
   return {
     leave: (then?: () => void) => {
       next.current = then ?? null;
@@ -60,7 +67,6 @@ const useLeavingFor = (close: () => void) => {
     onOpenChangeComplete: (isOpen: boolean) => {
       const then = next.current;
       next.current = null;
-      // Opened again before it was gone: the person is back in the panel.
       if (!isOpen) {
         then?.();
       }
@@ -79,7 +85,9 @@ export const SkillReviewMenu = ({ compact, review }: SkillReviewMenuProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const [open, setOpen] = useState(false);
-  const { leave, onOpenChangeComplete } = useLeavingFor(() => setOpen(false));
+  const { leave, onOpenChangeComplete } = useLeavingFor(open, () =>
+    setOpen(false),
+  );
   return (
     <Popover
       onOpenChange={setOpen}
@@ -124,7 +132,7 @@ export const SkillReviewSheet = ({
   review,
 }: SkillReviewSheetProps) => {
   const t = useTranslations();
-  const { leave, onOpenChangeComplete } = useLeavingFor(() =>
+  const { leave, onOpenChangeComplete } = useLeavingFor(open, () =>
     onOpenChange(false),
   );
   return (
