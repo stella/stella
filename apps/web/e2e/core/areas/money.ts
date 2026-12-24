@@ -12,6 +12,7 @@ const tags = {
   rateApplies: "@core-rate-applies",
   invoiceExport: "@core-invoice-export",
   clientInvoice: "@core-client-invoice",
+  ratesAndCodes: "@core-rates-and-codes",
 } as const;
 
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
@@ -94,6 +95,22 @@ export const moneyArea = {
       "invoice",
       "navigation",
       "invoice",
+    ],
+    [tags.ratesAndCodes]: [
+      "create-team-code",
+      "create-rate-card",
+      "add-rate",
+      "time-entry",
+      "create-code",
+      "matter-codes",
+      "set-arrangement",
+      "arrangement",
+      "create-rate-table",
+      "add-matter-rate",
+      "delete-matter-rate",
+      "navigation",
+      "arrangement",
+      "time-entry",
     ],
   },
   writes: {
@@ -189,6 +206,36 @@ export const moneyArea = {
         ),
       },
     },
+    "create-team-code": {
+      pattern: /^PUT \/v1\/firm-billing-codes$/u,
+      domain: "billing-codes",
+    },
+    "create-code": {
+      pattern: /^PUT \/v1\/billing-codes\/(?<workspaceId>[^/]+)$/u,
+      domain: "billing-codes",
+    },
+    "create-rate-card": {
+      pattern: /^PUT \/v1\/rate-cards$/u,
+      domain: "rates",
+    },
+    "create-rate-table": {
+      pattern: /^PUT \/v1\/rates\/(?<workspaceId>[^/]+)$/u,
+      domain: "rates",
+    },
+    "add-matter-rate": {
+      pattern:
+        /^PUT \/v1\/rates\/(?<workspaceId>[^/]+)\/(?<matterTableId>[^/]+)\/entries$/u,
+      domain: "rates",
+    },
+    "delete-matter-rate": {
+      pattern:
+        /^DELETE \/v1\/rates\/(?<workspaceId>[^/]+)\/(?<matterTableId>[^/]+)\/entries$/u,
+      domain: "rates",
+    },
+    "set-arrangement": {
+      pattern: /^PUT \/v1\/rates\/(?<workspaceId>[^/]+)\/arrangement$/u,
+      domain: "rates",
+    },
     // Both store the file they offer, which the journey downloads and reads.
     "export-invoice-pdf": {
       pattern:
@@ -226,6 +273,12 @@ export const moneyArea = {
     },
     rates: {
       pattern: /^GET \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
+    },
+    "matter-codes": {
+      pattern: /^GET \/v1\/billing-codes\/(?<workspaceId>[^/]+)$/u,
+    },
+    arrangement: {
+      pattern: /^GET \/v1\/rates\/(?<workspaceId>[^/]+)\/arrangement$/u,
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;
