@@ -30,13 +30,10 @@ export const createEventLoopSlicer = ({
 } = {}): (() => Promise<void>) => {
   let sliceStartedAt = now();
   return async () => {
-    while (now() - sliceStartedAt >= sliceMs) {
-      const usedSlice = sliceStartedAt;
-      await nextMacrotask();
-      if (sliceStartedAt === usedSlice) {
-        sliceStartedAt = now();
-        return;
-      }
+    if (now() - sliceStartedAt < sliceMs) {
+      return;
     }
+    await nextMacrotask();
+    sliceStartedAt = now();
   };
 };
