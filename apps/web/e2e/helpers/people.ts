@@ -1,5 +1,7 @@
 import type { APIRequestContext, Browser } from "@playwright/test";
 
+import { devices } from "@stll/playwright-tools/devices";
+
 import {
   API_REQUEST_TIMEOUT_MS,
   E2E_API_ORIGIN,
@@ -16,7 +18,8 @@ type OpenBrowserOfOptions = {
   browserErrors: BrowserErrorCollector;
 };
 
-/** A browser of its own for one person. */
+/** A browser of its own for one person, on the desktop the journeys' own page
+ *  has: what a screen offers must not follow the machine that runs the test. */
 export const openBrowserOf = async ({
   api,
   browser,
@@ -24,6 +27,7 @@ export const openBrowserOf = async ({
 }: OpenBrowserOfOptions) => {
   const context = await newWatchedContext(browser, {
     baseURL: e2eEnv.webOrigin,
+    userAgent: devices["Desktop Chrome"].userAgent,
     storageState:
       api === null ? { cookies: [], origins: [] } : await api.storageState(),
   });
