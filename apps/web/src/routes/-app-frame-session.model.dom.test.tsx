@@ -817,7 +817,7 @@ test.each(Object.entries(EXAMPLES))("%s", async (_name, steps) => {
 
 test("two tabs show only what their shared session allows, keep typed text and come to rest", async () => {
   await assertProperty(
-    "two tabs of one browser follow their shared session",
+    "two tabs show only what their shared session allows, keep typed text and come to rest",
     fc.asyncProperty(
       fc.array(fc.record({ step: stepArbitrary, settles: fc.boolean() }), {
         maxLength: 8,
