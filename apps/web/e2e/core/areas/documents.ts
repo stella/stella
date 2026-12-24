@@ -170,7 +170,7 @@ export const documentsArea = {
     // The first copy reply is lost on purpose; the repeated one counts.
     [tags.organizeFiles]: [
       "upload-folder",
-      "upload",
+      "store-folder",
       "tree",
       "move-file",
       "tree",
@@ -273,8 +273,9 @@ export const documentsArea = {
         /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/entity-create\/tree$/u,
       domain: "uploads",
     },
-    // `evidence.ts` reads what was stored: a document, a folder's last file, or
-    // a version, which counts as `upload-version`.
+    // `evidence.ts` reads what was stored: a document, a version, which counts
+    // as `upload-version`, or a folder's last file, which counts as
+    // `store-folder`.
     upload: {
       pattern:
         /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/([^/]+)\/finalize$/u,
