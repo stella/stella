@@ -32,19 +32,14 @@ import {
   AuthFrameShell,
   AuthPickersPending,
 } from "@/routes/-auth-frame.pending";
+import { loadMemberFrame } from "@/routes/-member-frame";
 import { ProtectedPendingSkeleton } from "@/routes/-protected-pending-skeleton";
 import {
   useLeafPendingView,
   useLeafRedirectFrameScope,
 } from "@/routes/-route-pending-view";
 
-// The signed-in frame (sidebar, inspector, chat and their registrations) loads
-// only once a member is known, so sign-in and pages for visitors never
-// evaluate it.
-const LazyProtectedAppFrame = lazy(async () => {
-  const module = await import("@/routes/-protected-app");
-  return { default: module.ProtectedAppFrame };
-});
+const LazyProtectedAppFrame = lazy(loadMemberFrame);
 
 // Only visitors without an account see this shell, so its chunk loads on
 // their first Knowledge page and never for members.
