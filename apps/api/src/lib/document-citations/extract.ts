@@ -648,9 +648,6 @@ export const extractDocumentCitations = (
   return step.value;
 };
 
-/** One for the process: readers with a pause each would add up their slices. */
-const giveWay = createEventLoopSlicer();
-
 /**
  * `extractDocumentCitations` for a process that serves requests as well: a
  * text of 2,000,000 characters takes 0.2 to 0.7 s of CPU time, so other work
@@ -661,6 +658,7 @@ export const extractDocumentCitationsInSlices = async (
 ): Promise<ExtractDocumentCitationsResult> => {
   const scan = scanDocumentCitations(options);
   await nextMacrotask();
+  const giveWay = createEventLoopSlicer();
   for (;;) {
     await giveWay();
     const step = scan.next();
