@@ -17,8 +17,9 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
+import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import { createTestState } from "@stll/test-state";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -36,6 +37,11 @@ import * as aiConfigLoader from "@/api/lib/ai-config-loader";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
+import {
+  THREAD_STORED_CONTENT_SEND_MODE,
+  threadStoredContentIsRawSql,
+  threadStoredContentSendModeOf,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import * as compactionTranscript from "@/api/lib/memory/compaction-transcript";
 import * as memoryDedup from "@/api/lib/memory/memory-dedup";
 import { logger } from "@/api/lib/observability/logger";
@@ -541,5 +547,125 @@ describe("memory extraction for a compaction's owner", () => {
     // A third pass finds nothing left: each suggestion exists once.
     await runExtractor();
     expect(await readSuggestions()).toHaveLength(2);
+  });
+
+  test("threadStoredContentIsRawSql matches threadStoredContentSendModeOf over all combinations of the two columns", async () => {
+    const validTarget: ChatLocalRunTarget = {
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    };
+    const legacyTarget = asTestRaw<ChatLocalRunTarget>({
+      kind: "local",
+      harness: "retired-harness",
+      model: "retired-model",
+    });
+    const cases = [false, true].flatMap((usedAnonymization) =>
+      [null, validTarget, legacyTarget].map((chatLocalRunTarget) => ({
+        id: createSafeId<"chatThread">(),
+        usedAnonymization,
+        chatLocalRunTarget,
+      })),
+    );
+    const caseIds = cases.map(({ id }) => id);
+    await testDb.insert(chatThreads).values(
+      cases.map(({ id, usedAnonymization, chatLocalRunTarget }) => ({
+        id,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        workspaceId: null,
+        title: "Send mode SQL parity",
+        usedAnonymization,
+        chatLocalRunTarget,
+      })),
+    );
+    try {
+      const matched = await testDb.execute<{ id: string }>(sql`
+        SELECT thread.id
+        FROM chat_threads AS thread
+        WHERE thread.id IN (${sql.join(
+          caseIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})
+          AND ${threadStoredContentIsRawSql()}
+      `);
+      const sqlIds = matched.map(({ id }) => id).toSorted();
+      const fnIds = cases
+        .filter(
+          (row) =>
+            threadStoredContentSendModeOf(row) ===
+            THREAD_STORED_CONTENT_SEND_MODE.raw,
+        )
+        .map(({ id }) => id)
+        .toSorted();
+      expect(sqlIds).toEqual(fnIds);
+      expect(sqlIds).toHaveLength(1);
+    } finally {
+      await testDb.delete(chatThreads).where(inArray(chatThreads.id, caseIds));
+    }
+  });
+
+  test("a chat moved from computer to cloud, summarized, and back to computer is not extracted or re-claimed until it returns to cloud", async () => {
+    const computerTarget: ChatLocalRunTarget = {
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    };
+    // Both summarized threads return to the member's computer before extraction.
+    await testDb
+      .update(chatThreads)
+      .set({ chatLocalRunTarget: computerTarget })
+      .where(inArray(chatThreads.id, [userThreadId, matterThreadId]));
+
+    await runExtractor();
+    expect(generateSpy).not.toHaveBeenCalled();
+    expect(transcriptSpy).not.toHaveBeenCalled();
+    expect(await readSuggestions()).toEqual([]);
+
+    const readScheduled = async () =>
+      (
+        await testDb
+          .select({
+            scheduledAt: organizationSettings.memoryExtractionScheduledAt,
+          })
+          .from(organizationSettings)
+          .where(eq(organizationSettings.organizationId, ids.orgA))
+          .limit(1)
+      ).at(0)?.scheduledAt ?? null;
+    // Queue settled to null so the computer-only org is not claimed again.
+    expect(await readScheduled()).toBeNull();
+
+    await runExtractor();
+    expect(generateSpy).not.toHaveBeenCalled();
+    expect(transcriptSpy).not.toHaveBeenCalled();
+    expect(await readScheduled()).toBeNull();
+
+    // Moving userThreadId back to the cloud and waking the org extracts it once,
+    // while matterThreadId (still on the computer) stays untouched.
+    await testDb
+      .update(chatThreads)
+      .set({ chatLocalRunTarget: null })
+      .where(eq(chatThreads.id, userThreadId));
+    await testDb
+      .update(organizationSettings)
+      .set({
+        memoryExtractionScheduledAt: new Date(Date.UTC(2026, 0, 1)),
+      })
+      .where(eq(organizationSettings.organizationId, ids.orgA));
+
+    await runExtractor();
+    expect(generateSpy).toHaveBeenCalledTimes(1);
+    expect((await readSuggestions()).map(({ content }) => content)).toEqual([
+      PREFERENCE,
+    ]);
+    expect(await readScheduled()).toBeNull();
+
+    // A follow-up pass extracts nothing more.
+    await runExtractor();
+    expect(generateSpy).toHaveBeenCalledTimes(1);
   });
 });

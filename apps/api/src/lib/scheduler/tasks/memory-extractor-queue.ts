@@ -4,6 +4,8 @@ import { sql } from "drizzle-orm";
 import { Temporal } from "@stll/time";
 
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
+import { threadStoredContentIsRawSql } from "@/api/lib/chat/thread-stored-content-send-mode";
+import { memoryExtractionQueueClaimLock } from "@/api/lib/db/aggregate-lock";
 import {
   brandPersistedChatMessageId,
   brandPersistedChatThreadCompactionId,
@@ -79,7 +81,7 @@ export const buildClaimMemoryExtractionQueueQuery = ({
       settings.memory_extraction_scheduled_at,
       settings.organization_id
     LIMIT ${MEMORY_EXTRACTION_ORGANIZATION_BATCH_SIZE}
-    FOR UPDATE SKIP LOCKED
+    ${memoryExtractionQueueClaimLock()}
   ),
   claimed_organizations AS (
     UPDATE organization_settings AS settings
@@ -126,9 +128,8 @@ export const buildClaimMemoryExtractionQueueQuery = ({
       AND compaction.memory_extracted_at IS NULL
       AND compaction.status = 'active'
       AND compaction.created_at >= due.memory_extraction_enabled_at
-      -- Extraction has no anonymization step, so it never reads a thread
-      -- that used anonymized mode.
-      AND thread.used_anonymization = false
+      -- Extraction only sends stored chat content that may go to a cloud model as-is.
+      AND ${threadStoredContentIsRawSql()}
     ORDER BY
       compaction.memory_extraction_attempted_at ASC NULLS FIRST,
       compaction.created_at,
@@ -177,7 +178,7 @@ export const buildSettleMemoryExtractionQueueQuery = ({
         AND compaction.created_at >= settings.memory_extraction_enabled_at
         -- The same set the claim reads, or a tenant whose only pending work
         -- is on such a thread would be woken on every pass.
-        AND thread.used_anonymization = false
+        AND ${threadStoredContentIsRawSql()}
       LIMIT 1
     ) THEN ${now}::timestamptz
     ELSE NULL

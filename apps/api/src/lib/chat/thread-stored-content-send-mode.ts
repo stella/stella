@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 
 import { SKILL_FROM_CHAT_REFUSAL_CODE } from "@stll/api-contract/agent-skills";
 
@@ -53,6 +53,14 @@ export const threadStoredContentSendModeOf = (
     ? THREAD_STORED_CONTENT_SEND_MODE.raw
     : THREAD_STORED_CONTENT_SEND_MODE.memberComputer;
 };
+
+/**
+ * SQL predicate matching `threadStoredContentSendModeOf(row) === "raw"` for a
+ * `chat_threads AS thread` alias: stored content may leave to a cloud model as
+ * it is.
+ */
+export const threadStoredContentIsRawSql = (): SQL =>
+  sql`thread.used_anonymization = false AND thread.chat_local_run_target IS NULL`;
 
 /**
  * Why no cloud model reads a chat whose turns run on the member's computer:

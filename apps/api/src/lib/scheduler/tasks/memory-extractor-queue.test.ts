@@ -69,6 +69,7 @@ describe("memory extraction tenant queue", () => {
         "INNER JOIN chat_threads AS thread ON thread.id = compaction.thread_id",
       );
       expect(sql).toContain("thread.used_anonymization = false");
+      expect(sql).toContain("thread.chat_local_run_target IS NULL");
     }
   });
 
