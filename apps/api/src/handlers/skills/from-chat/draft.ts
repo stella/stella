@@ -42,7 +42,6 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { chatCloudRefusal } from "@/api/lib/chat/run-target";
 import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
@@ -228,7 +227,6 @@ export const createDraftSkillFromChat = (
           tx.query.chatThreads.findFirst({
             where: { id: { eq: body.threadId }, userId: { eq: user.id } },
             columns: {
-              chatLocalRunTarget: true,
               usedAnonymization: true,
               workspaceId: true,
             },
@@ -311,10 +309,7 @@ export const createDraftSkillFromChat = (
               serviceTier: "flex",
               orgAIConfig,
               orgAIConfigStatus,
-              cloudRefusal: chatCloudRefusal(
-                thread,
-                SKILL_FROM_CHAT_REFUSAL_CODE.localRunThread,
-              ),
+              storedChat: window.sendMode,
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],

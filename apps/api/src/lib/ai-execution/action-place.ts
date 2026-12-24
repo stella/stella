@@ -10,6 +10,11 @@ import {
   type OrgAIConfigStatus,
 } from "@/api/lib/ai-config-loader-core";
 import type { AIDataClass } from "@/api/lib/chat/ai-data-policy";
+import {
+  chatOnComputerRefusal,
+  type ReadableStoredChat,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import {
   MAX_OPEN_COMPLETIONS_PER_MEMBER,
@@ -256,22 +261,30 @@ const withoutCloudModel = (
 
 /**
  * What the cloud side of one call is read from: always the settings' status,
- * which also says whether the member may start AI work. A caller that knows a
- * reason why no cloud model may answer adds it; none can say that one may.
+ * which also says whether the member may start AI work, and the stored chat
+ * the call reads. A caller that knows another reason why no cloud model may
+ * answer adds it; none can say that one may.
  */
 export type CallCloudOptions = CloudSideOptions & {
+  /**
+   * Which models may read the stored chat this call's input was built from,
+   * as read together with that input; null for a call that reads none.
+   */
+  storedChat: ReadableStoredChat | null;
   cloudRefusal?: HandlerError | undefined;
 };
 
-/** The cloud side of one call: what the settings allow, less the caller's reason. */
+/** The cloud side of one call: what the settings allow, less what the call rules out. */
 export const cloudSideOfCall = (
   readCloud: typeof readCloudSide,
-  { cloudRefusal, ...options }: CallCloudOptions,
+  { cloudRefusal, storedChat, ...options }: CallCloudOptions,
 ): CloudSide => {
   const cloud = readCloud(options);
-  return cloudRefusal === undefined
-    ? cloud
-    : withoutCloudModel(cloud, cloudRefusal);
+  const refusal =
+    storedChat === THREAD_STORED_CONTENT_SEND_MODE.memberComputer
+      ? chatOnComputerRefusal()
+      : cloudRefusal;
+  return refusal === undefined ? cloud : withoutCloudModel(cloud, refusal);
 };
 
 const gapSide = <TGap extends ComputerGap>(gap: TGap) =>

@@ -748,6 +748,7 @@ const SURFACE_SHOWS = {
       admission: testModelAdmission(ids.orgA),
       orgAIConfig,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      storedChat: "raw",
       managedAIResidency: "eu" as const,
       promptCachingEnabled: false,
       threadId: await seedThread(),

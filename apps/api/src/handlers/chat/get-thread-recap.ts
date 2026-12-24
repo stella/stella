@@ -255,6 +255,7 @@ export const createGetThreadRecap = (
       organizationId: session.activeOrganizationId,
       orgAIConfig,
       orgAIConfigStatus,
+      storedChat: messageWindow.sendMode,
       dataClass: "customer",
       task: "short-text",
     });
@@ -278,6 +279,7 @@ export const createGetThreadRecap = (
                 organizationId: session.activeOrganizationId,
                 orgAIConfig,
                 orgAIConfigStatus,
+                storedChat: messageWindow.sendMode,
                 managedAIResidency,
                 promptCachingEnabled,
                 threadId,

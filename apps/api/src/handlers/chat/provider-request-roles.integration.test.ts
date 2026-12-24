@@ -404,6 +404,7 @@ const TASK_REQUESTS = {
         admission: testModelAdmission(ids.orgA),
         orgAIConfig: run.orgAIConfig,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: "raw",
         managedAIResidency: "eu" as const,
         promptCachingEnabled: run.caching,
         threadId: await seedThread(),

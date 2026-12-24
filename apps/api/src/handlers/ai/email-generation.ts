@@ -297,6 +297,7 @@ export const generateEmailText = async ({
               managedAIResidency,
               orgAIConfig,
               orgAIConfigStatus,
+              storedChat: null,
               task: EMAIL_GENERATION_TASK,
               serviceTier: "standard",
               caching,

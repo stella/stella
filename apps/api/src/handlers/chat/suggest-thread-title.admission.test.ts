@@ -95,7 +95,9 @@ const runDeniedTitle = async ({
       // The message window reads the thread's send mode after its messages.
       if ("usedAnonymization" in fields) {
         sendModeReads += 1;
-        return createSelectQueryMock([{ usedAnonymization: false }]);
+        return createSelectQueryMock([
+          { usedAnonymization: false, chatLocalRunTarget: null },
+        ]);
       }
       entitlementReads += 1;
       return createSelectQueryMock([]);

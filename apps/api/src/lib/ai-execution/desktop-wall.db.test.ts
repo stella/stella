@@ -1694,6 +1694,14 @@ const FAILURE_CODES = Object.fromEntries(
 /** Runs in the background and loads the settings itself, not `organization`. */
 const LOADS_OWN_SETTINGS = "documents.describe";
 
+/** The codes `refusalsOf` finds for a kind; one without a response tells none. */
+const failureCodesOf = (kind: (typeof OWNED_COMPLETION_KINDS)[number]) =>
+  KINDS_WITHOUT_A_RESPONSE.has(kind)
+    ? Object.fromEntries(
+        Object.keys(COMPUTER_FAILURES).map((name) => [name, null]),
+      )
+    : FAILURE_CODES;
+
 describe("without an organization key, the member's computer alone answers", () => {
   const withoutKey = () => {
     testState.setConfig("USE_MOCK_AI", false);
@@ -1745,13 +1753,7 @@ describe("without an organization key, the member's computer alone answers", () 
 
     test(`${kind}: a computer that does not answer says why, and no cloud model is asked`, async () => {
       withoutKey();
-      expect(await refusalsOf(kind)).toEqual(
-        KINDS_WITHOUT_A_RESPONSE.has(kind)
-          ? Object.fromEntries(
-              Object.keys(COMPUTER_FAILURES).map((name) => [name, null]),
-            )
-          : FAILURE_CODES,
-      );
+      expect(await refusalsOf(kind)).toEqual(failureCodesOf(kind));
     });
 
     if (kind !== LOADS_OWN_SETTINGS) {
@@ -1816,7 +1818,43 @@ describe("without an organization key, the member's computer alone answers", () 
   }
 });
 
-describe("a chat on the member's computer keeps its follow-ups and skills off a usable cloud model", () => {
+/**
+ * Whether each owned kind reads a stored chat. One that does runs where the
+ * chat runs, whatever models the organization has; a new kind says it here.
+ */
+const CHATS_READ = {
+  "documents.describe": "no-chat",
+  "time-entries.polish-narrative": "no-chat",
+  "chat.generate-thread-title": "stored-chat",
+  "chat.improve-prompt": "no-chat",
+  "chat.suggest-thread-title": "stored-chat",
+  "chat.suggested-prompts": "stored-chat",
+  "chat.thread-recap": "stored-chat",
+  "email.ask": "no-chat",
+  "email.draft-reply": "no-chat",
+  "email.summarize": "no-chat",
+  "skills.draft-from-chat": "stored-chat",
+  "skills.generate-draft": "no-chat",
+  "skills.propose-from-comments": "no-chat",
+  "skills.rewrite-resource": "no-chat",
+  "skills.suggest-improvements": "no-chat",
+  "chat.table-chart": "no-chat",
+  "chat.span-edit": "stored-chat",
+  "clauses.rewrite": "no-chat",
+  "library.read-title-page": "no-chat",
+  "versions.summarize": "no-chat",
+  "templates.suggest-fields": "no-chat",
+  "properties.suggest-prompt": "no-chat",
+  "case-law.search-refine": "no-chat",
+  "case-law.search-expand": "no-chat",
+  "search.refine": "no-chat",
+  "search.summarize": "no-chat",
+} as const satisfies Record<
+  (typeof OWNED_COMPLETION_KINDS)[number],
+  "no-chat" | "stored-chat"
+>;
+
+describe("what reads a chat on the member's computer runs there, never on a usable cloud model", () => {
   const LOCAL_TARGET = {
     kind: "local",
     harness: "claude-code",
@@ -1843,10 +1881,11 @@ describe("a chat on the member's computer keeps its follow-ups and skills off a 
     await setPolicy("preferred");
   };
 
-  for (const kind of [
-    "chat.suggested-prompts",
-    "skills.draft-from-chat",
-  ] as const satisfies readonly (typeof OWNED_COMPLETION_KINDS)[number][]) {
+  for (const kind of OWNED_COMPLETION_KINDS) {
+    if (CHATS_READ[kind] === "no-chat") {
+      continue;
+    }
+
     test(`${kind}: the computer's answer is the result`, async () => {
       await withCloudModel();
       for (const target of TARGETS) {
@@ -1888,7 +1927,7 @@ describe("a chat on the member's computer keeps its follow-ups and skills off a 
       for (const target of TARGETS) {
         expect(
           await onComputer(target, async () => await refusalsOf(kind)),
-        ).toEqual(FAILURE_CODES);
+        ).toEqual(failureCodesOf(kind));
       }
     });
   }
@@ -2061,6 +2100,7 @@ describe("one request that asks the model several times keeps one place", () => 
         serviceTier: "standard",
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
         managedAIResidency: "eu",
         organizationId: ids.orgA,
         tenantWorkspaceIds: [],

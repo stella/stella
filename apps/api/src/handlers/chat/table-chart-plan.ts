@@ -161,7 +161,13 @@ export const planTableChart = async ({
         ...callOptions,
         generation: {
           ...generation,
-          completion: { ...completion, orgAIConfigStatus, session },
+          completion: {
+            ...completion,
+            orgAIConfigStatus,
+            // The table arrives in the request, which names no chat.
+            storedChat: null,
+            session,
+          },
         },
         id: "chat.table-chart",
         dataClass: "customer",

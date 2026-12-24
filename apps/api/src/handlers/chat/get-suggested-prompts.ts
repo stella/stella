@@ -43,8 +43,10 @@ import {
   ownedActionMetering,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { chatCloudRefusal } from "@/api/lib/chat/run-target";
-import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
+import {
+  type ReadableStoredChat,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -87,11 +89,17 @@ type RecapMessageWindow = InferOk<
   Awaited<ReturnType<typeof loadRecapMessageWindow>>
 >;
 
-/** The conversation as a prompt, or null when it leaves nothing to follow up. */
-const transcriptToFollowUp = ({
+/**
+ * The conversation as a prompt, with the models that may read it, or null
+ * when it leaves nothing to follow up.
+ */
+const conversationToFollowUp = ({
   sendMode,
   messages,
-}: RecapMessageWindow): string | null => {
+}: RecapMessageWindow): {
+  transcript: string;
+  storedChat: ReadableStoredChat;
+} | null => {
   if (
     sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized ||
     messages.length === 0
@@ -106,7 +114,7 @@ const transcriptToFollowUp = ({
     return null;
   }
   const transcript = buildRecapTranscript(recapMessages);
-  return transcript === "" ? null : transcript;
+  return transcript === "" ? null : { transcript, storedChat: sendMode };
 };
 
 type SuggestedPromptsCompletionDeps = (
@@ -372,7 +380,6 @@ export const createGetSuggestedPrompts = (
             userId: { eq: user.id },
           },
           columns: {
-            chatLocalRunTarget: true,
             workspaceId: true,
             usedAnonymization: true,
           },
@@ -413,20 +420,20 @@ export const createGetSuggestedPrompts = (
       loadRecapMessageWindow({ safeDb, threadId, userId: user.id }),
     );
 
-    const transcript = transcriptToFollowUp(messageWindow);
-    if (transcript === null) {
+    const conversation = conversationToFollowUp(messageWindow);
+    if (conversation === null) {
       return noPrompts(NOT_FOR_THIS_CHAT);
     }
+    const { transcript, storedChat } = conversation;
 
     const completion = completionDepsOfRequest(completionDeps);
-    const cloudRefusal = chatCloudRefusal(thread);
     const refusal = await refusalBeforeStart(completion(safeDb), {
       actionKind: "chat.suggested-prompts",
       userId: user.id,
       organizationId: session.activeOrganizationId,
       orgAIConfig,
       orgAIConfigStatus,
-      cloudRefusal,
+      storedChat,
       dataClass: "customer",
       task: "short-text",
     });
@@ -439,7 +446,7 @@ export const createGetSuggestedPrompts = (
         metering: { actionType: "chat", modelTask: "short-text" },
         orgAIConfig,
         orgAIConfigStatus,
-        cloudRefusal,
+        storedChat,
       }),
       organizationId: session.activeOrganizationId,
       orgAIConfig,
@@ -480,7 +487,7 @@ export const createGetSuggestedPrompts = (
                 dataClass: "customer",
                 orgAIConfig: checked.orgAIConfig,
                 orgAIConfigStatus: checked.orgAIConfigStatus,
-                cloudRefusal,
+                storedChat,
                 managedAIResidency: checked.managedAIResidency,
                 organizationId: checked.organizationId,
                 admission: modelAdmission,

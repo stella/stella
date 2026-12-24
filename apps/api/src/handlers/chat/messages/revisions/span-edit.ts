@@ -25,8 +25,11 @@ import {
 } from "@/api/handlers/chat/messages/revisions/span-proposal";
 import { threadTenantWorkspaceIds } from "@/api/handlers/chat/thread-tenant-workspace-ids";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
+import {
+  type CallCloudOptions,
+  cloudSideOfCall,
+} from "@/api/lib/ai-execution/action-place";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -101,11 +104,11 @@ type SpanEditCompletionDeps = (
 ) => CustomerCompletionDeps &
   Partial<Pick<CustomerObjectDeps, "generateObject">>;
 
-type CloudModelInfoOptions = {
+type CloudModelInfoOptions = Pick<
+  CallCloudOptions,
+  "modelId" | "orgAIConfig" | "orgAIConfigStatus" | "storedChat"
+> & {
   readCloud: CustomerCompletionDeps["readCloud"];
-  orgAIConfigStatus: OrgAIConfigStatus;
-  modelId: string | undefined;
-  orgAIConfig: OrgAIConfig | null;
   organizationId: SafeId<"organization">;
   modelTier: ModelDispatchAdmission["modelTier"];
 };
@@ -117,14 +120,16 @@ type CloudModelInfoOptions = {
 const cloudModelInfo = ({
   readCloud,
   orgAIConfigStatus,
+  storedChat,
   modelId,
   orgAIConfig,
   organizationId,
   modelTier,
 }: CloudModelInfoOptions) => {
-  const cloud = readCloud({
+  const cloud = cloudSideOfCall(readCloud, {
     orgAIConfig,
     orgAIConfigStatus,
+    storedChat,
     dataClass: "customer",
     task: "chat",
     modelId,
@@ -229,7 +234,8 @@ export const createProposeMessageSpanEdit = ({
       if (Result.isError(prepared)) {
         return Result.err(prepared.error);
       }
-      const { content, anchor, instruction, answer } = prepared.value;
+      const { content, anchor, instruction, answer, storedChat } =
+        prepared.value;
       const selection = resolveEffectiveChatModelSelection({
         devModelId: undefined,
         threadChatModel: loaded.thread.chatModel,
@@ -241,6 +247,7 @@ export const createProposeMessageSpanEdit = ({
       const cloudModel = cloudModelInfo({
         readCloud: completion.readCloud,
         orgAIConfigStatus,
+        storedChat,
         modelId: selection.modelId,
         orgAIConfig,
         organizationId,
@@ -305,7 +312,7 @@ export const createProposeMessageSpanEdit = ({
         Result.tryPromise({
           try: async () =>
             await generateCustomerObject(
-              { ...spanOptions, orgAIConfigStatus },
+              { ...spanOptions, orgAIConfigStatus, storedChat },
               {
                 generateObject: async (cloud) =>
                   await generateObject({

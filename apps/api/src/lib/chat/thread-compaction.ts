@@ -447,6 +447,7 @@ const readCompactionGateOnTx = async ({
       compactionEpoch: chatThreads.compactionEpoch,
       dataWorkspaceIds: chatThreads.dataWorkspaceIds,
       usedAnonymization: chatThreads.usedAnonymization,
+      chatLocalRunTarget: chatThreads.chatLocalRunTarget,
     })
     .from(chatThreads)
     .where(eq(chatThreads.id, threadId))

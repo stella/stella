@@ -1819,7 +1819,7 @@ const runUsagePreflight = async ({
 
 type OwnedActionMeteringOptions = Pick<
   CallCloudOptions,
-  "cloudRefusal" | "orgAIConfig" | "orgAIConfigStatus"
+  "orgAIConfig" | "orgAIConfigStatus" | "storedChat"
 > & {
   metering: UsageMeteringConfig;
 };
@@ -1868,7 +1868,14 @@ const admitAIAction = async ({
   }
   const access = await requireMemberAIAccess({ orgAIConfigStatus, ...member });
   return access.map(() =>
-    ownedActionMetering({ metering, orgAIConfig, orgAIConfigStatus }),
+    ownedActionMetering({
+      metering,
+      orgAIConfig,
+      orgAIConfigStatus,
+      // Only what may be spent is checked here, before the handler reads
+      // anything; its own call to the owner names the chat it read.
+      storedChat: null,
+    }),
   );
 };
 

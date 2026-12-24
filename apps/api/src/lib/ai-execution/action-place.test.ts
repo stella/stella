@@ -25,6 +25,10 @@ import {
 } from "@/api/lib/ai-execution/action-place";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  type ReadableStoredChat,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
+import {
   MAX_OPEN_COMPLETIONS_PER_MEMBER,
   type MemberRunner,
 } from "@/api/lib/desktop-runner/store";
@@ -339,11 +343,16 @@ describe("whether anything can run an action, before its caller starts work", ()
   type BeforeOptions = {
     seat?: Result<void, HandlerError>;
     cloudRefusal?: HandlerError;
+    storedChat?: ReadableStoredChat;
   };
   const before = async (
     cloud: CloudSide,
     runners?: readonly MemberRunner[],
-    { seat = Result.ok(undefined), cloudRefusal }: BeforeOptions = {},
+    {
+      seat = Result.ok(undefined),
+      cloudRefusal,
+      storedChat,
+    }: BeforeOptions = {},
   ) => {
     const side = deps({}, runners);
     const refused = await refusalBeforeStart(
@@ -359,6 +368,7 @@ describe("whether anything can run an action, before its caller starts work", ()
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         cloudRefusal,
+        storedChat: storedChat ?? null,
         dataClass: "customer",
         task: "short-text",
       },
@@ -382,22 +392,37 @@ describe("whether anything can run an action, before its caller starts work", ()
     });
   });
 
-  test("a caller that keeps the cloud away leaves a usable model out of it", async () => {
-    const usable: CloudSide = { type: "usable" };
-    const kept = { cloudRefusal: refusal };
-    expect((await before(usable, undefined, kept)).refused).toBeNull();
-    expect((await before(usable, [], kept)).refused).toMatchObject({
-      reason: { type: "not_connected" },
-      code: AI_FAILURE_CODES.local_runner_no_computer,
+  for (const { why, kept } of [
+    { why: "a caller's own reason", kept: { cloudRefusal: refusal } },
+    {
+      why: "a stored chat that runs on the member's computer",
+      kept: { storedChat: THREAD_STORED_CONTENT_SEND_MODE.memberComputer },
+    },
+  ]) {
+    test(`${why} leaves a usable model out of it`, async () => {
+      const usable: CloudSide = { type: "usable" };
+      expect((await before(usable, undefined, kept)).refused).toBeNull();
+      expect((await before(usable, [], kept)).refused).toMatchObject({
+        reason: { type: "not_connected" },
+        code: AI_FAILURE_CODES.local_runner_no_computer,
+      });
+      // It takes a model away and admits nobody the settings keep out.
+      const noSeat = new HandlerError({ status: 403, message: "No seat" });
+      expect(
+        await before({ type: "barred", refusal: noSeat }, undefined, kept),
+      ).toMatchObject({
+        refused: { reason: { type: "barred" }, message: noSeat.message },
+        reads: 0,
+      });
     });
-    // It takes a model away and admits nobody the settings keep out.
-    const noSeat = new HandlerError({ status: 403, message: "No seat" });
+  }
+
+  test("a stored chat in the cloud is read by a usable model", async () => {
     expect(
-      await before({ type: "barred", refusal: noSeat }, undefined, kept),
-    ).toMatchObject({
-      refused: { reason: { type: "barred" }, message: noSeat.message },
-      reads: 0,
-    });
+      await before({ type: "usable" }, [], {
+        storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
+      }),
+    ).toEqual({ refused: null, reads: 0 });
   });
 
   test("a member barred from AI work is refused, and no computer is read", async () => {

@@ -187,6 +187,7 @@ export const generateAdmittedThreadTitle = async ({
               serviceTier: TITLE_SERVICE_TIER,
               orgAIConfig,
               ...cloud,
+              storedChat: titleInput.sendMode,
               managedAIResidency,
               organizationId,
               admission: modelAdmission,

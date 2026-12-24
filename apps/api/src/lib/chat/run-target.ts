@@ -25,11 +25,6 @@ import {
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
 
-import {
-  HandlerError,
-  type HandlerErrorCode,
-} from "@/api/lib/errors/tagged-errors";
-
 /** A thread's two run-target columns, as a row holds them. */
 export type StoredChatRunTarget = {
   /** The computer the turns run on; null runs them on stella's models. */
@@ -64,27 +59,6 @@ export const storedChatRunTarget = (
             ? null
             : target.approvals,
       };
-
-/**
- * Why no cloud model may write a chat's follow-ups or a skill from it;
- * undefined for a chat on stella's models. A chat on the member's computer has
- * both written on the member's computer or not at all. Any stored target
- * counts, also one the contract no longer reads, since only a computer target
- * is stored.
- */
-export const chatCloudRefusal = (
-  { chatLocalRunTarget }: Pick<StoredChatRunTarget, "chatLocalRunTarget">,
-  /** The code this work's own clients know the refusal by, when they have one. */
-  code?: HandlerErrorCode,
-): HandlerError | undefined =>
-  chatLocalRunTarget === null
-    ? undefined
-    : new HandlerError({
-        status: 409,
-        code,
-        message:
-          "This chat runs on the member's computer, so no cloud model does this for it",
-      });
 
 const storedCloudApprovalsSchema = v.picklist(DESKTOP_RUNNER_APPROVAL_MODES);
 

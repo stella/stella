@@ -13,7 +13,10 @@ import {
 } from "@stll/errors";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
+import {
+  type CallCloudOptions,
+  cloudSideOfCall,
+} from "@/api/lib/ai-execution/action-place";
 import {
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
@@ -208,12 +211,12 @@ type DecisionGenerationOptionsFor<TOptions> = TOptions extends unknown
 
 /**
  * The AI action owner's collaborators for an owned action's decisions, with
- * the status of the organization's AI config the owner reads its cloud from.
+ * what the owner reads its cloud from: the status of the organization's AI
+ * config, and the stored chat the decisions read.
  */
 type DecisionCompletion = CustomerCompletionDeps &
-  Partial<Pick<CustomerObjectDeps, "generateObject">> & {
-    orgAIConfigStatus: OrgAIConfigStatus;
-  };
+  Partial<Pick<CustomerObjectDeps, "generateObject">> &
+  Pick<CallCloudOptions, "orgAIConfigStatus" | "storedChat">;
 
 export type DecisionGenerationOptions = DecisionGenerationOptionsFor<
   Parameters<typeof generateTanStackObjectForTask>[0]
@@ -760,12 +763,13 @@ const generateDecisionChunk = async ({
   if (owned === null) {
     return await askCloud(chunk);
   }
-  const { orgAIConfigStatus, ...deps } = owned.completion;
+  const { orgAIConfigStatus, storedChat, ...deps } = owned.completion;
   const answered = await generateCustomerObject(
     {
       ...owned.request,
       orgAIConfig: chunk.orgAIConfig ?? null,
       orgAIConfigStatus,
+      storedChat,
     },
     { generateObject: askCloud, ...deps },
   );
@@ -818,9 +822,10 @@ const onlyComputerAnswers = (
   const owned = ownedDecision(generation.completion, generation);
   return (
     owned !== null &&
-    owned.completion.readCloud({
+    cloudSideOfCall(owned.completion.readCloud, {
       orgAIConfig: orgAIConfig ?? null,
       orgAIConfigStatus: owned.completion.orgAIConfigStatus,
+      storedChat: owned.completion.storedChat,
       dataClass: generation.dataClass,
       task: generation.task,
       modelId: generation.modelId,

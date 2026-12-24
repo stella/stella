@@ -301,6 +301,7 @@ const generateFrom = async (model: ResolvedTanStackTextModel) =>
       managedAIResidency: "eu",
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      storedChat: "raw",
       organizationId: SUGGESTIONS_ORGANIZATION,
       resolveTextModel: () => model,
       serviceTier: "standard",
@@ -379,7 +380,9 @@ test("suggested prompts usage refusal calls no model and persists nothing", asyn
     },
     select: (fields: Record<string, unknown>) => {
       if ("usedAnonymization" in fields) {
-        return createSelectQueryMock([{ usedAnonymization: false }]);
+        return createSelectQueryMock([
+          { usedAnonymization: false, chatLocalRunTarget: null },
+        ]);
       }
       if ("subjectDecisionId" in fields) {
         sourceReads += 1;
@@ -458,7 +461,6 @@ test("a thread on the member's computer gets its follow-ups there or not at all,
       query: {
         chatThreads: {
           findFirst: async () => ({
-            chatLocalRunTarget: stored,
             workspaceId: null,
             usedAnonymization: false,
             turns: [{ status: "completed" }],
@@ -479,7 +481,9 @@ test("a thread on the member's computer gets its follow-ups there or not at all,
       },
       select: (fields: Record<string, unknown>) =>
         createSelectQueryMock(
-          "usedAnonymization" in fields ? [{ usedAnonymization: false }] : [],
+          "usedAnonymization" in fields
+            ? [{ usedAnonymization: false, chatLocalRunTarget: stored }]
+            : [],
         ),
       insert: persist,
       update: persist,

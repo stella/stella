@@ -886,6 +886,7 @@ describe("with no usable cloud model", () => {
         actionKind: "time-entries.polish-narrative",
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
         dataClass: "customer",
         task: "short-text",
       }),
