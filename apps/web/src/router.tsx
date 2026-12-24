@@ -13,6 +13,10 @@ import {
   restoreHydratedDocumentPresentation,
 } from "@/i18n/document-presentation";
 import { installUserScopedStorage } from "@/lib/account/install-user-scoped-storage";
+import {
+  endPageHoldOnNavigation,
+  installPageHold,
+} from "@/lib/account/page-hold-install";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { readRequestPresentationPrefs } from "@/lib/account/presentation-prefs/server";
 import { installSessionChangeListener } from "@/lib/account/session-change-listener";
@@ -49,8 +53,9 @@ export function getRouter() {
   const queryClient = createAppQueryClient();
   installDocxDocumentCacheInvalidation(queryClient);
   installTableStoreReconcile(queryClient);
+  const isAuthFlowPage = () => isAuthFlowPathname(window.location.pathname);
   installSessionCacheGuard(queryClient, {
-    isAuthFlowPage: () => isAuthFlowPathname(window.location.pathname),
+    isAuthFlowPage,
     reloadDocument: () => {
       window.location.reload();
     },
@@ -61,6 +66,7 @@ export function getRouter() {
   });
   if (typeof window !== "undefined") {
     installSessionExpiredNotice(queryClient);
+    installPageHold(queryClient, { isAuthFlowPage });
     installUserScopedStorage(queryClient);
     installSessionChangeListener(queryClient, {
       listen: listenForSessionChange,
@@ -131,6 +137,7 @@ export function getRouter() {
     defaultPendingMinMs: 300,
     ssr: getRequestSsrOptions(),
   });
+  endPageHoldOnNavigation(router);
   const routeTemplates = new Set<string>(WEB_ROUTE_TEMPLATES);
   const routeNavigationTiming = import.meta.env.SSR
     ? undefined

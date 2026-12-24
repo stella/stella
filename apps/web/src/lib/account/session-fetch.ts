@@ -1,14 +1,33 @@
 import { TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
+import type { PageMember } from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { fetchWithTimeout } from "@stll/fetch";
 import type { FetchTimeout, FetchWithTimeoutInit } from "@stll/fetch";
 
 import { AUTH_REQUEST_TIMEOUT_MS, sessionReadUrl } from "@/boot-prefetch";
-import { readPageMember } from "@/lib/account/page-member";
-import type { PageMember } from "@/lib/account/page-member";
+import {
+  isPageHeldFor,
+  sendPageMove,
+  settlePageRefusal,
+  startPageWrite,
+  takePageRefusal,
+} from "@/lib/account/page-hold";
+import {
+  isSameMember,
+  pageMemberHeaders,
+  readPageMember,
+} from "@/lib/account/page-member";
 import { browserAuthBaseUrl } from "@/lib/api-url";
 
 /**
@@ -19,6 +38,11 @@ import { browserAuthBaseUrl } from "@/lib/api-url";
  * running it. It is sent once more when the same member is signed in, in the
  * same organization; otherwise the refusal stands. The caller's signal and time
  * limit cover the whole of it, as they do one request.
+ *
+ * Each request names the member its page shows. When another organization is
+ * open meanwhile, the server refuses it, and that refusal stands. After a
+ * write the page is held as it is (`page-hold.ts`), and the person decides what
+ * to send again.
  */
 
 type SendRequest = typeof fetchWithTimeout;
@@ -153,54 +177,176 @@ const close = async ({ body }: Response): Promise<void> => {
   await Promise.allSettled([body?.cancel()]);
 };
 
-const sendForMember =
-  (send: SendRequest): SendRequest =>
-  async (input, init) => {
-    const request = { credentials: "include" as const, ...init };
-    const sender = request.credentials === "omit" ? null : readPageMember();
-    // A stream is read once, so it is never sent again.
-    if (sender === null || request.body instanceof ReadableStream) {
-      return await send(input, request);
-    }
-    // A Request's body is read once too: this copy keeps it for a second send.
-    const again =
-      input instanceof Request && input.body !== null ? input.clone() : input;
-    const startedAt = performance.now();
-    const limit = timeLimitOf(request);
-    const timeLeft = () =>
-      Math.max(0, limit.ms - (performance.now() - startedAt));
-    const response = await send(input, request);
-    if (!response.headers.has(SESSION_REFUSED_HEADER)) {
-      return response;
-    }
-    const read = waitWhileWanted(readMemberAfterChanges(), {
+const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+
+type Outgoing = {
+  input: Parameters<SendRequest>[0];
+  request: FetchWithTimeoutInit;
+  /** The member the request names; none without the cookie or a member. */
+  sender: PageMember | null;
+};
+
+const outgoing = (
+  input: Outgoing["input"],
+  init: FetchWithTimeoutInit,
+): Outgoing => {
+  const request = { credentials: "include" as const, ...init };
+  const page = request.credentials === "omit" ? null : readPageMember();
+  if (page === null) {
+    return { input, request, sender: null };
+  }
+  const headers = new Headers(
+    request.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
+  // Work that outlasts its page names the member it was started for.
+  const named = headers.get(PAGE_USER_HEADER);
+  if (named !== null) {
+    const organizationId = headers.get(PAGE_ORGANIZATION_HEADER);
+    return { input, request, sender: { userId: named, organizationId } };
+  }
+  for (const [name, value] of Object.entries(pageMemberHeaders(page))) {
+    headers.set(name, value);
+  }
+  return { input, request: { ...request, headers }, sender: page };
+};
+
+const isWrite = ({ input, request }: Outgoing): boolean => {
+  const method =
+    request.method ?? (input instanceof Request ? input.method : "GET");
+  return !SAFE_METHODS.has(method.toUpperCase());
+};
+
+/** The server's own refusal, for a write a held page does not send. */
+const heldPageAnswer = () =>
+  Response.json(
+    {
+      code: PAGE_MEMBER_CHANGED_CODE,
+      message: "Another organization is now open in this browser.",
+    },
+    {
+      status: 412,
+      headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE },
+    },
+  );
+
+type SendAsMemberOptions = {
+  send: SendRequest;
+  out: Outgoing;
+  sender: PageMember;
+  /**
+   * A write's own end, called early when the page reads its session for its
+   * refusal: that read waits for the writes under way.
+   */
+  answered?: () => void;
+};
+
+const sendAsMember = async ({
+  send,
+  out: { input, request },
+  sender,
+  answered,
+}: SendAsMemberOptions): Promise<Response> => {
+  const startedAt = performance.now();
+  const limit = timeLimitOf(request);
+  const timeLeft = () =>
+    Math.max(0, limit.ms - (performance.now() - startedAt));
+  const waitForMember = async <T>(shared: Promise<T>): Promise<T> =>
+    await waitWhileWanted(shared, {
       signals: [
         ...(request.signal === undefined ? [] : [request.signal]),
         ...(input instanceof Request ? [input.signal] : []),
       ],
       timeoutMs: timeLeft(),
     });
-    const [settled] = await Promise.allSettled([read]);
-    if (settled.status === "rejected") {
-      await close(response);
-    }
-    const member = await read;
+  const refusal = {
+    member: sender,
+    request: answered === undefined ? "read" : "write",
+  } as const;
+  /** One send. The page hears of a refusal for it before the caller does. */
+  const sendOnce: SendRequest = async (target, options) => {
+    const response = await send(target, options);
     if (
-      member?.userId !== sender.userId ||
-      member.organizationId !== sender.organizationId
+      response.headers.get(SESSION_REFUSED_HEADER) ===
+        SESSION_REFUSED_FOR_PAGE &&
+      takePageRefusal(refusal)
     ) {
-      return response;
+      answered?.();
+      await Promise.allSettled([waitForMember(settlePageRefusal(refusal))]);
     }
-    // Sent first: what the browser holds now is what was just read. The policy
-    // stays the caller's: a limit on the headers never cuts a long answer.
-    const [answer] = await Promise.all([
-      send(again, { ...request, timeout: { ...limit, ms: timeLeft() } }),
-      close(response),
-    ]);
-    return answer;
+    return response;
+  };
+  // A stream is read once, so it is never sent again.
+  if (request.body instanceof ReadableStream) {
+    return await sendOnce(input, request);
+  }
+  // A Request's body is read once too: this copy keeps it for a second send.
+  const again =
+    input instanceof Request && input.body !== null ? input.clone() : input;
+  const response = await sendOnce(input, request);
+  const refused = response.headers.get(SESSION_REFUSED_HEADER);
+  if (refused === null || refused === SESSION_REFUSED_FOR_PAGE) {
+    return response;
+  }
+  const read = waitForMember(readMemberAfterChanges());
+  const [settled] = await Promise.allSettled([read]);
+  if (settled.status === "rejected") {
+    await close(response);
+  }
+  if (!isSameMember(await read, sender)) {
+    return response;
+  }
+  // Sent first: what the browser holds now is what was just read. The policy
+  // stays the caller's: a limit on the headers never cuts a long answer.
+  const [answer] = await Promise.all([
+    sendOnce(again, { ...request, timeout: { ...limit, ms: timeLeft() } }),
+    close(response),
+  ]);
+  return answer;
+};
+
+type SendForMemberOptions = {
+  /** What becomes of a write while the page is held. */
+  whileHeld: "refuse" | "send";
+};
+
+const sendForMember =
+  (send: SendRequest, { whileHeld }: SendForMemberOptions): SendRequest =>
+  async (input, init) => {
+    const out = outgoing(input, init);
+    const { sender } = out;
+    if (sender === null) {
+      return await send(input, out.request);
+    }
+    if (!isWrite(out)) {
+      return await sendAsMember({ send, out, sender });
+    }
+    if (whileHeld === "refuse" && isPageHeldFor(sender)) {
+      return heldPageAnswer();
+    }
+    const answered = startPageWrite();
+    try {
+      return await sendAsMember({ send, out, sender, answered });
+    } finally {
+      answered();
+    }
   };
 
-export const sessionFetch = sendForMember(fetchWithTimeout);
+export const sessionFetch = sendForMember(fetchWithTimeout, {
+  whileHeld: "refuse",
+});
 
 /** {@link sessionFetch} for a request that may replace the session. */
-export const sessionChangeFetch = sendForMember(sendSessionChange);
+export const sessionChangeFetch = sendForMember(sendSessionChange, {
+  whileHeld: "refuse",
+});
+
+/**
+ * {@link sessionChangeFetch} for a request by which the page itself moves to
+ * another session: opening another organization, or signing out. A held page
+ * sends it too, as opening its own organization again is one.
+ */
+export const pageMoveFetch = sendForMember(
+  async (input, init) =>
+    await sendPageMove(async () => await sendSessionChange(input, init)),
+  { whileHeld: "send" },
+);

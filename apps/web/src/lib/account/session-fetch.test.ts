@@ -3,7 +3,15 @@ import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
-import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { assertProperty } from "@stll/property-testing";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
@@ -100,7 +108,7 @@ const installNetwork = (
   const sends = new Map<string, (PageMember | undefined)[]>();
   let sessionReads = 0;
 
-  const serve = (path: string, sent: string): Response => {
+  const serve = (path: string, sent: string, named: Headers): Response => {
     const member = sessions.get(sent);
     if (path === SESSION_READ) {
       sessionReads += 1;
@@ -111,8 +119,23 @@ const installNetwork = (
             session: { activeOrganizationId: member.organizationId },
           });
     }
+    const isLeftBehind =
+      member !== undefined &&
+      named.has(PAGE_USER_HEADER) &&
+      (named.get(PAGE_USER_HEADER) !== member.userId ||
+        named.get(PAGE_ORGANIZATION_HEADER) !== member.organizationId);
     if (path !== "/change") {
-      sends.set(path, [...(sends.get(path) ?? []), member]);
+      const servedFor = isLeftBehind ? undefined : member;
+      sends.set(path, [...(sends.get(path) ?? []), servedFor]);
+    }
+    if (isLeftBehind) {
+      return Response.json(
+        { code: PAGE_MEMBER_CHANGED_CODE },
+        {
+          status: 412,
+          headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE },
+        },
+      );
     }
     if (member === undefined) {
       return Response.json(
@@ -131,11 +154,12 @@ const installNetwork = (
   };
 
   globalThis.fetch = Object.assign(
-    async (input: string | URL | Request) => {
+    async (input: string | URL | Request, init?: RequestInit) => {
       const pathname = pathOf(input);
       const sent = cookie;
+      const { headers } = new Request(input, init);
       await scheduler.schedule(Promise.resolve(), `${pathname} arrives`);
-      const answer = serve(pathname, sent);
+      const answer = serve(pathname, sent, headers);
       await scheduler.schedule(Promise.resolve(), `${pathname} is answered`);
       if (pathname === "/change") {
         cookie = "session-2";
@@ -195,9 +219,6 @@ const runChange = async ({ scheduler, change, writes }: RunOptions) => {
   };
 };
 
-const sameMember = (a: PageMember | undefined, b: PageMember) =>
-  a?.userId === b.userId && a.organizationId === b.organizationId;
-
 describe.each(["with Web Locks", "on plain HTTP"])(
   "requests on their way while the session changes, %s",
   (origin) => {
@@ -239,10 +260,10 @@ describe.each(["with Web Locks", "on plain HTTP"])(
       );
     });
 
-    test("no write is sent again for anyone else, and a refusal stands", async () => {
+    test("a write runs for the page's member alone, and a refusal stands", async () => {
       prepare();
       await assertProperty(
-        "no write is sent again for anyone else, and a refusal stands",
+        "a write runs for the page's member alone, and a refusal stands",
         fc.asyncProperty(
           fc.scheduler(),
           fc.integer({ min: 1, max: 4 }),
@@ -261,12 +282,14 @@ describe.each(["with Web Locks", "on plain HTTP"])(
               const received = sends.get(path) ?? [];
               expect(received).toHaveLength(1);
               const [served] = received;
-              expect(answer.status).toBe(served === undefined ? 401 : 200);
-              expect(
-                served === undefined ||
-                  sameMember(served, ADA) ||
-                  served === change,
-              ).toBe(true);
+              if (served !== undefined) {
+                expect(served).toEqual(ADA);
+                expect(answer.status).toBe(200);
+              } else if (change === null) {
+                expect(answer.status).toBe(401);
+              } else {
+                expect([401, 412]).toContain(answer.status);
+              }
             }
           },
         ),

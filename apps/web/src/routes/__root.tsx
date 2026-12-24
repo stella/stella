@@ -59,6 +59,7 @@ import {
   resolveDocumentLanguage,
 } from "@/i18n/page-language";
 import { loadMcpHandoff, pendingHandoffPath } from "@/lib/account/mcp-handoff";
+import { finishPageMove } from "@/lib/account/page-hold";
 import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import {
   getBrowserPresentationPrefs,
@@ -145,6 +146,7 @@ export const Route = createRootRouteWithContext<{
       }
       return { presentationPrefs };
     }
+    await finishPageMove();
     await requireProfessionalUseForSignedInRoute({
       queryClient: context.queryClient,
       location,

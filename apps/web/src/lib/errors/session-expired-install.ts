@@ -1,6 +1,7 @@
 import { hashKey } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { memberOfSession } from "@/lib/account/page-hold";
 import { setPageMember } from "@/lib/account/page-member";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { closeSessionExpiredNotice } from "@/lib/errors/session-expired";
@@ -14,12 +15,7 @@ export const installSessionExpiredNotice = (queryClient: QueryClient) => {
   const sessionHash = hashKey(rootKeys.session);
   const readMember = () => {
     const current = queryClient.getQueryData(sessionOptions.queryKey);
-    return current
-      ? {
-          userId: current.user.id,
-          organizationId: current.session.activeOrganizationId ?? null,
-        }
-      : null;
+    return current ? memberOfSession(current) : null;
   };
   setPageMember(readMember());
   return queryClient.getQueryCache().subscribe((event) => {
