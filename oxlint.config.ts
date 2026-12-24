@@ -5433,6 +5433,7 @@ const config = {
         "apps/api/src/lib/file-derivative-queue.ts",
         "apps/api/src/lib/search/index-chat.ts",
         "apps/api/src/lib/search/projection-repair-flush.ts",
+        "apps/api/src/mcp/tool-freshness.ts",
       ],
       excludeFiles: ["**/*.test.ts"],
       rules: {

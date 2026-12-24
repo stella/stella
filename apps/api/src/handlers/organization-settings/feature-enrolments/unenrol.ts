@@ -5,7 +5,6 @@ import * as v from "valibot";
 import { SELF_SERVE_FEATURE_IDS } from "@stll/api-contract/feature-enrolments";
 
 import { featureEnrolments } from "@/api/db/schema";
-import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -13,8 +12,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { selfServeDependants } from "@/api/lib/feature-access/self-serve";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
-import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
+import { publishMcpToolProjectionChangeAfterCommit } from "@/api/mcp/tool-freshness";
 
 const config = {
   effect: "write",
@@ -75,15 +73,9 @@ export default createSafeRootHandler(
         );
       }),
     );
-    afterCommit(() => {
-      detached(
-        async () =>
-          await publishMcpToolProjectionChange({
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
-          }),
-        "mcp.feature-unenrolment-tool-projection",
-      );
+    publishMcpToolProjectionChangeAfterCommit({
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
     });
     return Result.ok({ featureId: params.featureId, enrolled: false });
   },
