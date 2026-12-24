@@ -290,6 +290,7 @@ export const METADATA_TEXT_DISPOSITIONS = {
   ecli: INSPECTED,
   ecliAvailability: INSPECTED,
   ecliCounter: INSPECTED,
+  embeddedFiles: INSPECTED,
   entities: INSPECTED,
   entryDate: INSPECTED,
   eurekaId: excluded(PUBLISHER_ID),
