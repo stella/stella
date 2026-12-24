@@ -121,6 +121,8 @@ const refuse = (query: Query): void => {
   query.setState({
     ...(keepsAnswer ? {} : { data: undefined, dataUpdatedAt: 0 }),
     error: toAPIError({ status: MATTER_NOT_FOUND_STATUS, value: null }),
+    // Counted as an answer: a view still waiting for its first one has it now.
+    errorUpdateCount: query.state.errorUpdateCount + 1,
     isInvalidated: true,
     status: "error",
   });
