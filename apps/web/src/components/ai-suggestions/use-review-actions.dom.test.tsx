@@ -148,6 +148,9 @@ const createServer = () => {
   type Place = "free" | "claimed" | "held" | "rejected";
   const acceptanceAnswers = new Map<string, AcceptanceAnswer>();
   let revertsArrive = true;
+  let rejectionsArrive = true;
+  /** Accepted by a colleague since, so not to be opened again. */
+  const takenElsewhere = new Set<string>();
   let isRetried = false;
   const loseRequest = () => {
     isRetried = true;
@@ -170,6 +173,9 @@ const createServer = () => {
       "status" in body &&
       body.status === "accepted";
     if (!isAcceptance) {
+      if (!rejectionsArrive) {
+        return loseRequest();
+      }
       return place === "held"
         ? refuse("held_in_draft")
         : decide(id, "rejected");
@@ -194,6 +200,9 @@ const createServer = () => {
   const revert = (id: string) => {
     if (!revertsArrive) {
       return loseRequest();
+    }
+    if (takenElsewhere.has(id)) {
+      return refuse("applied_by_other");
     }
     const place = places.get(id);
     if (place === "free") {
@@ -222,6 +231,12 @@ const createServer = () => {
     },
     loseReverts: () => {
       revertsArrive = false;
+    },
+    takeElsewhere: (id: string) => {
+      takenElsewhere.add(id);
+    },
+    loseRejections: () => {
+      rejectionsArrive = false;
     },
     endRetries: () => {
       isRetried = false;
@@ -496,6 +511,8 @@ const mountReview = async () => {
         rest?: AcceptanceAnswer;
       }
     | { do: "revert" | "reject" | "lose revert"; which: number }
+    /** Its last member stays with a colleague, and the first cannot go back. */
+    | { do: "half revert rejected"; which: number }
     | {
         do:
           | "accept all"
@@ -541,6 +558,14 @@ const mountReview = async () => {
           if (change !== null) {
             revertChange(change);
           }
+          break;
+        }
+        case "half revert rejected": {
+          const change =
+            pick(next.which, "rejected") ?? panic("No rejected change");
+          server.takeElsewhere(change.members.at(-1)?.id ?? "");
+          server.loseRejections();
+          revertChange(change);
           break;
         }
         case "reject": {
@@ -812,6 +837,22 @@ test("an acceptance refused as decided after its text was undone brings back onl
   });
   await review.step({ do: "save" });
   expect(review.held()).toEqual([]);
+});
+
+test("a revert that cannot be taken back whole says so before anything else", async () => {
+  const notice = jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+  const review = await mountReview();
+  await review.start({ mode: "direct", isStaged: false, proposed: DELETIONS });
+  await review.step({ do: "reject", which: 0 });
+  await review.step({ do: "half revert rejected", which: 0 });
+  await review.settle();
+  expect(notice.mock.calls).toEqual([
+    [
+      expect.objectContaining({
+        title: englishMessages.docxReview.persistFailed,
+      }),
+    ],
+  ]);
 });
 
 test("a change whose text has to stay keeps only the members nobody else decided", async () => {

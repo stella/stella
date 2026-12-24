@@ -5,11 +5,7 @@
 
 import { panic } from "better-result";
 
-import type {
-  DocxSuggestionRefusal,
-  RefusedSuggestion,
-  revertDocxSuggestionRequest,
-} from "@/components/ai-suggestions/docx-suggestion-persistence";
+import type { revertDocxSuggestionRequest } from "@/components/ai-suggestions/docx-suggestion-persistence";
 import {
   isOutdatedApply,
   undoAcceptedMembers,
@@ -27,6 +23,10 @@ import {
   refuseInApply,
 } from "@/components/docx/docx-draft-suggestions";
 import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
+import type {
+  DocxSuggestionRefusal,
+  RefusedSuggestion,
+} from "@/lib/workspaces/queries/docx-suggestion-answers.logic";
 
 /** What a suggestion write reports; a revert can also meet the pending cap. */
 export type DocxWriteResult = Awaited<
@@ -48,6 +48,17 @@ export type SettledChange = {
   /** Results of undoing the members that had synced before the rollback. */
   undone: readonly DocxWriteResult[];
 };
+
+/** What a settled change has to tell: an undo only when it did not land. */
+export const reportSettled = ({
+  results,
+  undone,
+}: SettledChange): readonly DocxWriteResult[] => [
+  ...results,
+  ...undone.filter(
+    (result) => result === "failed" || result === "pending-limit",
+  ),
+];
 
 export type SettleChangeResolutionsOptions = {
   resolutions: readonly MemberResolution[];
@@ -299,7 +310,8 @@ type ReplayResolvedSuggestionsOptions = {
 type ReplayedResolutions = {
   /** What every write came to. */
   results: readonly DocxWriteResult[];
-  /** The part to tell the person: a change left to the draft has not failed. */
+  /** The part to tell the person: a change left to the draft has not failed,
+   *  and one whose session has ended stands until its next save. */
   reported: readonly DocxWriteResult[];
 };
 
@@ -310,9 +322,8 @@ type ReplayedResolutions = {
  * a failed member takes its whole accept batch back, since the batch's undo
  * handle cannot undo one member alone. A refused row stands elsewhere, and
  * rolling back over it would not bring the server and the editor closer, so it
- * moves to where the server has it, without a notice, and only a failed write
- * rolls back. The live rows are read at rollback time so the undo reverses what
- * actually landed.
+ * moves to where the server has it, and only a failed write rolls back. The
+ * live rows are read at rollback time so the undo reverses what actually landed.
  */
 export const replayResolvedSuggestions = async ({
   entityId,
@@ -373,7 +384,10 @@ export const replayResolvedSuggestions = async ({
       const all = results.concat(undone);
       return {
         results: all,
-        reported: reportTakenBack(change.takenBack, all),
+        reported: reportTakenBack(
+          change.takenBack,
+          reportSettled({ results, undone }),
+        ).filter((result) => result !== "session_ended"),
       };
     }),
   );

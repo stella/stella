@@ -44,25 +44,25 @@ import {
   leftSavedDrafts,
   nameStoredSuggestions,
   readDraftVersion,
+  readSavedDrafts,
   reportSessionEnded,
 } from "@/components/docx/docx-draft-suggestions";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
-import type { WebApiRoutes } from "@/lib/api-contract";
 import { APIError, apiRetryDelayMs, unwrapApiResponse } from "@/lib/errors/api";
 import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
+import {
+  rejectRefusalsIn,
+  resolveRefusalIn,
+  revertRefusalIn,
+} from "@/lib/workspaces/queries/docx-suggestion-answers.logic";
+import type {
+  DocxSuggestionRefusal,
+  RefusedSuggestion,
+} from "@/lib/workspaces/queries/docx-suggestion-answers.logic";
 import { readDocxSuggestionCreatedAt } from "@/lib/workspaces/queries/docx-suggestions";
-
-type SuggestionEndpoint =
-  WebApiRoutes["docx-suggestions"][":workspaceId"]["entity"][":entityId"];
-
-/** Why the server left a suggestion as it is. */
-export type DocxSuggestionRefusal = Extract<
-  SuggestionEndpoint["suggestion"][":suggestionId"]["resolve"]["patch"]["response"][200],
-  { updated: false }
->["reason"];
 
 export type DocxResolveResult = "synced" | "failed" | DocxSuggestionRefusal;
 
@@ -309,7 +309,7 @@ export const resolveDocxSuggestionRequest = async ({
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
   if (body.status === "rejected") {
-    const saved = await leftSavedDrafts([suggestionId]);
+    const saved = await leftSavedDrafts(suggestionId);
     if (saved !== "left") {
       return saved;
     }
@@ -354,7 +354,7 @@ export const resolveDocxSuggestionRequest = async ({
   }
   const answer =
     Result.isOk(result) && !result.value.updated
-      ? result.value.reason
+      ? resolveRefusalIn(result.value)
       : "failed";
   if (draftApply === undefined) {
     return answer;
@@ -390,7 +390,7 @@ export const revertDocxSuggestionRequest = async ({
   entityId,
   suggestion,
 }: RevertDocxSuggestionRequestArgs): Promise<DocxRevertResult> => {
-  const saved = await leftSavedDrafts([suggestion.id]);
+  const saved = await leftSavedDrafts(suggestion.id);
   if (saved !== "left") {
     return saved;
   }
@@ -436,18 +436,16 @@ export const revertDocxSuggestionRequest = async ({
       ? "pending-limit"
       : "failed";
   }
-  return result.value.updated ? "synced" : result.value.reason;
+  return result.value.updated ? "synced" : revertRefusalIn(result.value);
 };
-
-export type RefusedSuggestion = { id: string; reason: DocxSuggestionRefusal };
 
 type RejectPendingDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
   suggestionIds: readonly string[];
 };
 
 /**
- * Reject every listed suggestion that is still open server-side. The others
- * come back with the reason, and the list is read again for them.
+ * Reject every listed suggestion that is still open and in no saved draft. The
+ * others come back with the reason, and the list is read again for them.
  */
 export const rejectPendingDocxSuggestionsRequest = async ({
   queryClient,
@@ -460,12 +458,19 @@ export const rejectPendingDocxSuggestionsRequest = async ({
     UnhandledException | SavedDraftHoldsSuggestionError
   >
 > => {
-  if ((await leftSavedDrafts(suggestionIds)) !== "left") {
+  const saved = await readSavedDrafts(suggestionIds);
+  if (saved.type === "failed") {
     return Result.err(
       new SavedDraftHoldsSuggestionError({
         message: "The open draft was not saved without the suggestions.",
       }),
     );
+  }
+  const kept = new Set(saved.refused.map(({ id }) => id));
+  const sentIds = suggestionIds.filter((id) => !kept.has(id));
+  if (sentIds.length === 0) {
+    await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
+    return Result.ok({ refused: saved.refused });
   }
   // No chunking: create caps a document's pending rows at the same bound the
   // bulk reject body accepts, so every pending id fits in one request.
@@ -475,14 +480,17 @@ export const rejectPendingDocxSuggestionsRequest = async ({
     });
 
     const response = await entityApi["reject-pending"].patch({
-      suggestionIds: suggestionIds.map((id) => toSafeId<"docxSuggestion">(id)),
+      suggestionIds: sentIds.map((id) => toSafeId<"docxSuggestion">(id)),
     });
     return unwrapApiResponse(response);
   });
   if (Result.isError(result)) {
     return Result.err(result.error);
   }
-  const { rejectedIds, refused } = result.value;
+  const refused = [
+    ...saved.refused,
+    ...rejectRefusalsIn(result.value, sentIds),
+  ];
   if (refused.length > 0) {
     await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
   } else {
@@ -492,7 +500,7 @@ export const rejectPendingDocxSuggestionsRequest = async ({
       entityId,
       write: {
         type: DOCX_SUGGESTION_CACHE_WRITE.leavePending,
-        suggestionIds: rejectedIds,
+        suggestionIds: result.value.rejectedIds,
       },
     });
   }

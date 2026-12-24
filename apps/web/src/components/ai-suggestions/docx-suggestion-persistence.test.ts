@@ -1,11 +1,15 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
+import { createTranslator } from "use-intl/core";
 
 import { REVIEW_DECISION } from "@stll/api-contract/review-decision";
+import { stellaToast } from "@stll/ui/toast";
 
 import {
   captureDraft,
   closeDocxDraft,
+  leaveDocxDraft,
+  noteDraftRevert,
   noteDraftSaved,
   useDocxDraftStore,
 } from "@/components/docx/docx-draft-suggestions";
@@ -13,6 +17,7 @@ import {
   acceptedDirectly,
   openTestDraft,
 } from "@/components/docx/docx-draft-suggestions.test-fixtures";
+import en from "@/i18n/langs/en.json" with { type: "json" };
 import { toSafeId } from "@/lib/safe-id";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 
@@ -23,6 +28,7 @@ import {
   resolveDocxSuggestionRequest,
   revertDocxSuggestionRequest,
 } from "./docx-suggestion-persistence";
+import { rejectPendingReview } from "./reject-pending-review";
 import { skipEveryMember } from "./review-change-apply.logic";
 import {
   settleChangeResolutions,
@@ -630,3 +636,167 @@ test.each([
     }
   },
 );
+
+const HELD_ID = "11111111-1111-4111-8111-111111111111";
+const OPEN_ID = "22222222-2222-4222-8222-222222222222";
+
+/** Answers each request with what `answer` makes of its body. */
+const answerWith = (answer: (body: string) => object) => {
+  const bodies: string[] = [];
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (...[input, init]: Parameters<typeof globalThis.fetch>) => {
+        const body = await new Request(input, init).text();
+        bodies.push(body);
+        return Response.json(answer(body));
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  return { bodies, fetch };
+};
+
+test("a server that gives no reason for a refusal is read without one", async () => {
+  const queryClient = new QueryClient();
+  const target = { queryClient, workspaceId: "matter", entityId: "document" };
+  const { fetch } = answerWith((body) =>
+    body.includes("suggestionIds")
+      ? { rejectedIds: [OPEN_ID] }
+      : { updated: false },
+  );
+  try {
+    expect(
+      await resolveDocxSuggestionRequest({
+        ...target,
+        suggestionId: HELD_ID,
+        status: "accepted",
+        appliedMode: "direct",
+        draftApply: undefined,
+      }),
+    ).toBe("decided");
+    expect(
+      await revertDocxSuggestionRequest({
+        ...target,
+        suggestion: suggestion(HELD_ID),
+      }),
+    ).toBe("already_open");
+    const rejected = await rejectPendingDocxSuggestionsRequest({
+      ...target,
+      suggestionIds: [HELD_ID, OPEN_ID],
+    });
+    expect(rejected.unwrap()).toEqual({
+      refused: [{ id: HELD_ID, reason: "decided" }],
+    });
+  } finally {
+    fetch.mockRestore();
+    queryClient.clear();
+  }
+});
+
+const DRAFT_ENDS = [
+  {
+    name: "left",
+    reason: "held_in_draft",
+    text: en.inspector.review.acceptedInDraft,
+  },
+  {
+    name: "published",
+    reason: "decided",
+    text: en.docxReview.staleResolution,
+  },
+] as const;
+
+for (const { name, reason, text } of DRAFT_ENDS) {
+  /** A suggestion open again in the list while the stored draft, which ends
+   *  during the decision, has its text; and one no draft has. */
+  const startWhileStored = () => {
+    const entityId = `reject-${name}`;
+    const queryClient = new QueryClient();
+    const { apply, draft } = openTestDraft({ entityId });
+    const accepted = apply(acceptedDirectly(HELD_ID));
+    const copy = captureDraft(draft);
+    noteDraftSaved(draft, copy.suggestions, new Set());
+    copy.noteStored();
+    noteDraftRevert([accepted]);
+    const store = useReviewStore.getState();
+    store.appendSuggestions(
+      entityId,
+      [HELD_ID, OPEN_ID].map((id) => ({ ...suggestion(id), persisted: true })),
+    );
+    const server = answerWith(() => ({ rejectedIds: [OPEN_ID], refused: [] }));
+    const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+    return {
+      entityId,
+      queryClient,
+      server,
+      toast,
+      endDraft: async () => {
+        if (name === "left") {
+          await leaveDocxDraft(draft, Promise.resolve());
+        } else {
+          closeDocxDraft(draft, "finalized");
+        }
+      },
+      cleanUp: () => {
+        toast.mockRestore();
+        server.fetch.mockRestore();
+        queryClient.clear();
+        store.resetSession(entityId);
+        useDocxDraftStore.setState({ drafts: new Map() });
+      },
+    };
+  };
+
+  test(`rejecting several while the draft is ${name} refuses only what its text has`, async () => {
+    const { cleanUp, endDraft, entityId, queryClient, server } =
+      startWhileStored();
+    try {
+      const answer = rejectPendingDocxSuggestionsRequest({
+        queryClient,
+        workspaceId: "matter",
+        entityId,
+        suggestionIds: [HELD_ID, OPEN_ID],
+      });
+      await endDraft();
+      expect((await answer).unwrap()).toEqual({
+        refused: [{ id: HELD_ID, reason }],
+      });
+      expect(server.bodies).toEqual([
+        JSON.stringify({ suggestionIds: [OPEN_ID] }),
+      ]);
+    } finally {
+      cleanUp();
+    }
+  });
+
+  test(`dismissing the review while the draft is ${name} rejects the rest and says where the row is`, async () => {
+    const { cleanUp, endDraft, entityId, queryClient, toast } =
+      startWhileStored();
+    try {
+      const answer = rejectPendingReview({
+        queryClient,
+        reviewEntityId: entityId,
+        file: { workspaceId: "matter", entityId },
+        settleWrites: async () => await Promise.resolve(),
+        t: createTranslator({ locale: "en", messages: en }),
+      });
+      // It waits for the draft by then.
+      for (let turn = 0; turn < 8; turn++) {
+        await Promise.resolve();
+      }
+      await endDraft();
+      expect(await answer).toBe(true);
+      expect(toast.mock.calls).toEqual([
+        [expect.objectContaining({ title: text })],
+      ]);
+      // The draft's end left the held row to the list the server gives.
+      expect(
+        useReviewStore
+          .getState()
+          .sessions[entityId]?.map(({ id, status }) => [id, status]),
+      ).toEqual([[OPEN_ID, "rejected"]]);
+    } finally {
+      cleanUp();
+    }
+  });
+}

@@ -44,6 +44,7 @@ import {
   leaveDocxDraft,
   noteDraftSaved,
   noteDraftSaveFailed,
+  noteDraftSavesEnded,
   noteDraftSent,
   openDocxDraft,
   refuseInDraft,
@@ -330,6 +331,9 @@ export const useEditSession = ({
     // Continue serializing the live editor. An edit made during the refused
     // request may be newer than these bytes, so prompt only on locked leave.
     localOnly.current = file;
+    if (sessionRef.current) {
+      noteDraftSavesEnded(sessionRef.current.draft);
+    }
     record.markUnsaved();
     return {
       type: "recover",

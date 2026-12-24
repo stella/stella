@@ -148,3 +148,41 @@ test("pending hydration retains its cap and reports the unread cursor", async ()
     queryClient.clear();
   }
 });
+
+test("a list from a server that names no draft holder reads as held by nobody", async () => {
+  const queryClient = new QueryClient();
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        await Promise.resolve(
+          Response.json({
+            items: [
+              {
+                id: "suggestion",
+                opPayload: { type: "deleteBlock", blockId: "block", id: "op" },
+                comment: null,
+                severity: "medium",
+                area: "Body",
+                status: "pending",
+                appliedMode: null,
+                createdAt: "2026-09-15T11:30:00.123Z",
+                origin: "chat",
+              },
+            ],
+            limit: DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
+            nextCursor: null,
+          }),
+        ),
+      { preconnect: () => undefined },
+    ),
+  );
+  try {
+    const { items } = await queryClient.query(
+      docxSuggestionsOptions({ workspaceId: "matter", entityId: "document" }),
+    );
+    expect(items.map(({ draftHolder }) => draftHolder)).toEqual([null]);
+  } finally {
+    fetch.mockRestore();
+    queryClient.clear();
+  }
+});

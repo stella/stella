@@ -21,7 +21,6 @@ import { useTranslations } from "use-intl";
 import { sleep } from "@stll/concurrency/sleep";
 import type { DocxEditorRef, FolioAIEditApplyMode } from "@stll/folio-react";
 import { useLatest, useLatestCallback } from "@stll/ui/effects";
-import { stellaToast } from "@stll/ui/toast";
 
 import {
   rejectPendingDocxSuggestionsRequest,
@@ -33,7 +32,6 @@ import type {
   ReviewChangeMembers,
 } from "@/components/ai-suggestions/review-bar.logic";
 import {
-  ACCEPTED_IN_DRAFT_KEYS,
   mapReviewChangeMembers,
   reviewChangeStatus,
 } from "@/components/ai-suggestions/review-bar.logic";
@@ -48,6 +46,7 @@ import type {
   MemberApplyOutcomes,
 } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
+  reportSettled,
   reportTakenBack,
   settleChangeResolutions,
   settleRefusedSuggestions,
@@ -58,9 +57,10 @@ import type {
   DocxWriteResult,
   MemberResolution,
   SettleChangeResolutionsOptions,
-  SkippedApplyFeedback,
   TakenBack,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
+import { notifyReviewFeedback } from "@/components/ai-suggestions/review-feedback";
+import type { ReviewFeedback } from "@/components/ai-suggestions/review-feedback";
 import { findFolioReviewDecoration } from "@/components/ai-suggestions/review-folio-decorations";
 import {
   earlierReviewSessionWrites,
@@ -128,17 +128,12 @@ export type ReviewActions = {
   navigateTo: (change: ReviewChange) => void;
 };
 
-type ReviewFeedback = DocxWriteResult | SkippedApplyFeedback;
-
 /** One change as the editor just applied it. */
 type AppliedChange = {
   outcomes: MemberApplyOutcomes;
   /** Its place in the open edit session; undefined outside one. */
   draftApply: DraftApply | undefined;
 };
-
-/** One toast for a batch: the one with the lowest rank. */
-type ReviewNotice = { rank: number; show: () => void };
 
 /** The change is gone from the review, or already back in it. */
 const revertStands = (result: DocxWriteResult) =>
@@ -469,54 +464,8 @@ export const useReviewActions = ({
     );
   };
 
-  // Surface at most one toast for a batch of resolve results, preferring
-  // the transport failure over a stale-row reconcile.
-  const noticeFor = (result: ReviewFeedback): ReviewNotice | null => {
-    const warn = (title: string) => () => {
-      stellaToast.add({ title, type: "warning" });
-    };
-    switch (result) {
-      case "synced":
-      case "already_open":
-        return null;
-      case "failed":
-        return {
-          rank: 0,
-          show: () =>
-            notifyUserProblem("reported", t("docxReview.persistFailed")),
-        };
-      case "pending-limit":
-        return {
-          rank: 1,
-          show: () =>
-            notifyUserProblem("expected", t("docxReview.pendingLimitReached")),
-        };
-      case "outdated":
-        return { rank: 2, show: warn(t("docxReview.suggestionOutOfDate")) };
-      case "not-applied":
-      case "session_ended":
-        return { rank: 3, show: warn(t("docxReview.notApplied")) };
-      case "applied_by_other":
-        return { rank: 4, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.other)) };
-      case "held_in_draft":
-        return { rank: 4, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.self)) };
-      case "decided":
-      case "not_found":
-        return { rank: 5, show: warn(t("docxReview.staleResolution")) };
-      default:
-        result satisfies never;
-        return panic(`Unhandled review result: ${String(result)}`);
-    }
-  };
   const surfaceBatchResolveToast = useLatestCallback(
-    (results: readonly ReviewFeedback[]) => {
-      results
-        .map(noticeFor)
-        .filter((notice) => notice !== null)
-        .toSorted((a, b) => a.rank - b.rank)
-        .at(0)
-        ?.show();
-    },
+    (results: readonly ReviewFeedback[]) => notifyReviewFeedback(results, t),
   );
 
   /**
@@ -543,12 +492,7 @@ export const useReviewActions = ({
     if (results.includes("failed") || undone.includes("failed")) {
       captureResolveFailure(context);
     }
-    return [
-      ...results,
-      ...undone.filter(
-        (result) => result === "failed" || result === "pending-limit",
-      ),
-    ];
+    return reportSettled({ results, undone });
   };
 
   const revertRequest = (member: ReviewSuggestion) => async () =>
@@ -1008,7 +952,7 @@ export const useReviewActions = ({
           if (results.includes("failed") || undone.includes("failed")) {
             captureResolveFailure("revert");
           }
-          surfaceBatchResolveToast(results);
+          surfaceBatchResolveToast(reportSettled({ results, undone }));
         })(),
       ),
       "use-review-actions.persist-revert",

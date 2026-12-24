@@ -358,7 +358,7 @@ const decideOn = (id: string) => {
   const told: { answer: Awaited<ReturnType<typeof leftSavedDrafts>> | null } = {
     answer: null,
   };
-  const answer = leftSavedDrafts([id]).then((given) => {
+  const answer = leftSavedDrafts(id).then((given) => {
     told.answer = given;
     return given;
   });
@@ -395,7 +395,7 @@ test("another decision waits until no saved draft holds the suggestion", async (
   const ended = decideOn("term");
   closeDocxDraft(draft, "no_changes");
   expect(await ended.answer).toBe("left");
-  expect(await leftSavedDrafts(["term"])).toBe("left");
+  expect(await leftSavedDrafts("term")).toBe("left");
 });
 
 test("a copy counts from the step in which the editor gave it", async () => {

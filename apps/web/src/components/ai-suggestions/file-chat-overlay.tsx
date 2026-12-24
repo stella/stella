@@ -74,11 +74,9 @@ import {
   adoptServerIds,
   CREATE_DOCX_SUGGESTIONS_ERROR,
   createDocxSuggestionsRequest,
-  rejectPendingDocxSuggestionsRequest,
   resolveDocxSuggestionRequest,
   revertDocxSuggestionRequest,
 } from "@/components/ai-suggestions/docx-suggestion-persistence";
-import type { RefusedSuggestion } from "@/components/ai-suggestions/docx-suggestion-persistence";
 import {
   FileChatEmptyPlaceholder,
   useFileChatPlaceholder,
@@ -95,10 +93,9 @@ import {
   PENDING_REVIEW_PROMPT_STATUS,
   PendingReviewNewThreadPrompt,
 } from "@/components/ai-suggestions/pending-review-new-thread-prompt";
-import {
-  replayResolvedSuggestions,
-  settleRefusedSuggestions,
-} from "@/components/ai-suggestions/review-change-resolution.logic";
+import { rejectPendingReview } from "@/components/ai-suggestions/reject-pending-review";
+import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
+import { notifyReviewFeedback } from "@/components/ai-suggestions/review-feedback";
 import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
 import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
@@ -678,14 +675,7 @@ const persistQueuedSuggestions = async ({
       },
     );
   }
-  if (reported.includes("failed")) {
-    notifyUserProblem("reported", getTranslator()("docxReview.persistFailed"));
-  } else if (reported.includes("pending-limit")) {
-    notifyUserProblem(
-      "expected",
-      getTranslator()("docxReview.pendingLimitReached"),
-    );
-  }
+  notifyReviewFeedback(reported, getTranslator());
 };
 
 // No tools are auto-blocked when an active file is present. The
@@ -2500,63 +2490,18 @@ const FileChatOverlayInner = ({
       "file-chat-overlay.keep-pending-review",
     );
   };
-  // Reject every row still pending once the session's writes settle, and
-  // repeat until a pass rejects nothing: settling can persist rows (a create
-  // lands) or put rows back to pending (the server refused an accept).
-  // Returns false when the server refused the reject.
-  const rejectPendingReviewRows = async (): Promise<boolean> => {
-    if (reviewEntityId === undefined) {
-      return true;
-    }
-    await settleReviewWrites();
-    const session = useReviewStore.getState().sessions[reviewEntityId];
-    if (session === undefined) {
-      return true;
-    }
-    const pendingItems = session.filter((item) => item.status === "pending");
-    const persistedIds = pendingItems.flatMap((item) =>
-      item.persisted === true ? [item.id] : [],
-    );
-    let refusedRows: readonly RefusedSuggestion[] = [];
-    if (persistedIds.length > 0) {
-      if (activeFile === undefined || workspaceId === undefined) {
-        panic("Persisted DOCX suggestions require a workspace file");
-      }
-      const rejected = await rejectPendingDocxSuggestionsRequest({
-        queryClient,
-        workspaceId,
-        entityId: activeFile.entityId,
-        suggestionIds: persistedIds,
-      });
-      if (Result.isError(rejected)) {
-        getAnalytics().captureError(rejected.error, {
-          fingerprintKey:
-            "FileChatOverlayInner.rejectPendingReviewRows:failure",
-          scope: {
-            type: "handler",
-            handlerId: "FileChatOverlayInner.rejectPendingReviewRows:failure",
-          },
-        });
-        notifyUserError(rejected.error, t("docxReview.persistFailed"));
-        return false;
-      }
-      refusedRows = rejected.value.refused;
-      settleRefusedSuggestions(reviewEntityId, refusedRows);
-    }
-    const refused = new Set(refusedRows.map(({ id }) => id));
-    // Mirror the server before the rotation resets the session, so a handoff
-    // that fails afterwards leaves no rejected row actionable. Unpersisted
-    // rows never reached the server and are dropped with the session.
-    useReviewStore.getState().setStatusBatch(
+  const rejectPendingReviewRows = async (): Promise<boolean> =>
+    reviewEntityId === undefined ||
+    (await rejectPendingReview({
+      queryClient,
       reviewEntityId,
-      pendingItems.flatMap(({ id }) => (refused.has(id) ? [] : [id])),
-      "rejected",
-    );
-    if (persistedIds.length === 0) {
-      return true;
-    }
-    return await rejectPendingReviewRows();
-  };
+      file:
+        activeFile === undefined || workspaceId === undefined
+          ? null
+          : { workspaceId, entityId: activeFile.entityId },
+      settleWrites: settleReviewWrites,
+      t,
+    }));
   const dismissPendingReview = useLatestCallback(async () => {
     if (
       newThreadChoice.status !== NEW_THREAD_CHOICE_STATUS.choosing ||

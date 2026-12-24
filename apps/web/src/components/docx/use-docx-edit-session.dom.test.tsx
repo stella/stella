@@ -14,6 +14,7 @@ import {
   registerDomEnvironment,
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -47,6 +48,7 @@ const { AuthenticatedUserProvider } =
 const { useSharepointPushAfterPublish } =
   await import("@/features/sharepoint/sync/use-sharepoint-push-after-publish");
 const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { detached } = await import("@/lib/detached");
 const { stellaToast } = await import("@stll/ui/toast");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
@@ -56,6 +58,7 @@ const {
   captureDraft,
   createDraftHistoryFollower,
   followOwnEdits,
+  leftSavedDrafts,
   readDraftSuggestions,
   readOpenDraft,
   reportSessionEnded,
@@ -804,6 +807,49 @@ test("a take-over during a lost reply keeps the newest text", async () => {
     expect(await recovery).toBe(false);
   });
   expect(server.checkpoints).toHaveLength(3);
+});
+
+test("a decision waits for a save that may come, and not for one that cannot", async () => {
+  const server = mount();
+  const session = await server.opened();
+  const holding = [accepted(SUGGESTION_ID)];
+  server.checkpointAnswers.push(
+    lostReply(),
+    lostReply(),
+    Response.json(
+      { code: "desktop_edit_session_taken_over", message: "Session moved." },
+      { status: 409 },
+    ),
+  );
+  jest.useFakeTimers();
+  try {
+    const answers: string[] = [];
+    const decide = async () => {
+      detached(
+        leftSavedDrafts(SUGGESTION_ID).then((answer) => answers.push(answer)),
+        "test.decide",
+      );
+      for (let turn = 0; turn < 8; turn++) {
+        await Promise.resolve();
+      }
+    };
+    await act(async () => {
+      await session().saveCheckpoint(new ArrayBuffer(3), holding);
+    });
+    await decide();
+    expect(answers).toEqual([]);
+    await act(async () => {
+      const outcome = await session().saveCheckpoint(new ArrayBuffer(17), []);
+      expect(outcome.type).toBe("recover");
+    });
+    expect(answers).toEqual(["failed"]);
+    // The clock stands still, so none of these has waited.
+    await decide();
+    await decide();
+    expect(answers).toEqual(["failed", "failed", "failed"]);
+  } finally {
+    restoreRealTimers();
+  }
 });
 
 test("a finish whose reply is lost is asked for once more", async () => {

@@ -79,6 +79,9 @@ type DraftStatus = {
   copies: ReadonlyMap<readonly DraftSuggestion[], DraftCopy>;
   /** Saves that ended without storing the draft. */
   failedSaves: number;
+  /** Whether a save can still be sent. Once the server gave the session up,
+   *  what the person has done since stays in this tab. */
+  saves: "possible" | "ended";
   /** Acceptances refused for the session's end that nobody has acted on yet. */
   endedReports: number;
 };
@@ -349,6 +352,10 @@ export const noteDraftSaved = (
 export const noteDraftSaveFailed = (draft: DocxDraft) =>
   changeStatus(draft, ({ failedSaves }) => ({ failedSaves: failedSaves + 1 }));
 
+/** The document stays in this tab from now on: no save will follow. */
+export const noteDraftSavesEnded = (draft: DocxDraft) =>
+  changeStatus(draft, () => ({ saves: "ended" }));
+
 /** An acceptance came back refused because its edit session is over. */
 export const reportSessionEnded = (draft: DocxDraft) =>
   changeStatus(draft, ({ endedReports }) => ({
@@ -375,34 +382,39 @@ const mayStore = ({ copies, stored }: DraftStatus): ReadonlySet<string> =>
     ...[...copies.values()].flatMap(({ holds }) => [...holds]),
   ]);
 
-/** Whether another decision on a suggestion may be sent, or why not. */
-export type SavedDraftsAnswer =
-  /** No stored draft has its text, and none will. */
-  | "left"
+/** Why a saved draft keeps a suggestion from another decision. */
+type SavedDraftRefusal =
   /** The person left the document while its stored draft may have the text. */
   | "held_in_draft"
   /** A version has the text. */
-  | "decided"
+  | "decided";
+
+/** Which suggestions the saved drafts let go of. */
+type SavedDraftsAnswer =
+  /** The rest is in no stored draft, and will not be. */
+  | {
+      type: "answered";
+      refused: readonly { id: string; reason: SavedDraftRefusal }[];
+    }
   /** A save failed, or none came. */
-  | "failed";
+  | { type: "failed" };
 
 /**
  * Whether the saved drafts let go of these suggestions. Until they do, no other
  * decision is sent: publishing the draft as it is stored would publish their
  * text. A copy counts from the step in which the editor gave it. Waits for the
- * save that leaves them out or for the draft's end.
+ * save that leaves them out or for the draft's end, while either can come.
  */
-export const leftSavedDrafts = async (
+export const readSavedDrafts = async (
   ids: readonly string[],
 ): Promise<SavedDraftsAnswer> => {
-  const isAnyIn = (held: ReadonlySet<string> | undefined) =>
-    ids.some((id) => held?.has(id));
+  const isAnyIn = (held: ReadonlySet<string>) => ids.some((id) => held.has(id));
   const start = useDocxDraftStore.getState();
   const holders = [...start.drafts].flatMap(([draft, status]) =>
     isAnyIn(mayStore(status)) ? [draft] : [],
   );
   if (holders.length === 0) {
-    return "left";
+    return { type: "answered", refused: [] };
   }
   // A draft opened meanwhile is not waited for: what the document has then is
   // left behind by the one it replaces.
@@ -415,30 +427,55 @@ export const leftSavedDrafts = async (
     holding(state).reduce((sum, { failedSaves }) => sum + failedSaves, 0);
   const failedBefore = failures(start);
   const { promise, resolve } = Promise.withResolvers<"ended" | "failed">();
-  const unsubscribe = useDocxDraftStore.subscribe((state) => {
-    if (holding(state).length === 0) {
+  const read = (state: State) => {
+    const held = holding(state);
+    if (held.length === 0) {
       resolve("ended");
-    } else if (failures(state) > failedBefore) {
+    } else if (
+      held.some(({ saves }) => saves === "ended") ||
+      failures(state) > failedBefore
+    ) {
       resolve("failed");
     }
-  });
+  };
+  const unsubscribe = useDocxDraftStore.subscribe(read);
   const timeout = setTimeout(
     () => resolve("failed"),
     LEAVE_SAVED_DRAFT_WAIT_MS,
   );
+  read(start);
   const outcome = await promise;
   clearTimeout(timeout);
   unsubscribe();
   if (outcome === "failed") {
-    return "failed";
+    return { type: "failed" };
   }
   const ended = holders.map(contentOf);
-  if (ended.some(({ version }) => isAnyIn(version?.accepted))) {
-    return "decided";
-  }
-  return ended.some(({ leftBehind }) => isAnyIn(leftBehind))
-    ? "held_in_draft"
-    : "left";
+  const reasonFor = (id: string): SavedDraftRefusal | null => {
+    if (ended.some(({ version }) => version?.accepted.has(id))) {
+      return "decided";
+    }
+    return ended.some(({ leftBehind }) => leftBehind.has(id))
+      ? "held_in_draft"
+      : null;
+  };
+  return {
+    type: "answered",
+    refused: ids.flatMap((id) => {
+      const reason = reasonFor(id);
+      return reason === null ? [] : [{ id, reason }];
+    }),
+  };
+};
+
+/** The same for one suggestion. */
+export const leftSavedDrafts = async (
+  id: string,
+): Promise<"left" | "failed" | SavedDraftRefusal> => {
+  const answer = await readSavedDrafts([id]);
+  return answer.type === "failed"
+    ? "failed"
+    : (answer.refused.at(0)?.reason ?? "left");
 };
 
 /** What this tab's open draft of the document contains; null without one. */
@@ -640,6 +677,7 @@ export const openDocxDraft = ({
       stored: ids,
       copies: new Map(),
       failedSaves: 0,
+      saves: "possible",
       endedReports: 0,
     }),
   }));

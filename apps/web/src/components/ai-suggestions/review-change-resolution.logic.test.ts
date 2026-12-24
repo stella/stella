@@ -8,11 +8,9 @@ import {
   acceptedDirectly,
   openTestDraft,
 } from "@/components/docx/docx-draft-suggestions.test-fixtures";
+import type { DocxSuggestionRefusal } from "@/lib/workspaces/queries/docx-suggestion-answers.logic";
 
-import type {
-  DocxResolveResult,
-  DocxSuggestionRefusal,
-} from "./docx-suggestion-persistence";
+import type { DocxResolveResult } from "./docx-suggestion-persistence";
 import type { ReviewChangeUndoEditor } from "./review-change-apply.logic";
 import {
   replayResolvedSuggestions,
@@ -306,8 +304,12 @@ describe("replaying resolutions made before the rows were persisted", () => {
         resolveResults: { body: reason },
       });
 
-      await harness.replay();
+      const { reported } = await harness.replay();
 
+      // A change that stands until its next save has nothing to tell yet.
+      expect(reported).toEqual(
+        reason === "session_ended" ? ["synced"] : ["synced", reason],
+      );
       expect(harness.undone).toEqual([]);
       expect(harness.statusOf("heading")).toBe("accepted");
       expect(harness.statusOf("body")).toBe(status);
