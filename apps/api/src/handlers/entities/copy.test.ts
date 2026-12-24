@@ -65,7 +65,6 @@ const flushWorkspaceSearchRepairsMock = mock(async () => ({
   failed: 0,
   repaired: 0,
 }));
-const syncWorkspaceSearchActivityMock = mock(async () => {});
 
 const enqueueImageThumbnailOrMarkFailedMock = mock(async () => undefined);
 const enqueuePdfDerivativeOrMarkFailedMock = mock(async () => undefined);
@@ -125,7 +124,6 @@ const copyToWorkspace = createCopyToWorkspace({
   flushEntitySearchRepairs: flushEntitySearchRepairsMock,
   flushWorkspaceSearchRepairs: flushWorkspaceSearchRepairsMock,
   requestNativeExtractionRuns: requestNativeExtractionRunsMock,
-  syncWorkspaceSearchActivity: syncWorkspaceSearchActivityMock,
 });
 
 const sourceWorkspaceId = toSafeId<"workspace">("source_workspace");
@@ -276,7 +274,6 @@ beforeEach(() => {
   flushEntitySearchRepairsMock.mockClear();
   flushWorkspaceSearchRepairsMock.mockClear();
   requestNativeExtractionRunsMock.mockClear();
-  syncWorkspaceSearchActivityMock.mockClear();
   analytics = installRecordingAnalytics();
   fake = startFakeS3();
   seedSourceObject(sourceFileId, PDF_MIME_TYPE);
@@ -286,7 +283,6 @@ beforeEach(() => {
   enqueueWorkspaceSearchRepairsMock.mockClear();
   flushEntitySearchRepairsMock.mockClear();
   flushWorkspaceSearchRepairsMock.mockClear();
-  syncWorkspaceSearchActivityMock.mockClear();
   enqueueImageThumbnailOrMarkFailedMock.mockClear();
   enqueuePdfDerivativeOrMarkFailedMock.mockClear();
 });

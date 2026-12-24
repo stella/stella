@@ -161,7 +161,6 @@ const run = async (
       },
       body,
       flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
-      syncSearchActivity: async () => undefined,
     }),
   );
   return { audit, result };

@@ -449,7 +449,6 @@ describe("runtime boundary isolation", () => {
       flushEntitySearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       flushWorkspaceSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       requestNativeExtractionRuns: async () => [],
-      syncWorkspaceSearchActivity: async () => undefined,
     });
     const moverSafeDb = asTestRaw<SafeDb>(
       createSafeDb(testDb, [matterA, matterB], organizationId, moverId),

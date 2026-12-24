@@ -28,7 +28,6 @@ const copy = createCopyToWorkspace({
   flushWorkspaceSearchRepairs: async () =>
     await Promise.resolve({ failed: 0, repaired: 0 }),
   requestNativeExtractionRuns: async () => await Promise.resolve([]),
-  syncWorkspaceSearchActivity: async () => await Promise.resolve(),
 });
 
 type RunNumberingCopyOptions = {

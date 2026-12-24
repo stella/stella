@@ -163,7 +163,6 @@ const copyWithFault = async ({
             failed: 0,
             repaired: 0,
           }),
-          syncWorkspaceSearchActivity: async () => undefined,
         });
         return await endpoint.handler(
           asTestRaw<Parameters<typeof endpoint.handler>[0]>({

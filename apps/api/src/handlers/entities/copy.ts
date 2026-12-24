@@ -27,11 +27,7 @@ import {
   validateMoveSourceReadLimits,
 } from "@/api/handlers/entities/copy-utils";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -60,12 +56,10 @@ import {
   filterUnreferencedFieldFileRefs,
 } from "@/api/lib/files/field-file-refs";
 import { deleteS3Objects } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { DOCUMENT_TYPE_CLASSIFIER_ROLE } from "@/api/lib/properties/create-schema";
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
-import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import {
   requestNativeExtractionRuns,
   SEARCH_INDEX_OWNER,
@@ -117,7 +111,6 @@ export type CopyToWorkspaceDependencies = CopyEntitiesDependencies & {
   enqueueWorkspaceSearchRepairs: typeof enqueueWorkspaceSearchRepairs;
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
   flushWorkspaceSearchRepairs: typeof flushWorkspaceSearchRepairs;
-  syncWorkspaceSearchActivity: typeof syncWorkspaceSearchActivity;
 };
 
 const defaultCopyToWorkspaceDependencies = {
@@ -130,7 +123,6 @@ const defaultCopyToWorkspaceDependencies = {
   flushEntitySearchRepairs,
   flushWorkspaceSearchRepairs,
   requestNativeExtractionRuns,
-  syncWorkspaceSearchActivity,
 } satisfies CopyToWorkspaceDependencies;
 
 /**
@@ -849,6 +841,13 @@ const copyToWorkspaceHandler = async function* ({
   const txResult = copied.value;
 
   if (deleteSource) {
+    // The source matter lost entities; the copies' own flush below dates the
+    // target matter.
+    flushSearchRepairsAfterCommit({
+      flush: dependencies.flushWorkspaceSearchRepairs,
+      ids: [sourceWorkspaceId],
+      context: handlerErrorContext("entityCopy.flushSourceSearch"),
+    });
     await cleanupMovedSourceFiles({
       safeDb,
       organizationId,
@@ -897,35 +896,6 @@ const copyToWorkspaceHandler = async function* ({
       context: handlerErrorContext("entityCopy.enqueueThumbnail"),
     });
   }
-
-  // Sync search indexes
-  afterCommit(() => {
-    // recovered-by: search.repairProjections
-    detached(
-      async () =>
-        dependencies
-          .syncWorkspaceSearchActivity(targetWorkspaceId)
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("entityCopy.syncTargetSearch"),
-            ),
-          ),
-      "entities-copy.sync-workspace-search-activity",
-    );
-    if (deleteSource) {
-      detached(
-        async () =>
-          dependencies
-            .flushWorkspaceSearchRepairs([sourceWorkspaceId])
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.flushSourceSearch"),
-              ),
-            ),
-        "entities-copy.flush-workspace-search-repairs",
-      );
-    }
-  });
 
   // The source workspace event comes from the `realtime` config. This explicit
   // event reaches clients connected to the distinct target workspace.

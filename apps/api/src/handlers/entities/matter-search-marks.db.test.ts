@@ -23,7 +23,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import type { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import type {
+  flushEntitySearchRepairs,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import {
   createSearchProjectionRepairDeps,
   enqueueEntitySearchRepairs,
@@ -46,6 +49,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createCopyToWorkspace } from "./copy";
 import { deleteEntitiesHandler } from "./delete";
+import { createFolderFromSelectionHandler } from "./folder-from-selection/create";
 import { moveEntityHandler } from "./move";
 
 const LONG_AGO = new Date("2026-01-01T00:00:00.000Z");
@@ -141,21 +145,55 @@ type WriteCase = {
   write: (options: WriteOptions) => Promise<Result<unknown, unknown>>;
 };
 
-const copyToWorkspace = createCopyToWorkspace({
-  copyFileObjects: async ({ sources }) =>
-    sources.length === 0
-      ? Result.ok([])
-      : panic("The document holds no file to copy"),
-  enqueueDocumentProcessingRun: async () => undefined,
-  enqueueEntitySearchRepairs,
-  enqueueImageThumbnailOrMarkFailed: async () => undefined,
-  enqueuePdfDerivativeOrMarkFailed: async () => undefined,
-  enqueueWorkspaceSearchRepairs,
-  flushEntitySearchRepairs: flushNothing,
-  flushWorkspaceSearchRepairs: flushNothing,
-  requestNativeExtractionRuns: async () => [],
-  syncWorkspaceSearchActivity: async () => undefined,
-});
+type FlushEntities = typeof flushEntitySearchRepairs;
+
+type CopyOptions = {
+  database: SafeDb;
+  deleteSource: boolean;
+  entityId: SafeId<"entity">;
+  flushEntities: FlushEntities;
+};
+
+/** Copies the document from the first matter into the second. */
+const copyDocument = async ({
+  database,
+  deleteSource,
+  entityId,
+  flushEntities,
+}: CopyOptions) => {
+  const { handler } = createCopyToWorkspace({
+    copyFileObjects: async ({ sources }) =>
+      sources.length === 0
+        ? Result.ok([])
+        : panic("The document holds no file to copy"),
+    enqueueDocumentProcessingRun: async () => undefined,
+    enqueueEntitySearchRepairs,
+    enqueueImageThumbnailOrMarkFailed: async () => undefined,
+    enqueuePdfDerivativeOrMarkFailed: async () => undefined,
+    enqueueWorkspaceSearchRepairs,
+    flushEntitySearchRepairs: flushEntities,
+    flushWorkspaceSearchRepairs: flushNothing,
+    requestNativeExtractionRuns: async () => [],
+  });
+  const copied = await handler(
+    createTestHandlerContext<Parameters<typeof handler>[0]>({
+      audit: recordAuditEvent,
+      body: {
+        deleteSource,
+        entityId,
+        targetParentId: null,
+        targetWorkspaceId: ids.wsA2,
+      },
+      getWorkspaceAccess: async () => ({ id: ids.wsA2, status: "active" }),
+      memberRole: sessionMemberRole("owner"),
+      safeDb: database,
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      workspaceId: ids.wsA1,
+    }),
+  );
+  return "entityId" in copied ? Result.ok(copied) : Result.err(copied);
+};
 
 const flushingCases: readonly WriteCase[] = [
   {
@@ -192,31 +230,13 @@ const cases: readonly WriteCase[] = [
   ...flushingCases,
   {
     name: "a document moved to another matter",
-    write: async ({ database, entityId }) => {
-      const moved = await copyToWorkspace.handler(
-        createTestHandlerContext<Parameters<typeof copyToWorkspace.handler>[0]>(
-          {
-            audit: recordAuditEvent,
-            body: {
-              deleteSource: true,
-              entityId,
-              targetParentId: null,
-              targetWorkspaceId: ids.wsA2,
-            },
-            getWorkspaceAccess: async () => ({
-              id: ids.wsA2,
-              status: "active",
-            }),
-            memberRole: sessionMemberRole("owner"),
-            safeDb: database,
-            session: { activeOrganizationId: ids.orgA },
-            user: { id: ids.userA1 },
-            workspaceId: ids.wsA1,
-          },
-        ),
-      );
-      return "entityId" in moved ? Result.ok(moved) : Result.err(moved);
-    },
+    write: async ({ database, entityId }) =>
+      await copyDocument({
+        database,
+        deleteSource: true,
+        entityId,
+        flushEntities: flushNothing,
+      }),
   },
 ];
 
@@ -382,6 +402,89 @@ test.each([...flushingCases])(
     await runScheduledSearchRepair(db);
 
     expect(await isCurrent(ids.wsA1)).toBe(true);
+    expect(await owed()).toEqual([]);
+  },
+);
+
+type EntityMarkCase = {
+  name: string;
+  /** The matter the write is the last activity of. */
+  matter: () => SafeId<"workspace">;
+  write: (
+    options: Omit<CopyOptions, "deleteSource">,
+  ) => Promise<Result<unknown, unknown>>;
+};
+
+/** Writes that mark the entities they add, not the matter around them. */
+const entityMarkCases: readonly EntityMarkCase[] = [
+  {
+    name: "a document copied into it",
+    matter: () => ids.wsA2,
+    write: async (options) =>
+      await copyDocument({ ...options, deleteSource: false }),
+  },
+  {
+    name: "a folder made from its documents",
+    matter: () => ids.wsA1,
+    write: async ({ database, entityId, flushEntities }) =>
+      await Result.gen(() =>
+        createFolderFromSelectionHandler({
+          body: { entityIds: [entityId], name: "Leases", parentId: null },
+          flushSearchRepairs: flushEntities,
+          recordAuditEvent,
+          safeDb: database,
+          userId: ids.userA1,
+          workspaceId: ids.wsA1,
+        }),
+      ),
+  },
+];
+
+test.each([...entityMarkCases])(
+  "the flush of the new entities alone dates a matter by $name",
+  async ({ matter, write }) => {
+    const entityId = await seedIndexedDocument();
+    const flushes: ReturnType<FlushEntities>[] = [];
+
+    saved(
+      await write({
+        database: safeDb,
+        entityId,
+        flushEntities: async (sourceIds) => {
+          const started = flushSearchRepairs({
+            deps: createSearchProjectionRepairDeps(db),
+            kind: SEARCH_PROJECTION_KIND.entity,
+            sourceIds,
+          });
+          flushes.push(started);
+          return await started;
+        },
+      }),
+    );
+
+    expect(await Promise.all(flushes)).toEqual([{ failed: 0, repaired: 1 }]);
+    expect(await isCurrent(matter())).toBe(true);
+    expect(await owed()).toEqual([]);
+  },
+);
+
+test.each([...entityMarkCases])(
+  "without that flush the scheduled repair dates a matter by $name",
+  async ({ matter, write }) => {
+    const entityId = await seedIndexedDocument();
+
+    saved(
+      await write({
+        database: safeDb,
+        entityId,
+        flushEntities: flushNothing,
+      }),
+    );
+    expect(await isCurrent(matter())).toBe(false);
+
+    await runScheduledSearchRepair(db);
+
+    expect(await isCurrent(matter())).toBe(true);
     expect(await owed()).toEqual([]);
   },
 );
