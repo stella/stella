@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-member-removed",
+    "file": "apps/api/src/lib/member-assignment-offboarding.ts",
+    "search": "  await clearMemberTaskAssignments(options);\n",
+    "replace": "",
+    "expect": "the open task has no assignee after the removal"
+  }
+]
