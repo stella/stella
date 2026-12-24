@@ -1338,6 +1338,7 @@
     "noNames": "Verificação concluída. Nenhum nome encontrado.",
     "noNoteChosen": "Escolha pelo menos uma nota.",
     "noRevisions": "Ainda não há revisões",
+    "noteDeleteFailed": "A nota não foi excluída. Tente novamente.",
     "noteLimit": "Uma proposta inclui no máximo {limit} notas. Selecionadas: {selected} de {open}.",
     "noteNotPublished": "Este texto ainda não foi publicado. Você poderá adicionar uma nota depois da publicação.",
     "notePlaceholder": "O que está errado aqui?",

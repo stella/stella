@@ -1338,6 +1338,7 @@
     "noNames": "Comprobación de nombres completada sin coincidencias",
     "noNoteChosen": "Elige al menos una nota.",
     "noRevisions": "Aún no hay revisiones",
+    "noteDeleteFailed": "La nota no se eliminó. Inténtalo de nuevo.",
     "noteLimit": "Una propuesta incluye como máximo {limit} notas. Seleccionadas: {selected} de {open}.",
     "noteNotPublished": "Este texto aún no está publicado. Podrás añadir una nota cuando lo esté.",
     "notePlaceholder": "¿Qué está mal aquí?",

@@ -1338,6 +1338,7 @@
     "noNames": "Kontrola mien a názvov nič nenašla",
     "noNoteChosen": "Vyberte aspoň jednu poznámku.",
     "noRevisions": "Zatiaľ žiadne revízie",
+    "noteDeleteFailed": "Poznámka sa nevymazala. Skúste to znova.",
     "noteLimit": "Jeden návrh spracuje najviac {limit} poznámok. Vybrané: {selected} z {open}.",
     "noteNotPublished": "Tento text ešte nie je zverejnený. Poznámku k nemu pridáte, keď zverejnený bude.",
     "notePlaceholder": "Čo je tu zle?",

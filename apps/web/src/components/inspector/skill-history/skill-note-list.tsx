@@ -125,7 +125,7 @@ const NoteRow = ({
         cancelLabel={t("common.cancel")}
         confirmLabel={t("common.delete")}
         describeFailure={(error) =>
-          describeUserError(error, t("common.unexpectedError"))
+          describeUserError(error, t("skillHistory.noteDeleteFailed"))
         }
         description={t("common.cannotBeUndone")}
         onConfirm={async () => await onDelete(note)}

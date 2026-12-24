@@ -1338,6 +1338,7 @@
     "noNames": "Sprawdzono tekst. Nie znaleziono nazw ani nazwisk.",
     "noNoteChosen": "Wybierz co najmniej jedną notatkę.",
     "noRevisions": "Brak wersji",
+    "noteDeleteFailed": "Notatka nie została usunięta. Spróbuj ponownie.",
     "noteLimit": "Jedna propozycja obejmuje najwyżej {limit} notatek. Wybrano: {selected} z {open}.",
     "noteNotPublished": "Ten tekst nie jest jeszcze opublikowany. Notatkę dodasz po jego opublikowaniu.",
     "notePlaceholder": "Co tu jest nie tak?",

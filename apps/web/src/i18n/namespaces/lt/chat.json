@@ -1338,6 +1338,7 @@
     "noNames": "Patikrinta. Vardų ir pavadinimų nerasta.",
     "noNoteChosen": "Pasirinkite bent vieną pastabą.",
     "noRevisions": "Versijų dar nėra",
+    "noteDeleteFailed": "Pastaba neištrinta. Bandykite dar kartą.",
     "noteLimit": "Vienas pasiūlymas apima ne daugiau kaip {limit} pastabų. Pasirinkta: {selected} iš {open}.",
     "noteNotPublished": "Šis tekstas dar nepaskelbtas. Pastabą galėsite pridėti jį paskelbus.",
     "notePlaceholder": "Kas čia negerai?",

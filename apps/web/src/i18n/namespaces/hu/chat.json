@@ -1338,6 +1338,7 @@
     "noNames": "Az ellenőrzés nem talált neveket",
     "noNoteChosen": "Válasszon ki legalább egy megjegyzést.",
     "noRevisions": "Még nincs változat",
+    "noteDeleteFailed": "A megjegyzés nem törlődött. Próbálja újra.",
     "noteLimit": "Egy javaslat legfeljebb {limit} megjegyzést dolgoz fel. Kijelölve: {selected}/{open}.",
     "noteNotPublished": "Ez a szöveg még nincs közzétéve. Megjegyzést a közzététel után fűzhet hozzá.",
     "notePlaceholder": "Mi a hiba itt?",

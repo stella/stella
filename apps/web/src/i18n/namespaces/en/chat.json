@@ -1338,6 +1338,7 @@
     "noNames": "Names checked: none found",
     "noNoteChosen": "Choose at least one note.",
     "noRevisions": "No revisions yet",
+    "noteDeleteFailed": "The note was not deleted. Try again.",
     "noteLimit": "One proposal takes up to {limit} notes. Selected: {selected} of {open}.",
     "noteNotPublished": "This text is not published yet. You can add a note to it once it is.",
     "notePlaceholder": "What is wrong here?",

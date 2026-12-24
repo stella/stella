@@ -7353,6 +7353,7 @@
   "skillHistory.noNames": "Names checked: none found",
   "skillHistory.noNoteChosen": "Choose at least one note.",
   "skillHistory.noRevisions": "No revisions yet",
+  "skillHistory.noteDeleteFailed": "The note was not deleted. Try again.",
   "skillHistory.noteLimit": "One proposal takes up to {limit} notes. Selected: {selected} of {open}.",
   "skillHistory.noteNotPublished": "This text is not published yet. You can add a note to it once it is.",
   "skillHistory.notePlaceholder": "What is wrong here?",

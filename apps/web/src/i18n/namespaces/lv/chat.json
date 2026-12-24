@@ -1338,6 +1338,7 @@
     "noNames": "Pārbaude pabeigta. Vārdi un nosaukumi nav atrasti.",
     "noNoteChosen": "Izvēlieties vismaz vienu piezīmi.",
     "noRevisions": "Vēl nav versiju",
+    "noteDeleteFailed": "Piezīme netika dzēsta. Mēģiniet vēlreiz.",
     "noteLimit": "Viens priekšlikums aptver ne vairāk kā {limit} piezīmes. Atlasīts: {selected} no {open}.",
     "noteNotPublished": "Šis teksts vēl nav publicēts. Piezīmi varēsiet pievienot pēc publicēšanas.",
     "notePlaceholder": "Kas te nav pareizi?",

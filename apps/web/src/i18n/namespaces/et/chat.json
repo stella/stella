@@ -1338,6 +1338,7 @@
     "noNames": "Kontroll lõpetatud. Nimesid ei leitud.",
     "noNoteChosen": "Vali vähemalt üks märkus.",
     "noRevisions": "Versioone veel pole",
+    "noteDeleteFailed": "Märkust ei kustutatud. Proovi uuesti.",
     "noteLimit": "Üks ettepanek hõlmab kuni {limit} märkust. Valitud: {selected}/{open}.",
     "noteNotPublished": "See tekst pole veel avaldatud. Märkuse saad lisada pärast avaldamist.",
     "notePlaceholder": "Mis on siin valesti?",

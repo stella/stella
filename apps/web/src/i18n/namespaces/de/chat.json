@@ -1338,6 +1338,7 @@
     "noNames": "Namensprüfung abgeschlossen. Keine Namen gefunden.",
     "noNoteChosen": "Wählen Sie mindestens eine Notiz aus.",
     "noRevisions": "Noch keine Fassungen",
+    "noteDeleteFailed": "Die Notiz wurde nicht gelöscht. Versuchen Sie es erneut.",
     "noteLimit": "Ein Vorschlag berücksichtigt höchstens {limit} Notizen. Ausgewählt: {selected} von {open}.",
     "noteNotPublished": "Dieser Text ist noch nicht veröffentlicht. Eine Notiz ist erst nach der Veröffentlichung möglich.",
     "notePlaceholder": "Was stimmt hier nicht?",
