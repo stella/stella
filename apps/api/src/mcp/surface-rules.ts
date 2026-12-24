@@ -28,6 +28,8 @@ export type SchemaProperty = {
   schema: unknown;
   /** Where a `#/…` reference in `schema` is looked up, nearest first. */
   documents: readonly unknown[];
+  /** Every property of the one object that declares this one, by its name. */
+  beside: Readonly<Record<string, unknown>>;
 };
 
 const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
@@ -259,6 +261,7 @@ const readProperties = (
       depth,
       schema: property,
       documents: context.documents,
+      beside: properties,
     });
     inspect(property, { path: propertyPath, depth: depth + 1 }, context);
   }
@@ -755,6 +758,29 @@ const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The one value `key` names on every object that declares `path`. A path is
+ * shared by the branches of a union, so a branch that leaves the key out or
+ * open, or names something else, leaves no value for any of them.
+ */
+const valueNamedBeside = (
+  outputs: readonly SchemaProperty[],
+  path: string,
+  key: string,
+): string | undefined => {
+  const named = outputs
+    .filter((output) => output.path === path)
+    .map(({ beside }) => {
+      const schema = beside[key];
+      const values = isRecord(schema) ? namedValues(schema) : undefined;
+      return values?.length === 1 ? values[0] : undefined;
+    });
+  const first = named.at(0);
+  return typeof first === "string" && named.every((value) => value === first)
+    ? first
+    : undefined;
+};
+
+/**
  * The calls a payload hands back and names itself: `arguments` beside a `tool`
  * of one value are what that tool takes, so nobody has to list them.
  */
@@ -766,23 +792,18 @@ export const callsAnOutputNames = (
       if (name !== "arguments") {
         return [];
       }
-      const beside = `${path.slice(0, -name.length)}tool`;
-      const named = outputs.find((output) => output.path === beside);
-      const tools = isRecord(named?.schema)
-        ? (namedValues(named.schema) ?? [])
-        : [];
-      const tool = tools.length === 1 ? tools[0] : undefined;
-      return typeof tool === "string"
-        ? [[path, { tool, looserThanInput: [] }] as const]
-        : [];
+      const tool = valueNamedBeside(outputs, path, "tool");
+      return tool === undefined
+        ? []
+        : [[path, { tool, looserThanInput: [] }] as const];
     }),
   );
 
 /**
  * Places of an echoed call that the receiving call names the same way. A tool
  * leaves a capability's own input open, so inside one the capability's inputs
- * decide: `<echo>.input.params.x` is taken when every capability the echo can
- * name takes `params.x`. An echo that does not say which proves nothing.
+ * decide: `<echo>.input.params.x` is taken when the one capability the echo
+ * names takes `params.x`. An echo that does not say which proves nothing.
  */
 export const idsAnEchoedCallTakes = ({
   capabilityInputs,
@@ -795,29 +816,25 @@ export const idsAnEchoedCallTakes = ({
   inputs: readonly SchemaProperty[];
   outputs: readonly SchemaProperty[];
 }): ReadonlySet<string> => {
-  const taken = new Set(
-    [...inputs, ...capabilityInputs].map(({ path }) => path),
-  );
+  const takenByTool = new Set(inputs.map(({ path }) => path));
+  const takenByCapability = new Set(capabilityInputs.map(({ path }) => path));
   return new Set(
     Object.entries(echoes).flatMap(([echo, { at, tool }]) => {
       const receiver = at === undefined ? tool : `${tool}.${at}`;
-      const named = outputs.find(({ path }) => path === `${echo}.capability`);
-      const called = isRecord(named?.schema)
-        ? (namedValues(named.schema) ?? [])
-        : [];
+      const capability = takenByTool.has(`${receiver}.capability`)
+        ? valueNamedBeside(outputs, `${echo}.input`, "capability")
+        : undefined;
       return outputs.flatMap(({ path }) => {
         if (!path.startsWith(`${echo}.`)) {
           return [];
         }
         const inside = path.slice(echo.length + 1);
         const isTaken =
-          taken.has(`${receiver}.${inside}`) ||
-          (called.length > 0 &&
+          takenByTool.has(`${receiver}.${inside}`) ||
+          (capability !== undefined &&
             inside.startsWith("input.") &&
-            called.every((capability) =>
-              taken.has(
-                `${String(capability)}.${inside.slice("input.".length)}`,
-              ),
+            takenByCapability.has(
+              `${capability}.${inside.slice("input.".length)}`,
             ));
         return isTaken ? [path] : [];
       });

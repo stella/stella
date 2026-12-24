@@ -342,6 +342,7 @@ describe("output id names", () => {
       capability: text,
       entityId: text,
       input: { type: "object" },
+      params: object({ entityId: text }),
     }),
   };
   const capabilityInputs = inspectCapabilityInputs([
@@ -441,6 +442,30 @@ describe("output id names", () => {
     }
   });
 
+  test("a call is an echo only when every branch at its place names that call", () => {
+    const branches = (...tools: unknown[]): SurfaceTool => ({
+      name: "read_thing",
+      outputSchema: object({
+        next: {
+          anyOf: tools.map((tool) =>
+            object({
+              ...(tool === undefined ? {} : { tool }),
+              arguments: object({ entityId: text }),
+            }),
+          ),
+        },
+      }),
+    });
+    const run = { enum: ["run_thing"] };
+    expect(
+      Object.keys(callsAnOutputNames(outputsOf(branches(run, run)))),
+    ).toEqual(["read_thing.next.arguments"]);
+    for (const other of [{ enum: ["save_thing"] }, text, undefined]) {
+      expect(callsAnOutputNames(outputsOf(branches(run, other)))).toEqual({});
+      expect(callsAnOutputNames(outputsOf(branches(other, run)))).toEqual({});
+    }
+  });
+
   test("an id inside an echoed capability is held to that capability", () => {
     const echoing = (capability: unknown): SurfaceTool => ({
       name: "read_thing",
@@ -465,11 +490,38 @@ describe("output id names", () => {
       { const: "things.other" },
       { type: "string", enum: ["things.scan", "things.other"] },
       text,
+      // A tool's own input is no input of a capability of that name.
+      { const: "run_thing" },
     ]) {
       expect(misnamed(echoing(capability))).toEqual([
         "read_thing.next.input.params.entityId",
         "read_thing.next.input.params.workspaceId",
       ]);
+    }
+  });
+
+  test("an id is held to the capability of every branch at its place", () => {
+    const branches = (...capabilities: unknown[]): SurfaceTool => ({
+      name: "read_thing",
+      outputSchema: object({
+        next: {
+          anyOf: capabilities.map((capability) =>
+            object({
+              ...(capability === undefined ? {} : { capability }),
+              input: object({ params: object({ entityId: text }) }),
+            }),
+          ),
+        },
+      }),
+    });
+    const scan = { const: "things.scan" };
+    expect(misnamed(branches(scan, scan))).toEqual([]);
+    for (const other of [{ const: "things.other" }, text, undefined]) {
+      for (const tool of [branches(scan, other), branches(other, scan)]) {
+        expect(misnamed(tool)).toEqual([
+          "read_thing.next.input.params.entityId",
+        ]);
+      }
     }
   });
 

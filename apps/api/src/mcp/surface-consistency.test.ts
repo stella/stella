@@ -841,6 +841,7 @@ describe("MCP surface vocabulary", () => {
         depth: 0,
         schema: { type: "string" },
         documents: [],
+        beside: {},
       },
     ];
     const misnamedIn = (vocabulary: typeof parked) =>
