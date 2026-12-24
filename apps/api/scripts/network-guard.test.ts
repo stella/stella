@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 
 import { escapeRegExp } from "@stll/text-normalize";
@@ -13,6 +13,7 @@ const OUTSIDE = "outside.example.test";
 const API_ROOT = path.join(import.meta.dirname, "..");
 const IMPORTS = `
   import { afterAll, expect, test } from "bun:test";
+  import dnsCallbacks from "node:dns";
   import dns, { lookup, Resolver } from "node:dns/promises";
   import http, { request } from "node:http";
   import http2 from "node:http2";
@@ -21,6 +22,8 @@ const IMPORTS = `
   import { tmpdir } from "node:os";
   import path from "node:path";
   import tls from "node:tls";
+  import { promisify } from "node:util";
+  const socketFile = path.join(tmpdir(), \`guard-\${process.pid}.sock\`);
   const failed = (connection) =>
     new Promise((resolve) => connection.once("error", resolve));
   // A proxy on this machine that answers for the host outside, so no request
@@ -113,10 +116,24 @@ describe("a connection outside this machine fails its test", () => {
         await fetch(proxy, { proxy }).catch(() => null);
       });`,
     ],
+    [
+      "fetch through a proxy",
+      `await fetch("http://127.0.0.1:9/", {
+        proxy: "http://${OUTSIDE}:3128",
+      }).catch(() => null);`,
+    ],
     ["fetch.preconnect", `fetch.preconnect("https://${OUTSIDE}");`],
     [
       "WebSocket",
       `try { new WebSocket("wss://${OUTSIDE}/live"); } catch { /* handled */ }`,
+    ],
+    [
+      "WebSocket through a proxy",
+      `try {
+        new WebSocket("ws://127.0.0.1:9/", {
+          proxy: { url: "http://${OUTSIDE}:3128" },
+        });
+      } catch { /* handled */ }`,
     ],
     [
       "Bun.connect",
@@ -131,6 +148,10 @@ describe("a connection outside this machine fails its test", () => {
     ["net.connect", `await failed(net.connect(443, "${OUTSIDE}"));`],
     ["tls.connect", `await failed(tls.connect(443, "${OUTSIDE}"));`],
     ["dns lookup", `await lookup("${OUTSIDE}").catch(() => null);`],
+    [
+      "promisified dns lookup",
+      `await promisify(dnsCallbacks.lookup)("${OUTSIDE}").catch(() => null);`,
+    ],
     [
       "dns resolver",
       `await new Resolver().resolveMx("${OUTSIDE}").catch(() => null);`,
@@ -158,6 +179,36 @@ describe("a connection outside this machine fails its test", () => {
     expect(fixture.output).toMatch(refusalWhile(FIXTURE, "192.0.2.7"));
     expect(fixture.exitCode).not.toBe(0);
   });
+
+  // An address of this machine that is not its loopback one: nothing leaves
+  // the machine, and the policy does not know it.
+  const [ownAddress = ""] = Object.values(networkInterfaces())
+    .flat()
+    .flatMap((entry) =>
+      entry?.family === "IPv4" && !entry.internal ? [entry.address] : [],
+    );
+  test.skipIf(ownAddress === "")(
+    "a request its socket file redirects elsewhere",
+    async () => {
+      const fixture = await runFixture(`
+        test("handles the failure", async () => {
+          using elsewhere = Bun.serve({
+            hostname: "0.0.0.0", port: 0, fetch: () => new Response("answered"),
+          });
+          using file = Bun.serve({
+            unix: socketFile,
+            fetch: () =>
+              Response.redirect("http://${ownAddress}:" + elsewhere.port, 302),
+          });
+          await fetch("http://${OUTSIDE}/", { unix: socketFile })
+            .catch(() => null);
+        });
+      `);
+
+      expect(fixture.output).toMatch(refusalWhile(FIXTURE, ownAddress));
+      expect(fixture.exitCode).not.toBe(0);
+    },
+  );
 
   test("a connection opened outside any test", async () => {
     const fixture = await runFixture(`
@@ -283,13 +334,27 @@ test("reaches servers on this machine", async () => {
         hostname: "127.0.0.1", port: server.port, socket: { data() {} },
       });
       connection.end();
-      const unix = path.join(tmpdir(), \`guard-\${process.pid}.sock\`);
-      using socketFile = Bun.serve({ unix, fetch: () => new Response("file") });
-      expect(
-        await (await fetch("http://${OUTSIDE}/", { unix })).text(),
-      ).toBe("file");
+      using file = Bun.serve({
+        unix: socketFile,
+        fetch: (incoming) =>
+          new URL(incoming.url).pathname === "/moved"
+            ? Response.redirect("/", 302)
+            : new Response("file"),
+      });
+      for (const path of ["/", "/moved"]) {
+        const answer = await fetch("http://${OUTSIDE}" + path, {
+          unix: socketFile,
+        });
+        expect(await answer.text()).toBe("file");
+      }
       expect(await (await fetch("data:text/plain,inline")).text()).toBe("inline");
-      expect((await lookup("localhost")).address).toMatch(/^(?:127\\.|::1)/u);
+      const byCallback = promisify(dnsCallbacks.lookup);
+      for (const { address } of [
+        await lookup("localhost"),
+        await byCallback("localhost"),
+      ]) {
+        expect(address).toMatch(/^(?:127\\.|::1)/u);
+      }
     });
   `);
 

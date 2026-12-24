@@ -5,9 +5,11 @@ import {
   testNetworkPolicy,
 } from "@/api/tests/test-network-policy";
 
+import packageJson from "../../package.json" with { type: "json" };
+
 const environment = {
-  CORPUS_INDEX_Q09_ENDPOINT: "",
   DATABASE_URL: "postgres://stella:stella@database.test:5432/stella",
+  GOTENBERG_URL: "",
   HUGGINGFACE_BASE_URL: "https://models.test",
   S3_ENDPOINT: "http://[fd00::9]:9000",
   SMTP_HOST: "Mail.test",
@@ -18,6 +20,7 @@ describe("hosts an API test may connect to", () => {
   test.each([
     "localhost",
     "LOCALHOST",
+    "api.localhost",
     "127.0.0.1",
     "127.8.8.8",
     "0.0.0.0",
@@ -40,6 +43,7 @@ describe("hosts an API test may connect to", () => {
     "models.test",
     "api.example.com",
     "localhost.example.com",
+    "notlocalhost",
     "10.0.0.8",
     "169.254.169.254",
     "::ffff:10.0.0.8",
@@ -52,6 +56,13 @@ describe("hosts an API test may connect to", () => {
     const live = testNetworkPolicy(environment, "live-sources");
     expect(live.allows("api.example.com")).toBe(true);
   });
+
+  test.each(Object.entries(packageJson.ciGateTestRunners))(
+    "the entry of %s declares a network that exists",
+    (_script, { network }) => {
+      expect<string>(apiTestNetwork(network)).toBe(network);
+    },
+  );
 
   test("reads the declared network, refusing a name it does not know", () => {
     expect(apiTestNetwork("live-sources")).toBe("live-sources");

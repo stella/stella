@@ -14,9 +14,9 @@ import { apiTestNetwork, testNetworkPolicy } from "./test-network-policy";
 // `Socket.prototype.connect`. A name lookup leaves the machine as well, and
 // one that failed there would hide the connection behind it.
 //
-// Not covered: Bun's own SQL, Redis and S3 clients, which connect natively,
-// and what API code does not use (`Bun.fetch`, `Bun.dns`, UDP sockets) or
-// starts as a process of its own.
+// Not covered: Bun's own SQL, Redis and S3 clients, which connect natively, a
+// proxy the environment names, and what API code does not use (`Bun.fetch`,
+// `Bun.dns`, UDP sockets) or starts as a process of its own.
 
 /** Set by `buildApiTestCommand` from the runner's `ciGateTestRunners` entry. */
 declare const API_TEST_NETWORK: string | undefined;
@@ -95,25 +95,54 @@ afterAll(() => {
   failOnRefusedConnections("After the last test");
 });
 
+type ConnectOptions = Readonly<Record<string, unknown>>;
+
+const isRecord = (value: unknown): value is ConnectOptions =>
+  typeof value === "object" && value !== null;
+
 const processFetch = globalThis.fetch;
 type FetchInput = Parameters<typeof fetch>[0];
 type FetchInit = Parameters<typeof fetch>[1];
 
-/** The host a request connects to; `null` when it opens no connection. */
-const requestHost = (input: FetchInput, init?: FetchInit): string | null => {
-  // Bun sends a request with `unix` through that socket file.
-  if (init !== undefined && "unix" in init && init.unix !== undefined) {
-    return null;
+/** The URL of a request; `null` when it opens no connection. */
+const requestUrl = (input: FetchInput): URL | null => {
+  const url = URL.parse(input instanceof Request ? input.url : String(input));
+  return url === null || url.hostname === "" ? null : url;
+};
+
+/** Bun sends a request with `unix` through that socket file. */
+const usesSocketFile = (init: FetchInit): boolean =>
+  init !== undefined && "unix" in init && init.unix !== undefined;
+
+/** The `proxy` of a request or WebSocket, which it connects to instead. */
+const proxyUrl = (options: unknown): URL | null => {
+  const proxy = isRecord(options) ? options["proxy"] : undefined;
+  const address =
+    isRecord(proxy) && !(proxy instanceof URL) ? proxy["url"] : proxy;
+  return typeof address === "string" || address instanceof URL
+    ? requestUrl(address)
+    : null;
+};
+
+/** The refusal of the first of `urls` that tests may not open. */
+const refusalOfUrls = (
+  urls: readonly (URL | null)[],
+  openedAt?: CallSite,
+): TestConnectionRefusedError | null => {
+  for (const url of urls) {
+    const refusal = url === null ? null : refusalOf(url.hostname, openedAt);
+    if (refusal !== null) {
+      return refusal;
+    }
   }
-  const target = input instanceof Request ? input.url : String(input);
-  const url = URL.parse(target);
-  return url === null || url.hostname === "" ? null : url.hostname;
+  return null;
 };
 
 const guarded = {
   fetch: async (input: FetchInput, init?: FetchInit): Promise<Response> => {
-    const host = requestHost(input, init);
-    const refusal = host === null ? null : refusalOf(host);
+    const url = requestUrl(input);
+    const throughFile = usesSocketFile(init);
+    const refusal = refusalOfUrls([throughFile ? null : url, proxyUrl(init)]);
     if (refusal !== null) {
       throw refusal;
     }
@@ -121,17 +150,19 @@ const guarded = {
     const response = await processFetch(input, init);
     // Bun follows redirects itself, and only the answer tells where they led:
     // that request has gone out, and one nobody answers stays unseen.
-    const answeredBy = response.redirected ? requestHost(response.url) : null;
+    const answeredBy = response.redirected ? requestUrl(response.url) : null;
+    // Within the origin it asked for, a request stays on its socket file.
     const redirectRefusal =
-      answeredBy === null ? null : refusalOf(answeredBy, openedAt);
+      throughFile && answeredBy?.origin === url?.origin
+        ? null
+        : refusalOfUrls([answeredBy], openedAt);
     if (redirectRefusal !== null) {
       throw redirectRefusal;
     }
     return response;
   },
   preconnect: (...args: Parameters<typeof fetch.preconnect>): void => {
-    const host = requestHost(args[0]);
-    if (host === null || refusalOf(host) === null) {
+    if (refusalOfUrls([requestUrl(args[0])]) === null) {
       processFetch.preconnect(...args);
     }
   },
@@ -142,8 +173,8 @@ globalThis.fetch = Object.assign(guarded.fetch, {
 
 class GuardedWebSocket extends globalThis.WebSocket {
   constructor(...args: ConstructorParameters<typeof WebSocket>) {
-    const host = requestHost(args[0]);
-    const refusal = host === null ? null : refusalOf(host);
+    const [url, options] = args;
+    const refusal = refusalOfUrls([requestUrl(url), proxyUrl(options)]);
     if (refusal !== null) {
       throw refusal;
     }
@@ -151,8 +182,6 @@ class GuardedWebSocket extends globalThis.WebSocket {
   }
 }
 Reflect.set(globalThis, "WebSocket", GuardedWebSocket);
-
-type ConnectOptions = Readonly<Record<string, unknown>>;
 
 type ConnectTarget =
   /** A socket file, or this machine by default. */
@@ -169,9 +198,6 @@ type ConnectTarget =
 
 const isFunction = (value: unknown): value is (...args: unknown[]) => unknown =>
   typeof value === "function";
-
-const isRecord = (value: unknown): value is ConnectOptions =>
-  typeof value === "object" && value !== null;
 
 /** Reads every form `Socket.prototype.connect` accepts. */
 const connectTarget = (args: readonly unknown[]): ConnectTarget => {
@@ -276,25 +302,27 @@ const guardNameQueries = (owner: object): void => {
     if (!NAME_QUERY.test(name) || !isFunction(query)) {
       continue;
     }
-    Reflect.set(
-      owner,
-      name,
-      function guardedQuery(this: unknown, ...args: unknown[]): unknown {
-        const [host] = args;
-        const refusal = typeof host === "string" ? refusalOf(host) : null;
-        if (refusal === null) {
-          return Reflect.apply(query, this, args);
-        }
-        const callback = args.at(-1);
-        if (!isFunction(callback)) {
-          return Promise.reject(refusal);
-        }
-        queueMicrotask(() => {
-          callback(refusal);
-        });
-        return undefined;
-      },
+    const guardedQuery = function (this: unknown, ...args: unknown[]): unknown {
+      const [host] = args;
+      const refusal = typeof host === "string" ? refusalOf(host) : null;
+      if (refusal === null) {
+        return Reflect.apply(query, this, args);
+      }
+      const callback = args.at(-1);
+      if (!isFunction(callback)) {
+        return Promise.reject(refusal);
+      }
+      queueMicrotask(() => {
+        callback(refusal);
+      });
+      return undefined;
+    };
+    // `util.promisify` reads from them which answers of a query to name.
+    Object.defineProperties(
+      guardedQuery,
+      Object.getOwnPropertyDescriptors(query),
     );
+    Reflect.set(owner, name, guardedQuery);
   }
 };
 for (const owner of [

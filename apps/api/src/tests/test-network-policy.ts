@@ -4,7 +4,6 @@ import { BlockList, isIP } from "node:net";
 import type { envBaseServerSchema } from "../env-base-schema";
 import type { envConverter } from "../env-converter";
 import type { envApiServerSchema } from "../env-schema";
-import { isLoopbackHostname } from "../lib/secure-service-url";
 
 type EnvironmentName =
   | keyof typeof envApiServerSchema
@@ -33,8 +32,6 @@ const TEST_SERVICE_VARIABLES = [
   "S3_ENDPOINT",
   "SMTP_HOST",
   "GOTENBERG_URL",
-  "CORPUS_INDEX_Q09_ENDPOINT",
-  "CORPUS_INDEX_Q09_SEARCH_ENDPOINT",
 ] as const satisfies readonly EnvironmentName[];
 
 // The unspecified address, as a server listening on every interface reports
@@ -51,8 +48,9 @@ const bareHost = (host: string): string =>
 
 const isThisMachine = (host: string): boolean => {
   const family = isIP(host);
+  // Every name under `localhost` is this machine's as well (RFC 6761).
   return family === 0
-    ? isLoopbackHostname(host)
+    ? host === "localhost" || host.endsWith(".localhost")
     : thisMachine.check(host, family === 6 ? "ipv6" : "ipv4");
 };
 
