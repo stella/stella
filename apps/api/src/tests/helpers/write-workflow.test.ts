@@ -84,6 +84,34 @@ testWriteWorkflow(
   async (verify) => await verify(successful.input),
 );
 
+test("the way out runs after the refusal and cannot make the change itself", async () => {
+  const exercise = async (recoverySaves: boolean) => {
+    const { subject, input } = scenario("persist");
+    const steps: string[] = [];
+    await verifyWrite(
+      {
+        handler: (request: string) => {
+          steps.push(request);
+          return subject.handler(request);
+        },
+      },
+      async (verify) =>
+        await verify({
+          ...input,
+          recover: async () => {
+            steps.push("recover");
+            if (recoverySaves) {
+              subject.handler("after");
+            }
+          },
+        }),
+    );
+    return steps;
+  };
+  deepStrictEqual(await exercise(false), ["refuse", "recover", "after"]);
+  await rejects(exercise(true), /recovery changed/u);
+});
+
 test("the workflow verifier rejects partial, misplaced or missing writes and wrong responses", async () => {
   const exercise = async (behavior: Parameters<typeof scenario>[0]) => {
     const { subject, input } = scenario(behavior);

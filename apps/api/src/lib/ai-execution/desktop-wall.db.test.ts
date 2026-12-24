@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -9,16 +9,9 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
 import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat-prompt-improvement";
-import { CHAT_LOCAL_RUN_LIMIT_METADATA_KEY } from "@stll/api-contract/chat-run-target";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
-  DESKTOP_RUNNER_LIMITS,
-  DESKTOP_RUNNER_PROTOCOL,
-  DESKTOP_RUNNER_TIMING,
   type DesktopRunnerHarnessReport,
-  type DesktopRunnerServerMessage,
-  desktopRunnerServerMessageSchema,
-  parseDesktopRunnerFrame,
 } from "@stll/api-contract/desktop-runner";
 import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
@@ -40,7 +33,6 @@ import {
   clauseVersions,
   desktopRunnerCommands,
   desktopRunnerRuns,
-  desktopRunners,
   documentUnderstandingRecords,
   extractedContent,
   featureEnrolments,
@@ -107,14 +99,8 @@ import {
 } from "@/api/lib/ai-execution/execution-records";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
-import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
-import {
-  type DesktopRunnerDb,
-  MAX_OPEN_COMPLETIONS_PER_MEMBER,
-  persistRunMessage,
-  recordRunAccepted,
-} from "@/api/lib/desktop-runner/store";
+import { MAX_OPEN_COMPLETIONS_PER_MEMBER } from "@/api/lib/desktop-runner/store";
 import { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
 import {
   composeDocumentStructure,
@@ -134,6 +120,16 @@ import {
   latestTestSkillRevisionId,
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import {
+  COMPUTER_HARNESS_VERSION,
+  type ComputerBehaviour,
+  type ComputerBell,
+  connectCompletionComputer,
+  createComputerBell,
+  createComputerControl,
+  disconnectCompletionComputer,
+  serveCompletions,
+} from "@/api/tests/helpers/completion-computer";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -197,123 +193,29 @@ testState.beforeAll(async () => {
 
 afterAll(releaseTestDb);
 
-const HARNESS_VERSION = "2.1.333";
 const clock = createTestClock();
 const TIME_BILLING = "time-billing";
 
-/** How the fake computer answers the completions it takes. */
-type Behaviour =
-  | { type: "answer"; text: string }
-  | {
-      type: "finish";
-      outcome: "limit_reached" | "needs_login" | "failed";
-      resetsAt?: string;
-    };
-
 const DAY_MS = 86_400_000;
 
-const READY_HARNESS: DesktopRunnerHarnessReport = {
-  id: "claude-code",
-  state: "ready",
-  version: HARNESS_VERSION,
-  capabilities: ["completion"],
-  approvalModes: ["ask"],
-  models: [
-    { id: "sonnet", label: "Sonnet", isDefault: true, reasoningEfforts: [] },
-  ],
-};
+/** The proof's computers live in its own database, at its clock's time. */
+const computerStore = () => ({ db: testDb, now: clock.now });
 
-/** A member's computer: connected, with Claude Code taking completions. */
-const connectComputer = async (
-  harness: DesktopRunnerHarnessReport = READY_HARNESS,
-) => {
-  const desktopId = Bun.randomUUIDv7();
-  const binding = {
-    userId: ids.userA1,
-    organizationId: ids.orgA,
-    desktopId,
-    deviceJkt: `jkt-${desktopId}`,
-    keyId: `key-${desktopId}`,
-  };
-  await testDb.insert(desktopRunners).values({
-    ...binding,
-    connection: "connected",
-    sessionId: Bun.randomUUIDv7(),
-    instanceId: "api-proof",
-    protocol: DESKTOP_RUNNER_PROTOCOL.current,
-    appVersion: "1.4.0",
-    sidecarVersion: "1.4.0",
-    harnesses: [harness],
-    connectedAt: new Date(clock.now()),
-    lastSeenAt: new Date(clock.now()),
-  });
-  return binding;
-};
+/** The member's computer: connected, with Claude Code taking completions. */
+const connectComputer = async (harness?: DesktopRunnerHarnessReport) =>
+  await connectCompletionComputer(computerStore(), memberOwner(), harness);
 
-/**
- * The computer goes away, as a closed socket leaves it: not connected, and
- * last seen before the next case's computer, which a member's computers are
- * read newest first by.
- */
 const disconnect = async (desktopId: string) => {
-  await testDb
-    .update(desktopRunners)
-    .set({
-      connection: "disconnected",
-      lastSeenAt: new Date(clock.now() - DAY_MS),
-    })
-    .where(eq(desktopRunners.desktopId, desktopId));
+  await disconnectCompletionComputer(computerStore(), desktopId);
 };
 
-/**
- * The doorbell the runner control rings when it queues a run for the
- * computer: the fake computer reads its queue once per ring, as a socket's
- * delivery would, never on a clock.
- */
-const createComputerBell = () => {
-  let rung = Promise.withResolvers<undefined>();
-  return {
-    ring: () => {
-      rung.resolve(undefined);
-    },
-    next: async () => {
-      await rung.promise;
-      rung = Promise.withResolvers<undefined>();
-    },
-  };
-};
-type ComputerBell = ReturnType<typeof createComputerBell>;
+const serveComputer = (
+  binding: Awaited<ReturnType<typeof connectComputer>>,
+  behaviours: ComputerBehaviour | readonly ComputerBehaviour[],
+  runBell: ReturnType<typeof createLocalRunBell>,
+  bell: ComputerBell,
+) => serveCompletions(computerStore(), { binding, behaviours, runBell, bell });
 
-/** A frame the computer sends, read the way the gateway reads it. */
-const framed = (message: object) => {
-  const frame = parseDesktopRunnerFrame(JSON.stringify(message));
-  if (frame.type !== "message") {
-    throw new Error(
-      `the computer sent a frame the contract refuses: ${frame.type}`,
-    );
-  }
-  return frame.message;
-};
-
-/** The error a harness at its limit reports, with the time it resets. */
-const limitFrame = (runId: string, resetsAt: string) =>
-  framed({
-    type: "run.event",
-    runId,
-    seq: 1,
-    chunk: {
-      type: "RUN_ERROR",
-      message: "The usage limit was reached",
-      timestamp: 1,
-      metadata: { [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: { resetsAt } },
-    },
-  });
-
-/**
- * Serve the computer's completions until `stop`: each queued `run.start`
- * is read as the wire schema reads it, accepted, and answered by
- * `behaviour`, through the store functions the gateway session uses.
- */
 /** `work`'s outcome once the served computer has stopped, whichever way it settled. */
 const afterStopping = async <T>(
   computer: { stop: () => Promise<void> },
@@ -324,118 +226,6 @@ const afterStopping = async <T>(
   } finally {
     await computer.stop();
   }
-};
-
-const serveComputer = (
-  binding: Awaited<ReturnType<typeof connectComputer>>,
-  /** One behaviour for every run, or one per run in order (the last repeats). */
-  behaviours: Behaviour | readonly Behaviour[],
-  runBell: ReturnType<typeof createLocalRunBell>,
-  bell: ComputerBell,
-) => {
-  const db = asTestRaw<DesktopRunnerDb>(testDb);
-  const received: DesktopRunnerServerMessage[] = [];
-  const served = new Set<string>();
-  const stopped = Promise.withResolvers<"stopped">();
-  const serving = (async () => {
-    for (;;) {
-      const woke = await Promise.race([
-        bell.next().then(() => "rung" as const),
-        stopped.promise,
-      ]);
-      if (woke === "stopped") {
-        return;
-      }
-      // db-await-in-loop: one read of the computer's queue per doorbell ring
-      const commands = await testDb
-        .select({
-          runId: desktopRunnerCommands.runId,
-          payload: desktopRunnerCommands.payload,
-        })
-        .from(desktopRunnerCommands)
-        .innerJoin(
-          desktopRunnerRuns,
-          eq(desktopRunnerRuns.runId, desktopRunnerCommands.runId),
-        )
-        .where(
-          and(
-            eq(desktopRunnerRuns.desktopId, binding.desktopId),
-            eq(desktopRunnerCommands.kind, "run.start"),
-          ),
-        );
-      for (const { runId, payload } of commands) {
-        if (served.has(runId)) {
-          continue;
-        }
-        served.add(runId);
-        received.push(v.parse(desktopRunnerServerMessageSchema, payload));
-        const sequence = ([] as readonly Behaviour[]).concat(behaviours);
-        const behaviour =
-          sequence[Math.min(served.size, sequence.length) - 1] ??
-          panic("The computer was given no behaviour");
-        const now = new Date(clock.now());
-        await recordRunAccepted(db, {
-          binding,
-          runId,
-          now,
-          leaseMs: DESKTOP_RUNNER_TIMING.leaseMs,
-        });
-        const messages =
-          behaviour.type === "answer"
-            ? [
-                framed({
-                  type: "run.event",
-                  runId,
-                  seq: 1,
-                  chunk: {
-                    type: "TEXT_MESSAGE_CONTENT",
-                    messageId: "answer",
-                    delta: behaviour.text,
-                    timestamp: 1,
-                  },
-                }),
-                framed({
-                  type: "run.finished",
-                  runId,
-                  seq: 2,
-                  outcome: "completed",
-                  harnessSessionId: null,
-                }),
-              ]
-            : [
-                ...(behaviour.resetsAt === undefined
-                  ? []
-                  : [limitFrame(runId, behaviour.resetsAt)]),
-                framed({
-                  type: "run.finished",
-                  runId,
-                  seq: behaviour.resetsAt === undefined ? 1 : 2,
-                  outcome: behaviour.outcome,
-                  harnessSessionId: null,
-                }),
-              ];
-        for (const message of messages) {
-          if (message.type === "run.event" || message.type === "run.finished") {
-            await persistRunMessage(db, {
-              binding,
-              message,
-              now,
-              leaseMs: DESKTOP_RUNNER_TIMING.leaseMs,
-              limits: DESKTOP_RUNNER_LIMITS,
-            });
-          }
-        }
-        runBell.ring(runId);
-      }
-    }
-  })();
-  return {
-    received,
-    stop: async () => {
-      stopped.resolve("stopped");
-      await serving;
-    },
-  };
 };
 
 const DESCRIBED_TEXT =
@@ -599,15 +389,7 @@ const proofDeps = (
   bell: ComputerBell,
 ) => {
   const cloud = { dispatches: 0 };
-  const control = createDesktopRunnerControl({
-    db: asTestRaw<DesktopRunnerDb>(testDb),
-    now: () => new Date(clock.now()),
-    doorbell: {
-      ring: bell.ring,
-      listen: async () =>
-        await Promise.resolve(async () => await Promise.resolve()),
-    },
-  });
+  const control = createComputerControl(computerStore(), bell);
   const deps = (safeDb: SafeDb): ProofDeps => ({
     ...customerCompletionDeps(safeDb),
     control,
@@ -733,7 +515,10 @@ const driveHandler = async ({
   }
   const checked = v.safeParse(
     v.object({ text: v.string(), ranOn: aiRanOnSchema }),
-    { text: read(answered), ranOn: answered["ranOn"] },
+    {
+      text: read(answered),
+      ranOn: answered["ranOn"],
+    },
   );
   if (!checked.success) {
     throw new KindRefusedError(response);
@@ -1121,7 +906,9 @@ const OWNED_KIND_DRIVERS: Record<
           file: new File(
             [`# Fictional contracts\n\n${TITLE_PAGE_NAME}\n`],
             "book.md",
-            { type: "text/markdown" },
+            {
+              type: "text/markdown",
+            },
           ),
         },
       },
@@ -1650,7 +1437,7 @@ describe("every owned completion kind runs on the member's computer", () => {
       const cases: {
         policy: "preferred" | "off";
         agents?: "off";
-        behaviour: Behaviour;
+        behaviour: ComputerBehaviour;
         starts: number;
       }[] = [
         {
@@ -1719,7 +1506,7 @@ describe("every owned completion kind runs on the member's computer", () => {
           owner,
           desktopId: binding.desktopId,
           harness: "claude-code",
-          harnessVersion: HARNESS_VERSION,
+          harnessVersion: COMPUTER_HARNESS_VERSION,
           model: "sonnet",
           reasoningEffort: null,
           instructions: "",
@@ -1780,7 +1567,7 @@ const COMPUTER_FAILURES: Record<
     policy?: "off";
     agents?: "off";
     /** What the computer does with the runs it gets; it gets none otherwise. */
-    behaviour?: Behaviour;
+    behaviour?: ComputerBehaviour;
     /** The computer leaves when its run is bound, after it was chosen. */
     leavesAtStart?: true;
     neverConnected?: true;
@@ -1799,7 +1586,7 @@ const COMPUTER_FAILURES: Record<
     harness: {
       id: "claude-code",
       state: "limit_until",
-      version: HARNESS_VERSION,
+      version: COMPUTER_HARNESS_VERSION,
       resetsAt: RESETS_AT,
     },
     code: AI_FAILURE_CODES.local_runner_limit_reached,
@@ -1808,7 +1595,7 @@ const COMPUTER_FAILURES: Record<
     harness: {
       id: "claude-code",
       state: "needs_login",
-      version: HARNESS_VERSION,
+      version: COMPUTER_HARNESS_VERSION,
     },
     code: AI_FAILURE_CODES.local_runner_needs_login,
   },
