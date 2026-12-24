@@ -1,9 +1,9 @@
 import { chromium, expect, test as base } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 export type DesktopAppOptions = {
@@ -15,7 +15,8 @@ export type DesktopAppOptions = {
 
 // desktop-journey.yml names the same port in the machine's web view policy.
 const DEBUG_PORT = 9333;
-const LOG_FILE = "legal.stella.desktop/logs/desktop.log";
+const DATA_FOLDER = "legal.stella.desktop";
+const LOG_FILE = "logs/desktop.log";
 
 /**
  * Copies, and when Windows refuses says who has the clipboard open and who
@@ -48,6 +49,37 @@ try {
   [Console]::Error.WriteLine("Copy refused with $code. Clipboard: $state, opened by $(Get-Program $opener), owned by $owner.")
   throw
 }
+`;
+
+/** One line for each window a program has on the screen: its title. */
+const SHOWN_WINDOWS_SCRIPT = String.raw`
+Add-Type -TypeDefinition '
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Shown {
+  delegate bool Visit(IntPtr window, IntPtr state);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr state);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+  public static string[] Titles(int program) {
+    List<string> titles = new List<string>();
+    EnumWindows(delegate(IntPtr window, IntPtr state) {
+      uint process;
+      GetWindowThreadProcessId(window, out process);
+      StringBuilder text = new StringBuilder(256);
+      if (process == program && IsWindowVisible(window) && GetWindowText(window, text, text.Capacity) > 0) {
+        titles.Add(text.ToString());
+      }
+      return true;
+    }, IntPtr.Zero);
+    return titles.ToArray();
+  }
+}
+'
+Get-Process -Name $env:PROGRAM -ErrorAction SilentlyContinue | ForEach-Object { [Shown]::Titles($_.Id) }
 `;
 
 /** This computer outside the app: its clipboard, keyboard and screen. */
@@ -90,12 +122,11 @@ class Computer {
     );
   }
 
-  /** The title of the window a program shows, empty when it shows none. */
-  shownWindow(program: string) {
-    return this.#powershell(
-      "(Get-Process -Name $env:PROGRAM -ErrorAction SilentlyContinue).MainWindowTitle",
-      { PROGRAM: program },
-    ).trim();
+  /** The titles of the windows a program has on the screen now. */
+  shownWindows(program: string) {
+    return this.#powershell(SHOWN_WINDOWS_SCRIPT, { PROGRAM: program })
+      .split(/\r?\n/u)
+      .filter((title) => title !== "");
   }
 
   photographScreen(file: string) {
@@ -134,7 +165,13 @@ const describePage = async (page: Page) =>
     .ariaSnapshot({ timeout: 5000 })
     .catch(String)}`;
 
+export type StoredFile = { file: string; content: Buffer };
+
 type RunningApp = { process: ChildProcess; browser: Browser | undefined };
+
+/** Signal 0 asks for a process without ending it. */
+const existsProcess = (pid: number) =>
+  Result.isOk(Result.try(() => process.kill(pid, 0)));
 
 class DesktopApp {
   readonly #options: DesktopAppOptions;
@@ -212,16 +249,38 @@ class DesktopApp {
     return await this.#window(WINDOW_LABEL.setup);
   }
 
+  #folder(variable: "APPDATA" | "LOCALAPPDATA") {
+    return path.join(
+      this.#options.environment[variable] ?? panic(`${variable} is not set`),
+      DATA_FOLDER,
+    );
+  }
+
+  /**
+   * Every file the app and its web view keep for this person. The app must
+   * have ended: while it runs, some are locked.
+   */
+  storedFiles(): readonly StoredFile[] {
+    expect(this.#running, "the app has ended").toBeUndefined();
+    return [this.#folder("APPDATA"), this.#folder("LOCALAPPDATA")]
+      .filter((folder) => existsSync(folder))
+      .flatMap((folder) =>
+        readdirSync(folder, { recursive: true, withFileTypes: true }),
+      )
+      .filter((entry) => entry.isFile())
+      .map(({ name, parentPath }) => {
+        const file = path.join(parentPath, name);
+        return { file, content: readFileSync(file) };
+      });
+  }
+
   /** Whether the app still runs, and what it wrote about itself. */
   #describe({ exitCode, pid, signalCode }: ChildProcess) {
     const state =
       exitCode === null && signalCode === null
         ? `The app still runs as process ${String(pid)}.`
         : `The app ended with ${String(exitCode ?? signalCode)}.`;
-    const log = path.join(
-      this.#options.environment["APPDATA"] ?? panic("APPDATA is not set"),
-      LOG_FILE,
-    );
+    const log = path.join(this.#folder("APPDATA"), LOG_FILE);
     return existsSync(log)
       ? `${state} Its log:\n${readFileSync(log, "utf-8")}`
       : `${state} It wrote no log.`;
@@ -235,11 +294,19 @@ class DesktopApp {
       return;
     }
     const { pid } = running.process;
-    if (pid !== undefined && running.process.exitCode === null) {
+    const hasEnded = () =>
+      running.process.exitCode !== null || running.process.signalCode !== null;
+    if (pid !== undefined && !hasEnded()) {
       const exited = new Promise((resolve) => {
         running.process.once("exit", resolve);
       });
-      execFileSync("taskkill.exe", ["/F", "/T", "/PID", String(pid)]);
+      const killed = Result.try(() =>
+        execFileSync("taskkill.exe", ["/F", "/T", "/PID", String(pid)]),
+      );
+      // It may have ended by itself in between; then there is nothing to end.
+      if (Result.isError(killed) && existsProcess(pid)) {
+        panic("The app could not be ended", killed.error);
+      }
       await exited;
     }
     await running.browser?.close();
@@ -264,15 +331,15 @@ export const test = base.extend<DesktopAppOptions & DesktopFixtures>({
       await provide(app);
     } finally {
       const screen = testInfo.outputPath("screen.png");
-      try {
-        computer.photographScreen(screen);
-        await testInfo.attach("screen", {
-          path: screen,
-          contentType: "image/png",
-        });
-      } finally {
-        await app.kill();
-      }
+      const photographed = Result.try(() => computer.photographScreen(screen));
+      // A missing photograph must not stand in for the failure it was to show.
+      await testInfo.attach(
+        "screen",
+        Result.isOk(photographed)
+          ? { path: screen, contentType: "image/png" }
+          : { body: String(photographed.error), contentType: "text/plain" },
+      );
+      await app.kill();
     }
   },
 });

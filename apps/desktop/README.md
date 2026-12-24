@@ -67,8 +67,11 @@ fixture proves OS-wide hotkeys, Finder paste, runtime IPC authorization, or
 live account-backed search; those require separate integration coverage.
 
 The built-app journey changes the clipboard, and starts and ends the app, so
-run it only on a computer without a person's data. It needs no hook in the app:
-Microsoft's web view opens its debugging port when the starting process asks.
+run it only on a computer without a person's data:
+`STELLA_DESKTOP_EXECUTABLE=<stella-desktop.exe> bun --filter @stll/desktop test:native-app`.
+It needs no hook in the app: Microsoft's web view opens its debugging port when
+the starting process asks. For an administrator it reads only the machine's
+policy, which `desktop-journey.yml` sets.
 
 For new interaction regressions, assert observable focus/output and reject
 unexpected IPC/network activity for the entire test. Pair native-window fixes

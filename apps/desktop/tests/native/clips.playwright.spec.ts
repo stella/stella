@@ -1,7 +1,9 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import path from "node:path";
 
 import { test } from "./desktop-app";
+import type { StoredFile } from "./desktop-app";
 
 const CLAUSE = "The tenant returns the keys on the last day of the lease.";
 const ADDRESS = "Example Street 12, 110 00 Prague";
@@ -14,6 +16,16 @@ const CLIPS_TITLE = "stella clipboard";
 const STEP_CHANGE_MS = 2000;
 const LAST_STEPS_MS = 30_000;
 
+/** The files that hold a text as it was copied, in either common encoding. */
+const holding = (files: readonly StoredFile[], text: string) =>
+  files
+    .filter(({ content }) =>
+      (["utf-8", "utf-16le"] as const).some((encoding) =>
+        content.includes(Buffer.from(text, encoding)),
+      ),
+    )
+    .map(({ file }) => file);
+
 const clips = (page: Page) =>
   page.getByRole("list", { name: "Clipboard timeline" }).getByRole("listitem");
 
@@ -21,6 +33,7 @@ test("text copied in another program is found again and copied back, also after 
   app,
   computer,
 }) => {
+  const shown = () => computer.shownWindows(APP);
   await app.start();
 
   await test.step("setup is walked to its end without an account", async () => {
@@ -45,17 +58,17 @@ test("text copied in another program is found again and copied back, also after 
       await expect(end).toBeVisible({ timeout: STEP_CHANGE_MS });
     }).toPass({ timeout: LAST_STEPS_MS });
     await press("Done");
-    await expect.poll(() => computer.shownWindow(APP)).not.toBe(SETUP_TITLE);
+    await expect.poll(shown).not.toContain(SETUP_TITLE);
   });
 
   let window = await app.clips();
 
   await test.step("Clips opens with the shortcut and starts with one click", async () => {
     // The press during setup may have left it open; the shortcut would hide it.
-    if (computer.shownWindow(APP) !== CLIPS_TITLE) {
+    if (!shown().includes(CLIPS_TITLE)) {
       computer.pressClipsShortcut();
     }
-    await expect.poll(() => computer.shownWindow(APP)).toBe(CLIPS_TITLE);
+    await expect.poll(shown).toContain(CLIPS_TITLE);
     await window.getByRole("button", { name: "Start copying" }).click();
     await expect(
       window.getByRole("button", { name: "Start copying" }),
@@ -83,10 +96,18 @@ test("text copied in another program is found again and copied back, also after 
     await expect.poll(() => computer.clipboard()).toBe(CLAUSE);
   });
 
-  await test.step("history survives a crash and stays on this computer", async () => {
+  await test.step("history survives a crash, and its files do not give the texts away", async () => {
     await app.kill();
+    const files = app.storedFiles();
+    const names = files.map(({ file }) => path.basename(file));
+    expect(names).toContain("clipboard-history.json.head.enc");
+    expect(holding(files, CLAUSE)).toEqual([]);
+    expect(holding(files, ADDRESS)).toEqual([]);
+
     await app.start();
     window = await app.clips();
+    // Started by hand, the app shows Clips by itself.
+    await expect.poll(shown).toContain(CLIPS_TITLE);
     await expect(clips(window)).toHaveCount(2);
     await expect(clips(window).filter({ hasText: CLAUSE })).toHaveCount(1);
     await expect(
@@ -96,13 +117,15 @@ test("text copied in another program is found again and copied back, also after 
     ).toHaveCount(0);
   });
 
-  await test.step("the shortcut brings the window back after a copy hid it", async () => {
+  await test.step("a copy hides the window and the shortcut brings it back", async () => {
     await clips(window)
       .filter({ hasText: ADDRESS })
       .getByRole("button", { name: /^Copy item/u })
       .click();
     await expect.poll(() => computer.clipboard()).toBe(ADDRESS);
+    await expect.poll(shown).not.toContain(CLIPS_TITLE);
     computer.pressClipsShortcut();
+    await expect.poll(shown).toContain(CLIPS_TITLE);
     await clips(window)
       .filter({ hasText: CLAUSE })
       .getByRole("button", { name: /^Copy item/u })

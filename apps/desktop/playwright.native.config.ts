@@ -15,6 +15,8 @@ export default defineConfig<DesktopAppOptions>({
   timeout: 180_000,
   expect: { timeout: 15_000 },
   use: {
+    // Clips keeps itself out of screenshots of the screen; these are its own.
+    screenshot: "only-on-failure",
     executable: process.env["STELLA_DESKTOP_EXECUTABLE"] ?? "",
     environment: process.env,
   },

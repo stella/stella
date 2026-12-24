@@ -31,7 +31,7 @@ jobs:
   windows:
     name: Windows app
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     permissions:
       contents: read
     env:
