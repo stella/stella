@@ -2675,7 +2675,10 @@ export const createChatRuntime = ({
      *  with. */
     const conclude = async (): Promise<Error | undefined> => {
       const applied = await Result.tryPromise({
-        try: async () => await apply(() => heldAnswers.add(held)),
+        try: async () =>
+          await apply(() => {
+            heldAnswers.add(held);
+          }),
         catch: toError,
       });
       const error = Result.isError(applied) ? applied.error : undefined;

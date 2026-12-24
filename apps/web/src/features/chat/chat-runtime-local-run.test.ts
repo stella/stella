@@ -23,7 +23,6 @@ import {
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
-import { keysOf } from "@/lib/arrays";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -736,16 +735,28 @@ describe("a step the run asks the member to approve", () => {
     }
   });
 
-  const DECIDED_WITHOUT_IT = {
-    already_resolved: "another answer decided",
-    cancelled: "the run withdrew",
-    expired: "ran out of time",
-  } as const satisfies Record<
-    Exclude<ChatLocalRunRequestAnswerOutcome["type"], "answered" | "refused">,
-    string
+  type LateOutcome = Exclude<
+    ChatLocalRunRequestAnswerOutcome,
+    { type: "answered" | "refused" }
   >;
-  for (const type of keysOf(DECIDED_WITHOUT_IT)) {
-    test(`an answer to a step that ${DECIDED_WITHOUT_IT[type]} decides nothing`, async () => {
+  const DECIDED_WITHOUT_IT = {
+    already_resolved: {
+      why: "another answer decided",
+      late: { type: "already_resolved" },
+    },
+    cancelled: { why: "the run withdrew", late: { type: "cancelled" } },
+    expired: {
+      why: "the run no longer waits for",
+      late: { type: "expired", expiry: "withdrawn" },
+    },
+  } as const satisfies {
+    [T in LateOutcome["type"]]: {
+      why: string;
+      late: Extract<LateOutcome, { type: T }>;
+    };
+  };
+  for (const { late, why } of Object.values(DECIDED_WITHOUT_IT)) {
+    test(`an answer to a step that ${why} decides nothing`, async () => {
       const { close, runtime, server } = await openAsking(
         approvalRequest,
         "command_execution",
@@ -756,7 +767,7 @@ describe("a step the run asks the member to approve", () => {
           id: APPROVAL_REQUEST_ID,
         });
         await server.answerPosted();
-        server.replyToAnswer(outcome({ type }));
+        server.replyToAnswer(outcome(late));
         expect(await answered).toBe("closed");
       } finally {
         await close();

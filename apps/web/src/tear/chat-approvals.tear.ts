@@ -18,7 +18,7 @@ import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 // The reply loads this on its first use, outside the model's schedule.
 import "@stll/chat/html-to-markdown";
 
-import type { PersistedChatMessage } from "@/features/chat/chat-persisted-messages";
+import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   createChatRuntime,
