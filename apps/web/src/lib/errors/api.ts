@@ -99,7 +99,7 @@ import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-conta
 
 import { getCoreTranslator, getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
-import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/chat-permission-levels";
+import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
 import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
 import { API_ERROR_TAG } from "@/lib/errors/api-tag";
 import { ClientOperationError } from "@/lib/errors/client";

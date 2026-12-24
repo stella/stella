@@ -27,7 +27,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import type { TranslationKey } from "@/i18n/types";
-import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/chat-permission-levels";
+import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
 
 /** Each permission mode's name and what it lets a run do on its own. */
 export const LOCAL_RUN_PERMISSION_KEYS = {
