@@ -219,6 +219,10 @@ const countReads = async (tx: ActivityTransaction): Promise<AuditLogReads> =>
     )
     .at(0) ?? panic("The audit log was not counted");
 
+export const disturbance: { run: () => Promise<void> } = {
+  run: async () => {},
+};
+
 type ReadPageOptions = {
   matter: ActivityMatter;
   query: ActivityQuery;
@@ -245,6 +249,7 @@ const readPage = async (
           await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
           await tx.execute(sql`SELECT FROM ${auditLogs} LIMIT 0`);
           const before = await countReads(tx);
+          await disturbance.run();
           const value = await read(tx);
           const after = await countReads(tx);
           counted.push({
