@@ -31,6 +31,7 @@ import type { SavedInvoice } from "@/components/billing/invoice-composer";
 import { billableCurrencies } from "@/components/billing/invoice-composer.logic";
 import { ContactReadError } from "@/components/contact-read-error";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { clientInvoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
@@ -76,6 +77,7 @@ const ClientInvoiceSelection = ({
   grant: InvoicePrefillGrant;
 }) => {
   const t = useTranslations();
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const [periodStart, setPeriodStart] = useState<string | null>(null);
   const [periodEnd, setPeriodEnd] = useState<string | null>(null);
   const [chosenCurrency, setChosenCurrency] = useState<string | null>(null);
@@ -84,6 +86,8 @@ const ClientInvoiceSelection = ({
   const [saved, setSaved] = useState<SavedInvoice | null>(null);
   const query = useQuery(
     clientInvoicePrefillOptions(grant, {
+      organizationId: activeOrganizationId,
+      userId,
       clientId,
       period: { periodStart, periodEnd },
     }),
@@ -113,6 +117,14 @@ const ClientInvoiceSelection = ({
   const first = currencyMatters?.at(0);
   const validPeriod =
     periodStart === null || periodEnd === null || periodStart <= periodEnd;
+  const readError = query.isError ? (
+    <ContactReadError
+      error={query.error}
+      onRetry={() =>
+        detached(query.refetch(), "client-invoice-composer.refetch")
+      }
+    />
+  ) : null;
   let content: ReactNode;
   if (!validPeriod) {
     content = (
@@ -127,15 +139,8 @@ const ClientInvoiceSelection = ({
         <Skeleton className="h-64 w-full" />
       </div>
     );
-  } else if (query.isError) {
-    content = (
-      <ContactReadError
-        error={query.error}
-        onRetry={() =>
-          detached(query.refetch(), "client-invoice-composer.refetch")
-        }
-      />
-    );
+  } else if (query.data === undefined) {
+    content = readError;
   } else if (
     first === undefined ||
     currency === undefined ||
@@ -245,6 +250,8 @@ const ClientInvoiceSelection = ({
           {t("billing.clientComposer.flatFeeNote")}
         </p>
       )}
+      {/* A refresh that failed leaves the invoice being prepared in place. */}
+      {query.data !== undefined && readError}
       {content}
     </div>
   );

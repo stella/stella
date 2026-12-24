@@ -27,6 +27,11 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { useCreateExpense } =
+  await import("@/lib/workspaces/mutations/expenses");
+const { useCreateTimeEntry } =
+  await import("@/lib/workspaces/mutations/time-entries");
 const { formatCurrencyAmount } =
   await import("@/components/billing/format-currency");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -194,6 +199,8 @@ let served: ClientInvoicePrefill = data;
 /** What the prefill serves once an invoice is saved; null keeps it as is. */
 let servedAfterSave: ClientInvoicePrefill | null = null;
 let prefillReads = 0;
+/** Whether the next prefill reads fail. */
+let prefillFails = false;
 const originalFetch = globalThis.fetch;
 const requests: Record<string, unknown>[] = [];
 globalThis.fetch = Object.assign(
@@ -205,7 +212,17 @@ globalThis.fetch = Object.assign(
       path.endsWith(`/client-invoices/${CLIENT_ID}/prefill`)
     ) {
       prefillReads += 1;
-      return Response.json(served);
+      return prefillFails
+        ? Response.json({ message: "Unavailable" }, { status: 500 })
+        : Response.json(served);
+    }
+    if (
+      request.method === "PUT" &&
+      (path.endsWith(`/time-entries/${FIRST_MATTER_ID}`) ||
+        path.endsWith(`/expenses/${FIRST_MATTER_ID}`))
+    ) {
+      served = servedAfterSave ?? served;
+      return Response.json({ id: FIRST_ENTRY_ID });
     }
     if (
       request.method === "PUT" &&
@@ -259,6 +276,7 @@ afterEach(async () => {
   served = data;
   servedAfterSave = null;
   prefillReads = 0;
+  prefillFails = false;
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -276,11 +294,57 @@ const MEMBER = {
   wordEditShortcut: null,
 };
 
+const SAVE_TIME = "save-time";
+const SAVE_EXPENSE = "save-expense";
+
+/** The saves a person can make from the app while the sheet is open. */
+const SavesBesideComposer = () => {
+  const createTimeEntry = useCreateTimeEntry();
+  const createExpense = useCreateExpense();
+  return (
+    <>
+      <button
+        onClick={() =>
+          createTimeEntry.mutate({
+            workspaceId: FIRST_MATTER_ID,
+            dateWorked: "2024-12-31",
+            timezoneId: "UTC",
+            durationMinutes: 60,
+            narrative: "Legal services",
+          })
+        }
+        data-testid={SAVE_TIME}
+        type="button"
+      />
+      <button
+        onClick={() =>
+          createExpense.mutate({
+            workspaceId: FIRST_MATTER_ID,
+            matterId: FIRST_MATTER_ID,
+            dateIncurred: "2024-12-31",
+            timezoneId: "UTC",
+            amount: 1000,
+            currency: "EUR",
+            category: "other",
+            description: "Court fee",
+          })
+        }
+        data-testid={SAVE_EXPENSE}
+        type="button"
+      />
+    </>
+  );
+};
+
 const mount = async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(sessionOptions.queryKey, {
+    user: { id: MEMBER.id },
+    session: { activeOrganizationId: MEMBER.activeOrganizationId },
+  });
   client.setQueryData(
     organizationSettingsKeys.byCaller({
       organizationId: MEMBER.activeOrganizationId,
@@ -311,6 +375,7 @@ const mount = async () => {
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={MEMBER}>
             <RouterProvider router={router} />
+            <SavesBesideComposer />
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -539,3 +604,54 @@ test.each([
     await expectNext();
   },
 );
+
+// The first matter's hour became two while the sheet was open.
+const moreWorkData = {
+  ...data,
+  matters: data.matters.map((matter) =>
+    matter.workspaceId === FIRST_MATTER_ID
+      ? {
+          ...matter,
+          prefill: prefill({
+            entryId: FIRST_ENTRY_ID,
+            dateWorked: "2024-12-31",
+            vatRateBps: 2000,
+            billedMinutes: 120,
+          }),
+        }
+      : matter,
+  ),
+} satisfies ClientInvoicePrefill;
+
+test.each([SAVE_TIME, SAVE_EXPENSE])(
+  "the open composer shows the client's work after a save elsewhere: %s",
+  async (save) => {
+    servedAfterSave = moreWorkData;
+    await mount();
+    await screen.findByRole("heading", { name: FIRST_NAME });
+    expectRowNetAmount(FIRST_NAME, 10_000);
+    const button = screen.getByTestId(save);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expectRowNetAmount(FIRST_NAME, 20_000));
+    expect(prefillReads).toBe(2);
+  },
+);
+
+test("a failed refresh keeps the invoice being prepared and says so", async () => {
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  prefillFails = true;
+  const button = screen.getByTestId(SAVE_TIME);
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  await screen.findByRole("button", { name: messages.common.retry });
+  expect(
+    screen.getByRole("button", {
+      name: messages.billing.invoiceComposer.continueToIssue,
+    }),
+  ).toBeDefined();
+});

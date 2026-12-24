@@ -81,7 +81,6 @@ import type {
   InvoiceTransitionAction,
 } from "@/lib/workspaces/mutations/invoices";
 import {
-  clientInvoicesKeys,
   invoiceByIdOptions,
   invoicesKeys,
 } from "@/lib/workspaces/queries/invoices";
@@ -768,7 +767,6 @@ export const useComposerSubmit = ({
           timeEntriesKeys.all(id),
           expensesQueryRoot(id),
         ]),
-        ...(client ? [clientInvoicesKeys.prefillRoot(client.clientId)] : []),
       ]) {
         detached(
           queryClient.invalidateQueries({ queryKey }),

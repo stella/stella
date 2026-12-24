@@ -223,44 +223,62 @@ export type InvoicePrefill = Awaited<
 export type { InvoiceStatus };
 
 export const clientInvoicesKeys = {
-  /** Every period's prefill of one client, which a saved invoice makes stale. */
-  prefillRoot: (clientId: string) =>
-    ["client-invoices", clientId, "prefill"] as const,
   prefill: (
     clientId: string,
     period: { periodStart: string | null; periodEnd: string | null },
-  ) => [...clientInvoicesKeys.prefillRoot(clientId), period] as const,
+  ) => ["client-invoices", clientId, "prefill", period] as const,
 };
 
 type ClientInvoicePrefillOptions = {
+  organizationId: string;
+  userId: string;
   clientId: string;
   period: { periodStart: string | null; periodEnd: string | null };
 };
 
 export const clientInvoicePrefillOptions = (
   grant: InvoicePrefillGrant,
-  { clientId, period }: ClientInvoicePrefillOptions,
+  { organizationId, userId, clientId, period }: ClientInvoicePrefillOptions,
 ) =>
-  queryOptions({
-    queryKey: clientInvoicesKeys.prefill(clientId, period),
-    staleTime: 0,
-    refetchOnWindowFocus: false,
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api["client-invoices"]({ clientId }).prefill.get({
-          grant,
-          query: {
-            ...(period.periodStart === null
-              ? {}
-              : { periodStart: period.periodStart }),
-            ...(period.periodEnd === null
-              ? {}
-              : { periodEnd: period.periodEnd }),
-          },
-          fetch: { signal },
-        }),
-      ),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: clientInvoicesKeys.prefill(clientId, period),
+      staleTime: 0,
+      refetchOnWindowFocus: false,
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["client-invoices"]({ clientId }).prefill.get({
+            grant,
+            query: {
+              ...(period.periodStart === null
+                ? {}
+                : { periodStart: period.periodStart }),
+              ...(period.periodEnd === null
+                ? {}
+                : { periodEnd: period.periodEnd }),
+            },
+            fetch: { signal },
+          }),
+        ),
+    }),
+    {
+      // Unbilled work of every matter of the client, priced and addressed as
+      // an invoice created now would be.
+      resources: [
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.EXPENSE,
+        RESOURCE_TYPE.INVOICE,
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.SELLER_PROFILE,
+        RESOURCE_TYPE.VAT_RATE,
+        RESOURCE_TYPE.NUMBER_SERIES,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 export type ClientInvoicePrefill = Awaited<
   ReturnType<
