@@ -28,7 +28,7 @@ import type {
 } from "@/api/lib/scheduler/types";
 
 /** Flows and schedules together that one run compares at most. */
-export const FLOW_SCHEDULE_PAGE_SIZE = 100;
+const FLOW_SCHEDULE_PAGE_SIZE = 100;
 
 /**
  * Where a lap stopped, while going through every flow and then, for schedules
