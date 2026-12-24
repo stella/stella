@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
@@ -1878,6 +1879,7 @@ describe("durable chat turn persistence", () => {
       safeDb,
       threadId,
       threadSettings: {
+        adoption: null,
         matters: { type: "created" },
         runTarget: { requested: undefined, resumed: false },
       },
@@ -1898,6 +1900,51 @@ describe("durable chat turn persistence", () => {
       status: 409,
     });
     expect(await storedContent()).toEqual(before);
+  });
+
+  test("an answer in a deleted chat is refused as not found", async () => {
+    const { assistantMessageId, threadId } = await seedAwaitingTurn();
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+
+    const replay = await persistClaimedReplayMessage({
+      answeredInterrupts: { interruptIds: ["ask-1"] },
+      claim: {
+        acceptedTurnId: null,
+        continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
+        incomingMessageId: assistantMessageId,
+        incomingMessageRole: "assistant",
+        organizationId: ids.orgA,
+        threadId,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+      },
+      indexThread: async () => await Promise.resolve(),
+      persistencePlan: {
+        message: toPersistableChatMessage({
+          id: assistantMessageId,
+          parts: [{ content: "Answered", type: "text" }],
+          role: "assistant",
+        }),
+        messageId: assistantMessageId,
+        type: "update",
+      },
+      recordAuditEvent: async () => {},
+      safeDb,
+      threadId,
+      threadSettings: {
+        adoption: null,
+        matters: { type: "named", matterIds: [ids.wsA1] },
+        runTarget: { requested: undefined, resumed: false },
+      },
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+    });
+
+    expect(replay.isErr() && replay.error).toMatchObject({
+      _tag: "HandlerError",
+      code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+      status: 404,
+    });
   });
 
   test("renews a claimed execution by the run's heartbeat lease", async () => {
