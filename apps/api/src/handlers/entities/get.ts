@@ -9,10 +9,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-links";
 import {
-  BEFORE_FIRST_CITATION,
-  CITATION_PAGE_SELECTION,
   CITATION_PREVIEW_LIMIT,
-  EXTRACTION_TOKEN_SELECTION,
+  extractionWithCitationPreview,
   resolveCurrentExtractionFileField,
   resolveCurrentFileSourceField,
   resolveDesignatedExtractionFileField,
@@ -62,24 +60,7 @@ export const readEntityByIdHandler = async function* ({
           name: true,
         },
         with: {
-          extractedContent: {
-            columns: {
-              extractedAt: true,
-              citationsOutcome: true,
-              sourceEntityVersionId: true,
-              sourceFieldId: true,
-              sourceFileId: true,
-              sourceSha256Hex: true,
-            },
-            extras: EXTRACTION_TOKEN_SELECTION,
-            with: {
-              citations: {
-                ...CITATION_PAGE_SELECTION,
-                where: { ordinal: { gt: BEFORE_FIRST_CITATION } },
-                limit: CITATION_PREVIEW_LIMIT + 1,
-              },
-            },
-          },
+          ...extractionWithCitationPreview,
           currentVersion: {
             columns: {
               createdAt: true,

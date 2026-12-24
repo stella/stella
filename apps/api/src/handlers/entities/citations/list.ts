@@ -11,19 +11,16 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   paginationCursorSchema,
   resourceIdSchema,
-  workspaceParams,
 } from "@/api/lib/custom-schema";
 import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-links";
 import type { CITATION_COLUMNS } from "@/api/lib/document-content-provenance";
 import {
   BEFORE_FIRST_CITATION,
-  CITATION_PAGE_SELECTION,
   CITATION_PREVIEW_LIMIT,
-  EXTRACTION_TOKEN_SELECTION,
+  readDocumentWithCitationPage,
   selectCurrentExtractedContent,
 } from "@/api/lib/document-content-provenance";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 import {
   createCursorPage,
   decodePaginationCursor,
@@ -75,11 +72,12 @@ export const decodeCitationCursor = (cursor: string): CitationCursor | null => {
   };
 };
 
-const listEntityCitationsParamsSchema = workspaceParams({
+const listEntityCitationsParamsSchema = v.strictObject({
+  workspaceId: resourceIdSchema("workspace"),
   entityId: resourceIdSchema("entity", { description: "Document entity ID" }),
 });
 
-const listEntityCitationsQuerySchema = v.object({
+const listEntityCitationsQuerySchema = v.strictObject({
   cursor: v.optional(paginationCursorSchema()),
   limit: v.optional(
     numberFromString(
@@ -160,59 +158,11 @@ export const listEntityCitationsHandler = async function* ({
 
   const read = yield* Result.await(
     safeDb(async (tx) => {
-      const entity = await tx.query.entities.findFirst({
-        where: {
-          id: { eq: entityId },
-          workspaceId: { eq: workspaceId },
-        },
-        columns: {
-          kind: true,
-        },
-        with: {
-          extractedContent: {
-            columns: {
-              extractedAt: true,
-              citationsOutcome: true,
-              sourceEntityVersionId: true,
-              sourceFieldId: true,
-              sourceFileId: true,
-              sourceSha256Hex: true,
-            },
-            extras: EXTRACTION_TOKEN_SELECTION,
-            with: {
-              citations: {
-                ...CITATION_PAGE_SELECTION,
-                where: {
-                  ordinal: {
-                    gt: decodedCursor?.ordinal ?? BEFORE_FIRST_CITATION,
-                  },
-                },
-                limit: pageSize + 1,
-              },
-            },
-          },
-          currentVersion: {
-            columns: {
-              id: true,
-              createdAt: true,
-            },
-            with: {
-              fields: {
-                columns: {
-                  id: true,
-                  content: true,
-                },
-                orderBy: { id: "asc" },
-                limit: LIMITS.propertiesCount,
-              },
-            },
-          },
-          versions: {
-            columns: { id: true },
-            orderBy: { versionNumber: "desc", id: "desc" },
-            limit: 1,
-          },
-        },
+      const entity = await readDocumentWithCitationPage(tx, {
+        entityId,
+        workspaceId,
+        after: decodedCursor?.ordinal ?? BEFORE_FIRST_CITATION,
+        pageSize,
       });
       if (!entity?.currentVersion) {
         return { type: "not_found" as const };
