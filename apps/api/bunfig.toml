@@ -19,4 +19,7 @@ preload = [
   "./src/tests/publisher-gate-preload.ts",
   # Restores the global fetch after every test, failing one that leaks it.
   "./src/tests/fetch-global-guard.ts",
+  # Compares every table of the test databases before and after a request a
+  # handler refuses, and reports what the request left there.
+  "./src/tests/refusal-oracle-preload.ts",
 ]

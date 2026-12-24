@@ -8,7 +8,6 @@ import type { HandlerConfig } from "@/api/http/handler-config-types";
 import { unwrapStatus } from "@/api/http/status";
 import { isRecord } from "@/api/lib/type-guards";
 
-import { labelled, observedRefusal } from "./refusal-oracle";
 import type { StoredDelivery } from "./verify-stored-delivery";
 import type { ExpectedUploadSlot } from "./verify-upload-slot";
 
@@ -457,10 +456,7 @@ export const verifyWrite = async <Input>(
             success.code < 400),
         "retry must succeed",
       );
-      const rejected = await observedRefusal(
-        "refused",
-        async () => await observeAttempt(run, refused, refusal.fault),
-      );
+      const rejected = await observeAttempt(run, refused, refusal.fault);
       deepStrictEqual(
         rejected instanceof Response
           ? { code: rejected.status, value: await rejected.json() }
@@ -584,16 +580,11 @@ export const verifyWrite = async <Input>(
           typeof first !== "object" || first === null || repeated !== first,
           "replay requires a fresh request context",
         );
-        const repeat = async () =>
-          await observeAttempt(
-            run,
-            repeated,
-            typeof replay === "object" ? replay.fault : undefined,
-          );
-        const answer =
-          typeof replay === "object"
-            ? await observedRefusal("replayed", repeat)
-            : await repeat();
+        const answer = await observeAttempt(
+          run,
+          repeated,
+          typeof replay === "object" ? replay.fault : undefined,
+        );
         if (expected.replay === "stored-response") {
           await verifyStoredResponse(answer, expected.success);
         } else {
@@ -628,16 +619,15 @@ export const testWriteWorkflow = <Input, Fixtures extends unknown[]>(
     ...fixtures: Fixtures
   ) => Promise<void>,
   ...fixtures: Fixtures
-) => {
-  const enter = labelled(title);
-  test(title, async () => {
-    enter();
-    await verifyWrite(
-      subject,
-      async (verify) => await setup(verify, ...fixtures),
-    );
-  });
-};
+) =>
+  test(
+    title,
+    async () =>
+      await verifyWrite(
+        subject,
+        async (verify) => await setup(verify, ...fixtures),
+      ),
+  );
 
 export const testPostgresWriteWorkflow = <Input>(
   subject: Subject<Input>,

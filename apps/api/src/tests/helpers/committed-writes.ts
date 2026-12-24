@@ -1,13 +1,38 @@
 import { panic } from "better-result";
 
+type StoredRow = Record<string, unknown>;
+
 /**
- * Reads one database. With `prelude`, both run in one transaction that is
+ * Runs one statement. With `prelude`, both run in one transaction that is
  * always rolled back.
  */
-export type DatabaseObserver = (
+export type DatabaseRead = (
   statement: string,
   prelude?: string,
-) => Promise<readonly Record<string, unknown>[]>;
+) => Promise<readonly StoredRow[]>;
+
+/** The rows each table held when the watch began, by table. */
+type KeptCounts = ReadonlyMap<string, number>;
+
+type KeptState = {
+  /** What was committed then, as `pg_current_snapshot()` names it. */
+  snapshot: string;
+  /** Asked for once: counting may give the kept state up. */
+  counts: () => Promise<KeptCounts>;
+  release: () => Promise<void>;
+};
+
+export type WatchedDatabase = {
+  /** Reads what is committed now. */
+  read: DatabaseRead;
+  /**
+   * Keeps the committed state countable. A database with sessions to spare
+   * holds a snapshot open and counts only when asked; one session counts now.
+   */
+  keep: (
+    count: (read: DatabaseRead) => Promise<KeptCounts>,
+  ) => Promise<KeptState>;
+};
 
 /** What transactions committed to one table since the watch began. */
 export type TableWrites = {
@@ -22,28 +47,25 @@ export type TableWrites = {
 
 const SAMPLE_ROWS = 3;
 
-const textOf = (row: Record<string, unknown>, key: string) => {
+const textOf = (row: StoredRow, key: string) => {
   const value = row[key];
   return typeof value === "string"
     ? value
-    : panic(`The observer returned no ${key}`);
+    : panic(`The database returned no ${key}`);
 };
 
-const countOf = (row: Record<string, unknown>, key: string) =>
-  Number(textOf(row, key));
+const countOf = (row: StoredRow, key: string) => Number(textOf(row, key));
 
 type StoredTable = {
   name: string;
-  /** Row security applies to the observer: the owner of a forced table. */
+  /** Row security applies to the reader: the owner of a forced table. */
   filtered: boolean;
 };
 
 /** Every stored table that holds a page; the others hold no row. */
-const filledTables = async (
-  observe: DatabaseObserver,
-): Promise<StoredTable[]> =>
+const filledTables = async (read: DatabaseRead): Promise<StoredTable[]> =>
   (
-    await observe(`
+    await read(`
       SELECT format('%I.%I', namespaces.nspname, tables.relname) AS name,
         row_security_active(tables.oid)::text AS filtered
       FROM pg_class tables
@@ -59,8 +81,8 @@ const filledTables = async (
     name: textOf(row, "name"),
   }));
 
-/** A rival that holds a table for longer fails the watch by name. */
-const LOCK_TIMEOUT = "5s";
+/** A session that holds a table for longer leaves the request unjudged. */
+const LOCK_TIMEOUT = "1s";
 
 /**
  * Lets the owner read the rows its own policies hide, for one transaction that
@@ -80,13 +102,13 @@ const unfilteredRead = (tables: readonly StoredTable[]) => {
 
 /** One statement over many tables, so a watch costs a fixed number of trips. */
 const overTables = async (
-  observe: DatabaseObserver,
+  read: DatabaseRead,
   tables: readonly StoredTable[],
   select: (table: string) => string,
 ) =>
   tables.length === 0
     ? []
-    : await observe(
+    : await read(
         tables.map(({ name }) => select(name)).join(" UNION ALL "),
         unfilteredRead(tables),
       );
@@ -96,13 +118,8 @@ const quoted = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const committedSince = (snapshot: string) =>
   `NOT pg_visible_in_snapshot(stored.xmin::text::xid8, ${quoted(snapshot)}::pg_snapshot)`;
 
-/** What others committed between two snapshots while the watch ran. */
-type Aside = {
-  from: string;
-  to: string;
-  /** How many rows it added to a table, or removed. */
-  rows: ReadonlyMap<string, number>;
-};
+/** The snapshots around what someone else committed while the watch ran. */
+type Aside = { from: string; to: string };
 
 /** A row version committed since `snapshot`, by nobody named in `asides`. */
 const isWritten = (snapshot: string, asides: readonly Aside[]) =>
@@ -114,105 +131,93 @@ const isWritten = (snapshot: string, asides: readonly Aside[]) =>
     ),
   ].join(" AND ");
 
-const rowCounts = async (observe: DatabaseObserver) =>
+const rowCounts = async (read: DatabaseRead): Promise<KeptCounts> =>
   new Map(
     (
       await overTables(
-        observe,
-        await filledTables(observe),
+        read,
+        await filledTables(read),
         (table) =>
           `SELECT ${quoted(table)} AS name, count(*)::text AS rows FROM ${table}`,
       )
     ).map((row) => [textOf(row, "name"), countOf(row, "rows")]),
   );
 
-const snapshotNow = async (observe: DatabaseObserver) =>
+export const committedSnapshot = async (read: DatabaseRead) =>
   textOf(
-    (await observe("SELECT pg_current_snapshot()::text AS snapshot")).at(0) ??
-      panic("The observer returned no snapshot"),
+    (await read("SELECT pg_current_snapshot()::text AS snapshot")).at(0) ??
+      panic("The database returned no snapshot"),
     "snapshot",
   );
-
-const nextTransactionOf = (snapshot: string) => snapshot.split(":").at(1);
 
 /**
  * Watches the whole database for rows a committed transaction adds, changes or
  * removes. A row version names the transaction that wrote it, so nothing is
  * copied and a transaction that rolled back leaves nothing to find; the row
- * counts taken at the start show what was only deleted. A row lock is no
- * change.
+ * counts of the start show what was only deleted. A row lock is no change.
+ *
+ * Where others committed meanwhile (`aside`), rows that were only deleted
+ * cannot be told from theirs and are left out.
  */
-export const watchCommittedWrites = async (observe: DatabaseObserver) => {
-  // Counted before the snapshot: a transaction that commits between the two
-  // is part of neither and shows as a change.
-  const counts = await rowCounts(observe);
-  const snapshot = await snapshotNow(observe);
+export const watchCommittedWrites = async (database: WatchedDatabase) => {
+  const kept = await database.keep(rowCounts);
   const asides: Aside[] = [];
+  const { read } = database;
+  let counted: Promise<KeptCounts> | undefined;
   return {
     /** Runs what someone else commits meanwhile: no write of the watched work. */
     aside: async <T>(work: () => Promise<T>): Promise<T> => {
-      const before = await rowCounts(observe);
-      const from = await snapshotNow(observe);
+      const from = await committedSnapshot(read);
       try {
         return await work();
       } finally {
-        const to = await snapshotNow(observe);
-        const after = await rowCounts(observe);
-        asides.push({
-          from,
-          rows: new Map(
-            [...new Set([...before.keys(), ...after.keys()])].map((table) => [
-              table,
-              (after.get(table) ?? 0) - (before.get(table) ?? 0),
-            ]),
-          ),
-          to,
-        });
+        asides.push({ from, to: await committedSnapshot(read) });
       }
     },
+    release: kept.release,
     writes: async (): Promise<TableWrites[]> => {
-      const now = await snapshotNow(observe);
-      if (nextTransactionOf(now) === nextTransactionOf(snapshot)) {
+      if ((await committedSnapshot(read)) === kept.snapshot) {
         return [];
       }
-      const tables = await filledTables(observe);
-      const written = isWritten(snapshot, asides);
-      const found = (table: string) =>
-        asides.reduce(
-          (rows, aside) => rows + (aside.rows.get(table) ?? 0),
-          counts.get(table) ?? 0,
-        );
+      const tables = await filledTables(read);
+      const written = isWritten(kept.snapshot, asides);
       const stored = new Map(
         (
           await overTables(
-            observe,
+            read,
             tables,
             (table) => `
-              SELECT ${quoted(table)} AS name, count(*)::text AS rows,
+              SELECT ${quoted(table)} AS name,
+                count(*) FILTER (WHERE NOT (${committedSince(kept.snapshot)}))::text AS untouched,
                 count(*) FILTER (WHERE ${written})::text AS written
               FROM ${table} stored`,
           )
         ).map((row) => [
           textOf(row, "name"),
-          { rows: countOf(row, "rows"), written: countOf(row, "written") },
+          {
+            untouched: countOf(row, "untouched"),
+            written: countOf(row, "written"),
+          },
         ]),
       );
+      counted ??= kept.counts();
+      const counts = await counted;
       // A table emptied since may hold no page any more.
       const changed = [...new Set([...counts.keys(), ...stored.keys()])]
         .map((table) => {
-          const { rows, written: added } = stored.get(table) ?? {
-            rows: 0,
-            written: 0,
-          };
+          const now = stored.get(table) ?? { untouched: 0, written: 0 };
           return {
-            replaced: found(table) - (rows - added),
+            replaced:
+              asides.length === 0
+                ? (counts.get(table) ?? 0) - now.untouched
+                : 0,
             table,
-            written: added,
+            written: now.written,
           };
         })
         .filter((table) => table.written !== 0 || table.replaced !== 0);
       const samples = await overTables(
-        observe,
+        read,
         tables.filter(({ name }) =>
           changed.some((change) => change.table === name),
         ),

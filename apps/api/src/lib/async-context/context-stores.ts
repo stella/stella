@@ -74,6 +74,7 @@ const CONTEXT_STORES = {
   "tests.chat-harness-span": REQUEST,
   "tests.ingest-transaction-trace": PROCESS,
   "tests.pool-caller-context": REQUEST,
+  "tests.refusal-watch": REQUEST,
   "tests.root-pool-caller-context": REQUEST,
   "tests.search-timing-call": REQUEST,
   "usage.action-cost": REQUEST,

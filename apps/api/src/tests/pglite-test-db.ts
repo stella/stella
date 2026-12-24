@@ -48,6 +48,7 @@ import {
   readRouteEffectProofFile,
 } from "@/api/tests/env";
 import { installCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { observePglite } from "@/api/tests/helpers/observed-database";
 import {
   type DriverTransaction,
   testTransaction,
@@ -1234,6 +1235,7 @@ export const createTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
     readOnlyProbeClients.delete(client);
   };
   installReadOnlyRouteProbe();
+  observePglite(client);
   return client;
 };
 

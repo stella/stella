@@ -10,6 +10,7 @@ import {
 } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
+import { probeDetachedWork } from "@/api/http/safe-handler-probe";
 import { getServerAnalytics } from "@/api/lib/analytics/client";
 import type { ExceptionProperties } from "@/api/lib/analytics/server-analytics";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
@@ -532,6 +533,7 @@ export const detached = (
 ): void => {
   afterTransactionsEnd(() => {
     const started = runOutsideQueryCounter(async () => Promise.try(work));
+    probeDetachedWork(started);
     if (onRejection === undefined) {
       captureDetachedRejection(started, context);
       return;

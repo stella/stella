@@ -23,6 +23,7 @@ import {
   queryCountLogger,
 } from "@/api/lib/db-query-counter";
 import { runTransactionsInCallerContext } from "@/api/lib/db/caller-async-context";
+import { observePostgres } from "@/api/tests/helpers/observed-database";
 
 const openDatabase = (client: SQL, logger?: Logger) =>
   createDatabase({
@@ -66,6 +67,7 @@ export const openGatedTestDatabase = (
   const client = instrumentSqlTransactionCounts(
     runTransactionsInCallerContext(createSqlClient({ url: databaseUrl, max })),
   );
+  const stopObserving = observeDatabase(databaseUrl);
   const cleanupSteps: CleanupStep[] = [];
 
   afterAll(async () => {
@@ -74,7 +76,7 @@ export const openGatedTestDatabase = (
         await step();
       }
     } finally {
-      await client.close();
+      await Promise.all([client.close(), stopObserving()]);
     }
   }, cleanupTimeoutMs);
 
@@ -136,6 +138,7 @@ export const withGatedTestClients = async <T>(
   fn: (scope: GatedTestClientScope) => Promise<T>,
   { closeMode = "drain" }: GatedTestClientsOptions = {},
 ): Promise<T> => {
+  const stopObserving = observeDatabase(databaseUrl);
   const opened: SQL[] = [];
   const openClient = ({
     databaseUrl: clientDatabaseUrl = databaseUrl,
@@ -163,6 +166,7 @@ export const withGatedTestClients = async <T>(
   try {
     return await fn({ openClient });
   } finally {
+    await stopObserving();
     await Promise.all(
       opened.map(async (client) => {
         switch (closeMode) {
@@ -183,9 +187,14 @@ export const withGatedTestClients = async <T>(
   }
 };
 
-/** One session that only looks at the database; its caller closes it. */
-export const openObserverClient = (databaseUrl: string): SQL =>
-  createSqlClient({ url: databaseUrl, max: 1 });
+/** Sessions an observer holds at most: one per request it watches at once. */
+const OBSERVER_SESSIONS = 8;
+
+/** Lets the refusal watch see the database while a suite holds a client on it. */
+const observeDatabase = (databaseUrl: string) =>
+  observePostgres(databaseUrl, () =>
+    createSqlClient({ url: databaseUrl, max: OBSERVER_SESSIONS }),
+  );
 
 type CopyIngestionTablePrivilegesOptions = {
   sourceDb: GatedTestDb;

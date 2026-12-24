@@ -48,6 +48,7 @@ import type { QueryRecord } from "@/api/http/input";
 import type { AnySchema, RouteAccess, RouteRequest } from "@/api/http/route";
 import { decodeRouteInput, routeContext } from "@/api/http/route-input";
 import type { RawParams, RouteContext } from "@/api/http/route-input";
+import { probedHandler } from "@/api/http/safe-handler-probe";
 import { HttpStatusResponse, status, unwrapStatus } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
@@ -269,6 +270,7 @@ const recordSafeHandler = <
   definition: TDefinition,
 ): TDefinition => {
   assertValidAggregateMutationDeclaration(definition.config.aggregateMutation);
+  definition.handler = probedHandler(definition.handler);
   recordWriteContract(definition.handler, definition.config);
   safeHandlerAccountAccess.set(definition.handler, definition.config);
   return definition;

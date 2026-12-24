@@ -1,77 +1,159 @@
-import { currentTestDatabase } from "@/api/tests/helpers/observed-database";
+import path from "node:path";
 
-import { watchCommittedWrites } from "./committed-writes";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { repoRelativePath } from "@stll/portable-path";
 
-let label: { file: string; title: string } = { file: "?", title: "?" };
+import { installSafeHandlerProbe } from "@/api/http/safe-handler-probe";
+import { unwrapStatus } from "@/api/http/status";
+import { isRecord } from "@/api/lib/type-guards";
 
-const testFile = () =>
-  new Error("caller").stack
-    ?.split("\n")
-    .find((line) => line.includes(".test.ts"))
-    ?.trim() ?? "?";
+import type { TableWrites } from "./committed-writes";
+import { noteDetachedWork, watchRequest } from "./refusal-watch";
+import type { RefusalVerdict } from "./refusal-watch";
 
-/** Names the registering test; its body runs later, without that stack. */
-export const labelled = (title: string) => {
-  const own = { file: testFile(), title };
-  return () => {
-    label = own;
-  };
+/**
+ * Tables a refused request may write to, each with its reason. Whatever else a
+ * refused request commits is reported.
+ */
+export const REFUSAL_RECORDS = {} as const satisfies Record<string, string>;
+
+const unrecorded = (writes: readonly TableWrites[]) =>
+  writes.filter(({ table }) => !Object.hasOwn(REFUSAL_RECORDS, table));
+
+const responseSetOf = (input: unknown) => {
+  const set = isRecord(input) ? input["set"] : undefined;
+  return isRecord(set) ? set : {};
 };
 
-type Watch = Awaited<ReturnType<typeof watchCommittedWrites>>;
-let running: Watch | null = null;
+/** The status an answer refuses with, or null for one that does not. */
+export const refusedStatus = (
+  answer: unknown,
+  input: unknown,
+): number | null => {
+  const { headers, status } = responseSetOf(input);
+  // A send that names its turn was accepted, whatever became of the turn.
+  if (isRecord(headers) && headers[CHAT_RESPONSE_HEADER.turnId] !== undefined) {
+    return null;
+  }
+  const code =
+    answer instanceof Response
+      ? answer.status
+      : (unwrapStatus(answer).code ?? status);
+  return typeof code === "number" && code >= 400 ? code : null;
+};
 
-/** Runs what a rival commits while a watched request is under way. */
-export const besideRefusal = async (work: () => Promise<void>) =>
-  await (running === null ? work() : running.aside(work));
+const SOURCE_ROOT = path.resolve(import.meta.dirname, "../..");
+const FACTORY = "/lib/api-handlers.ts";
 
-/** EXPLORATION ONLY: logs what a refused request left behind. */
-export const observedRefusal = async <T>(
-  attempt: "refused" | "replayed" | "chat",
-  run: () => Promise<T>,
-  isRefusal: (answer: T) => boolean = () => true,
-): Promise<T> => {
-  const record = async (entry: object) => {
-    const line = JSON.stringify({ attempt, ...label, ...entry });
-    const log = process.env["REFUSAL_TRACE_LOG"];
-    if (log === undefined) {
-      process.stderr.write(`REFUSAL-TRACE ${line}\n`);
-      return;
-    }
-    const { appendFile } = await import("node:fs/promises");
-    await appendFile(log, `${line}\n`);
+const sourceFrame = (
+  stack: string | undefined,
+  holds: (line: string) => boolean,
+) =>
+  stack
+    ?.split("\n")
+    .find(
+      (line) =>
+        line.includes(SOURCE_ROOT) &&
+        !line.includes("/tests/helpers/refusal-") &&
+        !line.includes("/http/safe-handler-probe.ts") &&
+        !line.includes(FACTORY) &&
+        holds(line),
+    )
+    ?.replace(/^.*\/apps\/api\/src\//u, "")
+    .replace(/\)?$/u, "");
+
+type Tally = Record<RefusalVerdict["status"] | "requests", number>;
+
+const tallies = new Map<string, Tally>();
+
+const tallyOf = (file: string) => {
+  const tally = tallies.get(file) ?? {
+    clean: 0,
+    left: 0,
+    requests: 0,
+    shared: 0,
+    unread: 0,
   };
-  const database = await currentTestDatabase();
-  if (database === null) {
-    await record({ type: "no-database" });
-    return await run();
-  }
-  try {
-    const startedAt = performance.now();
-    const watch = await watchCommittedWrites(database.observe);
-    const startMs = performance.now() - startedAt;
-    running = watch;
-    const answer = await run();
-    running = null;
-    if (!isRefusal(answer)) {
-      return answer;
-    }
-    const checkedAt = performance.now();
-    const writes = await watch.writes();
-    const checkMs = performance.now() - checkedAt;
-    await Bun.sleep(150);
-    const late = await watch.writes();
-    await record({
-      type: "observed",
-      checkMs,
-      startMs,
-      writes,
-      late: JSON.stringify(late) === JSON.stringify(writes) ? "same" : late,
-      ...(attempt === "chat" ? { answer: String(JSON.stringify(answer)) } : {}),
+  tallies.set(file, tally);
+  return tally;
+};
+
+const report = (kind: string, entry: object) => {
+  process.stderr.write(`refusal-watch ${kind} ${JSON.stringify(entry)}\n`);
+};
+
+const currentFile = () => repoRelativePath(SOURCE_ROOT, Bun.main);
+
+type Refusal = {
+  handler: string | undefined;
+  status: number;
+  test: string | undefined;
+};
+
+const recordVerdict = (refusal: Refusal, verdict: RefusalVerdict) => {
+  const file = currentFile();
+  const left =
+    verdict.status === "left" ? unrecorded(verdict.writes) : undefined;
+  const status = left?.length === 0 ? "clean" : verdict.status;
+  tallyOf(file)[status] += 1;
+  if (left !== undefined && left.length > 0) {
+    report("left", {
+      file,
+      ...refusal,
+      writes: left.map(({ replaced, table, written }) => ({
+        replaced,
+        table,
+        written,
+      })),
     });
-    return answer;
-  } finally {
-    running = null;
-    await database.close();
   }
+  if (verdict.status === "unread") {
+    report("unread", { file, ...refusal, reason: verdict.reason });
+  }
+};
+
+/** Watches every request a safe handler of this process answers. */
+export const installRefusalOracle = (): void => {
+  installSafeHandlerProbe({
+    defined: (handler) => {
+      if (typeof handler !== "function") {
+        return handler;
+      }
+      const definedAt = sourceFrame(new Error("defined").stack, () => true);
+      return new Proxy(handler, {
+        apply: async (target, self, args: unknown[]): Promise<unknown> => {
+          const calledAt = sourceFrame(new Error("called").stack, (line) =>
+            line.includes(".test.ts"),
+          );
+          const [input] = args;
+          tallyOf(currentFile()).requests += 1;
+          let status: number | null = null;
+          return await watchRequest({
+            isRefused: (answer) => {
+              status = refusedStatus(answer, input);
+              return status !== null;
+            },
+            judged: (verdict) => {
+              recordVerdict(
+                { handler: definedAt, status: status ?? 0, test: calledAt },
+                verdict,
+              );
+            },
+            run: async () => await Reflect.apply(target, self, args),
+          });
+        },
+      });
+    },
+    detached: noteDetachedWork,
+  });
+};
+
+/** One line per test file whose requests were refused. */
+export const reportRefusalTallies = (): void => {
+  for (const [file, tally] of tallies) {
+    if (tally.requests > 0) {
+      report("file", { file, ...tally });
+    }
+  }
+  tallies.clear();
 };
