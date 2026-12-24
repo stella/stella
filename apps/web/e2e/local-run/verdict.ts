@@ -89,6 +89,23 @@ export const unlistedTests = (
   });
 };
 
+type VerdictLine = {
+  tag: string;
+  harness: string;
+  result: FirstAttempt;
+  missingEvidence: readonly string[];
+};
+
+export const verdictLine = ({
+  tag,
+  harness,
+  result,
+  missingEvidence,
+}: VerdictLine) =>
+  [result, tag, harness, ...missingEvidence.map((kind) => `no ${kind}`)].join(
+    " · ",
+  );
+
 /** A line per scenario and harness, and the gaps the list leaves open. */
 export const localRunReport = (runs: readonly WorkflowRun[]) => {
   const verdicts = localRunVerdicts(runs);
@@ -97,15 +114,13 @@ export const localRunReport = (runs: readonly WorkflowRun[]) => {
     Object.groupBy(openGaps(), ({ group }) => group),
   ).map(([group, open]) => `${group} ${String(open?.length ?? 0)}`);
   return {
+    verdicts,
+    unlisted,
     passed:
       unlisted.length === 0 &&
       verdicts.every(({ result }) => result === FIRST_ATTEMPT.passed),
     lines: [
-      ...verdicts.map(({ tag, harness, result, missingEvidence }) =>
-        [result, tag, harness, ...missingEvidence.map((kind) => `no ${kind}`)]
-          .join(" · ")
-          .trim(),
-      ),
+      ...verdicts.map(verdictLine),
       ...unlisted,
       `Open gaps: ${gaps.join(", ") || "none"}`,
     ],

@@ -38,6 +38,7 @@
     "publish-product-media.yml/publish": "main",
     "case-law-fixture-freshness.yml/page-fixtures": "main",
     "core-journeys.yml/journeys": "main",
+    "core-journeys.yml/local-runs": "main",
     "core-journeys.yml/verdict": "main",
     "desktop-journey.yml/windows": "main",
     "nightly-test.yml/sanctions-real-editions": "main",
