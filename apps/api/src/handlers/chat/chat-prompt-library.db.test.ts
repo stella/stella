@@ -12,13 +12,13 @@ import {
   buildChatSystemPromptParts,
   type ChatPromptTarget,
 } from "@/api/handlers/chat/chat-prompt";
-import {
-  READ_LIBRARY_SECTION_TOOL_NAME,
-  SEARCH_LIBRARY_TOOL_NAME,
-} from "@/api/handlers/chat/tools/library-tools";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import { seedLibraryBook } from "@/api/tests/helpers/library-book";
 import {
   executeRowsSafeDb,
@@ -161,20 +161,25 @@ describe("the open library book in the prompt", () => {
 
   test("names the library tools only where the model has them", async () => {
     const { editionId } = await seedBook(1);
-    const offered = await promptFor({ editionId }, { library: true });
-    expect(offered).toContain(SEARCH_LIBRARY_TOOL_NAME);
-    expect(offered).toContain(READ_LIBRARY_SECTION_TOOL_NAME);
+    const targets = [
+      { type: "cloud" },
+      {
+        type: "local_run",
+        skillTools: [],
+        webSearch: "off",
+        stellaWrites: "asks",
+      },
+    ] as const satisfies readonly ChatPromptTarget[];
+    for (const promptTarget of targets) {
+      const offered = await promptFor(
+        { editionId },
+        { library: true, promptTarget },
+      );
+      expect(offered).toContain(
+        `find them with ${SEARCH_LIBRARY_TOOL_NAME} (edition_id) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME}.`,
+      );
 
-    const localRun = {
-      type: "local_run",
-      skillTools: [],
-      webSearch: "off",
-      stellaWrites: "asks",
-    } as const;
-    for (const prompt of [
-      await promptFor({ editionId }),
-      await promptFor({ editionId }, { library: true, promptTarget: localRun }),
-    ]) {
+      const prompt = await promptFor({ editionId }, { promptTarget });
       expect(prompt).toContain("Example Commentary");
       expect(prompt).not.toContain(SEARCH_LIBRARY_TOOL_NAME);
       expect(prompt).not.toContain(READ_LIBRARY_SECTION_TOOL_NAME);

@@ -567,6 +567,8 @@ export const STEP_RECORD_READERS = {
   list_reader_annotations: null,
   read_site_notes: null,
   search_memory: null,
+  search_library: null,
+  read_library_section: null,
   list_time_entries: null,
   resolve_rate: null,
   list_invoices: null,

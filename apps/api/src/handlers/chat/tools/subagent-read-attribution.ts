@@ -60,6 +60,8 @@ export const SUBAGENT_REGISTRY_READ_ATTRIBUTION = {
   prepare_feedback: unattributable,
   read_site_notes: unattributable,
   search_memory: unattributable,
+  search_library: unattributable,
+  read_library_section: unattributable,
   list_matters: refs,
   list_contacts: unattributable,
   search_across_matters: refs,

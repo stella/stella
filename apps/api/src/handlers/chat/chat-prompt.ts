@@ -138,10 +138,6 @@ import {
   scriptReadName,
   scriptReadRefParam,
 } from "@/api/handlers/chat/tools/execute/script-function-name";
-import {
-  READ_LIBRARY_SECTION_TOOL_NAME,
-  SEARCH_LIBRARY_TOOL_NAME,
-} from "@/api/handlers/chat/tools/library-tools";
 import type {
   RegistryReadToolName,
   RegistryWriteToolName,
@@ -242,6 +238,10 @@ import {
 } from "@/api/lib/prompt-safety";
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
 import type { McpToolName } from "@/api/mcp/static-tool-names";
 
@@ -463,8 +463,9 @@ export type ChatToolAvailability = {
    */
   subagents: boolean;
   /**
-   * `search_library` and `read_library_section` are registered for this
-   * turn (see `areLibraryToolsRegistered` in library-tools.ts).
+   * This turn's model has `search_library` and `read_library_section`: as
+   * chat tools, or over MCP on the member's computer (see
+   * `libraryToolsOffered` in library-tool-availability.ts).
    */
   library: boolean;
 };
@@ -1528,9 +1529,7 @@ export const buildChatSystemPromptParts = async ({
           activeStatute,
           caseLawDb,
           legislationDb,
-          // An agent on the member's computer has stella's MCP tools instead.
-          libraryToolsOffered:
-            toolAvailability.library && promptTarget.type === "cloud",
+          libraryToolsOffered: toolAvailability.library,
           organizationId,
           safeDb,
           userId,
@@ -3561,7 +3560,7 @@ const buildActiveLibraryEditionSection = async ({
     ];
     if (libraryToolsOffered) {
       lines.push(
-        `Before quoting other sections of this book, find them with ${SEARCH_LIBRARY_TOOL_NAME} (editionId) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME}.`,
+        `Before quoting other sections of this book, find them with ${SEARCH_LIBRARY_TOOL_NAME} (edition_id) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME}.`,
       );
     }
     if (currentSection) {

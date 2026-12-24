@@ -97,6 +97,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
 import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
 import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
+import { requiresThirdPartyOutbound } from "@/api/mcp/third-party-outbound";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
@@ -201,7 +202,8 @@ const resolveDecisionMock = mock();
 const resolveLawCitationMock = mock();
 
 const { buildMcpContextFromChat } = await import("./mcp-chat-context");
-const { runRegistryReadTool } = await import("./run-registry-tool");
+const { REGISTRY_READ_TOOL_HANDLERS, runRegistryReadTool } =
+  await import("./run-registry-tool");
 
 // --- Fixture ids --------------------------------------------------------------
 
@@ -3053,6 +3055,101 @@ const CONTRACT_CORPUS = {
       expectPayloadContains: ["The hearing bundle uses tabs."],
     },
   ],
+  search_library: [
+    {
+      mode: "the list of books",
+      buildArgs: () => ({}),
+      tx: () => ({
+        select: selectQueue([
+          [{ id: uid(80), key: "2026-01-01T00:00:00.000000Z" }],
+          [
+            {
+              id: uid(80),
+              title: "Commentary on leases",
+              authors: ["Jana Horáková"],
+              contributors: null,
+              workKind: "commentary",
+              jurisdiction: "CZE",
+            },
+          ],
+          [],
+          [
+            {
+              id: uid(81),
+              workId: uid(80),
+              editionLabel: "2nd edition",
+              publicationYear: 2025,
+              editorialCutoffDate: "2025-01-01",
+              activeRevisionId: uid(82),
+            },
+          ],
+          [{ id: uid(82), editionId: uid(81), parseStatus: "ready" }],
+        ]),
+      }),
+      expectRefPaths: [],
+      expectPayloadContains: ["Commentary on leases", "Jana Horáková", uid(81)],
+    },
+    {
+      mode: "a search of the text",
+      buildArgs: () => ({ query: "penalty" }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              sectionId: uid(83),
+              title: "Penalties",
+              snippet: "the penalty is due",
+              editionId: uid(81),
+              editionLabel: "2nd edition",
+              workTitle: "Commentary on leases",
+            },
+          ],
+          [{ total: 0 }],
+          [
+            {
+              id: uid(83),
+              parentSectionId: uid(84),
+              pageProvenance: [{ pdfPageIndex: 3, printedPage: "11" }],
+              matchPosition: 5,
+            },
+          ],
+          [{ id: uid(84), title: "Part one", parentSectionId: null }],
+        ]),
+      }),
+      expectRefPaths: [],
+      expectPayloadContains: ["the penalty is due", "Part one", uid(83)],
+    },
+  ],
+  read_library_section: [
+    {
+      mode: "a section of the current text",
+      buildArgs: () => ({ section_id: uid(83) }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              title: "Penalties",
+              plainText: "Where rent is late, the penalty is due.",
+              pageProvenance: [{ pdfPageIndex: 3, printedPage: "11" }],
+              revisionId: uid(82),
+              sectionIndex: 1,
+              editionId: uid(81),
+              editionLabel: "2nd edition",
+              editorialCutoffDate: "2025-01-01",
+              workTitle: "Commentary on leases",
+            },
+          ],
+          [{ id: uid(85), title: "Rent" }],
+          [],
+        ]),
+      }),
+      expectRefPaths: [],
+      expectPayloadContains: [
+        "Where rent is late, the penalty is due.",
+        uid(85),
+      ],
+    },
+  ],
 } as const satisfies Record<ProjectableReadToolName, readonly ContractCall[]>;
 
 /**
@@ -3409,10 +3506,23 @@ describe("registry projection contract", () => {
 });
 
 describe("third-party outbound permit", () => {
-  for (const [toolName, calls] of corpusEntries()) {
-    if (CHAT_READ_SCRIPT_POLICY[toolName] === "script") {
-      continue;
+  // The other reads answer without a permit, and the contract above holds
+  // each of them to sending nothing.
+  const permitReads = corpusEntries().filter(([toolName]) =>
+    requiresThirdPartyOutbound(REGISTRY_READ_TOOL_HANDLERS[toolName]),
+  );
+
+  test("covers the reads that reach a third party, none of them callable from a script", () => {
+    expect(permitReads.map(([toolName]) => toolName).toSorted()).toEqual([
+      "lookup_business_registry",
+      "search_boe_legislation",
+    ]);
+    for (const [toolName] of permitReads) {
+      expect(CHAT_READ_SCRIPT_POLICY[toolName]).toBe("direct-only");
     }
+  });
+
+  for (const [toolName, calls] of permitReads) {
     for (const call of calls) {
       test(`${toolName} (${call.mode}) refuses the chat context and sends nothing`, async () => {
         call.setup?.();

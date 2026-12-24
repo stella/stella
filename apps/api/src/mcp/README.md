@@ -130,7 +130,8 @@ is therefore a compile error, and the two surfaces cannot silently diverge.
 
 A surface publishes one tool list. A run of a coding agent (`agent_run`
 credential) can be served more: a tool declares it with `agentRunSurface` on
-its registry entry, and `isToolServed` (`gateway/mode-policy.ts`) is the one
+its registry entry, which also keeps it off that surface for every other
+client, and `isToolServed` (`gateway/mode-policy.ts`) is the one
 rule that listing, calls, scope hints and feature checks apply
 (`getServedMcpToolDefinition`). It grants no scope: the credential still needs
 the tool's own.
@@ -143,7 +144,8 @@ never taken from tool input. A cloud chat passes its own; a run's are read
 through the run its credential names. A client connected from outside stella has
 no chat, so the handler decides what it gets. `search_memory` answers such a
 client with firm memories and the member's own that no matter's content fed,
-never with a matter's.
+never with a matter's. `search_library` and `read_library_section` answer it as
+the `library` capabilities do; a run without an open chat is refused.
 
 ## Calls the member approves one by one
 

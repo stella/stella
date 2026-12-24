@@ -307,7 +307,7 @@ import type {
 import {
   libraryToolsOffered,
   readableOpenLibraryEdition,
-} from "@/api/handlers/chat/tools/library-tools";
+} from "@/api/handlers/chat/tools/library-tool-availability";
 import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,

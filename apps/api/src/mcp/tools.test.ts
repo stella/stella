@@ -222,6 +222,10 @@ import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
 import { normalizeObjectInputAtBoundary } from "@/api/mcp/input-normalization";
 import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
+import {
   deriveContactDisplayName,
   MATTER_TOOL_SET,
 } from "@/api/mcp/matter-tools";
@@ -17306,6 +17310,72 @@ test("search_memory answers an outside client with a firm memory in full", async
       },
     ],
     nextCursor: null,
+  });
+});
+
+test("the library tools answer an outside client from its organization's books", async () => {
+  const context = createContext();
+  const editionId = "0197fb00-0000-7000-8000-000000000001";
+  const sectionId = "0197fb00-0000-7000-8000-000000000002";
+  const pageProvenance = [{ pdfPageIndex: 3, printedPage: "11" }];
+  const reads = [
+    {
+      items: [
+        {
+          sectionId,
+          title: "Penalties",
+          snippet: "the penalty is due",
+          editionId,
+          editionLabel: "2nd edition",
+          workTitle: "Commentary on leases",
+        },
+      ],
+      truncated: false,
+      unreadEditionCount: 0,
+    },
+    new Map([
+      [sectionId, { path: ["Part one"], pageProvenance, matchOffset: 0 }],
+    ]),
+    {
+      type: "found",
+      title: "Penalties",
+      plainText: "Where rent is late, the penalty is due.",
+      pageProvenance,
+      editionId,
+      editionLabel: "2nd edition",
+      editorialCutoffDate: "2025-01-01",
+      workTitle: "Commentary on leases",
+      prevSection: null,
+      nextSection: null,
+    },
+  ];
+  const outside = {
+    context: {
+      ...context,
+      safeDb: asTestRaw<SafeDb>(async () => Result.ok(reads.shift())),
+    },
+    mode: "advanced",
+  } as const;
+
+  const found = await handleMcpToolCall({
+    ...outside,
+    args: { query: "penalty" },
+    toolName: SEARCH_LIBRARY_TOOL_NAME,
+  });
+  expect(found.isError).not.toBe(true);
+  expect(found.structuredContent).toMatchObject({
+    hits: [
+      { sectionId, book: "Commentary on leases", pages: { printed: "11" } },
+    ],
+  });
+  const read = await handleMcpToolCall({
+    ...outside,
+    args: { section_id: sectionId },
+    toolName: READ_LIBRARY_SECTION_TOOL_NAME,
+  });
+  expect(read.isError).not.toBe(true);
+  expect(read.structuredContent).toMatchObject({
+    text: expect.stringContaining("Where rent is late, the penalty is due."),
   });
 });
 
