@@ -24,6 +24,7 @@ afterAll(async () => await unregisterDomEnvironment());
 
 const messages = await loadLocaleMessages("en");
 const DISCARD = "Drop the draft";
+const SAVE_FAILED = "The draft was not saved";
 const { goBackToEditing, saveAndLeave } = messages.common;
 
 class SaveCrashError extends TaggedError("SaveCrashError")<{
@@ -48,6 +49,7 @@ const openDialog = (blocker: UnsavedWorkBlocker) => {
           blocker={current}
           discardLabel={DISCARD}
           save={save}
+          saveFailedTitle={SAVE_FAILED}
         />
       </ToastProvider>
     </IntlProvider>
@@ -125,7 +127,7 @@ test("a save that throws goes back to editing and says so", async () => {
 
   await waitFor(() => expect(asked.reset).toHaveBeenCalledTimes(1));
   expect(asked.proceed).not.toHaveBeenCalled();
-  await screen.findByText(messages.errors.actionFailed);
+  await screen.findByText(SAVE_FAILED);
 
   // The next navigation is asked about anew.
   ask({ status: "idle" });

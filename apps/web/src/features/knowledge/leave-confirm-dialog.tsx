@@ -27,6 +27,8 @@ type LeaveConfirmDialogProps = {
   discardLabel: string;
   /** Resolves true once nothing is left unsaved; it says itself why not. */
   save: () => Promise<boolean>;
+  /** Says what could not be saved when `save` throws instead. */
+  saveFailedTitle: string;
 };
 
 type AskedNavigation = Extract<UnsavedWorkBlocker, { status: "blocked" }>;
@@ -38,6 +40,7 @@ export const LeaveConfirmDialog = ({
   blocker,
   discardLabel,
   save,
+  saveFailedTitle,
 }: LeaveConfirmDialogProps) => {
   const t = useTranslations();
   const [saving, setSaving] = useState(false);
@@ -57,7 +60,7 @@ export const LeaveConfirmDialog = ({
     });
     setSaving(false);
     if (saved.isErr()) {
-      notifyUserError(saved.error, t("errors.actionFailed"));
+      notifyUserError(saved.error, saveFailedTitle);
     }
     if (!isStillAsked(asked)) {
       return;

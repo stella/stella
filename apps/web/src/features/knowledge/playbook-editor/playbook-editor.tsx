@@ -1838,6 +1838,7 @@ const PlaybookEditorForm = ({
         blocker={navigationBlocker}
         discardLabel={t("knowledge.playbooks.discardChanges")}
         save={handleSave}
+        saveFailedTitle={t("knowledge.playbooks.saveFailed")}
       />
     </div>
   );

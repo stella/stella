@@ -1810,6 +1810,7 @@ const TemplateStudioSurface = ({
         blocker={leaveBlocker}
         discardLabel={t("folio.discardChanges")}
         save={handleSave}
+        saveFailedTitle={t("templates.saveFailed")}
       />
     </div>
   );
