@@ -14,7 +14,7 @@ import type {
   ChatRequestOutcome,
   ChatUndelivered,
 } from "@stll/api-contract/chat-command";
-import { answeredChatCallIds } from "@stll/api-contract/chat-command-ledger";
+import { answeredChatCalls } from "@stll/api-contract/chat-command-ledger";
 import type {
   ChatCommandLedger,
   ChatCommandTry,
@@ -1308,7 +1308,7 @@ export const continueChatTurn = async ({
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
 }): Promise<Result<StreamEnd, StreamBreak>> => {
-  const { parts, resume } = said.continuation;
+  const { messageId, parts, resume } = said.continuation;
   const command = await sayCommand({
     bodyUnder: (ids) => chatContinueBody({ ...said, ...ids }),
     commands,
@@ -1318,7 +1318,7 @@ export const continueChatTurn = async ({
   if (Result.isError(command)) {
     return Result.err({ ...command.error, lastEventId: undefined });
   }
-  command.value.showsAs(answeredChatCallIds(parts));
+  command.value.showsAs(answeredChatCalls({ id: messageId, parts }));
   return await readChatStream({
     body: JSON.stringify(chatContinueBody({ ...said, runId })),
     command: command.value,

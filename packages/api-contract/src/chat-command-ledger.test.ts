@@ -5,7 +5,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import type { ChatRequestOutcome } from "./chat-command";
 import {
-  answeredChatCallIds,
+  answeredChatCalls,
   createChatCommandLedger,
   shownInChatThread,
 } from "./chat-command-ledger";
@@ -144,6 +144,19 @@ describe("what a command goes out under and comes to", () => {
     expect((await ledger.say(SEND)).id).not.toBe(answer.id);
   });
 
+  test("an answer is settled by its own message, not by another whose call has the same id", async () => {
+    const ledger = openLedger();
+    const parts = [{ type: "tool-call", id: "call_0", output: "Yes" }];
+    const answer = await ledger.say(SEND);
+    answer.showsAs(answeredChatCalls({ id: "message-1", parts }));
+    answer.attempted();
+    answer.unanswered();
+    ledger.stored(shownInChatThread([{ id: "message-2", parts }]));
+    expect((await ledger.say(SEND)).id).toBe(answer.id);
+    ledger.stored(shownInChatThread([{ id: "message-1", parts }]));
+    expect((await ledger.say(SEND)).id).not.toBe(answer.id);
+  });
+
   test("a command that shows as nothing in the thread is settled by no thread", async () => {
     const ledger = openLedger();
     const answer = await ledger.say(SEND);
@@ -268,11 +281,21 @@ test("a thread shows its messages, and the calls answered in them", () => {
     { type: "tool-call", id: "waiting", approval: { id: "approval-1" } },
     { type: "tool-call", id: "running" },
   ];
-  expect(answeredChatCallIds(parts)).toEqual(["approved", "asked"]);
+  expect(answeredChatCalls({ id: "message-2", parts })).toEqual([
+    "message-2/approved",
+    "message-2/asked",
+  ]);
   expect(
     shownInChatThread([
       { id: "message-1", parts: [] },
       { id: "message-2", parts },
     ]),
-  ).toEqual(new Set(["message-1", "message-2", "approved", "asked"]));
+  ).toEqual(
+    new Set([
+      "message-1",
+      "message-2",
+      "message-2/approved",
+      "message-2/asked",
+    ]),
+  );
 });

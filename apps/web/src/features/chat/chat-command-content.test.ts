@@ -127,7 +127,10 @@ describe("what an answer's command says", () => {
   });
 
   test("shows as the questions it answers", () => {
-    expect(chatCommandOf(asked(true), REQUEST).showsAs).toEqual(["call-1"]);
+    const answered = asked(true);
+    expect(chatCommandOf(answered, REQUEST).showsAs).toEqual([
+      `${answered.id}/call-1`,
+    ]);
     expect(chatCommandOf(asked(), REQUEST).showsAs).toEqual([]);
   });
 });

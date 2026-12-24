@@ -22,7 +22,7 @@ export type ChatCommandTry = {
   /** The id every attempt goes out under (`CHAT_COMMAND_ID_HEADER`). */
   readonly id: string;
   /** Once the server has this try, the thread shows every one of `ids`: the
-   *  message it adds, or the calls it answers (`ChatCommandLedger.stored`). */
+   *  message it adds, or the calls it answers (`answeredChatCalls`). */
   readonly showsAs: (ids: readonly string[]) => void;
   /** Another attempt goes out. */
   readonly attempted: () => void;
@@ -74,9 +74,10 @@ const OPEN_CHAT_COMMAND_LIMIT = 500;
  * it.
  *
  * At its limit the ledger forgets the command left open the longest: the same
- * said once more goes out under another id. It can then no longer tell whether
- * a command was said before, so from there on none fails as `not_sent`, and
- * the member is told to look in the thread first.
+ * said once more goes out under another id. It can then not tell whether a
+ * command it does not hold was said before, so one said from there on never
+ * fails as `not_sent`, for as long as the ledger lives. One it already held
+ * still can.
  */
 export const createChatCommandLedger = ({
   digest,
@@ -189,21 +190,26 @@ const answeredCallSchema = v.pipe(
   ),
 );
 
-/** The calls among a message's `parts` that are answered. */
-export const answeredChatCallIds = (parts: readonly unknown[]): string[] =>
+type ShownChatMessage = {
+  readonly id: string;
+  readonly parts: readonly unknown[];
+};
+
+/**
+ * The answered calls of a message, each named together with the message: a
+ * model's server may use the same call ids again, in another turn or thread.
+ */
+export const answeredChatCalls = ({ id, parts }: ShownChatMessage): string[] =>
   parts.flatMap((part) => {
     const call = v.safeParse(answeredCallSchema, part);
-    return call.success ? [call.output.id] : [];
+    return call.success ? [`${id}/${call.output.id}`] : [];
   });
 
 /** What a thread's stored `messages` show a ledger: the messages themselves
  *  and the calls answered in them. */
 export const shownInChatThread = (
-  messages: readonly {
-    readonly id: string;
-    readonly parts: readonly unknown[];
-  }[],
+  messages: readonly ShownChatMessage[],
 ): ReadonlySet<string> =>
   new Set(
-    messages.flatMap(({ id, parts }) => [id, ...answeredChatCallIds(parts)]),
+    messages.flatMap((message) => [message.id, ...answeredChatCalls(message)]),
   );

@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
 import type { ChatSendRequest } from "@stll/api-contract";
-import { answeredChatCallIds } from "@stll/api-contract/chat-command-ledger";
+import { answeredChatCalls } from "@stll/api-contract/chat-command-ledger";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { createSubmitFingerprint } from "@/lib/idempotency/idempotent-submit-fingerprint";
@@ -56,7 +56,5 @@ export const chatCommandOf = (
 ): ChatCommand => ({
   content: fingerprint([saidByRequest(request), saidByMessage(message)]),
   showsAs:
-    message.role === "assistant"
-      ? answeredChatCallIds(message.parts)
-      : [message.id],
+    message.role === "assistant" ? answeredChatCalls(message) : [message.id],
 });
