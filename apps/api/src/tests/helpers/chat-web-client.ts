@@ -197,6 +197,7 @@ type WebChatModules = {
     onError: (error: Error) => void;
     onFinish: () => void;
     reloadThread: () => void;
+    scheduleEmit?: (publish: () => void) => () => void;
   }) => WebChatRuntime;
   resetChatRequestStateForTests: () => void;
   sanitizeRunningToolCalls: (page: {
