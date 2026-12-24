@@ -6,6 +6,7 @@ import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 
 import { createBrowserControlTool } from "@/api/handlers/chat/tools/browser-control-tool";
 import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
@@ -123,7 +124,22 @@ describe("what a turn offers its model", () => {
     },
   );
 
-  test("a consult is offered nothing", () => {
+  const CLOUD_CONSULT = {
+    workers: [
+      { kind: "cloud", modelId: "gpt-5.4-mini", provider: "openai" },
+      { kind: "cloud", modelId: "claude-sonnet-4-6", provider: "anthropic" },
+    ],
+  } as const satisfies ChatConsultRequest;
+
+  test("a consult is offered nothing", async () => {
+    const offer = await offerOf({
+      connectorTools,
+      consult: CLOUD_CONSULT,
+      tools: { ...WITH_CONNECTOR, ...BROWSING_TOOLS },
+    });
+
+    expect(offer).toEqual(ChatTurnOffer.none());
+    expect(namesOf(offer.callable())).toEqual([]);
     expect(namesOf(ChatTurnOffer.none().callable())).toEqual([]);
   });
 });

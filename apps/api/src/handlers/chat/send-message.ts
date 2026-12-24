@@ -3970,15 +3970,13 @@ export const createSendMessage = (
               ? chatTools
               : restrictChatToolsToScope(chatTools, body.toolScope),
         });
-        const offer =
-          body.consult === undefined
-            ? await ChatTurnOffer.of({
-                connectorTools: externalMcpTools?.source,
-                place: place.type,
-                sandboxRun,
-                tools: streamingTools,
-              })
-            : ChatTurnOffer.none();
+        const offer = await ChatTurnOffer.of({
+          connectorTools: externalMcpTools?.source,
+          consult: body.consult,
+          place: place.type,
+          sandboxRun,
+          tools: streamingTools,
+        });
 
         const promptSources = await loadTurnPromptSources({
           requestedSkills: {

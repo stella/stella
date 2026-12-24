@@ -2,6 +2,7 @@ import { DISCOVERY_TOOL_NAME } from "@tanstack/ai";
 import * as v from "valibot";
 
 import type { StellaSandboxRunInput } from "@stll/agent-engine";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 
 import {
   CHAT_SUBAGENTS,
@@ -35,6 +36,8 @@ type OfferedSubagents = ReadonlyMap<ChatSubagentName, ChatToolMap>;
 type ChatTurnOfferOptions = {
   /** Where the turn's connector tools come from; none without connectors. */
   connectorTools: StellaMcpToolSource | undefined;
+  /** Present when the turn is a consult; its models answer without tools. */
+  consult?: ChatConsultRequest | undefined;
   place: ChatTurnPlace["type"];
   sandboxRun: StellaSandboxRunInput | undefined;
   /** What the turn registered, a sub-agent's tools included. */
@@ -83,11 +86,16 @@ export class ChatTurnOffer {
 
   static async of({
     connectorTools,
+    consult,
     place,
     sandboxRun,
     tools,
   }: ChatTurnOfferOptions): Promise<ChatTurnOffer> {
-    if (place !== "cloud" || sandboxRun !== undefined) {
+    if (
+      consult !== undefined ||
+      place !== "cloud" ||
+      sandboxRun !== undefined
+    ) {
       return ChatTurnOffer.none();
     }
     const { connectors, direct } = await partitionConnectorTools(
