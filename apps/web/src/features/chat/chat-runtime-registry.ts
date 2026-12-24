@@ -18,6 +18,7 @@ import {
 } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { clearChatConsultForThreadId } from "@/features/chat/chat-consult-store";
+import { keepChatMessageRows } from "@/features/chat/chat-message-row-keys";
 import {
   getChatRuntimeContextKind,
   matchesAnyChatThreadQueryKey,
@@ -954,14 +955,14 @@ export const acquireChatRuntime = ({
   // at the end replaces the exact-key entry atomically.
   trackChatRuntimeRebuildChurn(threadIdentity);
   // Read before the superseded entries go: the replacement counts on from
-  // the turns the page already started on the thread, on any surface.
+  // the turns the page already started on the thread, and keeps the rows its
+  // messages took, on any surface.
+  const threadRuntimes = Array.from(chatRuntimeRegistry.values()).flatMap(
+    (entry) => (entry.threadIdentity === threadIdentity ? [entry.runtime] : []),
+  );
   const turnsStarted = maxOf([
     0,
-    ...Array.from(chatRuntimeRegistry.values(), (entry) =>
-      entry.threadIdentity === threadIdentity
-        ? entry.runtime.getSnapshot().turnsStarted
-        : 0,
-    ),
+    ...threadRuntimes.map((replaced) => replaced.getSnapshot().turnsStarted),
   ]);
   for (const [staleKey, entry] of chatRuntimeRegistry) {
     if (
@@ -1047,6 +1048,7 @@ export const acquireChatRuntime = ({
     storedRunTarget: data.runTarget,
     turnsStarted,
   });
+  keepChatMessageRows({ replaced: threadRuntimes, session: runtime });
   if (context !== undefined) {
     storedThreadReaders.set(
       runtime,
