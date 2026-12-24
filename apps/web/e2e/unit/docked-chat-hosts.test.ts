@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
-import { parseSource } from "@stll/scripts/src/syntax-tree";
+import { parseSource, walk } from "@stll/scripts/src/syntax-tree";
+import type { Expression } from "@stll/scripts/src/syntax-tree";
 
 import { APP_FRAME_SCOPE } from "../../src/routes/-app-frame-scope";
 import {
@@ -166,4 +169,64 @@ export const Preview = () => <PeekPdfViewer interactionMode="${mode}" />;`,
     );
   expect(imports("preview-only")).toEqual([]);
   expect(imports("with-ai")).toEqual(["@/components/pdf/peek/peek-pdf-viewer"]);
+});
+
+const FRAME_LOGIC = path.resolve(
+  import.meta.dirname,
+  "../../src/routes/-app-frame.logic.ts",
+);
+
+/** Stands for an import whose module only the running code knows. */
+const COMPUTED_SPECIFIER = "(computed)";
+
+const importedSpecifier = (source: Expression): string => {
+  if (source.type === "Literal") {
+    return String(source.value);
+  }
+  const [only, ...more] =
+    source.type === "TemplateLiteral" ? source.quasis : [];
+  return more.length === 0
+    ? (only?.value.cooked ?? COMPUTED_SPECIFIER)
+    : COMPUTED_SPECIFIER;
+};
+
+/** Every module a file names, however it names it. */
+const moduleSpecifiers = (file: string): string[] => {
+  const specifiers: string[] = [];
+  walk(parseSource(file, readFileSync(file, "utf-8")).program, (node) => {
+    if (
+      node.type === "ImportDeclaration" ||
+      node.type === "ExportAllDeclaration"
+    ) {
+      specifiers.push(node.source.value);
+    } else if (node.type === "ExportNamedDeclaration") {
+      specifiers.push(...(node.source === null ? [] : [node.source.value]));
+    } else if (node.type === "ImportExpression") {
+      specifiers.push(importedSpecifier(node.source));
+    }
+  });
+  return specifiers;
+};
+
+// The browser specs load the frame decision without the app's bundler, which
+// alone resolves "@/" and the app's assets.
+test("the frame decision loads nothing but modules without imports", () => {
+  const own = new Set(
+    moduleSpecifiers(FRAME_LOGIC).filter(
+      (name) => name === COMPUTED_SPECIFIER || /^(?:@|\.\.?)\//u.test(name),
+    ),
+  );
+  expect([...own]).toContain("./-app-frame-scope");
+  expect(
+    Object.fromEntries(
+      [...own].map((name) => [
+        name,
+        name.startsWith("./") || name.startsWith("../")
+          ? moduleSpecifiers(
+              path.resolve(path.dirname(FRAME_LOGIC), `${name}.ts`),
+            )
+          : ["only the bundler resolves this name"],
+      ]),
+    ),
+  ).toEqual(Object.fromEntries([...own].map((name) => [name, []])));
 });

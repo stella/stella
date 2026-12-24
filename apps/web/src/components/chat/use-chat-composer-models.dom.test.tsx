@@ -12,6 +12,9 @@ import {
 import { CHAT_SEND_INTENT } from "@stll/api-contract/chat-send-intent";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { StoredChoiceState } from "./chat-model-options-menu";
+import type { ChatComposerModels } from "./use-chat-composer-models";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 const previousFetch = globalThis.fetch;
 
@@ -25,6 +28,7 @@ const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { rememberRunTarget, useChatRunOnPreferenceStore } =
   await import("@/features/chat/run-on-preference-store");
 const { localRunnersOptions } = await import("@/features/chat/queries");
+const { queryView } = await import("@/lib/query-view.logic");
 const { useChatComposerModels } = await import("./use-chat-composer-models");
 const desktopBridge = await import("@/lib/desktop-bridge");
 const { getDesktopLaunch } = await import("@/features/chat/desktop-launch");
@@ -128,7 +132,13 @@ const storedReads = new Map<string, Promise<StoredChoice>>();
 /** The composer over a thread whose stored choice the query reads. */
 const renderComposer = (
   initial: Promise<StoredChoice> = Promise.resolve(AUTO_ON_STELLA),
-  { opensNewChats = false }: { opensNewChats?: boolean } = {},
+  {
+    opensNewChats = false,
+    onRender,
+  }: {
+    opensNewChats?: boolean;
+    onRender?: (composer: ChatComposerModels) => void;
+  } = {},
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -142,14 +152,16 @@ const renderComposer = (
   });
   const view = renderHook(
     () => {
-      const { data } = useQuery(stored);
-      return useChatComposerModels({
+      const storedQuery = useQuery(stored);
+      const composer = useChatComposerModels({
         activeOrganizationId: ORGANIZATION_ID,
         threadRef,
-        stored: data,
+        stored: queryView(storedQuery),
         queryKey: stored.queryKey,
         opensNewChats,
       });
+      onRender?.(composer);
+      return composer;
     },
     {
       wrapper: ({ children }) => (
@@ -216,7 +228,9 @@ const codexOffline = (): ChatLocalRunReadiness => ({
 /** The composer once its stored choice is read. */
 const renderReadyComposer = async () => {
   const view = renderComposer();
-  await waitFor(() => expect(view.result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(view.result.current.models.state).toEqual({ type: "ready" }),
+  );
   return view;
 };
 
@@ -224,7 +238,7 @@ test("the menus stay disabled, and nothing is written, until the stored choice i
   const server = serve();
   const read = Promise.withResolvers<StoredChoice>();
   const { result } = renderComposer(read.promise);
-  expect(result.current.models.state).toBe("loading");
+  expect(result.current.models.state).toEqual({ type: "loading" });
   act(() => {
     result.current.models.selectModel({
       model: CLOUD_MODEL,
@@ -238,7 +252,9 @@ test("the menus stay disabled, and nothing is written, until the stored choice i
     reasoningEffort: null,
     threadExists: true,
   });
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
   expect(result.current.models.selectedModel).toBe(CLOUD_MODEL);
 });
 
@@ -313,7 +329,9 @@ test("a new chat starts on the member's last Run on choice, and a send carries i
   const server = serve({ computers: codexReady });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
   const { result } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   expect(result.current.runTarget).toEqual(CODEX);
   (await result.current.awaitPendingSelection()).unwrap();
@@ -329,11 +347,13 @@ test("before its first read, a new chat shows where it will start, and decides n
   const { result } = renderComposer(read.promise, { opensNewChats: true });
   // The row lays out for the computer (no web search switch) from the first
   // render, while the menus stay pending: the chip says nothing yet.
-  expect(result.current.models.state).toBe("loading");
+  expect(result.current.models.state).toEqual({ type: "loading" });
   expect(result.current.runTarget).toEqual(CODEX);
 
   read.resolve(NEW_CHAT);
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
   expect(result.current.runTarget).toEqual(CODEX);
   expect(server.patches).toEqual([]);
 });
@@ -344,7 +364,7 @@ test("before its first read, a thread page shows no start of its own", () => {
   const { result } = renderComposer(
     Promise.withResolvers<StoredChoice>().promise,
   );
-  expect(result.current.models.state).toBe("loading");
+  expect(result.current.models.state).toEqual({ type: "loading" });
   expect(result.current.runTarget).toEqual({ kind: "cloud", approvals: "ask" });
 });
 
@@ -352,7 +372,9 @@ test("a model picked on a new chat stores the remembered target with it, and the
   const server = serve({ computers: codexReady });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
   const { result } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   act(() => {
     result.current.models.selectModel({
@@ -378,7 +400,9 @@ test("a chat the server holds runs where it stored, whatever the member chose la
   serve();
   rememberRunTarget(ORGANIZATION_ID, CODEX);
   const { result } = renderComposer(Promise.resolve(AUTO_ON_STELLA));
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   expect(result.current.runTarget).toEqual({ kind: "cloud", approvals: "ask" });
   expect(result.current.getRunTarget()).toEqual({
@@ -417,7 +441,9 @@ test("a new chat starts on the remembered computer with Ask, never a permission 
   serve({ computers: codexReady });
   rememberRunTarget(ORGANIZATION_ID, FULL_AUTO);
   const { result } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   expect(result.current.runTarget).toEqual(CODEX);
   expect(result.current.getRunTarget()).toEqual(CODEX);
@@ -438,7 +464,9 @@ test("full auto picked in one chat does not reach the start of another", async (
   expect(first.result.current.getRunTarget()).toEqual(FULL_AUTO);
 
   const next = renderNewChat();
-  await waitFor(() => expect(next.result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(next.result.current.models.state).toEqual({ type: "ready" }),
+  );
   expect(next.result.current.getRunTarget()).toEqual(CODEX);
 });
 
@@ -446,7 +474,9 @@ test("a new chat keeps its start when another write creates its row", async () =
   serve({ computers: codexReady });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
   const { result, queryClient, queryKey } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   // Web search turned on creates the row; it reads back with no run target.
   act(() => {
@@ -465,8 +495,10 @@ test("a new chat starts on the remembered computer with the model and effort cho
   const { result } = renderNewChat();
   // The chips wait for the computers, so they never show a place the chat
   // may not start on.
-  expect(result.current.models.state).toBe("loading");
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  expect(result.current.models.state).toEqual({ type: "loading" });
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   expect(result.current.runTarget).toEqual(CODEX_HIGH);
   expect(result.current.getRunTarget()).toEqual(CODEX_HIGH);
@@ -479,7 +511,9 @@ test("a new chat whose remembered computer is offline starts in the cloud and sa
   const server = serve({ computers: codexOffline });
   rememberRunTarget(ORGANIZATION_ID, CODEX_HIGH);
   const { result } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   expect(result.current.runTarget).toEqual({ kind: "cloud", approvals: "ask" });
   expect(result.current.getRunTarget()).toEqual({
@@ -516,7 +550,9 @@ test("a new chat whose computers cannot be read starts in the cloud and says so"
   serve();
   rememberRunTarget(ORGANIZATION_ID, CODEX);
   const { result } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   expect(result.current.getRunTarget()).toEqual({
     kind: "cloud",
@@ -533,7 +569,9 @@ test("picking a place on a chat that started in the cloud drops the reason", asy
   const server = serve({ computers: codexOffline });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
   const { result } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
   const runOn = result.current.models.runTarget;
   if (runOn.type !== "choice") {
     throw new Error("The composer offers no Run on choice");
@@ -549,12 +587,115 @@ test("picking a place on a chat that started in the cloud drops the reason", asy
   expect(picked.type === "choice" && picked.startedInCloud).toBeNull();
 });
 
+/** A composer's stored choice as its read stands. */
+const STORED_READS = {
+  pending: {
+    read: async () => await Promise.withResolvers<StoredChoice>().promise,
+    state: "loading",
+  },
+  failed: {
+    read: async () => await Promise.reject(new Error("Not read")),
+    state: "failed",
+  },
+  "a new chat": {
+    read: async () => await Promise.resolve(NEW_CHAT),
+    state: "ready",
+  },
+  "a chat in the cloud": {
+    read: async () => await Promise.resolve(AUTO_ON_STELLA),
+    state: "ready",
+  },
+  "a chat on the computer": {
+    read: async () =>
+      await Promise.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX_HIGH }),
+    state: "ready",
+  },
+} as const satisfies Record<
+  string,
+  { read: () => Promise<StoredChoice>; state: StoredChoiceState["type"] }
+>;
+const COMPUTERS = {
+  ready: codexReady,
+  offline: codexOffline,
+  unread: undefined,
+};
+const REMEMBERED = {
+  nothing: undefined,
+  "the cloud": { kind: "cloud", approvals: "ask" },
+  "the computer": CODEX,
+} as const satisfies Record<string, ChatRunTarget | undefined>;
+
+for (const [name, { read, state }] of Object.entries(STORED_READS)) {
+  for (const [place, remembered] of Object.entries(REMEMBERED)) {
+    for (const [computer, computers] of Object.entries(COMPUTERS)) {
+      test(`a send runs where the composer says: ${name}, last chosen ${place}, computer ${computer}`, async () => {
+        serve(computers === undefined ? {} : { computers });
+        if (remembered !== undefined) {
+          rememberRunTarget(ORGANIZATION_ID, remembered);
+        }
+        const targets: { shown: ChatRunTarget; sent: ChatRunTarget }[] = [];
+        const { result } = renderComposer(read(), {
+          opensNewChats: true,
+          onRender: ({ runTarget, getRunTarget }) => {
+            targets.push({ shown: runTarget, sent: getRunTarget() });
+          },
+        });
+        await waitFor(() =>
+          expect(result.current.models.state.type).toBe(state),
+        );
+        expect(targets.length).toBeGreaterThan(0);
+        for (const { shown, sent } of targets) {
+          expect(sent).toEqual(shown);
+        }
+        expect(result.current.getRunTarget()).toEqual(result.current.runTarget);
+      });
+    }
+  }
+}
+
+test("where turns run can be picked after the stored choice could not be read, and stands once it is", async () => {
+  const server = serve({ computers: codexReady });
+  const { result, queryClient, queryKey } = renderComposer(
+    Promise.reject(new Error("Not read")),
+    { opensNewChats: true },
+  );
+  await waitFor(() => expect(result.current.models.state.type).toBe("failed"));
+  const runOn = result.current.models.runTarget;
+  if (runOn.type !== "choice") {
+    throw new Error("The composer offers no Run on choice");
+  }
+
+  act(() => {
+    runOn.select(CODEX_HIGH);
+  });
+  expect(result.current.runTarget).toEqual(CODEX_HIGH);
+  expect(result.current.getRunTarget()).toEqual(CODEX_HIGH);
+  // A write would name the model too, which nobody has read.
+  (await result.current.awaitPendingSelection()).unwrap();
+  expect(server.patches).toEqual([]);
+
+  // Read after all: the chat's own model shows, on the place just picked.
+  act(() => {
+    queryClient.setQueryData(queryKey, {
+      ...AUTO_ON_STELLA,
+      model: CLOUD_MODEL,
+    });
+  });
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
+  expect(result.current.models.selectedModel).toBe(CLOUD_MODEL);
+  expect(result.current.getRunTarget()).toEqual(CODEX_HIGH);
+});
+
 test("a new chat keeps the remembered computer when only its model is gone, which the model chip says", async () => {
   serve({ computers: codexReady });
   const gone: ChatLocalRunTarget = { ...CODEX, model: "gpt-4-codex" };
   rememberRunTarget(ORGANIZATION_ID, gone);
   const { result } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   expect(result.current.getRunTarget()).toEqual(gone);
 });
@@ -590,7 +731,9 @@ test("a new chat whose remembered computer is not connected opens nothing, and i
   serve({ computers: desktop.computers });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
   const { result } = renderNewChat();
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
 
   act(() => {
     result.current.openDesktopForSend(CHAT_SEND_INTENT.start);
@@ -623,7 +766,9 @@ test("a message for a turn already running on the computer never opens stella de
   const { result, queryClient } = renderComposer(
     Promise.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX }),
   );
-  await waitFor(() => expect(result.current.models.state).toBe("ready"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
   await queryClient.query(localRunnersOptions(ORGANIZATION_ID));
   expect(result.current.getRunTarget()).toEqual(CODEX);
 

@@ -841,7 +841,7 @@ const OWNED_KIND_DRIVERS: Record<
     const { threadId, messages } = await seedChatThread();
     await generateThreadTitle({
       completionDeps: deps,
-      indexThread: async () => {
+      flushSearchRepairs: async () => {
         await Promise.resolve();
       },
       initialTitle: SEEDED_THREAD_TITLE,

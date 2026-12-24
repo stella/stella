@@ -9,12 +9,14 @@ import {
   revisionResult,
 } from "@/api/handlers/chat/messages/revisions/accept";
 import { writeChatMessageRevisionOnTx } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  flushChatThreadSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 
 const config = {
   effect: "write",
@@ -71,17 +73,13 @@ const revertMessageRevision = createSafeRootHandler(
       ),
     );
     if (result.type === "ok") {
-      detached(
-        async () =>
-          upsertChatThreadSearchDocument(threadId).catch(
-            createErrorCapture(
-              handlerErrorContext(
-                "revertMessageRevision.upsertChatThreadSearchDocument",
-              ),
-            ),
-          ),
-        "message-revision-revert.index-thread",
-      );
+      flushSearchRepairsAfterCommit({
+        flush: flushChatThreadSearchRepairs,
+        ids: [threadId],
+        context: handlerErrorContext(
+          "revertMessageRevision.flushChatThreadSearchRepairs",
+        ),
+      });
     }
     return revisionResult(result);
   },

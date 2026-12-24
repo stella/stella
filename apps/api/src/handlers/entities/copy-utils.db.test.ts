@@ -351,7 +351,8 @@ test("a complete subtree commits every copied row", async () => {
     entityVersions: 3,
     extractionRuns: 1,
     fields: 1,
-    searchMarks: 3,
+    // One for each entity and one for the matter.
+    searchMarks: 4,
   });
 });
 

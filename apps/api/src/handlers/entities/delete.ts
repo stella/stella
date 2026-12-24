@@ -20,11 +20,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -58,7 +54,11 @@ import {
   ocrDerivativePageOrder,
 } from "@/api/lib/ocr-derivative-pages";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { getSearchMaintenance } from "@/api/lib/search/provider";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
+import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import {
   lockLegalHoldOrganization,
@@ -93,6 +93,7 @@ export type DeleteEntitiesHandlerProps = {
   enqueueCleanup?: (
     requestId: SafeId<"entityDeletionCleanupRequest">,
   ) => Promise<void>;
+  flushSearchRepairs?: typeof flushWorkspaceSearchRepairs;
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
@@ -102,6 +103,7 @@ export type DeleteEntitiesHandlerProps = {
 
 export const deleteEntitiesHandler = async function* ({
   enqueueCleanup = enqueueEntityDeletionCleanup,
+  flushSearchRepairs = flushWorkspaceSearchRepairs,
   safeDb,
   organizationId,
   workspaceId,
@@ -398,6 +400,7 @@ export const deleteEntitiesHandler = async function* ({
         .update(workspaces)
         .set({ lastActivityAt: new Date() })
         .where(eq(workspaces.id, workspaceId));
+      await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
       await recordAuditEvent(
         tx,
@@ -430,7 +433,6 @@ export const deleteEntitiesHandler = async function* ({
       return {
         status: "deleted" as const,
         cleanupRequestIds,
-        entities: deleted,
       };
     }),
   );
@@ -441,7 +443,6 @@ export const deleteEntitiesHandler = async function* ({
         : txOutcome.error,
     );
   }
-  const deletedEntities = txOutcome.entities;
   // Accelerate only a bounded prefix. The requests are already committed and
   // the reconciler claims every `pending` row on its own schedule, so a
   // deletion that produced many pages must not fan out an unbounded number of
@@ -452,21 +453,12 @@ export const deleteEntitiesHandler = async function* ({
     requestIds: txOutcome.cleanupRequestIds,
   });
 
-  // Explicit removal for non-PG providers (CASCADE handles PG)
-  const provider = getSearchMaintenance();
-  for (const entity of deletedEntities) {
-    detached(
-      async () =>
-        provider
-          .removeEntity({ entityId: entity.id, workspaceId })
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("deleteEntitiesHandler.rejection"),
-            ),
-          ),
-      "entities-delete.remove-entity",
-    );
-  }
+  // The items' own search documents went with their rows.
+  flushSearchRepairsAfterCommit({
+    flush: flushSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext("deleteEntitiesHandler.flushSearchRepairs"),
+  });
 
   return Result.ok({});
 };

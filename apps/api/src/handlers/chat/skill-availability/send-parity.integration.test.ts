@@ -97,7 +97,7 @@ const streamChatMock = createChatStreamMock();
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async () => undefined,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: async () => {
     const close = async () => undefined;
     return {

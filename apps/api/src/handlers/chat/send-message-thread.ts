@@ -52,6 +52,7 @@ import {
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR, pgErrorFields } from "@/api/lib/pg-error";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 
 /** The send-decided fields a stored thread row holds. */
 const storedSendThreadFieldsOf = (row: {
@@ -371,6 +372,9 @@ export const adoptEmptyThread = async ({
       .returning({ id: chatThreads.id });
     if (adopted.length === 0) {
       return;
+    }
+    if (title !== null) {
+      await enqueueChatThreadSearchRepairs(tx, [threadId]);
     }
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,

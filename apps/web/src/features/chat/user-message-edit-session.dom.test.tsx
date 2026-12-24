@@ -22,6 +22,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
+import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import translations from "@/i18n/langs/en.json";
 
 // Editing a sent message, or the answers of a question's card, on the thread
@@ -603,6 +604,118 @@ describe("a new answer to a question that is not sent", () => {
       ).toHaveLength(1);
       expect(card.getByRole("button", { name: copy.edit })).toBeDefined();
       expect(server.unexpected).toEqual([]);
+    },
+  );
+});
+
+describe("a chat that moves on while the send gate is asked", () => {
+  type Shown = PersistedChatMessage[];
+  const CAME: { came: string; withIt: (messages: Shown) => Shown }[] = [
+    {
+      came: "another message",
+      withIt: (messages) => [
+        ...messages,
+        {
+          id: THIRD,
+          parts: [{ content: "Draft the lease", type: "text" }],
+          role: "user",
+        },
+      ],
+    },
+    {
+      came: "an accepted edit of the last answer",
+      withIt: (messages) =>
+        messages.map((message, index) =>
+          index === messages.length - 1
+            ? { ...message, edited: true, revision: 1 }
+            : message,
+        ),
+    },
+    {
+      came: "a turn that goes on in the last answer",
+      withIt: (messages) =>
+        messages.map((message, index) =>
+          index === messages.length - 1
+            ? {
+                ...message,
+                parts: [
+                  ...message.parts,
+                  {
+                    arguments: "",
+                    id: "call-search",
+                    name: "mcp__salvia__search_decisions",
+                    state: "input-streaming",
+                    type: "tool-call",
+                  },
+                ],
+              }
+            : message,
+        ),
+    },
+  ];
+  /** Shown right after the click: the gate has not answered yet. */
+  const moveOn = (page: Page, withIt: (messages: Shown) => Shown) => {
+    const chat = currentChatRuntime(page.session().activitySession);
+    const movedOn = withIt(chat.getSnapshot().messages);
+    showReadChatMessages(chat, movedOn, nextChatThreadTick());
+    return movedOn.map(({ id }) => id);
+  };
+  const shownIds = (page: Page) => shownMessages(page).map(({ id }) => id);
+
+  test.each(CAME)(
+    "$came keeps an edit from being sent, and its form keeps the draft",
+    async ({ withIt }) => {
+      const server = createServer({ answer: { type: "accepted" } });
+      const page = await openPage(server);
+      await editSecondQuestion(page);
+
+      sendEdit(page);
+      const movedOn = moveOn(page, withIt);
+
+      expect(await editNotice(page)).toBe(
+        translations.chat.editMessageRefusedHistoryChanged,
+      );
+      expect(server.posted).toEqual([]);
+      expect(shownIds(page)).toEqual(movedOn);
+      expect(editField(page)?.textContent).toBe("Second question again");
+    },
+  );
+
+  test.each(CAME)(
+    "$came keeps a changed answer from being sent, and its card keeps the words",
+    async ({ withIt }) => {
+      const told = spyOn(stellaToast, "add").mockReturnValue("notice");
+      const server = createServer({
+        answer: { type: "accepted" },
+        initial: [
+          { id: FIRST, role: "user", text: "Draft the NDA" },
+          { answered: "Buyer", id: SECOND, role: "assistant", text: "Done." },
+        ],
+      });
+      const page = await openPage(server);
+      const card = testing.within(page.view.container);
+      const copy = translations.chat.askUser;
+      const field = () => card.getByPlaceholderText(copy.placeholder);
+      testing.fireEvent.click(
+        await card.findByRole("button", { name: copy.edit }),
+      );
+      testing.fireEvent.change(field(), { target: { value: "Seller" } });
+
+      testing.fireEvent.click(card.getByRole("button", { name: copy.rerun }));
+      const movedOn = moveOn(page, withIt);
+
+      await testing.waitFor(() => {
+        expect(told).toHaveBeenCalledWith(
+          expect.objectContaining({ title: copy.rerunRefusedHistoryChanged }),
+        );
+      });
+      expect(server.posted).toEqual([]);
+      expect(shownIds(page)).toEqual(movedOn);
+      expect(field()).toHaveProperty("value", "Seller");
+      // Words left in an open card go into the composer with the page.
+      testing.fireEvent.click(
+        card.getByRole("button", { name: translations.common.cancel }),
+      );
     },
   );
 });

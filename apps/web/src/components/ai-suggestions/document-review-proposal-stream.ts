@@ -21,13 +21,13 @@ import {
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   parseApiErrorValue,
 } from "@stll/api-contract";
-import { fetchWithTimeout } from "@stll/fetch";
 
 import type {
   ReviewParty,
   ReviewPerspective,
   ReviewSkippedTerm,
 } from "@/components/ai-suggestions/document-review-basis.logic";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { apiUrl } from "@/lib/api-url";
 import { toAPIError } from "@/lib/errors/api";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
@@ -306,22 +306,18 @@ export const streamReviewProposal = async ({
   signal,
   onEvent,
 }: StreamReviewProposalArgs): Promise<StreamReviewProposalResult> => {
-  const response = await fetchWithTimeout(
-    apiUrl(proposalStreamUrl(workspaceId)),
-    {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        target,
-        references,
-        seededPositions,
-        perspective,
-      }),
-      signal,
-      timeoutMs: PROPOSAL_STREAM_TIMEOUT_MS,
-    },
-  );
+  const response = await sessionFetch(apiUrl(proposalStreamUrl(workspaceId)), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      target,
+      references,
+      seededPositions,
+      perspective,
+    }),
+    signal,
+    timeoutMs: PROPOSAL_STREAM_TIMEOUT_MS,
+  });
 
   if (!response.ok) {
     const value: unknown = await response.json().catch(() => null);

@@ -342,7 +342,8 @@
       "apps/collab/src/**",
       "apps/web/src/**",
       "packages/*/src/**",
-      "scripts/**"
+      "scripts/**",
+      ".oxlint-plugins/**"
     ],
     "Document identity ownership": [
       "apps/web/src/**",
@@ -934,9 +935,15 @@
     "Web raw JSON API census self-test": [
       "@stll/web",
       "@stll/collections",
-      "scripts/**"
+      "scripts/**",
+      ".oxlint-plugins/**"
     ],
-    "Web raw JSON API census": ["@stll/web", "@stll/collections", "scripts/**"],
+    "Web raw JSON API census": [
+      "@stll/web",
+      "@stll/collections",
+      "scripts/**",
+      ".oxlint-plugins/**"
+    ],
     "Test subject reachability census": ["**"],
     "Workflow evidence": ["**"],
     "Deployment feature guard": ["**"],

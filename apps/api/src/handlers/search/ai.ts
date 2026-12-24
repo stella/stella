@@ -67,9 +67,12 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { searchFilterFields } from "@/api/lib/search/filter-schema";
-import { indexNewChatThreadAfterCommit } from "@/api/lib/search/index-chat";
-import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { searchGlobalHits } from "@/api/lib/search/index-global";
+import {
+  flushChatThreadSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
   buildSearchTsQuery,
   validateStellaSearchQuery,
@@ -776,13 +779,13 @@ export const createSearchSummaryChatThread = async ({
   safeDb,
   scopedDb,
   search = searchGlobalHits,
-  upsertSearchDocument,
+  flushSearchRepairs = flushChatThreadSearchRepairs,
   userId,
   recordAuditEvent,
 }: SearchSummaryChatContext & {
   body: SearchSummaryChatBody;
   search?: typeof searchGlobalHits;
-  upsertSearchDocument?: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs?: typeof flushChatThreadSearchRepairs;
 }) => {
   const resolved = await resolveSelectedWorkspaceIds({
     scopedDb,
@@ -910,6 +913,7 @@ export const createSearchSummaryChatThread = async ({
         createdAt: new Date(now.getTime() + 1),
       },
     ]);
+    await enqueueChatThreadSearchRepairs(tx, [threadId]);
 
     await recordAuditEvent(tx, [
       {
@@ -951,11 +955,11 @@ export const createSearchSummaryChatThread = async ({
     );
   }
 
-  indexNewChatThreadAfterCommit({
-    index: upsertSearchDocument,
-    threadId,
+  flushSearchRepairsAfterCommit({
+    flush: flushSearchRepairs,
+    ids: [threadId],
     context: handlerErrorContext(
-      "createSearchSummaryChatThread.upsertSearchDocument",
+      "createSearchSummaryChatThread.flushSearchRepairs",
     ),
   });
 

@@ -80,14 +80,25 @@ import type { ChatModelBenchmarkOption } from "@/features/chat/queries";
 import { useFormatter } from "@/i18n/formatting-context";
 import { type QueryView, queryView } from "@/lib/query-view.logic";
 
+/** What the composer knows of the choice its thread stores. */
+export type StoredChoiceState =
+  | { type: "loading" }
+  | { type: "ready" }
+  /** Its read failed; `view` reads it again. */
+  | {
+      type: "failed";
+      view: Extract<QueryView<unknown, Error>, { type: "error" }>;
+    };
+
 export type ComposerModelsMenuProps = {
   activeOrganizationId: string;
   threadRef: ChatThreadRef;
   /**
-   * `loading` until the stored choice is known; the menu is disabled until
-   * then, so no pick composes on a choice not yet read.
+   * The model menu is disabled until this is `ready`, so no pick composes on
+   * a choice not read. Where turns run can be picked after a failed read: the
+   * first send carries it.
    */
-  state: "loading" | "ready";
+  state: StoredChoiceState;
   /** Current per-thread override ("provider::modelId"), or null when the
    *  thread uses the org default. */
   selectedModel: string | null;
