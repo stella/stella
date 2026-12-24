@@ -25,6 +25,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
   FAKE_APPROVAL_REASON,
@@ -132,11 +133,9 @@ const harnessFor = (
   scenario: FakeScenarioName,
   {
     platform = "darwin",
-    requestTimeoutMs = 10_000,
     environment = {},
   }: {
     platform?: NodeJS.Platform;
-    requestTimeoutMs?: number;
     environment?: Readonly<Record<string, string>>;
   } = {},
 ) => {
@@ -147,6 +146,8 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(claudeConfigDir);
   mkdirSync(workspaceDir);
+  /** The deadlines of requests in flight, which pass when the test says so. */
+  const deadlines = new Set<() => void>();
   const adapter = createClaudeCodeHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_CLI, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
@@ -158,7 +159,13 @@ const harnessFor = (
       PATH: process.env["PATH"] ?? "",
     },
     gracePeriodMs: 1000,
-    requestTimeoutMs,
+    requestTimeoutMs: 10_000,
+    scheduleRequestTimeout: (pass) => {
+      deadlines.add(pass);
+      return () => {
+        deadlines.delete(pass);
+      };
+    },
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
     },
@@ -182,6 +189,19 @@ const harnessFor = (
         message.type === "control_request" &&
         message.request?.subtype === subtype,
     );
+  /**
+   * Lets the deadline pass once the CLI's launch number `launch` has read a
+   * `subtype` request it leaves unanswered.
+   */
+  const missDeadline = async (subtype: string, launch: number) => {
+    await waitForExternalState({
+      description: `launch ${String(launch)} reads ${subtype}`,
+      read: () => controlRequests(subtype).length === launch,
+    });
+    for (const pass of deadlines) {
+      pass();
+    }
+  };
   /** The client's answers to the fake CLI's control requests. */
   const answers = () =>
     received().flatMap((message) =>
@@ -195,6 +215,7 @@ const harnessFor = (
     received,
     startups,
     controlRequests,
+    missDeadline,
     answers,
   };
 };
@@ -1768,11 +1789,16 @@ describe("Claude Code adapter over stream-json stdio", () => {
   });
 
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
-    for (const scenario of ["slow_first_start", "slow_first_mcp"] as const) {
-      const harness = harnessFor(scenario, { requestTimeoutMs: 2000 });
-      const started = await harness.adapter.startTurn(
+    for (const { scenario, unanswered } of [
+      { scenario: "slow_first_start", unanswered: "initialize" },
+      { scenario: "slow_first_mcp", unanswered: "mcp_set_servers" },
+    ] as const) {
+      const harness = harnessFor(scenario);
+      const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
+      await harness.missDeadline(unanswered, 1);
+      const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
       }
@@ -1789,10 +1815,11 @@ describe("Claude Code adapter over stream-json stdio", () => {
   });
 
   test("a start that misses its deadline twice fails the turn", async () => {
-    const harness = harnessFor("unresponsive", { requestTimeoutMs: 300 });
-    const started = await harness.adapter.startTurn(
-      turnInput(harness.workspaceDir),
-    );
+    const harness = harnessFor("unresponsive");
+    const starting = harness.adapter.startTurn(turnInput(harness.workspaceDir));
+    await harness.missDeadline("initialize", 1);
+    await harness.missDeadline("initialize", 2);
+    const started = await starting;
     expect(Result.isError(started) && started.error).toMatchObject({
       reason: "harness_unavailable",
       message: "The harness did not answer initialize in time.",
@@ -2010,8 +2037,10 @@ describe("Claude Code adapter over stream-json stdio", () => {
   });
 
   test("a CLI that never answers initialize is ended by the request deadline", async () => {
-    const harness = harnessFor("unresponsive", { requestTimeoutMs: 300 });
-    const probed = await harness.adapter.probe();
+    const harness = harnessFor("unresponsive");
+    const probing = harness.adapter.probe();
+    await harness.missDeadline("initialize", 1);
+    const probed = await probing;
     expect(Result.isError(probed) && probed.error).toMatchObject({
       reason: "harness_unavailable",
       message: "The harness did not answer initialize in time.",
