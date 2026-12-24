@@ -1,18 +1,13 @@
 import { panic } from "better-result";
 
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
-import { takeEditorSnapshot } from "./editor-snapshot";
-import type { SnapshotEditor } from "./editor-snapshot";
+import { storeEditorDocument } from "./editor-snapshot";
+import type {
+  DocumentRecord,
+  SnapshotEditor,
+  SnapshotResult,
+} from "./editor-snapshot";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
-
-type SnapshotResult =
-  | { type: "answered"; buffer: ArrayBuffer; checkpoint: CheckpointOutcome }
-  /** The editor could not write the document. */
-  | { type: "unwritten" }
-  /** It was stored, and may neither acknowledge newer edits nor finalize. */
-  | { type: "superseded" }
-  /** The session or the document moved on: it says nothing of either now. */
-  | { type: "outdated" };
 
 /** Writes the editor's document and checkpoints it. */
 type CheckpointSnapshot = (editor: SnapshotEditor) => Promise<SnapshotResult>;
@@ -30,7 +25,7 @@ type CheckpointWriterOptions = {
   mode: "autosave" | "final";
   connection: { readonly current: CheckpointConnection | null };
   changeRevision: { readonly current: number };
-  markUnsaved: () => void;
+  record: Pick<DocumentRecord, "markStored" | "markUnsaved">;
   saveCheckpoint: (buffer: ArrayBuffer) => Promise<CheckpointOutcome>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 };
@@ -42,7 +37,7 @@ export const prepareSnapshot = ({
   mode,
   connection,
   changeRevision,
-  markUnsaved,
+  record,
   saveCheckpoint,
   setAutosaveStatus,
 }: CheckpointWriterOptions): CheckpointSnapshot => {
@@ -53,35 +48,29 @@ export const prepareSnapshot = ({
   if (mode === "autosave") {
     owner.retryAfter = null;
   }
-  return async (editor) => {
-    const buffer = await takeEditorSnapshot(editor, markUnsaved);
-    if (!buffer) {
-      return { type: "unwritten" };
-    }
-    if (owner !== connection.current) {
-      return { type: "outdated" };
-    }
-    if (mode === "final") {
-      setAutosaveStatus("syncing");
-    }
-    owner.retryAfter = null;
-    const checkpoint = await saveCheckpoint(buffer);
-    if (owner !== connection.current) {
-      return { type: "outdated" };
-    }
-    if (checkpoint.type === "unreachable") {
-      owner.retryAfter = generation;
-      return { type: "answered", buffer, checkpoint };
-    }
-    if (revision !== changeRevision.current) {
-      // Acknowledging an older snapshot must not clear the unload guard.
-      markUnsaved();
-      return {
-        type: checkpoint.type === "saved" ? "superseded" : "outdated",
-      };
-    }
-    return { type: "answered", buffer, checkpoint };
-  };
+  return async (editor) =>
+    await storeEditorDocument({
+      editor,
+      record,
+      wasChanged: () => revision !== changeRevision.current,
+      upload: async (buffer) => {
+        if (owner !== connection.current) {
+          return null;
+        }
+        if (mode === "final") {
+          setAutosaveStatus("syncing");
+        }
+        owner.retryAfter = null;
+        const checkpoint = await saveCheckpoint(buffer);
+        if (owner !== connection.current) {
+          return null;
+        }
+        if (checkpoint.type === "unreachable") {
+          owner.retryAfter = generation;
+        }
+        return checkpoint;
+      },
+    });
 };
 
 // Folio can deliver the last change notification after the locked snapshot

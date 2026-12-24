@@ -1,33 +1,75 @@
 import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
+import { panic } from "better-result";
 
 import {
   checkpointBeforeLeave,
   type CheckpointConnection,
   prepareSnapshot,
 } from "@/components/docx/checkpoint-protocol";
-import { checkpointLeaveAction } from "@/components/docx/use-edit-session.logic";
+import { shouldFinalizeEditSession } from "@/components/docx/docx-browser-editor.logic";
+import {
+  createDocumentRecord,
+  holdsUnwrittenChanges,
+} from "@/components/docx/editor-snapshot";
+import { createTypingEditor } from "@/components/docx/editor-snapshot.test-fixtures";
+import {
+  checkpointLeaveAction,
+  type CheckpointOutcome,
+} from "@/components/docx/use-edit-session.logic";
 
-type Interruption =
-  | "none"
-  | "editDuringSave"
-  | "editDuringUpload"
-  | "offline"
-  | "switchDuringSave"
-  | "switchDuringUpload";
+/** What the page learns of an upload, and whether its bytes were stored. */
+type Answer = { outcome: CheckpointOutcome; isStored: boolean };
+const SAVED: Answer = { outcome: { type: "saved" }, isStored: true };
+const FAILURES: readonly Answer[] = [
+  { outcome: { type: "unreachable", error: "offline" }, isStored: false },
+  { outcome: { type: "unreachable", error: "no reply" }, isStored: true },
+  { outcome: { type: "noSession" }, isStored: false },
+];
+
 type Action =
-  | { op: "edit" }
-  | { op: "autosave"; during: Interruption }
-  | {
-      op: "leave";
-      during: Interruption | "bothSnapshots" | "noBuffer" | "lostLease";
-    };
+  | { op: "type" }
+  /** The editor tells of the changes made so far. */
+  | { op: "report" }
+  | { op: "save" }
+  | { op: "leave" }
+  | { op: "write"; canWrite: boolean }
+  | { op: "answer"; answer: Answer }
+  | { op: "switchSession" }
+  /** Nobody types, the editor has told of everything, the server answers. */
+  | { op: "rest" };
 
 type Snapshot = {
-  draft: number;
-  dirty: boolean;
-  retry: boolean;
-  readyToFinalize: number | null;
-  uploads: number;
+  typed: number;
+  reported: number;
+  stored: number;
+  waitsFor: "nothing" | "writing" | "answer";
+  /** The page asks before the tab closes. */
+  asks: boolean;
+  /** Hiding the page for good turns the stored text into the version. */
+  seals: boolean;
+  /** The text a checkpoint that ended just now called stored. */
+  saidSaved: number | null;
+  /** The text a leave that ended just now turns into the version. */
+  finalizes: number | null;
+  uploadsOfRun: number;
+  hasRetry: boolean;
+  isRested: boolean;
+};
+
+/** A step of the code under test that goes on when the model says so. */
+const createGate = <T>() => {
+  let waiting: PromiseWithResolvers<T> | null = null;
+  return {
+    isWaiting: () => waiting !== null,
+    pass: async () => {
+      waiting = Promise.withResolvers<T>();
+      return await waiting.promise;
+    },
+    open: (value: T) => {
+      waiting?.resolve(value);
+      waiting = null;
+    },
+  };
 };
 
 const connect = (): CheckpointConnection => ({
@@ -35,224 +77,269 @@ const connect = (): CheckpointConnection => ({
   retryAfter: null,
 });
 
-type Session = Omit<Snapshot, "retry"> & {
-  connection: { current: CheckpointConnection };
-  revision: { current: number };
-};
+const open = () => {
+  const writing = createGate<boolean>();
+  const answering = createGate<Answer>();
+  const { editor, text, type } = createTypingEditor({ writing: writing.pass });
+  const editorRef = { current: editor };
+  const connection: { current: CheckpointConnection } = { current: connect() };
+  const changeRevision = { current: 0 };
+  let isDirty = false;
+  let hasSessionChanges = false;
+  let reported = 0;
+  let stored = 0;
+  let uploadsOfRun = 0;
+  let saidSaved: number | null = null;
+  let finalizes: number | null = null;
+  let isRested = false;
+  let running: Promise<void> | null = null;
 
-const open = (): Session => ({
-  connection: { current: connect() },
-  revision: { current: 0 },
-  dirty: false,
-  draft: 0,
-  uploads: 0,
-  readyToFinalize: null,
-});
-
-const edit = (session: Session) => {
-  session.revision.current++;
-  session.dirty = true;
-};
-
-// A document's byte length identifies its content. Inject events at the two
-// await boundaries rather than relying on timer ordering during replay.
-const editor = host<Session, Action, Action["op"], Snapshot>({
-  open,
-  act: async (session, action) => {
-    session.readyToFinalize = null;
-    if (action.op === "edit") {
-      edit(session);
-      return action.op;
-    }
-    const { connection, revision } = session;
-    const owner = connection.current;
-    let attempts = 0;
-    const save = async () => {
-      attempts++;
-      const buffer = new ArrayBuffer(revision.current);
-      await Promise.resolve();
-      if (action.during === "switchDuringSave") {
-        connection.current = connect();
-      }
-      if (action.during === "editDuringSave" && attempts === 1) {
-        edit(session);
-      }
-      return buffer;
-    };
-    const prepare = (mode: "autosave" | "final") =>
-      prepareSnapshot({
-        mode,
-        owner,
-        connection,
-        changeRevision: revision,
-        markDirty: () => {
-          session.dirty = true;
-        },
-        setAutosaveStatus: () => undefined,
-        saveCheckpoint: async (buffer) => {
-          session.uploads++;
-          await Promise.resolve();
-          if (action.during === "switchDuringUpload") {
-            connection.current = connect();
-            return { type: "unreachable", error: "previous session" };
-          }
-          if (action.during === "offline") {
-            return { type: "unreachable", error: "offline" };
-          }
-          if (action.during === "lostLease") {
-            return { type: "noSession" };
-          }
-          if (
-            (action.during === "editDuringUpload" && attempts === 1) ||
-            action.during === "bothSnapshots"
-          ) {
-            edit(session);
-          }
-          // Like useEditSession, the transport acknowledges the uploaded
-          // snapshot. The writer must restore the guard for any later input.
-          session.draft = buffer.byteLength;
-          session.dirty = false;
-          return { type: "saved" };
-        },
-      });
-    if (action.op === "autosave") {
-      const upload = prepare("autosave");
-      await upload(await save());
-    } else {
-      const snapshot = await checkpointBeforeLeave(
-        () => (owner === connection.current ? prepare("final") : null),
-        {
-          current: {
-            save: async () =>
-              action.during === "noBuffer" ? null : await save(),
-          },
-        },
-        () => undefined,
-      );
-      if (snapshot) {
-        const leave = checkpointLeaveAction(snapshot.checkpoint, {
-          userEdited: true,
-        });
-        if (leave.type === "finalize" || leave.type === "close") {
-          session.readyToFinalize = snapshot.buffer.byteLength;
+  const record = createDocumentRecord({
+    editorRef,
+    onChange: (isUnsaved) => {
+      isDirty = isUnsaved;
+    },
+  });
+  const markUnsaved = () => {
+    hasSessionChanges = true;
+    record.markUnsaved();
+  };
+  const begin = (owner: CheckpointConnection, mode: "autosave" | "final") =>
+    prepareSnapshot({
+      owner,
+      mode,
+      connection,
+      changeRevision,
+      record: { markStored: record.markStored, markUnsaved },
+      setAutosaveStatus: () => undefined,
+      saveCheckpoint: async (buffer) => {
+        uploadsOfRun++;
+        const { outcome, isStored } = await answering.pass();
+        if (isStored) {
+          stored = buffer.byteLength;
         }
-      }
-    }
-    return action.op;
-  },
-  observe: ({ draft, dirty, connection, readyToFinalize, uploads }) => ({
-    draft,
-    dirty,
-    retry: connection.current.retryAfter !== null,
-    readyToFinalize,
-    uploads,
-  }),
-});
+        return outcome;
+      },
+    });
 
-const interruptions: readonly Interruption[] = [
-  "none",
-  "offline",
-  "editDuringSave",
-  "editDuringUpload",
-  "switchDuringSave",
-  "switchDuringUpload",
-];
-
-// Each action is a drained round. Edits and ownership changes overlap the
-// actual snapshot inside that round. A blocked exit must support a clean retry.
-export default test<
-  Action,
-  Snapshot & { latest: number; recover: boolean },
-  { editor: typeof editor }
->({
-  id: "docx-session",
-  maxSteps: 16,
-  hosts: { editor },
-  state: () => ({
-    latest: 0,
-    draft: 0,
-    dirty: false,
-    retry: false,
-    readyToFinalize: null,
-    uploads: 0,
-    recover: false,
-  }),
-  choices({ state }): Choice<Action>[] {
-    if (state.recover) {
-      return [choice<Action>({ op: "leave", during: "none" }, 1)];
-    }
-    const actions = [choice<Action>({ op: "edit" }, 3)];
-    if (!state.dirty) {
-      return actions;
-    }
-    for (const during of interruptions) {
-      actions.push(
-        choice<Action>({ op: "autosave", during }, 1),
-        choice<Action>({ op: "leave", during }, 1),
-      );
-    }
-    actions.push(
-      choice<Action>({ op: "leave", during: "bothSnapshots" }, 1),
-      choice<Action>({ op: "leave", during: "noBuffer" }, 1),
-      choice<Action>({ op: "leave", during: "lostLease" }, 1),
-    );
-    return actions;
-  },
-  act({ state, hosts }, action) {
-    hosts.editor.send(action);
-    state.readyToFinalize = null;
-    if (action.op === "edit") {
-      state.latest++;
-      state.dirty = true;
+  const report = () => {
+    if (reported === text().length) {
       return;
     }
-    const leaving = action.op === "leave";
-    const before = state.latest;
-    const { during } = action;
-    if (during !== "noBuffer") {
-      state.retry = during === "offline";
-      if (during !== "switchDuringSave") {
-        state.uploads++;
-      }
+    reported = text().length;
+    changeRevision.current++;
+    markUnsaved();
+  };
+  const save = async () => {
+    const result = await begin(connection.current, "autosave")(editor);
+    if (result.type === "answered" && result.checkpoint.type === "saved") {
+      saidSaved = result.buffer.byteLength;
     }
-    switch (during) {
-      case "bothSnapshots":
-        state.latest += 2;
-        state.draft = before + 1;
-        state.uploads++;
+  };
+  const leave = async () => {
+    const owner = connection.current;
+    if (
+      !shouldFinalizeEditSession({
+        isDirty,
+        hasSessionChanges,
+        hasPendingEditorChanges: holdsUnwrittenChanges(editor),
+      })
+    ) {
+      finalizes = stored;
+      return;
+    }
+    const snapshot = await checkpointBeforeLeave(
+      () => (owner === connection.current ? begin(owner, "final") : null),
+      editorRef,
+      () => undefined,
+    );
+    if (
+      snapshot &&
+      checkpointLeaveAction(snapshot.checkpoint, { userEdited: true }).type ===
+        "finalize"
+    ) {
+      finalizes = snapshot.buffer.byteLength;
+      hasSessionChanges = false;
+    }
+  };
+
+  /** Lets the code under test run until it waits for the model again. */
+  const settle = async () => {
+    for (let turn = 0; turn < 32; turn++) {
+      await Promise.resolve();
+    }
+  };
+  const run = (start: () => Promise<void>) => {
+    uploadsOfRun = 0;
+    running = start().finally(() => {
+      running = null;
+    });
+  };
+  const isRunning = () => running !== null;
+  const finishRunning = async () => {
+    while (isRunning()) {
+      writing.open(true);
+      answering.open(SAVED);
+      await settle();
+    }
+  };
+
+  const act = async (action: Action) => {
+    saidSaved = null;
+    finalizes = null;
+    isRested = false;
+    switch (action.op) {
+      case "type":
+        type("x");
         break;
-      case "editDuringSave":
-      case "editDuringUpload":
-        state.latest++;
-        state.draft = leaving ? state.latest : before;
-        if (leaving) {
-          state.uploads++;
+      case "report":
+        report();
+        break;
+      case "save":
+        run(save);
+        break;
+      case "leave":
+        run(leave);
+        break;
+      case "write":
+        writing.open(action.canWrite);
+        break;
+      case "answer":
+        answering.open(action.answer);
+        break;
+      case "switchSession":
+        connection.current = connect();
+        break;
+      case "rest":
+        await finishRunning();
+        report();
+        run(save);
+        await finishRunning();
+        isRested = true;
+        break;
+      default:
+        action satisfies never;
+        panic("Unhandled action");
+    }
+    await settle();
+  };
+
+  const waitsFor = (): Snapshot["waitsFor"] => {
+    if (writing.isWaiting()) {
+      return "writing";
+    }
+    return answering.isWaiting() ? "answer" : "nothing";
+  };
+  return {
+    act,
+    observe: (): Snapshot => ({
+      typed: text().length,
+      reported,
+      stored,
+      waitsFor: waitsFor(),
+      asks: record.holdsUnsavedWork(),
+      seals: !record.holdsUnsavedWork() && !answering.isWaiting(),
+      saidSaved,
+      finalizes,
+      uploadsOfRun,
+      hasRetry: connection.current.retryAfter !== null,
+      isRested,
+    }),
+  };
+};
+
+const editor = host<ReturnType<typeof open>, Action, Action["op"], Snapshot>({
+  open,
+  act: async (session, action) => {
+    await session.act(action);
+    return action.op;
+  },
+  observe: (session) => session.observe(),
+});
+
+const UPLOADS_OF_A_LEAVE = 2;
+
+// Typing, the editor's late report of it, a save and its answer come in any
+// order. Whatever the order, the page may call the text saved, close without
+// asking, or turn it into a version only when the server has all of it.
+export default test<Action, Record<string, never>, { editor: typeof editor }>({
+  id: "docx-session",
+  maxSteps: 20,
+  hosts: { editor },
+  state: () => ({}),
+  choices({ snapshots }): Choice<Action>[] {
+    const { typed, reported, waitsFor } = snapshots.editor;
+    const actions = [
+      choice<Action>({ op: "type" }, 3),
+      choice<Action>({ op: "rest" }, 1),
+    ];
+    if (reported < typed) {
+      actions.push(choice<Action>({ op: "report" }, 2));
+    }
+    switch (waitsFor) {
+      case "nothing":
+        actions.push(
+          choice<Action>({ op: "save" }, 3),
+          choice<Action>({ op: "leave" }, 2),
+        );
+        break;
+      case "writing":
+        actions.push(
+          choice<Action>({ op: "write", canWrite: true }, 4),
+          choice<Action>({ op: "write", canWrite: false }, 1),
+          choice<Action>({ op: "switchSession" }, 1),
+        );
+        break;
+      case "answer":
+        actions.push(
+          choice<Action>({ op: "answer", answer: SAVED }, 4),
+          choice<Action>({ op: "switchSession" }, 1),
+        );
+        for (const answer of FAILURES) {
+          actions.push(choice<Action>({ op: "answer", answer }, 1));
         }
         break;
-      case "none":
-        state.draft = before;
-        break;
-      case "switchDuringSave":
-      case "switchDuringUpload":
-      case "offline":
-      case "noBuffer":
-      case "lostLease":
-        break;
+      default:
+        waitsFor satisfies never;
+        return panic("Unhandled wait");
     }
-    state.dirty = state.draft !== state.latest;
-    state.recover = leaving && state.dirty;
-    if (leaving && !state.dirty) {
-      state.readyToFinalize = state.latest;
-    }
+    return actions;
   },
-  check({ state, snapshots }) {
+  act({ hosts }, action) {
+    hosts.editor.send(action);
+  },
+  check({ snapshots }) {
     const actual = snapshots.editor;
-    expect(actual.readyToFinalize, "only-current-bytes-can-leave").toEqual(
-      state.readyToFinalize,
-    );
-    expect(actual.dirty, "newer-edits-stay-guarded").toEqual(state.dirty);
-    expect(actual.draft, "stored-draft").toEqual(state.draft);
-    expect(actual.retry, "retry-belongs-to-live-session").toEqual(state.retry);
-    expect(actual.uploads, "bounded-snapshot-uploads").toEqual(state.uploads);
+    const lacksText = actual.stored < actual.typed;
+    if (lacksText) {
+      expect(actual.asks, "closing-the-tab-asks-for-unstored-text").toEqual(
+        true,
+      );
+      expect(actual.seals, "unstored-text-is-never-sealed").toEqual(false);
+    }
+    if (actual.saidSaved !== null) {
+      expect(actual.saidSaved, "saved-means-the-server-has-it-all").toEqual(
+        actual.typed,
+      );
+    }
+    if (actual.finalizes !== null) {
+      expect(actual.finalizes, "only-current-bytes-can-leave").toEqual(
+        actual.typed,
+      );
+      expect(actual.stored, "a-version-comes-from-stored-bytes").toEqual(
+        actual.typed,
+      );
+    }
+    if (actual.isRested) {
+      expect(lacksText, "a-quiet-save-stores-everything").toEqual(false);
+      expect(actual.asks, "a-stored-document-is-not-asked-about").toEqual(
+        false,
+      );
+      expect(actual.hasRetry, "nothing-is-left-to-retry").toEqual(false);
+    }
+    expect(
+      actual.uploadsOfRun <= UPLOADS_OF_A_LEAVE,
+      "bounded-snapshot-uploads",
+    ).toEqual(true);
   },
 });

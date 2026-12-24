@@ -17,7 +17,7 @@ import {
   mayHaveReachedServer,
 } from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
-import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
+import { useMountEffect } from "@stll/ui/effects";
 
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
@@ -32,7 +32,7 @@ import { filesKeys } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
-import { holdsUnwrittenChanges } from "./editor-snapshot";
+import { createDocumentRecord } from "./editor-snapshot";
 import type { SnapshotEditor } from "./editor-snapshot";
 import {
   resolveCheckpointFailure,
@@ -136,22 +136,21 @@ export const useEditSession = ({
   } | null>(null);
   const pendingDecision = useRef<((discard: boolean) => void) | null>(null);
   const pendingWrites = useRef(0);
-  const unsaved = useRef(false);
   const finishing = useRef(false);
   const checkpointQueueRef = useRef<Promise<void> | null>(null);
   checkpointQueueRef.current ??= Promise.resolve();
   const isMountedRef = useRef(true);
   const isMounted = () => isMountedRef.current;
 
-  /** Whether the document holds something the server does not have. */
-  const holdsUnsavedWork = () =>
-    unsaved.current || holdsUnwrittenChanges(editorRef.current);
+  const [record] = useState(() =>
+    createDocumentRecord({ editorRef, onChange: setIsDirty }),
+  );
 
   useUnsavedWork({
     surface: "docx-edit-session",
     guard: "unload",
     isDirty,
-    ...(state.status === "editing" && { isDirtyNow: holdsUnsavedWork }),
+    ...(state.status === "editing" && { isDirtyNow: record.holdsUnsavedWork }),
   });
 
   const open = async (force?: boolean) => {
@@ -194,7 +193,6 @@ export const useEditSession = ({
     } = response.data;
     hasDraft.current = resumedFromCheckpoint;
     unanswered.current = null;
-    unsaved.current = false;
     finishing.current = false;
     const releaseEmptySession = async () => {
       if (!resumedFromCheckpoint) {
@@ -239,7 +237,7 @@ export const useEditSession = ({
     // preview bytes while the authoritative draft is still downloading.
     sessionRef.current = { fileName, sessionId, sessionToken };
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
-    setIsDirty(false);
+    record.markStored();
     setState({
       status: "editing",
       sessionId,
@@ -275,8 +273,7 @@ export const useEditSession = ({
     // Continue serializing the live editor. An edit made during the refused
     // request may be newer than these bytes, so prompt only on locked leave.
     localOnly.current = file;
-    unsaved.current = true;
-    setIsDirty(true);
+    record.markUnsaved();
     return {
       type: "recover",
       recover: async () => {
@@ -290,8 +287,7 @@ export const useEditSession = ({
         localOnly.current = null;
         unanswered.current = null;
         sessionRef.current = null;
-        unsaved.current = false;
-        setIsDirty(false);
+        record.markStored();
         setState({ status: "idle" });
         onFinalized?.({ outcome: "no_changes" });
         return true;
@@ -387,8 +383,6 @@ export const useEditSession = ({
     }
     latestDraft.current = docxBuffer;
     hasDraft.current = true;
-    unsaved.current = false;
-    setIsDirty(false);
     return { type: "saved" };
   };
 
@@ -415,7 +409,7 @@ export const useEditSession = ({
         event.persisted ||
         !session ||
         finishing.current ||
-        holdsUnsavedWork() ||
+        record.holdsUnsavedWork() ||
         pendingWrites.current > 0
       ) {
         return;
@@ -435,7 +429,7 @@ export const useEditSession = ({
         hasDraft.current ||
         finishing.current ||
         pendingWrites.current > 0 ||
-        unsaved.current
+        record.holdsUnsavedWork()
       ) {
         return;
       }
@@ -446,11 +440,6 @@ export const useEditSession = ({
         "use-edit-session.release-edit-session",
       );
     };
-  });
-
-  const markDirty = useLatestCallback(() => {
-    unsaved.current = true;
-    setIsDirty(true);
   });
 
   const finishWithConflictDecision = async (
@@ -525,7 +514,7 @@ export const useEditSession = ({
       return false;
     }
     sessionRef.current = null;
-    setIsDirty(false);
+    record.markStored();
 
     const finalizedFieldId =
       response.data.outcome === "finalized" ? response.data.fieldId : fieldId;
@@ -592,9 +581,9 @@ export const useEditSession = ({
     isDirty,
     /** Acquire lock and load the DOCX. */
     open,
-    /** Mark the document dirty without serializing a checkpoint yet. */
-    markDirty,
-    /** Save the current document immediately. */
+    /** Whether the server has the document the editor shows. */
+    record,
+    /** Upload these bytes; `record` learns what that means for the document. */
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
     finalize,

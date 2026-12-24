@@ -2,15 +2,14 @@ import type { OwnershipEntry } from "../ownership-types.ts";
 
 export default {
   id: "docx-editor-snapshot",
-  capability: "Writing a matter document from its editor to store it",
+  capability: "Storing a matter document from its editor",
   owner: ["apps/web/src/components/docx/editor-snapshot.ts"],
   summary:
     "The editor tells its host of a change some time after it was made, and " +
     "calls its changes saved once it has written them. " +
-    "`takeEditorSnapshot` notes the changes the editor still holds before it " +
-    "writes the document, so the document counts as changed until the caller " +
-    "learns that the bytes were stored. `holdsUnwrittenChanges` tells whether " +
-    "the editor holds any.",
+    "`storeEditorDocument` reads the editor before it writes and again after " +
+    "the server answered, and alone calls the document stored. " +
+    "`createDocumentRecord` tells whether the server lacks any of it.",
   enforcement: {
     kind: "member-call",
     method: "save",

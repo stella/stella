@@ -17,6 +17,9 @@ import {
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
+import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import { createTypingEditor } from "./editor-snapshot.test-fixtures";
+
 registerDomEnvironment({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
@@ -86,10 +89,12 @@ const Editor = ({
   editorRef,
   onClose,
   sessionRef,
+  setAutosaveStatus,
 }: {
   editorRef: EditorRef;
   onClose: () => void;
   sessionRef: Ref<EditSession>;
+  setAutosaveStatus: (status: AutosaveStatus) => void;
 }) => {
   const sharepoint = useSharepointPushAfterPublish({
     workspaceId: WORKSPACE_ID,
@@ -139,13 +144,13 @@ const Editor = ({
       hasSessionChangesRef,
       isCollaborativeEditing: false,
       isUnlocked,
-      markDirty: editSession.markDirty,
+      record: editSession.record,
       saveCheckpoint: editSession.saveCheckpoint,
       sessionId:
         editSession.state.status === "editing"
           ? editSession.state.sessionId
           : null,
-      setAutosaveStatus: () => undefined,
+      setAutosaveStatus,
       timingSurface: "inspector",
     });
   const { handleFinalize } = useDocxSessionFinish({
@@ -166,7 +171,7 @@ const Editor = ({
     optimisticPreviewRef: { current: null },
     preservedLoadedBufferRef: { current: null },
     previewFile: null,
-    setAutosaveStatus: () => undefined,
+    setAutosaveStatus,
   });
   useImperativeHandle(sessionRef, () => ({
     ...editSession,
@@ -195,7 +200,8 @@ const mount = (
 ) => {
   const checkpoints: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
-  const checkpointAnswers: (Response | Error)[] = [];
+  const checkpointAnswers: (Response | Error | Promise<Response>)[] = [];
+  const autosaveStatuses: AutosaveStatus[] = [];
   const finalizeFailures: Error[] = [];
   const releases: string[] = [];
   const finalizedRequests: {
@@ -227,7 +233,7 @@ const mount = (
       }
       if (pathname.endsWith("/checkpoint")) {
         checkpoints.push(request);
-        const scripted = checkpointAnswers.shift();
+        const scripted = await checkpointAnswers.shift();
         if (scripted instanceof Error) {
           throw scripted;
         }
@@ -341,6 +347,9 @@ const mount = (
               editorRef={editorRef}
               onClose={onClose}
               sessionRef={sessionRef}
+              setAutosaveStatus={(status) => {
+                autosaveStatuses.push(status);
+              }}
             />
           </RouterContextProvider>
         </AuthenticatedUserProvider>
@@ -380,6 +389,7 @@ const mount = (
     sessionRef,
     checkpoints,
     checkpointAnswers,
+    autosaveStatuses,
     finalizeFailures,
     finalizedRequests,
     releases,
@@ -558,7 +568,7 @@ for (const phase of ["clean", "checkpointed", "pending", "cached"]) {
         await session().saveCheckpoint(new ArrayBuffer(4));
       }
       if (phase === "pending") {
-        session().markDirty();
+        session().record.markUnsaved();
       }
       const event = new Event("pagehide");
       Object.defineProperty(event, "persisted", { value: phase === "cached" });
@@ -758,32 +768,15 @@ test("a finish whose reply is lost is asked for once more", async () => {
   await waitFor(() => expect(server.pushes).toHaveLength(1));
 });
 
-/**
- * An open document whose editor, as the real one does, calls its changes
- * saved once it has written the bytes and tells of a change some time after it
- * was made. Here it never tells: every test ends before that.
- */
+/** An open document whose editor never tells of a change: every test ends before that. */
 const openLateEditor = async () => {
-  let text = "";
-  let pending = false;
-  const server = mount(FINALIZED, undefined, {
-    current: {
-      hasPendingChanges: () => pending,
-      save: async () => {
-        pending = false;
-        const bytes = new TextEncoder().encode(text);
-        return bytes.buffer.slice(0);
-      },
-    },
-  });
+  const { editor, type } = createTypingEditor();
+  const server = mount(FINALIZED, undefined, { current: editor });
   const session = await server.opened();
   return {
     server,
     session,
-    type: (typed: string) => {
-      text += typed;
-      pending = true;
-    },
+    type,
     /** The text of each checkpoint, in the order they were sent. */
     sentTexts: async () =>
       await Promise.all(
@@ -807,6 +800,13 @@ const asksBeforeClosing = () =>
   !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 const hidePage = () => {
   window.dispatchEvent(new Event("pagehide"));
+};
+const switchToAnotherTab = () => {
+  const visibility = jest
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  visibility.mockRestore();
 };
 
 test("typing without a pause is asked about on closing the tab, and never sealed", async () => {
@@ -832,18 +832,11 @@ test("typing without a pause is asked about on closing the tab, and never sealed
 
 test("hiding the page checkpoints typing the editor has not told of", async () => {
   const { sentTexts, server, type } = await openLateEditor();
-  const hide = () => {
-    const visibility = jest
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    document.dispatchEvent(new Event("visibilitychange"));
-    visibility.mockRestore();
-  };
-  await act(async () => hide());
+  await act(async () => switchToAnotherTab());
   expect(server.checkpoints).toHaveLength(0);
 
   type(LATE);
-  await act(async () => hide());
+  await act(async () => switchToAnotherTab());
   await waitFor(() => expect(server.checkpoints).toHaveLength(1));
   expect(await sentTexts()).toEqual([LATE]);
 });
@@ -859,30 +852,63 @@ test("a document that is not being edited is never asked about", async () => {
   expect(hasUnsavedWork()).toBe(false);
 });
 
-/** Everything that checkpoints a document. */
+/** They go on only once the server has the document as it then stands. */
+const STARTS_THAT_WAIT = {
+  "the hand-over to full view": async ({ session }) => {
+    await session().flushPendingChanges();
+  },
+  "finishing the document": async ({ session }) => {
+    await session().handleFinalize();
+  },
+} as const satisfies Record<string, (opened: LateEditor) => Promise<void>>;
+
+/** Everything that checkpoints a document, each by its own way in only. */
 const CHECKPOINT_STARTS = {
-  "the save shortcut": async ({ session }: LateEditor) => {
+  ...STARTS_THAT_WAIT,
+  "the save shortcut": async () => {
     document.dispatchEvent(
       new KeyboardEvent("keydown", { ctrlKey: true, key: "s" }),
     );
-    await session().flushPendingChanges();
   },
-  "the hand-over to full view": async ({ session }: LateEditor) => {
-    await session().flushPendingChanges();
+  "hiding the page": async () => {
+    switchToAnotherTab();
   },
-  "an autosave": async ({ session }: LateEditor) => {
-    const visibility = jest
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    session().handleChange();
-    document.dispatchEvent(new Event("visibilitychange"));
-    visibility.mockRestore();
-    await session().flushPendingChanges();
-  },
-  "finishing the document": async ({ session }: LateEditor) => {
-    await session().handleFinalize();
-  },
-} as const;
+} as const satisfies Record<string, (opened: LateEditor) => Promise<void>>;
+
+const lostReplies = () => Array.from({ length: 20 }, lostReply);
+/** A checkpoint without an answer is sent once more before it counts as failed. */
+const TRIES = 2;
+
+/** The page keeps asking for text the server lacks, and seals nothing. */
+const expectUnsaved = async ({ server }: LateEditor) => {
+  expect(server.autosaveStatuses.at(-1)).not.toBe("synced");
+  expect(hasUnsavedWork()).toBe(true);
+  expect(asksBeforeClosing()).toBe(true);
+  act(hidePage);
+  await settled(server);
+  expect(server.finalizedRequests).toHaveLength(0);
+};
+
+/** Leaving refuses while the server is away, and stores all of `text` after. */
+const expectLeavingStores = async (
+  { sentTexts, server, session }: LateEditor,
+  text: string,
+) => {
+  await act(async () => {
+    expect(await session().handleFinalize()).toBe(false);
+  });
+  expect(server.finalizedRequests).toHaveLength(0);
+  expect(server.onClose).not.toHaveBeenCalled();
+
+  server.checkpointAnswers.length = 0;
+  await act(async () => {
+    expect(await session().handleFinalize()).toBe(true);
+  });
+  expect((await sentTexts()).at(-1)).toBe(text);
+  expect(server.finalizedRequests).toHaveLength(1);
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+  expect(hasUnsavedWork()).toBe(false);
+};
 
 for (const [name, start] of Object.entries(CHECKPOINT_STARTS)) {
   for (const stored of ["", EARLIER]) {
@@ -892,46 +918,78 @@ for (const [name, start] of Object.entries(CHECKPOINT_STARTS)) {
       const { server, session, type } = opened;
       if (stored !== "") {
         type(stored);
-        await act(async () => {
-          session().handleChange();
-          await session().flushPendingChanges();
-        });
+        await act(async () => await session().flushPendingChanges());
         expect(hasUnsavedWork()).toBe(false);
       }
+      const sentBefore = server.checkpoints.length;
       type(LATE);
-      server.checkpointAnswers.push(...Array.from({ length: 20 }, lostReply));
+      server.checkpointAnswers.push(...lostReplies());
       await act(async () => await start(opened));
+      await waitFor(() =>
+        expect(server.checkpoints).toHaveLength(sentBefore + TRIES),
+      );
       return opened;
     };
     const after = stored === "" ? "" : ", after a stored one";
 
     test(`an edit made just before ${name} is unsaved when that does not get through${after}`, async () => {
-      const { server } = await openAfterFailedCheckpoint();
-
-      expect(hasUnsavedWork()).toBe(true);
-      expect(asksBeforeClosing()).toBe(true);
-      act(hidePage);
-      server.editor.unmount();
-      await settled(server);
-      expect(server.finalizedRequests).toHaveLength(0);
+      const opened = await openAfterFailedCheckpoint();
+      await expectUnsaved(opened);
+      opened.server.editor.unmount();
+      await settled(opened.server);
+      expect(opened.server.finalizedRequests).toHaveLength(0);
     });
 
     test(`leaving stores an edit made just before ${name} when that did not get through${after}`, async () => {
-      const { sentTexts, server, session } = await openAfterFailedCheckpoint();
-      await act(async () => {
-        expect(await session().handleFinalize()).toBe(false);
-      });
-      expect(server.finalizedRequests).toHaveLength(0);
-      expect(server.onClose).not.toHaveBeenCalled();
-
-      server.checkpointAnswers.length = 0;
-      await act(async () => {
-        expect(await session().handleFinalize()).toBe(true);
-      });
-      expect((await sentTexts()).at(-1)).toBe(`${stored}${LATE}`);
-      expect(server.finalizedRequests).toHaveLength(1);
-      expect(server.onClose).toHaveBeenCalledTimes(1);
-      expect(hasUnsavedWork()).toBe(false);
+      await expectLeavingStores(
+        await openAfterFailedCheckpoint(),
+        `${stored}${LATE}`,
+      );
     });
   }
+
+  test(`text typed while ${name} uploads is unsaved until that is stored too`, async () => {
+    const opened = await openLateEditor();
+    const { server, type } = opened;
+    type(EARLIER);
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise, ...lostReplies());
+    let started = Promise.resolve();
+    act(() => {
+      started = start(opened);
+    });
+    await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+    type(LATE);
+    await act(async () => {
+      answer.resolve(Response.json({ rotatedSessionToken: "renewed" }));
+      await started;
+    });
+
+    await expectUnsaved(opened);
+    await expectLeavingStores(opened, `${EARLIER}${LATE}`);
+  });
+}
+
+for (const [name, start] of Object.entries(STARTS_THAT_WAIT)) {
+  test(`${name} waits until text typed during its upload is stored`, async () => {
+    const opened = await openLateEditor();
+    const { sentTexts, server, type } = opened;
+    type(EARLIER);
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise);
+    let started = Promise.resolve();
+    act(() => {
+      started = start(opened);
+    });
+    await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+    type(LATE);
+    await act(async () => {
+      answer.resolve(Response.json({ rotatedSessionToken: "renewed" }));
+      await started;
+    });
+
+    expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    expect(hasUnsavedWork()).toBe(false);
+  });
 }

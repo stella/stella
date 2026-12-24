@@ -336,7 +336,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
-    markDirty: editSession.markDirty,
+    record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
     sessionId: activeEditSessionId(state),
     setAutosaveStatus,

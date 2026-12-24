@@ -27,7 +27,7 @@ import {
 } from "./docx-edit-mode.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
-import type { SnapshotEditor } from "./editor-snapshot";
+import type { DocumentRecord, SnapshotEditor } from "./editor-snapshot";
 import type { EditSession } from "./use-edit-session";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
@@ -38,7 +38,7 @@ type UseDocxCheckpointAutosaveOptions = {
   hasSessionChangesRef: RefObject<boolean>;
   isCollaborativeEditing: boolean;
   isUnlocked: boolean;
-  markDirty: () => void;
+  record: Pick<DocumentRecord, "markStored" | "markUnsaved">;
   saveCheckpoint: EditSession["saveCheckpoint"];
   sessionId: string | null;
   setAutosaveStatus: (status: AutosaveStatus) => void;
@@ -81,7 +81,7 @@ const useCheckpointWriter = ({
   hasSessionChangesRef,
   isCollaborativeEditing,
   isUnlocked,
-  markDirty,
+  record,
   saveCheckpoint,
   sessionId,
   setAutosaveStatus,
@@ -106,7 +106,7 @@ const useCheckpointWriter = ({
 
   const markUnsaved = () => {
     hasSessionChangesRef.current = true;
-    markDirty();
+    record.markUnsaved();
   };
 
   const beginCheckpoint = (
@@ -118,7 +118,7 @@ const useCheckpointWriter = ({
       mode,
       connection,
       changeRevision,
-      markUnsaved,
+      record: { markStored: record.markStored, markUnsaved },
       saveCheckpoint,
       setAutosaveStatus,
     });
@@ -157,11 +157,14 @@ const useCheckpointWriter = ({
     } else {
       timer.cancel();
     }
+    if (result.type === "superseded") {
+      setAutosaveStatus("pending");
+      return;
+    }
     if (
       owner !== connection.current ||
       revision !== changeRevision.current ||
-      result.type === "outdated" ||
-      result.type === "superseded"
+      result.type === "outdated"
     ) {
       return;
     }
@@ -355,6 +358,11 @@ export const useDocxCheckpointAutosave = (
   const flushPendingChanges = async () => {
     clearQueuedChangeCheckpoint();
     await triggerCheckpointSave();
+    // Once more for what was typed while the first one was on its way.
+    if (holdsUnwrittenChanges(editorRef.current)) {
+      clearQueuedChangeCheckpoint();
+      await triggerCheckpointSave();
+    }
   };
 
   // Cmd+S / Ctrl+S checkpoints only while the document is actively editable.
