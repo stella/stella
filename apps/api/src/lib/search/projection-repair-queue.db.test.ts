@@ -553,7 +553,7 @@ test("a second worker for a settled contact preserves a later matter retry", asy
             sourceIds: [matter],
           });
           snapshots.push(await queueRows());
-          await deps.repair.contact(claim);
+          return await deps.repair.contact(claim);
         },
       },
     },

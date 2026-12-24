@@ -237,7 +237,7 @@ const search = host<App, Action, Action, Snapshot>({
             pending: await app.pendingMatter(),
             projection: await app.matterDocument(),
           };
-          await app.deps.repair.contact(claim);
+          const repaired = await app.deps.repair.contact(claim);
           const after = {
             pending: await app.pendingMatter(),
             projection: await app.matterDocument(),
@@ -245,6 +245,7 @@ const search = host<App, Action, Action, Snapshot>({
           app.lateWorkerStable =
             before.pending?.revision === after.pending?.revision &&
             before.projection?.generation === after.projection?.generation;
+          return repaired;
         });
         break;
       case "overlap": {
@@ -256,7 +257,7 @@ const search = host<App, Action, Action, Snapshot>({
       case "delete":
         await app.flushContact(async (claim) => {
           await app.deleteContact();
-          await app.deps.repair.contact(claim);
+          return await app.deps.repair.contact(claim);
         });
         break;
       case "retry":

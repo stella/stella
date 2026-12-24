@@ -77,8 +77,8 @@ test("a document whose citations were not stored stays ahead of the cursor", asy
     dryRun: false,
     held: false,
     scanned: 3,
-    unfinished: [second],
-    nextCursor: first,
+    unfinished: [toSafeId<"entity">(second)],
+    nextCursor: toSafeId<"entity">(first),
   });
   expect([...stored.waiting]).toEqual([second]);
   expect(await run(["--after", first])).toEqual({
