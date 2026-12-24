@@ -267,7 +267,7 @@ test(
       ),
     ).toBeVisible(ready);
     await expect(
-      page.getByRole("dialog", { name: "Delete contact" }),
+      page.getByRole("alertdialog", { name: "Delete contact" }),
     ).toHaveCount(0);
     const deleteAttempt = await apiDeleteStatus(
       request,

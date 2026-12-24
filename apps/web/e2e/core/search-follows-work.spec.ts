@@ -272,6 +272,11 @@ test(
       await expect(page).toHaveURL(/\/contacts\/?$/u, ready);
       expect((await contacts()).map(({ id }) => id)).not.toContain(contactId);
       expect(await apiStatus(request, `/contacts/${contactId}`)).toBe(404);
+      await page.reload({ waitUntil: "commit" });
+      await expect(
+        page.getByText("Create your first contact", { exact: true }),
+        "the only contact is gone after a reload",
+      ).toBeVisible(ready);
 
       // The next search on the page shows what is left.
       await searchOnScreen(page, OLD_WORD);
