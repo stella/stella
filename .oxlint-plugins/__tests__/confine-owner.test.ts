@@ -386,6 +386,10 @@ const SOURCE = [
   "const optional = await job?.getState();",
   "const other = await job.getStatus();",
   "const read = job.getState;",
+  'const quoted = await job["getState"]();',
+  "const asserted = await job.getState!();",
+  "const wrapped = await (job.getState as () => Promise<string>)();",
+  "const dynamic = await job[getState]();",
   "",
 ].join("\n");
 
@@ -452,7 +456,7 @@ test("provider receipt persistence remains confined to its owner", async () => {
 
 describe.serial("confine-owner member-call rows", () => {
   test("reports a call of the method inside the scoped paths", async () => {
-    expect(await lint("apps/api/src/lib/sweep.ts")).toEqual([1, 2]);
+    expect(await lint("apps/api/src/lib/sweep.ts")).toEqual([1, 2, 5, 6, 7]);
   });
 
   test("leaves the owner and its allowed files alone", async () => {
