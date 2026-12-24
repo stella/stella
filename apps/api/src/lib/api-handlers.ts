@@ -45,6 +45,7 @@ import type {
 } from "@/api/http/handler-config-types";
 import { decodeRequestInput } from "@/api/http/input";
 import type { QueryRecord } from "@/api/http/input";
+import { retryAfterHeaderValue } from "@/api/http/retry-after";
 import type { AnySchema, RouteAccess, RouteRequest } from "@/api/http/route";
 import { decodeRouteInput, routeContext } from "@/api/http/route-input";
 import type { RawParams, RouteContext } from "@/api/http/route-input";
@@ -617,12 +618,11 @@ const applyRetryAfterHeader = (
   ctx: SafeHandlerLogContext,
   retryAfterMs: number | undefined,
 ) => {
-  if (retryAfterMs === undefined || ctx.set === undefined) {
+  const retryAfter = retryAfterHeaderValue(retryAfterMs);
+  if (retryAfter === undefined || ctx.set === undefined) {
     return;
   }
-  ctx.set.headers["Retry-After"] = String(
-    Math.max(1, Math.ceil((retryAfterMs * (1 + Math.random() * 0.5)) / 1000)),
-  );
+  ctx.set.headers["Retry-After"] = retryAfter;
 };
 
 const runSafeHandlerInDeliveryScope = async <
