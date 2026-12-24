@@ -497,7 +497,7 @@ const observeConversation = (
   };
 };
 
-test("skill evidence requires one access for the edited skill after the turn and a matching reopen", async () => {
+test("skill evidence requires one access for the edited skill after the turn, a matching reopen and its grants after each change", async () => {
   const { workflow, send, reload, failures } = observeConversation(
     CORE_WORKFLOW.teamSkill,
   );
@@ -515,12 +515,13 @@ test("skill evidence requires one access for the edited skill after the turn and
   };
   const path = `audit-logs?${new URLSearchParams(access)}`;
   const page = { items: [access], nextCursor: null };
-  const write = (method: "PATCH" | "POST", route: string) =>
+  const write = (method: "PATCH" | "POST", route: string, body?: unknown) =>
     workflow.response({
       ok,
       request: () => ({
         method: () => method,
         url: () => `http://localhost/v1/skills/${route}`,
+        postDataJSON: () => body,
       }),
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
@@ -544,8 +545,24 @@ test("skill evidence requires one access for the edited skill after the turn and
   await read("skills/one", { ...saved, id: "other" });
   await read("skills/one", { ...saved, enabled: false });
   await read("skills/one", { ...saved, scope: "personal" });
-  expect(failures()).toHaveLength(1);
   await read("skills/one", saved);
+  const grants = "skills/access/list?skillId=";
+  write("POST", "access/set", { skillId: "one" });
+  write("POST", "access/set", { skillId: "other" });
+  await read(`${grants}one`, {});
+  write("POST", "access/remove", { skillId: "one" });
+  await read(`${grants}one`, {});
+  expect(failures()).toHaveLength(1);
+  write("POST", "access/set", { skillId: "one" });
+  await read(`${grants}one`, {});
+  // Every skill at once is not this skill.
+  write("POST", "access/remove", { skillId: null });
+  await read(`${grants}one`, {});
+  write("POST", "access/remove", { skillId: "one" });
+  await read(`${grants}other`, {});
+  await read(`${grants}one&cursor=more`, {});
+  expect(failures()).toHaveLength(1);
+  await read(`${grants}one`, {});
   expect(failures()).toEqual([]);
 });
 
