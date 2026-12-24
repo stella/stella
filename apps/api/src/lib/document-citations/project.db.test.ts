@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, type SQL, sql } from "drizzle-orm";
 
@@ -472,7 +472,7 @@ test("a flush publishes the text and leaves the lookup to the job", async () => 
 /** One catch-up run over the stored documents; answers which it took up. */
 const catchUp = async (indexDirectly: () => Promise<unknown>) => {
   const taken: SafeId<"entity">[] = [];
-  const { unfinished } = await backfillDocumentCitations(["--write"], {
+  const report = await backfillDocumentCitations(["--write"], {
     database: projectionDatabase(),
     readLoadVerdict: async () => ({ kind: "normal", signals: [] }),
     refresh: async (entityId) => {
@@ -481,8 +481,16 @@ const catchUp = async (indexDirectly: () => Promise<unknown>) => {
         await indexDirectly();
       }
     },
+    stop: {
+      signal: new AbortController().signal,
+      sleep: async () => await Promise.resolve(),
+    },
+    print: () => undefined,
   });
-  return { taken, unfinished };
+  if (report.status === "held" || report.status === "stopped") {
+    return panic("Nothing holds or stops this walk");
+  }
+  return { taken, unfinished: report.unfinished };
 };
 
 test("the catch-up run finds a published document whose job never ran", async () => {
