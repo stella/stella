@@ -648,7 +648,7 @@ export const extractDocumentCitationsInSlices = async (
   const previous = lastReading;
   const { promise, resolve: finish } = Promise.withResolvers<undefined>();
   lastReading = promise;
-  await previous;
+  await Promise.race([previous, Promise.resolve()]);
   try {
     const giveWay = createEventLoopSlicer();
     const scan = scanDocumentCitations(options);
