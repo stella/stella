@@ -280,9 +280,9 @@ test("overlapping failures spend one retry and a late flush respects the delay",
       db: deps.db,
       repair: {
         ...deps.repair,
-        entity: async (claim) => {
+        entity: async (claim, lookup) => {
           races.push(await flush());
-          return await deps.repair.entity(claim);
+          return await deps.repair.entity(claim, lookup);
         },
       },
     },
@@ -399,11 +399,11 @@ test("an edit that lands mid-repair survives the repair it raced", async () => {
     db: deps.db,
     repair: {
       ...deps.repair,
-      entity: async (claim) => {
+      entity: async (claim, lookup) => {
         await transactionScopedDb(db)(
           async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
         );
-        return await deps.repair.entity(claim);
+        return await deps.repair.entity(claim, lookup);
       },
     },
   };
@@ -538,7 +538,7 @@ test("a second worker for a settled contact preserves a later matter retry", asy
       db: deps.db,
       repair: {
         ...deps.repair,
-        contact: async (claim) => {
+        contact: async (claim, lookup) => {
           await flushSearchRepairs({
             deps,
             kind: "contact",
@@ -553,7 +553,7 @@ test("a second worker for a settled contact preserves a later matter retry", asy
             sourceIds: [matter],
           });
           snapshots.push(await queueRows());
-          return await deps.repair.contact(claim);
+          return await deps.repair.contact(claim, lookup);
         },
       },
     },

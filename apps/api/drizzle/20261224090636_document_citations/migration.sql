@@ -43,6 +43,7 @@ CREATE TABLE "document_citations" (
   ))
 );--> statement-breakpoint
 ALTER TABLE "extracted_content" ADD COLUMN "citations_outcome" text DEFAULT 'not_indexed' NOT NULL;--> statement-breakpoint
+ALTER TABLE "extracted_content" ADD COLUMN "citations_basis" text;--> statement-breakpoint
 ALTER TABLE "document_citations" ADD CONSTRAINT "document_citations_workspace_organization_fk" FOREIGN KEY ("workspace_id","organization_id") REFERENCES "workspaces"("id","organization_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "document_citations" ADD CONSTRAINT "document_citations_entity_workspace_fk" FOREIGN KEY ("entity_id","workspace_id") REFERENCES "entities"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "document_citations" ADD CONSTRAINT "document_citations_version_entity_workspace_fk" FOREIGN KEY ("entity_version_id","entity_id","workspace_id") REFERENCES "entity_versions"("id","entity_id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint

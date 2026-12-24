@@ -923,6 +923,11 @@ export const extractedContent = p.pgTable(
       .text("citations_outcome", { enum: DOCUMENT_CITATION_STATUSES })
       .notNull()
       .default("not_indexed"),
+    /**
+     * What the outcome was read from: the extraction and the practice
+     * countries. `null` until citations of a text are looked up.
+     */
+    citationsBasis: p.text("citations_basis"),
     extractedAt: timestamptz("extracted_at").notNull().defaultNow(),
   },
   (table) => [

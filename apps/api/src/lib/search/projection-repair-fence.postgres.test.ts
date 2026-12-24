@@ -111,7 +111,7 @@ if (!databaseUrl || !runPostgresTests) {
               db: worker.db,
               repair: {
                 ...worker.repair,
-                workspace: async (claim) => {
+                workspace: async (claim, lookup) => {
                   outcomes.push(
                     await flushSearchRepairs({
                       deps: {
@@ -128,7 +128,7 @@ if (!databaseUrl || !runPostgresTests) {
                   if (result === "failed") {
                     panic("Worker interrupted");
                   }
-                  return await worker.repair.workspace(claim);
+                  return await worker.repair.workspace(claim, lookup);
                 },
               },
             },

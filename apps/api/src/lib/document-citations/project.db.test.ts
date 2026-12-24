@@ -6,8 +6,10 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   documentCitations,
+  entities,
   extractedContent,
   fields,
+  organizationSettings,
   searchDocuments,
   searchProjectionRepairQueue,
 } from "@/api/db/schema";
@@ -19,11 +21,13 @@ import { encryptContent } from "@/api/lib/content-encryption";
 import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import {
+  type CitationLookup,
   type IndexEntityDependencies,
   upsertSearchDocument,
 } from "@/api/lib/search/index-entity";
 import type { SearchProjectionRepairFence } from "@/api/lib/search/projection-repair-fence";
 import {
+  drainSearchProjectionRepairQueue,
   flushSearchRepairs,
   indexEntityProjection,
   repairEntityProjection,
@@ -290,9 +294,10 @@ test("failed corpus lookup marks citations not_checked, short-circuits further l
   expect(stored.every((row) => row.resolution === "not_checked")).toBe(true);
 });
 
-test("a failed lookup is repeated from the repair queue until it is stored", async () => {
-  await replaceText("ECLI:EU:C:2022:97", "2026-03-01T10:00:00.000005Z");
-  const lookup = { isAvailable: false };
+/** The document's repairs and indexing, over a corpus that can be offline. */
+const citationWorker = () => {
+  const corpus = { isAvailable: true };
+  let lookups = 0;
   const database = projectionDatabase();
   const dependencies = {
     syncActivity: async () => undefined,
@@ -301,11 +306,12 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
       ...[jurisdictions, source, token]: Parameters<
         typeof prepareDocumentCitations
       >
-    ) =>
-      await prepareDocumentCitations(jurisdictions, source, token, {
+    ) => {
+      lookups += 1;
+      return await prepareDocumentCitations(jurisdictions, source, token, {
         caseLawDb: asTestRaw<CaseLawPublicReadDb>(
           async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) => {
-            if (!lookup.isAvailable) {
+            if (!corpus.isAvailable) {
               throw new Error("corpus offline");
             }
             return await withPublicLawReaderRole(
@@ -314,37 +320,120 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
             );
           },
         ),
-      }),
+      });
+    },
   };
   const deps = asTestRaw<SearchProjectionRepairDeps>({
     db,
     repair: {
-      entity: async (claim: SearchProjectionRepairFence<"entity">) =>
-        await repairEntityProjection(claim, { ...dependencies, database }),
+      entity: async (
+        claim: SearchProjectionRepairFence<"entity">,
+        lookup: CitationLookup,
+      ) =>
+        await repairEntityProjection(claim, lookup, {
+          ...dependencies,
+          database,
+        }),
     },
   });
-  const flush = async () =>
-    await flushSearchRepairs({
-      deps,
-      kind: SEARCH_PROJECTION_KIND.entity,
-      sourceIds: [ids.entityA1],
-    });
+  return {
+    corpus,
+    countLookups: () => lookups,
+    indexDocument: async (lookup: CitationLookup) =>
+      await indexEntityProjection(
+        database,
+        { entityId: ids.entityA1, lookup },
+        dependencies,
+      ),
+    flush: async () =>
+      await flushSearchRepairs({
+        deps,
+        kind: SEARCH_PROJECTION_KIND.entity,
+        sourceIds: [ids.entityA1],
+      }),
+    drain: async () => await drainSearchProjectionRepairQueue({ deps }),
+  };
+};
 
-  await indexEntityProjection(database, ids.entityA1, dependencies);
+test("a failed lookup is repeated from the repair queue until it is stored", async () => {
+  await replaceText("ECLI:EU:C:2022:97", "2026-03-01T10:00:00.000005Z");
+  const { corpus, drain, indexDocument } = citationWorker();
+  corpus.isAvailable = false;
+
+  await indexDocument("now");
   // The text is found meanwhile, and the document still waits for its lookup.
   expect(await readText()).toContain("ECLI:EU:C:2022:97");
   expect(await readCitationsStatus()).toBe("failed");
   expect(await readQueuedRepairs()).toEqual([{ attempts: 0, isDue: true }]);
-  expect(await flush()).toEqual({ failed: 1, repaired: 0 });
+  expect(await drain()).toEqual({ failed: 1, repaired: 0 });
   expect(await readQueuedRepairs()).toEqual([{ attempts: 1, isDue: false }]);
 
-  lookup.isAvailable = true;
+  corpus.isAvailable = true;
   await db
     .update(searchProjectionRepairQueue)
     .set({ nextAttemptAt: sql`now()` })
     .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
-  expect(await flush()).toEqual({ failed: 0, repaired: 1 });
+  expect(await drain()).toEqual({ failed: 0, repaired: 1 });
   expect(await readCitationsStatus()).toBe("indexed");
+  expect(await readQueuedRepairs()).toEqual([]);
+});
+
+test("citations are looked up again only when what they were read from changed", async () => {
+  const { countLookups, indexDocument } = citationWorker();
+  await replaceText("ECLI:EU:C:2022:97", "2026-03-01T10:00:00.000007Z");
+  await indexDocument("now");
+  expect(countLookups()).toBe(1);
+  const stored = await readMentions();
+  expect(stored).toMatchObject([{ rawText: "ECLI:EU:C:2022:97" }]);
+
+  await db
+    .update(entities)
+    .set({ name: "Renamed agreement", updatedAt: sql`now()` })
+    .where(eq(entities.id, ids.entityA1));
+  await indexDocument("now");
+  await indexDocument("later");
+  expect(await readText()).toContain("ECLI:EU:C:2022:97");
+  expect(countLookups()).toBe(1);
+  expect(await readMentions()).toEqual(stored);
+  expect(await readCitationsStatus()).toBe("indexed");
+  expect(await readQueuedRepairs()).toEqual([]);
+
+  await db
+    .update(organizationSettings)
+    .set({ practiceJurisdictions: [{ countryCode: "SK", isPrimary: true }] })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  await indexDocument("now");
+  expect(countLookups()).toBe(2);
+  await db
+    .update(organizationSettings)
+    .set({ practiceJurisdictions: [] })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+
+  await replaceText("ECLI:EU:C:2022:98", "2026-03-01T10:00:00.000008Z");
+  await indexDocument("now");
+  expect(countLookups()).toBe(3);
+  expect(await readMentions()).toMatchObject([
+    { rawText: "ECLI:EU:C:2022:98" },
+  ]);
+});
+
+test("a flush publishes the text and leaves the lookup to the job", async () => {
+  const { countLookups, drain, flush, indexDocument } = citationWorker();
+  await replaceText("ECLI:EU:C:2022:99", "2026-03-01T10:00:00.000009Z");
+  await indexDocument("later");
+  expect(await readText()).toContain("ECLI:EU:C:2022:99");
+  expect(await readMentions()).toEqual([]);
+  expect(await readQueuedRepairs()).toEqual([{ attempts: 0, isDue: true }]);
+
+  expect(await flush()).toEqual({ failed: 0, repaired: 0 });
+  expect(countLookups()).toBe(0);
+  expect(await readQueuedRepairs()).toEqual([{ attempts: 0, isDue: true }]);
+
+  expect(await drain()).toEqual({ failed: 0, repaired: 1 });
+  expect(countLookups()).toBe(1);
+  expect(await readMentions()).toMatchObject([
+    { rawText: "ECLI:EU:C:2022:99" },
+  ]);
   expect(await readQueuedRepairs()).toEqual([]);
 });
 
@@ -367,7 +456,7 @@ test("a process that stops right after publishing leaves the failed lookup queue
             return published;
           },
         },
-        ids.entityA1,
+        { entityId: ids.entityA1, lookup: "now" },
         {
           syncActivity: async () => undefined,
           notifyEntityIndexed: () => undefined,

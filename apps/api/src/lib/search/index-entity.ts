@@ -70,6 +70,12 @@ type ExtractedContentSource = Pick<
   extractedAtToken: TimestampCasToken | null;
 };
 
+/** How the citations of a document were stored, and from what. */
+type StoredCitations = Pick<
+  typeof extractedContent.$inferSelect,
+  "citationsBasis" | "citationsOutcome"
+>;
+
 type BuiltSearchDocument = Omit<
   SearchDocumentRow,
   "searchableText" | "title"
@@ -79,6 +85,7 @@ type BuiltSearchDocument = Omit<
   citationText: string;
   /** The countries whose law the document's organization practises. */
   jurisdictions: readonly string[];
+  storedCitations: StoredCitations | null;
   paged: boolean;
   semanticUpdatedAtToken: TimestampCasToken;
   versionSetToken: string;
@@ -160,12 +167,9 @@ const buildSearchDocument = async (
 ): Promise<BuiltSearchDocument | null> => {
   // The CAS tokens must be rendered to text by Postgres: a JS Date round-trip
   // truncates microseconds and the upsert's compare-at-full-precision guard
-  // would then never match. A core select is used because the relational
-  // builder's `extras` emits the column into SQL but drops it from the mapped
-  // row (and its object form emits an unaliased reference the database
-  // rejects). Reading the tokens in a separate query is safe: the upsert
-  // re-checks version and tokens under FOR UPDATE, so a concurrent update
-  // makes the CAS miss and the follow-up index event re-runs the build.
+  // would then never match. Reading the tokens in a separate query is safe:
+  // the upsert re-checks version and tokens under FOR UPDATE, so a concurrent
+  // update makes the CAS miss and the follow-up index event re-runs the build.
   // All tokens are read BEFORE the projection they fence, so extraction
   // landing in between can only make the fence miss, never let stale text
   // through. `extracted_content.entity_id` is the primary key, so the
@@ -217,6 +221,8 @@ const buildSearchDocument = async (
       },
       extractedContent: {
         columns: {
+          citationsBasis: true,
+          citationsOutcome: true,
           extractedAt: true,
           ocrRunId: true,
           language: true,
@@ -375,6 +381,7 @@ const buildSearchDocument = async (
     jurisdictions: arrayOrEmpty(settings?.practiceJurisdictions).map(
       ({ countryCode }) => countryCode,
     ),
+    storedCitations: extractedContentRow,
     // Recognised text always separates its pages. Text read from a file does
     // so only for some files, and none did before pages were kept, so there
     // the separators themselves are the evidence, never the file type.
@@ -404,17 +411,38 @@ const stripNulBytes = (text: string): string => text.replaceAll("\u0000", "");
 export const replaceNulBytesWithSpace = (text: string): string =>
   text.replaceAll("\u0000", " ");
 
-type EntityProjectionPublication =
-  | { type: "direct" }
-  /**
-   * Queues the document in the transaction that publishes it, when its
-   * citations could not be looked up. A repair holds its mark already, and a
-   * new one would start its schedule over.
-   */
-  | { type: "queueing"; queueUnfinished: (tx: Transaction) => Promise<void> }
-  | { type: "repair"; fence: SearchProjectionRepairFence<"entity"> };
+/**
+ * Whether an index looks up citations itself. Reading a text at the scan limit
+ * keeps one thread busy for several hundred milliseconds, so a process that
+ * also serves requests leaves it to the job of the repair queue.
+ */
+export type CitationLookup = "now" | "later";
 
-const DIRECT_PUBLICATION: EntityProjectionPublication = { type: "direct" };
+/** What an index left to look up; `none` also when it published nothing. */
+export type CitationsLeft = "none" | "failed" | "due";
+
+type EntityProjectionPublication =
+  | { type: "direct"; lookup: "now" }
+  /**
+   * Queues the document in the transaction that publishes it, when citations
+   * are left to look up. A repair holds its mark already, and a new one would
+   * start its schedule over.
+   */
+  | {
+      type: "queueing";
+      lookup: CitationLookup;
+      queueUnfinished: (tx: Transaction) => Promise<void>;
+    }
+  | {
+      type: "repair";
+      lookup: CitationLookup;
+      fence: SearchProjectionRepairFence<"entity">;
+    };
+
+const DIRECT_PUBLICATION: EntityProjectionPublication = {
+  type: "direct",
+  lookup: "now",
+};
 
 const defaultNotifyEntityIndexed = (
   workspaceId: SafeId<"workspace">,
@@ -428,20 +456,77 @@ const defaultNotifyEntityIndexed = (
   );
 };
 
-const prepareCitationsSafely = async ({
-  doc,
-  extractedAtToken,
-  prepareCitations,
-}: {
+/**
+ * Everything the stored citations of a text depend on: the extraction that
+ * holds the text and the countries whose short forms are read in it.
+ */
+const citationsBasis = (
+  extractedAtToken: TimestampCasToken,
+  jurisdictions: readonly string[],
+): string =>
+  [
+    extractedAtToken,
+    ...[...new Set(jurisdictions)].toSorted(compareCodeUnit),
+  ].join("|");
+
+const isCitationsOutcomeSettled = (
+  outcome: DocumentCitationStatus,
+): boolean => {
+  switch (outcome) {
+    case "indexed":
+    case "maximum_reached":
+    case "none_found":
+      return true;
+    case "failed":
+    case "not_indexed":
+      return false;
+    default:
+      outcome satisfies never;
+      return panic("Unknown citation outcome");
+  }
+};
+
+type CitationPublication =
+  /** What is stored was read from this text; it stays. */
+  | { type: "keep" }
+  /** The text is published now, its citations by a later repair. */
+  | { type: "due" }
+  | {
+      type: "replace";
+      rows: PreparedDocumentCitationRow[];
+      /** `null` for an entity that has no citations to tell about. */
+      outcome: DocumentCitationStatus | null;
+      /** `null` when no text was read, so a text that returns is. */
+      basis: string | null;
+    };
+
+type PlanCitationsOptions = {
   doc: BuiltSearchDocument;
-  extractedAtToken: TimestampCasToken;
+  lookup: CitationLookup;
   prepareCitations: typeof prepareDocumentCitations;
-}): Promise<{
-  rows: PreparedDocumentCitationRow[];
-  citationsState: DocumentCitationStatus;
-}> => {
+};
+
+const planCitations = async ({
+  doc,
+  lookup,
+  prepareCitations,
+}: PlanCitationsOptions): Promise<CitationPublication> => {
+  const extractedAtToken = doc.extractedContentSource?.extractedAtToken ?? null;
+  if (doc.kind !== "document" || extractedAtToken === null) {
+    return { type: "replace", rows: [], outcome: null, basis: null };
+  }
   if (!doc.citationText) {
-    return { rows: [], citationsState: "none_found" };
+    return { type: "replace", rows: [], outcome: "none_found", basis: null };
+  }
+  const basis = citationsBasis(extractedAtToken, doc.jurisdictions);
+  if (
+    doc.storedCitations?.citationsBasis === basis &&
+    isCitationsOutcomeSettled(doc.storedCitations.citationsOutcome)
+  ) {
+    return { type: "keep" };
+  }
+  if (lookup === "later") {
+    return { type: "due" };
   }
   const prepared = await Result.tryPromise(
     async () =>
@@ -449,8 +534,10 @@ const prepareCitationsSafely = async ({
   );
   if (prepared.isOk()) {
     return {
+      type: "replace",
       rows: prepared.value.rows,
-      citationsState: prepared.value.citationsStatus,
+      outcome: prepared.value.citationsStatus,
+      basis,
     };
   }
   captureError(
@@ -459,13 +546,45 @@ const prepareCitationsSafely = async ({
       entityId: doc.entityId,
     }),
   );
-  return { rows: [], citationsState: "failed" };
+  return { type: "replace", rows: [], outcome: "failed", basis };
+};
+
+const citationsLeft = (citations: CitationPublication): CitationsLeft => {
+  switch (citations.type) {
+    case "keep":
+      return "none";
+    case "due":
+      return "due";
+    case "replace":
+      return citations.outcome === "failed" ? "failed" : "none";
+    default:
+      citations satisfies never;
+      return panic("Unknown citation publication");
+  }
+};
+
+/**
+ * Clears the rows the document no longer has. Rows of an earlier extraction
+ * are served to nobody and go even when new ones are still to come.
+ */
+const clearCitations = (
+  { workspaceId, entityId, extractedContentSource }: BuiltSearchDocument,
+  citations: CitationPublication,
+): SQL => {
+  const kept =
+    citations.type === "replace"
+      ? sql``
+      : sql`AND extracted_at IS DISTINCT FROM ${extractedContentSource?.extractedAtToken ?? null}::timestamptz`;
+  return sql`
+    DELETE FROM document_citations
+    WHERE workspace_id = ${workspaceId} AND entity_id = ${entityId} ${kept}
+  `;
 };
 
 /**
  * Publishes the search text of an entity and the citations of its document.
- * Answers how the citations were stored, or null when nothing was published
- * or the entity has none to store.
+ * Citations that were stored from the same text are left as they are, so an
+ * edit of a name or a field does not read the document again.
  */
 export const upsertSearchDocument = async (
   entityId: SafeId<"entity">,
@@ -476,10 +595,10 @@ export const upsertSearchDocument = async (
     notifyEntityIndexed = defaultNotifyEntityIndexed,
   }: IndexEntityDependencies = {},
   publication: EntityProjectionPublication = DIRECT_PUBLICATION,
-): Promise<DocumentCitationStatus | null> => {
+): Promise<CitationsLeft> => {
   const built = await buildSearchDocument(entityId, database);
   if (!built) {
-    return null;
+    return "none";
   }
   const doc = {
     ...built,
@@ -495,16 +614,12 @@ export const upsertSearchDocument = async (
   );
   const observedSource = doc.extractedContentSource;
   const hasObservedSource = observedSource !== null;
-  const preparedCitations =
-    doc.kind === "document" && observedSource?.extractedAtToken
-      ? await prepareCitationsSafely({
-          doc,
-          extractedAtToken: observedSource.extractedAtToken,
-          prepareCitations,
-        })
-      : null;
-  const citations = preparedCitations === null ? [] : preparedCitations.rows;
-  const citationsOutcome = preparedCitations?.citationsState ?? null;
+  const citations = await planCitations({
+    doc,
+    lookup: publication.lookup,
+    prepareCitations,
+  });
+  const left = citationsLeft(citations);
 
   const committed = await withAggregateTransaction(database, async (tx) => {
     // audit: skip - derived search projection synchronized from authoritative entity state
@@ -621,10 +736,6 @@ export const upsertSearchDocument = async (
       return false;
     }
     await tx.execute(sql`
-      WITH clear_citations AS (
-        DELETE FROM document_citations
-        WHERE workspace_id = ${doc.workspaceId} AND entity_id = ${doc.entityId}
-      )
       DELETE FROM search_document_preview_passages
       WHERE entity_id = ${doc.entityId}
     `);
@@ -649,41 +760,49 @@ export const upsertSearchDocument = async (
       SET preview_generation = ${previewGeneration}::uuid
       WHERE entity_id = ${doc.entityId}
     `);
-    for (let i = 0; i < citations.length; i += CITATION_BATCH_SIZE) {
-      await tx
-        .insert(documentCitations)
-        .values(citations.slice(i, i + CITATION_BATCH_SIZE));
+    await tx.execute(clearCitations(doc, citations));
+    if (citations.type === "replace") {
+      const { rows, outcome, basis } = citations;
+      for (let i = 0; i < rows.length; i += CITATION_BATCH_SIZE) {
+        await tx
+          .insert(documentCitations)
+          .values(rows.slice(i, i + CITATION_BATCH_SIZE));
+      }
+      if (outcome !== null) {
+        await tx.execute(sql`
+          UPDATE extracted_content
+          SET citations_outcome = ${outcome}, citations_basis = ${basis}
+          WHERE entity_id = ${doc.entityId}
+            AND organization_id = ${doc.organizationId}
+            AND workspace_id = ${doc.workspaceId}
+        `);
+      }
     }
-    if (citationsOutcome !== null) {
-      await tx.execute(sql`
-        UPDATE extracted_content
-        SET citations_outcome = ${citationsOutcome}
-        WHERE entity_id = ${doc.entityId}
-          AND organization_id = ${doc.organizationId}
-          AND workspace_id = ${doc.workspaceId}
-      `);
-    }
-    if (citationsOutcome === "failed" && publication.type === "queueing") {
+    if (left !== "none" && publication.type === "queueing") {
       await publication.queueUnfinished(tx);
     }
     await syncActivity(doc.workspaceId, tx);
     return true;
   });
 
-  if (!committed || citationsOutcome === null) {
-    return null;
+  if (!committed) {
+    return "none";
   }
-  notifyEntityIndexed(doc.workspaceId, doc.entityId);
-  return citationsOutcome;
+  if (citations.type === "replace" && citations.outcome !== null) {
+    notifyEntityIndexed(doc.workspaceId, doc.entityId);
+  }
+  return left;
 };
 
 /** Publishes under a queued mark; answers as `upsertSearchDocument` does. */
 export const repairSearchDocument = async (
   fence: SearchProjectionRepairFence<"entity">,
+  lookup: CitationLookup,
   dependencies: IndexEntityDependencies = {},
-): Promise<DocumentCitationStatus | null> =>
+): Promise<CitationsLeft> =>
   await upsertSearchDocument(toSafeId<"entity">(fence.sourceId), dependencies, {
     fence,
+    lookup,
     type: "repair",
   });
 

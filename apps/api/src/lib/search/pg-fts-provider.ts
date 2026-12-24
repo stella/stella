@@ -133,7 +133,8 @@ const searchContent = async (
 };
 
 const indexEntity = async (entityId: SafeId<"entity">): Promise<void> => {
-  await indexEntityProjection(rootDb, entityId);
+  // Requests index through here as well, so the lookup is left to the job.
+  await indexEntityProjection(rootDb, { entityId, lookup: "later" });
 };
 
 const removeEntity = async ({
