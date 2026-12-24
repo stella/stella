@@ -14,7 +14,6 @@ import {
 } from "@stll/api-contract/professional-use";
 import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
-import { fetchWithTimeout } from "@stll/fetch";
 import { AppleIcon, GoogleIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import { useDebouncedValue, useMountEffect } from "@stll/ui/effects";
@@ -37,6 +36,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { isAcceptInvitationRedirect } from "@/lib/redirect";
 import { emailSchema, schemaFormOptions, toFormErrors } from "@/lib/schema";
+import { sessionFetch } from "@/lib/session-fetch";
 
 import type { SocialProvider } from "./access-reset.logic";
 import { newSignInAttempt, signInAttemptHeaders } from "./email-delivery.logic";
@@ -830,11 +830,10 @@ const signUpWithSelfhostBootstrap = async (
 ) => {
   let response: Response;
   try {
-    response = await fetchWithTimeout(
+    response = await sessionFetch(
       `${browserAuthBaseUrl()}${BETTER_AUTH_SIGN_UP_EMAIL_PATH}`,
       {
         method: "POST",
-        credentials: "include",
         timeoutMs: 10_000,
         headers: {
           "Content-Type": "application/json",

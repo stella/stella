@@ -1,8 +1,8 @@
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { fetchWithTimeout } from "@stll/fetch";
 
 import { apiUrl } from "@/lib/api-url";
 import { APIError } from "@/lib/errors/api";
+import { sessionFetch } from "@/lib/session-fetch";
 
 const PRINT_IFRAME_CLEANUP_MS = 5 * 60 * 1000;
 
@@ -46,9 +46,9 @@ export const fetchPrintPdf = async ({
   fieldId: string;
   signal?: AbortSignal | undefined;
 }) => {
-  const response = await fetchWithTimeout(
+  const response = await sessionFetch(
     apiUrl(`/files/${workspaceId}/print-pdf/${fieldId}`),
-    { credentials: "include", signal, timeoutMs: 30_000 },
+    { signal, timeoutMs: 30_000 },
   );
 
   if (!response.ok) {

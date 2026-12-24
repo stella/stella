@@ -21,7 +21,6 @@ import {
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   parseApiErrorValue,
 } from "@stll/api-contract";
-import { fetchWithTimeout } from "@stll/fetch";
 
 import type {
   ReviewParty,
@@ -33,6 +32,7 @@ import { toAPIError } from "@/lib/errors/api";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import type { Position } from "@/lib/knowledge/playbook-types";
+import { sessionFetch } from "@/lib/session-fetch";
 import { readSSEEvents } from "@/lib/sse-events";
 
 /** The frame names the endpoint writes. The parser switches over exactly this
@@ -306,22 +306,18 @@ export const streamReviewProposal = async ({
   signal,
   onEvent,
 }: StreamReviewProposalArgs): Promise<StreamReviewProposalResult> => {
-  const response = await fetchWithTimeout(
-    apiUrl(proposalStreamUrl(workspaceId)),
-    {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        target,
-        references,
-        seededPositions,
-        perspective,
-      }),
-      signal,
-      timeoutMs: PROPOSAL_STREAM_TIMEOUT_MS,
-    },
-  );
+  const response = await sessionFetch(apiUrl(proposalStreamUrl(workspaceId)), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      target,
+      references,
+      seededPositions,
+      perspective,
+    }),
+    signal,
+    timeoutMs: PROPOSAL_STREAM_TIMEOUT_MS,
+  });
 
   if (!response.ok) {
     const value: unknown = await response.json().catch(() => null);

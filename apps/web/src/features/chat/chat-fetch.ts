@@ -14,7 +14,6 @@ import {
 } from "@stll/api-contract/chat-response-headers";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
-import { fetchWithTimeout } from "@stll/fetch";
 import {
   iterateBodyWithIdleDeadline,
   readBodyJsonWithIdleDeadline,
@@ -26,6 +25,7 @@ import { toAPIError } from "@/lib/errors/api";
 import type { APIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
+import { sessionFetch } from "@/lib/session-fetch";
 import { createRandomUuid } from "@/lib/uuid";
 
 // How long the server may take to answer a chat request with its headers.
@@ -121,7 +121,7 @@ const fetchChatResponse = async (
     try: async () =>
       // The timeout helper combines Request and init signals. Normalize an
       // overriding signal first to preserve fetch's replacement semantics.
-      await fetchWithTimeout(
+      await sessionFetch(
         input instanceof Request && signal !== undefined && signal !== null
           ? new Request(input, { signal })
           : input,

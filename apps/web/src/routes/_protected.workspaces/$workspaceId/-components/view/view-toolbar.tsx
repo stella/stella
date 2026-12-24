@@ -8,7 +8,6 @@ import { useTranslations } from "use-intl";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import {
   AiActionIcon,
@@ -78,6 +77,7 @@ import {
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { sessionFetch } from "@/lib/session-fetch";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { downloadFile } from "@/lib/utils";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
@@ -545,8 +545,7 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
       );
       url.searchParams.set("format", format);
 
-      const response = await fetchWithTimeout(url, {
-        credentials: "include",
+      const response = await sessionFetch(url, {
         headers: {
           "Accept-Language": locale,
         },

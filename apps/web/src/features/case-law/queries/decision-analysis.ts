@@ -13,7 +13,6 @@ import {
   type ProviderDiagnostic,
   providerDiagnosticSchema,
 } from "@stll/api-contract/provider-setup";
-import { fetchWithTimeout } from "@stll/fetch";
 import {
   type DecisionAnalysis,
   parsePersistedDecisionAnalysis,
@@ -24,6 +23,7 @@ import type { PublicCaseLawDecision } from "@/features/case-law/public-decision"
 import { apiUrl } from "@/lib/api-url";
 import { STALE_TIME } from "@/lib/consts";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
+import { sessionFetch } from "@/lib/session-fetch";
 
 /** Whose AI key the failed run called the provider with. */
 export type AnalysisFailureKey =
@@ -230,10 +230,9 @@ export const decisionAnalysisOptions = ({
     meta: { retry },
     queryFn: async ({ meta, signal }): Promise<AnalysisQueryResult> => {
       const path: `/${string}` = `/case/decisions/${decisionId}/analysis`;
-      const response = await fetchWithTimeout(
+      const response = await sessionFetch(
         apiUrl(meta?.["retry"] === true ? `${path}?retry=true` : path),
         {
-          credentials: "include",
           signal,
           timeoutMs: 15_000,
         },

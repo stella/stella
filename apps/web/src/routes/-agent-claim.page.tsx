@@ -6,7 +6,6 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { AGENT_CLAIM_CODE_MAX_LENGTH } from "@stll/api-contract/limits";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -17,6 +16,7 @@ import { APIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
+import { sessionFetch } from "@/lib/session-fetch";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { AgentClaimConnected } from "./-agent-claim-connected";
@@ -156,16 +156,14 @@ type ConfirmResult =
   | { status: "invalid" };
 
 // The confirm endpoint is mounted at the API root (not under /v1), so it is
-// outside `api`. Call it directly; the session cookie is
-// sent via `credentials: "include"`.
+// outside `api`. Call it directly.
 const confirmAgentClaim = async (
   userCode: string,
 ): Promise<Result<ConfirmResult, Error>> => {
   const result = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(browserApiRootUrl("/agent/identity/confirm"), {
+      await sessionFetch(browserApiRootUrl("/agent/identity/confirm"), {
         method: "POST",
-        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ user_code: userCode }),
         timeout: { type: "headers", ms: 10_000 },

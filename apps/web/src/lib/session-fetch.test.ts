@@ -1,0 +1,354 @@
+import { panic } from "better-result";
+import { afterEach, describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import type { Scheduler } from "fast-check";
+
+import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
+import { assertProperty } from "@stll/property-testing";
+
+import { setPageMember } from "@/lib/account/page-member";
+import type { PageMember } from "@/lib/account/page-member";
+import { sessionChangeFetch, sessionFetch } from "@/lib/session-fetch";
+
+const ORIGIN = "https://api.example.test";
+const TIMEOUT = { type: "total", ms: 30_000 } as const;
+const ADA: PageMember = { userId: "ada", organizationId: "first" };
+
+const SESSION_READ = "/api/auth/get-session";
+
+const originalFetch = globalThis.fetch;
+
+const pathOf = (input: string | URL | Request) =>
+  new URL(input instanceof Request ? input.url : input).pathname;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  setPageMember(null);
+  Reflect.deleteProperty(navigator, "locks");
+});
+
+/** The browser's lock manager, for the two modes the owner asks for. */
+const installWebLocks = () => {
+  type Waiting = { shared: boolean; start: () => void };
+  const waiting: Waiting[] = [];
+  let shared = 0;
+  let exclusive = false;
+  const admit = () => {
+    for (let next = waiting.at(0); next !== undefined; next = waiting.at(0)) {
+      if (exclusive || (!next.shared && shared > 0)) {
+        return;
+      }
+      waiting.shift();
+      if (next.shared) {
+        shared += 1;
+      } else {
+        exclusive = true;
+      }
+      next.start();
+    }
+  };
+  const request = async (
+    _name: string,
+    options: { mode?: "shared" | "exclusive" },
+    run: () => unknown,
+  ) => {
+    const isShared = options.mode === "shared";
+    await new Promise<void>((resolve) => {
+      waiting.push({ shared: isShared, start: resolve });
+      admit();
+    });
+    try {
+      return await run();
+    } finally {
+      if (isShared) {
+        shared -= 1;
+      } else {
+        exclusive = false;
+      }
+      admit();
+    }
+  };
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request },
+  });
+};
+
+/** What becomes of the session while the page's writes are on their way. */
+const CHANGES = {
+  /** Two-factor turned on or off: the same member under a new session. */
+  replaced: ADA,
+  /** Another organization opened in another tab, and the session replaced. */
+  otherOrganization: { userId: "ada", organizationId: "second" },
+  otherMember: { userId: "bob", organizationId: "first" },
+  signedOut: null,
+} as const satisfies Record<string, PageMember | null>;
+
+/**
+ * A server and the browser's one cookie. Each request reads the cookie when it
+ * leaves; the scheduler decides when it reaches the server and when its answer
+ * is back.
+ */
+const installNetwork = (
+  scheduler: Pick<Scheduler, "schedule">,
+  change: PageMember | null,
+) => {
+  const sessions = new Map<string, PageMember>([["session-1", ADA]]);
+  let cookie = "session-1";
+  const sends = new Map<string, (PageMember | undefined)[]>();
+  let sessionReads = 0;
+
+  const serve = (path: string, sent: string): Response => {
+    const member = sessions.get(sent);
+    if (path === SESSION_READ) {
+      sessionReads += 1;
+      return member === undefined
+        ? Response.json(null, { headers: { [SESSION_REFUSED_HEADER]: "1" } })
+        : Response.json({
+            user: { id: member.userId },
+            session: { activeOrganizationId: member.organizationId },
+          });
+    }
+    if (path !== "/change") {
+      sends.set(path, [...(sends.get(path) ?? []), member]);
+    }
+    if (member === undefined) {
+      return Response.json(
+        { code: "permission_denied" },
+        { status: 401, headers: { [SESSION_REFUSED_HEADER]: "1" } },
+      );
+    }
+    if (path !== "/change") {
+      return Response.json({ written: path });
+    }
+    sessions.delete(sent);
+    if (change !== null) {
+      sessions.set("session-2", change);
+    }
+    return Response.json({ cookie: "session-2" });
+  };
+
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request) => {
+      const pathname = pathOf(input);
+      const sent = cookie;
+      await scheduler.schedule(Promise.resolve(), `${pathname} arrives`);
+      const answer = serve(pathname, sent);
+      await scheduler.schedule(Promise.resolve(), `${pathname} is answered`);
+      if (pathname === "/change") {
+        cookie = "session-2";
+      }
+      return answer;
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  return { sends, sessionReads: () => sessionReads };
+};
+
+const write = async (path: string) =>
+  await sessionFetch(`${ORIGIN}${path}`, {
+    method: "POST",
+    body: path,
+    timeout: TIMEOUT,
+  });
+
+type RunOptions = {
+  scheduler: Scheduler;
+  change: PageMember | null;
+  writes: number;
+};
+
+/** Sends the writes and one change of the session in whatever order. */
+const runChange = async ({ scheduler, change, writes }: RunOptions) => {
+  setPageMember(ADA);
+  const network = installNetwork(scheduler, change);
+  const answers = new Map<string, Response>();
+  let sessionRead: Response | undefined;
+  const started = [
+    SESSION_READ,
+    ...Array.from({ length: writes }, (_, index) => `/write-${String(index)}`),
+    "/change",
+  ].map(async (path) => {
+    await scheduler.schedule(Promise.resolve(), `${path} starts`);
+    if (path === "/change") {
+      await sessionChangeFetch(`${ORIGIN}${path}`, {
+        method: "POST",
+        timeout: TIMEOUT,
+      });
+      return;
+    }
+    if (path === SESSION_READ) {
+      sessionRead = await sessionFetch(`${ORIGIN}${path}`, {
+        timeout: TIMEOUT,
+      });
+      return;
+    }
+    answers.set(path, await write(path));
+  });
+  await scheduler.waitFor(Promise.all(started));
+  return {
+    answers,
+    sessionRead: sessionRead ?? panic("The session must be read"),
+    ...network,
+  };
+};
+
+const sameMember = (a: PageMember | undefined, b: PageMember) =>
+  a?.userId === b.userId && a.organizationId === b.organizationId;
+
+describe.each(["with Web Locks", "on plain HTTP"])(
+  "requests on their way while the session changes, %s",
+  (origin) => {
+    const prepare = () => {
+      if (origin === "with Web Locks") {
+        installWebLocks();
+      }
+    };
+
+    test("every write arrives once when the same member's session was replaced", async () => {
+      prepare();
+      await assertProperty(
+        `a write in flight survives a replaced session ${origin}`,
+        fc.asyncProperty(
+          fc.scheduler(),
+          fc.integer({ min: 1, max: 4 }),
+          async (scheduler, writes) => {
+            const { answers, sends, sessionRead } = await runChange({
+              scheduler,
+              change: CHANGES.replaced,
+              writes,
+            });
+            // The page never reads that nobody is signed in.
+            expect(await sessionRead.json()).toEqual({
+              user: { id: ADA.userId },
+              session: { activeOrganizationId: ADA.organizationId },
+            });
+            expect(answers.size).toBe(writes);
+            for (const [path, answer] of answers) {
+              expect(answer.status).toBe(200);
+              expect(await answer.json()).toEqual({ written: path });
+              const received = sends.get(path) ?? [];
+              expect(received.length).toBeLessThanOrEqual(2);
+              expect(received.filter(Boolean)).toEqual([ADA]);
+            }
+          },
+        ),
+        { numRuns: 100 },
+      );
+    });
+
+    test("no write is sent again for anyone else, and a refusal stands", async () => {
+      prepare();
+      await assertProperty(
+        `a refused write is sent again for its member only ${origin}`,
+        fc.asyncProperty(
+          fc.scheduler(),
+          fc.integer({ min: 1, max: 4 }),
+          fc.constantFrom(
+            CHANGES.otherOrganization,
+            CHANGES.otherMember,
+            CHANGES.signedOut,
+          ),
+          async (scheduler, writes, change) => {
+            const { answers, sends } = await runChange({
+              scheduler,
+              change,
+              writes,
+            });
+            for (const [path, answer] of answers) {
+              const received = sends.get(path) ?? [];
+              expect(received).toHaveLength(1);
+              const [served] = received;
+              expect(answer.status).toBe(served === undefined ? 401 : 200);
+              expect(
+                served === undefined ||
+                  sameMember(served, ADA) ||
+                  served === change,
+              ).toBe(true);
+            }
+          },
+        ),
+        { numRuns: 100 },
+      );
+    });
+  },
+);
+
+/** Answers every request at once. */
+const immediately = {
+  schedule: async <T>(task: PromiseLike<T>) => await task,
+};
+
+const endSession = async () => {
+  const network = installNetwork(immediately, CHANGES.signedOut);
+  await sessionChangeFetch(`${ORIGIN}/change`, {
+    method: "POST",
+    timeout: TIMEOUT,
+  });
+  return network;
+};
+
+test("requests refused together read the session once", async () => {
+  setPageMember(ADA);
+  const { sends, sessionReads } = await endSession();
+
+  const answers = await Promise.all(
+    ["/write-1", "/write-2", "/write-3"].map(write),
+  );
+
+  expect(answers.map(({ status }) => status)).toEqual([401, 401, 401]);
+  expect([...sends.values()].map((received) => received.length)).toEqual([
+    1, 1, 1,
+  ]);
+  expect(sessionReads()).toBe(1);
+  expect(await answers.at(0)?.json()).toEqual({ code: "permission_denied" });
+});
+
+test("a visitor's request, and one without the cookie, keep their refusal", async () => {
+  const visitor = await endSession();
+  expect((await write("/visitor")).status).toBe(401);
+  expect(visitor.sessionReads()).toBe(0);
+
+  setPageMember(ADA);
+  const anonymous = await endSession();
+  const answer = await sessionFetch(`${ORIGIN}/anonymous`, {
+    credentials: "omit",
+    timeout: TIMEOUT,
+  });
+  expect(answer.status).toBe(401);
+  expect(anonymous.sessionReads()).toBe(0);
+});
+
+test("a refusal the server did not mark is left alone", async () => {
+  setPageMember(ADA);
+  let requests = 0;
+  globalThis.fetch = Object.assign(
+    async () => {
+      requests += 1;
+      return Response.json({ code: "permission_denied" }, { status: 401 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+
+  expect((await write("/write")).status).toBe(401);
+  expect(requests).toBe(1);
+});
+
+test("a session that cannot be read fails the request instead of ending it", async () => {
+  setPageMember(ADA);
+  await endSession();
+  const network = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) =>
+      pathOf(input) === SESSION_READ
+        ? new Response(null, { status: 503 })
+        : await network(input, init),
+    { preconnect: originalFetch.preconnect },
+  );
+
+  const failure = await write("/write").then(
+    () => panic("The request must fail"),
+    (error: unknown) => error,
+  );
+  expect(failure).toHaveProperty("_tag", "SessionReadError");
+});

@@ -5,7 +5,6 @@ import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { FetchBoundaryError } from "@stll/errors";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -50,6 +49,7 @@ import type { PDFPageFallback } from "@/lib/pdf/pdf-page";
 import { PDFViewport } from "@/lib/pdf/pdf-viewport";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { queryView } from "@/lib/query-view.logic";
+import { sessionFetch } from "@/lib/session-fetch";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { createUuid } from "@/lib/uuid";
 import { useResourceQuery } from "@/lib/workspace-realtime";
@@ -131,9 +131,8 @@ const useExternalPdfBuffer = ({
 
       // The source URL runs to 2048 characters, so it travels in the body.
       const previewUrl = apiUrl(EXTERNAL_FILE_PREVIEW_PATH);
-      const response = await fetchWithTimeout(previewUrl, {
+      const response = await sessionFetch(previewUrl, {
         method: "POST",
-        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url }),
         signal,

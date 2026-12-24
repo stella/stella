@@ -8,7 +8,6 @@ import { useTranslations } from "use-intl";
 
 import { isDocumentTranslationSourceEligible } from "@stll/api-contract/document-translation";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { fetchWithTimeout } from "@stll/fetch";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -152,6 +151,7 @@ import type { Capability } from "@/lib/organization/feature-access/action-capabi
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { sessionFetch } from "@/lib/session-fetch";
 import type {
   OcrExportStatus,
   PropertyId,
@@ -2218,10 +2218,9 @@ const downloadEntityAsZip = async (
 
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(
+      await sessionFetch(
         apiUrl(`/entities/${workspaceId}/zip/${entity.entityId}`),
         {
-          credentials: "include",
           timeoutMs: 60_000,
         },
       ),
@@ -2274,12 +2273,11 @@ const downloadOcrExport = async ({
 }) => {
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(
+      await sessionFetch(
         apiUrl(
           `/files/${encodeURIComponent(workspaceId)}/ocr-export/${encodeURIComponent(source.fieldId)}?format=${format}`,
         ),
         {
-          credentials: "include",
           timeoutMs: 60_000,
         },
       ),

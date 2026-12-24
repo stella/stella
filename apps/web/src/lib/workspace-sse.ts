@@ -7,7 +7,6 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE, type WorkspaceRealtimeEvent } from "@stll/api-contract";
-import { fetchWithTimeout } from "@stll/fetch";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import {
@@ -20,6 +19,7 @@ import { apiUrl } from "@/lib/api-url";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { sessionFetch } from "@/lib/session-fetch";
 import {
   coalesceWorkspaceQueryActions,
   getWorkspaceRealtimeQueryActions,
@@ -155,8 +155,7 @@ const probeWorkspaceStreamAccess = async (
   const controller = new AbortController();
   const response = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(getWorkspaceSSEUrl(workspaceId), {
-        credentials: "include",
+      await sessionFetch(getWorkspaceSSEUrl(workspaceId), {
         headers: { accept: "text/event-stream" },
         signal: controller.signal,
         timeoutMs: WORKSPACE_STREAM_PROBE_TIMEOUT_MS,

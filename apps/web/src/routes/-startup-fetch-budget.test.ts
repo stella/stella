@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import { groupedChatThreadsOptions } from "@/features/chat/queries";
 import type { WebApiRoutes } from "@/lib/api-contract";
-import { rootKeys } from "@/lib/auth-queries";
+import { roleOptions, rootKeys } from "@/lib/auth-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { createAppQueryClient } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
@@ -70,6 +70,9 @@ for (const rowCount of [10, 100]) {
         if (url.pathname.endsWith("/chat/threads")) {
           return Response.json(threads);
         }
+        if (url.pathname.endsWith("/organization/get-active-member-role")) {
+          return Response.json({ role: "owner" });
+        }
         return Response.json(null, { status: 404 });
       },
       { preconnect: () => undefined },
@@ -102,6 +105,7 @@ for (const rowCount of [10, 100]) {
       startSignedInShellRequests({ queryClient: client, ...caller });
       mountConsumers();
       await Promise.all([
+        client.query(roleOptions),
         client.query(ai),
         client.query(navigationOptions),
         client.infiniteQuery(history),
@@ -114,6 +118,7 @@ for (const rowCount of [10, 100]) {
       );
       mountConsumers();
       await Promise.all([
+        client.query(roleOptions),
         client.query(ai),
         client.query(navigationOptions),
         client.infiniteQuery(history),

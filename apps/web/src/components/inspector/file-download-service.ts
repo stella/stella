@@ -18,6 +18,7 @@ import { apiUrl } from "@/lib/api-url";
 import { isDocxFile } from "@/lib/consts";
 import { toAPIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { sessionFetch } from "@/lib/session-fetch";
 import { downloadFile } from "@/lib/utils";
 
 const DOWNLOAD_TIMEOUT_MS = 60_000;
@@ -69,11 +70,11 @@ const fetchBuiltFile = async ({
   const request = BUILT_RENDITION_REQUEST[rendition];
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(
+      await sessionFetch(
         apiUrl(
           `/files/${encodeURIComponent(workspaceId)}/${request.path}/${encodeURIComponent(fieldId)}${request.query}`,
         ),
-        { credentials: "include", timeoutMs: DOWNLOAD_TIMEOUT_MS },
+        { timeoutMs: DOWNLOAD_TIMEOUT_MS },
       ),
   );
   if (Result.isError(responseResult)) {

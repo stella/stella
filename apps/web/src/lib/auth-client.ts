@@ -43,6 +43,7 @@ import {
   getSignedOauthQueryFromHash,
   isSignedOauthQueryRefusal,
 } from "@/lib/oauth-provider";
+import { sessionChangeFetch, sessionFetch } from "@/lib/session-fetch";
 
 export const HTTP_TOO_MANY_REQUESTS = 429;
 
@@ -199,7 +200,8 @@ const customFetchImpl = async (
     // the session read the document started before it.
     discardBootPrefetch();
   }
-  return await fetchWithTimeout(input, {
+  const send = method === "GET" ? sessionFetch : sessionChangeFetch;
+  return await send(input, {
     ...init,
     signal: init?.signal ?? undefined,
     timeout: { type: "headers", ms: AUTH_REQUEST_TIMEOUT_MS },

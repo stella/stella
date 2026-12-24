@@ -21,6 +21,7 @@ import {
 import { APIError, toAPIError } from "@/lib/errors/api";
 import { isNativeFetchTimeout } from "@/lib/errors/native-fetch-failure";
 import type { StorageFetchPurpose } from "@/lib/files/file-metadata-query.logic";
+import { sessionFetch } from "@/lib/session-fetch";
 
 /** Which hop refused a file URL: the API's route, or the storage behind it. */
 export const FILE_URL_REFUSAL_CODE = {
@@ -265,7 +266,7 @@ export const fetchAuthenticatedDownload = async ({
 > => {
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(url, {
+      await sessionFetch(url, {
         ...(jsonBody
           ? {
               method: "POST",
@@ -273,7 +274,6 @@ export const fetchAuthenticatedDownload = async ({
               body: JSON.stringify(jsonBody),
             }
           : {}),
-        credentials: "include",
         timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
       }),
   );

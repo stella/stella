@@ -1,0 +1,148 @@
+import { TaggedError } from "better-result";
+import * as v from "valibot";
+
+import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
+import { fetchWithTimeout } from "@stll/fetch";
+
+import { AUTH_REQUEST_TIMEOUT_MS, sessionReadUrl } from "@/boot-prefetch";
+import { readPageMember } from "@/lib/account/page-member";
+import type { PageMember } from "@/lib/account/page-member";
+import { browserAuthBaseUrl } from "@/lib/api-url";
+
+/**
+ * The one way to send a request that carries the session cookie.
+ *
+ * Turning two-factor sign-in on or off replaces the session. A request on its
+ * way then still names the one before, and the server refuses it without
+ * running it. It is sent once more when the same member is signed in, in the
+ * same organization; otherwise the refusal stands.
+ */
+
+type SendRequest = typeof fetchWithTimeout;
+
+/** Held by every tab's request that may replace the session. */
+const SESSION_CHANGE_LOCK = "stella-session-change";
+/** Longer than such a request may take. */
+const SESSION_CHANGE_WAIT_MS = AUTH_REQUEST_TIMEOUT_MS + 2000;
+
+/** Absent on a page served over plain HTTP. */
+const webLocks = (): LockManager | null | undefined => navigator.locks;
+
+// This tab's own changes, for a page without Web Locks.
+const changesInTab = new Set<Promise<Response>>();
+
+const sendSessionChange: SendRequest = async (input, init) => {
+  const send = async () => await fetchWithTimeout(input, init);
+  const locks = webLocks();
+  if (locks) {
+    return await locks.request(SESSION_CHANGE_LOCK, { mode: "shared" }, send);
+  }
+  const change = send();
+  changesInTab.add(change);
+  return await change.finally(() => {
+    changesInTab.delete(change);
+  });
+};
+
+/** Resolves once the browser holds the cookies of every change under way. */
+const sessionChangesSettled = async (): Promise<void> => {
+  const locks = webLocks();
+  if (!locks) {
+    await Promise.allSettled(changesInTab);
+    return;
+  }
+  // A lock a frozen tab keeps ends the wait, not the request behind it.
+  await Promise.allSettled([
+    locks.request(
+      SESSION_CHANGE_LOCK,
+      { signal: AbortSignal.timeout(SESSION_CHANGE_WAIT_MS) },
+      () => undefined,
+    ),
+  ]);
+};
+
+const storedSessionSchema = v.nullable(
+  v.object({
+    user: v.object({ id: v.string() }),
+    session: v.object({
+      activeOrganizationId: v.nullish(v.string(), null),
+    }),
+  }),
+);
+
+class SessionReadError extends TaggedError("SessionReadError")<{
+  message: string;
+  cause?: unknown;
+}> {}
+
+/** The member the browser's cookies stand for now. A failed read rejects. */
+const readSignedInMember = async (): Promise<PageMember | null> => {
+  const response = await fetchWithTimeout(
+    `${sessionReadUrl(browserAuthBaseUrl())}?disableCookieCache=true`,
+    {
+      credentials: "include",
+      timeout: { type: "total", ms: AUTH_REQUEST_TIMEOUT_MS },
+    },
+  );
+  const stored = response.ok
+    ? v.safeParse(storedSessionSchema, await response.json())
+    : undefined;
+  if (stored?.success !== true) {
+    return await Promise.reject(
+      new SessionReadError({
+        message: "The session could not be read.",
+        cause: stored?.issues ?? response.status,
+      }),
+    );
+  }
+  return stored.output === null
+    ? null
+    : {
+        userId: stored.output.user.id,
+        organizationId: stored.output.session.activeOrganizationId,
+      };
+};
+
+// The read the refusals that arrive before it is sent share. A later one may
+// answer a newer change and reads again.
+let upcomingRead: Promise<PageMember | null> | undefined;
+
+const readMemberAfterChanges = async (): Promise<PageMember | null> => {
+  upcomingRead ??= (async () => {
+    await sessionChangesSettled();
+    upcomingRead = undefined;
+    return await readSignedInMember();
+  })();
+  return await upcomingRead;
+};
+
+const sendForMember =
+  (send: SendRequest): SendRequest =>
+  async (input, init) => {
+    const request = { credentials: "include" as const, ...init };
+    const sender = request.credentials === "omit" ? null : readPageMember();
+    // A stream is read once; a Request's body is kept for a second send.
+    const again = input instanceof Request ? input.clone() : input;
+    const response = await send(input, request);
+    if (
+      sender === null ||
+      !response.headers.has(SESSION_REFUSED_HEADER) ||
+      request.body instanceof ReadableStream
+    ) {
+      return response;
+    }
+    const member = await readMemberAfterChanges();
+    if (
+      member?.userId !== sender.userId ||
+      member.organizationId !== sender.organizationId
+    ) {
+      return response;
+    }
+    await response.body?.cancel();
+    return await send(again, request);
+  };
+
+export const sessionFetch = sendForMember(fetchWithTimeout);
+
+/** {@link sessionFetch} for a request that may replace the session. */
+export const sessionChangeFetch = sendForMember(sendSessionChange);

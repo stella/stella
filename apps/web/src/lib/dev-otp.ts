@@ -1,9 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { fetchWithTimeout } from "@stll/fetch";
-
 import { browserApiRootUrl } from "@/lib/api-url";
+import { sessionFetch } from "@/lib/session-fetch";
 
 const devOtpSchema = v.object({ otp: v.string() });
 
@@ -21,8 +20,7 @@ export const fetchDevOtp = async (email: string): Promise<string | null> => {
   const result = await Result.tryPromise(async () => {
     const url = new URL(browserApiRootUrl("/dev-public/last-otp"));
     url.searchParams.set("email", email);
-    const response = await fetchWithTimeout(url, {
-      credentials: "include",
+    const response = await sessionFetch(url, {
       timeoutMs: 3000,
     });
     if (!response.ok) {

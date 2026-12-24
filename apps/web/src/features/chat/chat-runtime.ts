@@ -85,7 +85,6 @@ import {
 import { pushEach } from "@stll/collections";
 import { sleep } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
-import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import { withSubagentRunParts } from "@/components/chat/chat-subagent-parts.logic";
@@ -164,6 +163,7 @@ import {
 import { readQueryResult } from "@/lib/errors/query-result";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
+import { sessionFetch } from "@/lib/session-fetch";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import {
@@ -1513,8 +1513,7 @@ export const createChatRuntime = ({
             resumeSnapshot: parsed.output,
           };
         }
-        const response = await fetchWithTimeout(turnUrl("resume"), {
-          credentials: "include",
+        const response = await sessionFetch(turnUrl("resume"), {
           ...(signal === undefined || signal === null ? {} : { signal }),
           timeout: { type: "headers", ms: CHAT_RESUME_PROBE_TIMEOUT_MS },
         });
