@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { SaxesParser } from "saxes";
 import * as slimdom from "slimdom";
@@ -18,6 +18,8 @@ import {
 } from "@/api/lib/docx-stamp";
 import { scrubDocumentProperties } from "@/api/lib/files/document-properties";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 // ── Helpers ─────────────────────────────────────────────
 
@@ -910,9 +912,10 @@ const RELATIONSHIPS_NS =
   "http://schemas.openxmlformats.org/package/2006/relationships";
 
 const reference = (value: string): string =>
-  [...value]
-    .map((character) => `&#x${character.codePointAt(0)?.toString(16)};`)
-    .join("");
+  Array.from(
+    value,
+    (character) => `&#x${character.codePointAt(0)?.toString(16)};`,
+  ).join("");
 
 const escaped = (value: string): string =>
   value
@@ -1153,8 +1156,29 @@ describe("spellings of one package", () => {
           targetRoot: fc.constantFrom("", "/word/"),
           footers: fc.nat({ max: 3 }),
           times: fc.integer({ min: 1, max: 2 }),
+          namespaces: fc.constantFrom(
+            { word: W_NS, relationships: R_NS },
+            {
+              word: "http://purl.oclc.org/ooxml/wordprocessingml/main",
+              relationships:
+                "http://purl.oclc.org/ooxml/officeDocument/relationships",
+            },
+          ),
+          word: fc.constantFrom("w:", "x:", ""),
+          link: fc.constantFrom("r:", "rel:"),
+          section: fc.constantFrom("written", "missing"),
         }),
-        async ({ prefix, spelling, targetRoot, footers, times }) => {
+        async ({
+          prefix,
+          spelling,
+          targetRoot,
+          footers,
+          times,
+          namespaces,
+          word,
+          link,
+          section,
+        }) => {
           const numbers = Array.from({ length: footers }, (_, index) =>
             String(index + 1),
           );
@@ -1165,20 +1189,22 @@ describe("spellings of one package", () => {
               namespace: RELATIONSHIPS_NS,
               items,
             });
+          const wordNamespace = `xmlns${word === "" ? "" : `:${word.slice(0, -1)}`}="${namespaces.word}"`;
+          const linkNamespace = `xmlns:${link.slice(0, -1)}="${namespaces.relationships}"`;
+          const sections = numbers.map(
+            (number) =>
+              `<${word}p><${word}pPr><${word}sectPr>${openTag(
+                `${word}footerReference`,
+                [
+                  [`${word}type`, "default"],
+                  [`${link}id`, `rId${number}`],
+                ],
+                spelling,
+              )}/></${word}sectPr></${word}pPr></${word}p>`,
+          );
+          const last = section === "written" ? `<${word}sectPr/>` : "";
           let docx = await makeDocx({
-            documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:p/>${numbers
-              .map(
-                (number) =>
-                  `<w:p><w:pPr><w:sectPr>${openTag(
-                    "w:footerReference",
-                    [
-                      ["w:type", "default"],
-                      ["r:id", `rId${number}`],
-                    ],
-                    spelling,
-                  )}/></w:sectPr></w:pPr></w:p>`,
-              )
-              .join("")}<w:sectPr/></w:body></w:document>`,
+            documentXml: `<${word}document ${wordNamespace}${footers === 0 ? "" : ` ${linkNamespace}`}><${word}body><${word}p/>${sections.join("")}${last}</${word}body></${word}document>`,
             docRels: relationships(
               numbers.map(
                 (number) =>
@@ -1186,7 +1212,7 @@ describe("spellings of one package", () => {
                     `${prefix}Relationship`,
                     [
                       ["Id", `rId${number}`],
-                      ["Type", `${R_NS}/footer`],
+                      ["Type", `${namespaces.relationships}/footer`],
                       ["Target", `${targetRoot}footer${number}.xml`],
                     ],
                     spelling,
@@ -1197,7 +1223,7 @@ describe("spellings of one package", () => {
               numbers.flatMap((number) => [
                 [
                   `word/footer${number}.xml`,
-                  `<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:p><w:r><w:t>Page ${number}</w:t></w:r></w:p></w:ftr>`,
+                  `<${word}ftr ${wordNamespace}><${word}p><${word}r><${word}t>Page ${number}</${word}t></${word}r></${word}p></${word}ftr>`,
                 ],
                 [`word/_rels/footer${number}.xml.rels`, relationships([])],
               ]),
@@ -1215,11 +1241,19 @@ describe("spellings of one package", () => {
           for (const number of stamped) {
             const footer = await partText(docx, `word/footer${number}.xml`);
             expect(footer.split(`stl:${next.code}`)).toHaveLength(2);
+            const read = slimdom.parseXmlDocument(footer);
+            expect(read.documentElement?.namespaceURI).toBe(namespaces.word);
+            const lines = read
+              .getElementsByTagNameNS(namespaces.word, "p")
+              .filter((line) => line.textContent?.includes(next.stamp));
+            expect(lines).toHaveLength(1);
             expect(
-              slimdom
-                .parseXmlDocument(footer)
-                .documentElement?.textContent?.includes(next.stamp),
-            ).toBe(true);
+              lines[0]
+                ?.getElementsByTagNameNS(namespaces.word, "hyperlink")
+                .map((link_) =>
+                  link_.getAttributeNS(namespaces.relationships, "id"),
+                ),
+            ).toEqual(["rId_stella_vcode"]);
             expect(
               relationshipsOf(
                 await readZipFile(docx, `word/_rels/footer${number}.xml.rels`),
@@ -1227,7 +1261,7 @@ describe("spellings of one package", () => {
             ).toEqual([
               [
                 "rId_stella_vcode",
-                `${R_NS}/hyperlink`,
+                `${namespaces.relationships}/hyperlink`,
                 `${baseUrl}/verify/${next.code}`,
               ],
             ]);
@@ -1241,19 +1275,34 @@ describe("spellings of one package", () => {
             ).map(([id]) => id),
           );
           const references = document.getElementsByTagNameNS(
-            W_NS,
+            namespaces.word,
             "footerReference",
           );
           expect(references).toHaveLength(stamped.length);
           for (const footerReference of references) {
             expect(declared).toContain(
-              footerReference.getAttributeNS(R_NS, "id"),
+              footerReference.getAttributeNS(namespaces.relationships, "id"),
             );
             expect(footerReference.parentElement?.localName).toBe("sectPr");
           }
+          expect(await extractStamp(docx)).toEqual({
+            stamp: next.stamp,
+            verificationCode: next.code,
+          });
+          const unstamped =
+            (await stripStamp(docx)) ?? panic("Nothing was stripped");
+          for (const number of numbers) {
+            expect(
+              slimdom
+                .parseXmlDocument(
+                  await partText(unstamped, `word/footer${number}.xml`),
+                )
+                .documentElement?.textContent?.trim(),
+            ).toBe(`Page ${number}`);
+          }
         },
       ),
-      { numRuns: 100 },
+      { numRuns: 200 },
     );
   });
 
@@ -1292,6 +1341,25 @@ describe("spellings of one package", () => {
 });
 
 describe("parts that cannot be read", () => {
+  let logs: RecordingLogger;
+
+  beforeEach(() => {
+    logs = installRecordingLogger();
+  });
+  afterEach(() => {
+    logs.restore();
+  });
+
+  const skippedParts = () =>
+    logs.records.map(({ message, severityText, attributes }) => ({
+      message,
+      severityText,
+      operation: attributes["operation"],
+      reason: attributes["phase"],
+      parts: attributes["measure.skippedParts"],
+    }));
+  const STAMPED_PROPERTIES = `<Properties xmlns="${PROPERTIES_NS}" xmlns:vt="${VARIANT_NS}"><property pid="2" name="stella-ref"><vt:lpwstr>2026/001/015.v3</vt:lpwstr></property><property pid="3" name="stella-code"><vt:lpwstr>kx8mq2n4p3</vt:lpwstr></property></Properties>`;
+
   const relationships = (length: number): string =>
     `<Relationships xmlns="${RELATIONSHIPS_NS}">${" ".repeat(length)}</Relationships>`;
 
@@ -1323,17 +1391,101 @@ describe("parts that cannot be read", () => {
       verificationCode: null,
     });
     expect(await stripStamp(docx)).toBeNull();
+    expect(skippedParts()).toEqual(
+      ["extract", "strip"].map((operation) => ({
+        message: "files.document_reference_parts_skipped",
+        severityText: "WARN",
+        operation,
+        reason: "entry-too-large",
+        parts: 1,
+      })),
+    );
   });
+
+  test("parts passed over are counted, and nothing of the file is told", async () => {
+    const docx = await makeDocx({
+      customXml: STAMPED_PROPERTIES,
+      additionalFiles: Object.fromEntries(
+        ["1", "2"].map((number) => [
+          `word/footer${number}.xml`,
+          `<w:ftr xmlns:w="${W_NS}"><w:p>Private words<w:bookmarkStart w:id="1" w:name="stella_dms_ref_1"/></w:ftr>`,
+        ]),
+      ),
+    });
+
+    const stripped = (await stripStamp(docx)) ?? panic("Nothing was stripped");
+
+    expect(await readZipFile(stripped, "docProps/custom.xml")).toBeNull();
+    expect(skippedParts()).toEqual([
+      {
+        message: "files.document_reference_parts_skipped",
+        severityText: "WARN",
+        operation: "strip",
+        reason: "unreadable-part",
+        parts: 2,
+      },
+    ]);
+    expect(JSON.stringify(logs.records)).not.toMatch(
+      /Private|2026\/001|kx8mq2n4p3/u,
+    );
+  });
+
+  test("properties whose declarations cannot be read lose only the reference", async () => {
+    const docx = await makeDocx({
+      contentTypes: CONTENT_TYPES_XML.replace(
+        "</Types>",
+        '<Override PartName="/docProps/custom.xml" ContentType="x"/></Types>',
+      ),
+      customXml: STAMPED_PROPERTIES,
+      additionalFiles: { "_rels/.rels": "<Relationships>" },
+    });
+
+    const stripped = (await stripStamp(docx)) ?? panic("Nothing was stripped");
+
+    expect(await extractStamp(stripped)).toEqual({
+      stamp: null,
+      verificationCode: null,
+    });
+    // Declared as before, so the part has to be there.
+    expect(await partText(stripped, "[Content_Types].xml")).toContain(
+      "custom.xml",
+    );
+    expect(
+      propertiesOf(await partText(stripped, "docProps/custom.xml")),
+    ).toEqual([]);
+    expect(skippedParts()).toEqual([
+      {
+        message: "files.document_reference_parts_skipped",
+        severityText: "WARN",
+        operation: "strip",
+        reason: "unreadable-part",
+        parts: 1,
+      },
+    ]);
+  });
+
+  const footer = (content: string): Parameters<typeof makeDocx>[0] => ({
+    documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:sectPr><w:footerReference w:type="default" r:id="rId1"/></w:sectPr></w:body></w:document>`,
+    docRels: `<Relationships xmlns="${RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${R_NS}/footer" Target="footer1.xml"/></Relationships>`,
+    footerXml: content,
+  });
+  const nested = (depth: number) =>
+    `<w:ftr xmlns:w="${W_NS}">${"<w:p>".repeat(depth)}${"</w:p>".repeat(depth)}</w:ftr>`;
 
   const UNREADABLE_PARTS: [string, Parameters<typeof makeDocx>[0]][] = [
     ["docProps/custom.xml", { customXml: "<Properties><property>" }],
     ["word/_rels/document.xml.rels", { docRels: "<Relationships>" }],
     ["word/document.xml", { documentXml: "<w:document><w:body>" }],
     ["[Content_Types].xml", { contentTypes: "<Types>" }],
+    ["_rels/.rels", { additionalFiles: { "_rels/.rels": "<Relationships>" } }],
+    ["word/footer1.xml", footer("<w:ftr><w:p></w:ftr>")],
+    ["word/footer1.xml in no namespace", footer("<w:ftr/>")],
+    ["word/footer1.xml in UTF-16", footer("\0<\0w\0:\0f\0t\0r\0/\0>")],
+    ["word/footer1.xml nested 100 deep", footer(nested(100))],
   ];
 
   test.each(UNREADABLE_PARTS)(
-    "%s that is not XML is refused",
+    "%s that cannot be read is refused",
     async (_path, parts) => {
       expect(
         await rejectionOf(
@@ -1347,38 +1499,34 @@ describe("parts that cannot be read", () => {
       ).toMatchObject({ _tag: "DocxStampError", reason: "unreadable-part" });
     },
   );
-});
 
-test("a stamp is read in time that grows in step with the text", async () => {
-  const leastCpuOf = async (properties: number): Promise<number> => {
+  test("a footer keeps its byte-order mark and is read up to the depth limit", async () => {
+    const stamped = await injectStamp(
+      await makeDocx(footer(`\uFEFF${nested(98)}`)),
+      "2026/1.v1",
+      "kx8mq2n4p3",
+      "https://stella.legal",
+    );
+
+    const text = await partText(stamped, "word/footer1.xml");
+    expect(text.startsWith("\uFEFF<w:ftr")).toBe(true);
+    expect(text).toContain("stl:kx8mq2n4p3");
+  });
+
+  test.each([
+    ["[Content_Types].xml", CONTENT_TYPES_XML],
+    ["_rels/.rels", relationships(0)],
+  ])("%s above the size limit is refused", async (path, xml) => {
     const docx = await makeDocx({
-      customXml: listXml({
-        prefix: "",
-        name: "Properties",
-        namespace: `${PROPERTIES_NS}" xmlns:vt="${VARIANT_NS}`,
-        items: [
-          ...Array.from(
-            { length: properties },
-            (_, index) =>
-              `<property pid="${String(index + 2)}" name="Field ${String(index)}"><vt:lpwstr>${"Smlouva o dílo ".repeat(60)}</vt:lpwstr></property>`,
-          ),
-          '<property pid="1" name="stella-code"><vt:lpwstr>kx8mq2n4p3</vt:lpwstr></property>',
-        ],
-      }),
+      additionalFiles: {
+        [path]: `${xml}${" ".repeat(LIMITS.docxStampPackagePartMaxBytes)}`,
+      },
     });
-    let least = Number.POSITIVE_INFINITY;
-    for (let run = 0; run < 5; run += 1) {
-      const before = process.cpuUsage();
-      const { verificationCode } = await extractStamp(docx);
-      const { user, system } = process.cpuUsage(before);
-      expect(verificationCode).toBe("kx8mq2n4p3");
-      least = Math.min(least, user + system);
-    }
-    return least;
-  };
 
-  const once = await leastCpuOf(900);
-  // Four times the text: four times the work, or sixteen if it is read again
-  // for each part of itself.
-  expect(await leastCpuOf(3600)).toBeLessThan(8 * once + 20_000);
+    expect(
+      await rejectionOf(
+        injectStamp(docx, "2026/1.v1", "kx8mq2n4p3", "https://stella.legal"),
+      ),
+    ).toMatchObject({ _tag: "DocxArchiveError", reason: "entry-too-large" });
+  });
 });

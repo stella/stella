@@ -11,7 +11,7 @@
  * never claim a spelling inside those braces: the footer and the custom
  * properties are the only things it writes.
  */
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import {
   isVerificationCode,
@@ -28,19 +28,25 @@ import {
   editPart,
   insertion,
   listItemName,
+  missingDeclarations,
+  namespacedAttributeOf,
   PACKAGE_LISTS,
   partElementText,
+  readContainerElements,
   readPackageList,
   readPartElements,
   removal,
 } from "@/api/lib/files/ooxml-part";
 import type {
+  ElementKind,
   PackageList,
   PackageListKind,
   PartEdit,
   PartElement,
 } from "@/api/lib/files/ooxml-part";
 import { LIMITS } from "@/api/lib/limits";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 const STAMP_BOOKMARK = "stella_dms_ref";
 const STAMP_HYPERLINK_REL_ID = "rId_stella_vcode";
@@ -63,17 +69,27 @@ const REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const CUSTOM_PROPS_REL_TYPE =
   "http://schemas.openxmlformats.org/officeDocument/2006/" +
   "relationships/custom-properties";
-const HYPERLINK_REL_TYPE =
-  "http://schemas.openxmlformats.org/officeDocument/2006/" +
-  "relationships/hyperlink";
+/** A Word document uses one of these pairs throughout: transitional or strict. */
+const WORD_NAMESPACES = [
+  {
+    word: "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    relationships:
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+  },
+  {
+    word: "http://purl.oclc.org/ooxml/wordprocessingml/main",
+    relationships: "http://purl.oclc.org/ooxml/officeDocument/relationships",
+  },
+] as const;
+type WordNamespaces = (typeof WORD_NAMESPACES)[number];
 
-const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const R_NS =
-  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const WORD: ReadonlySet<string> = new Set(
+  WORD_NAMESPACES.map(({ word }) => word),
+);
+const RELATIONSHIPS: ReadonlySet<string> = new Set(
+  WORD_NAMESPACES.map(({ relationships }) => relationships),
+);
 
-const FOOTER_REL_TYPE =
-  "http://schemas.openxmlformats.org/officeDocument/2006/" +
-  "relationships/footer";
 const FOOTER_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument" +
   ".wordprocessingml.footer+xml";
@@ -126,6 +142,41 @@ const unreadablePart = (
 /** Why a part the reference is read from or written to was not opened. */
 type StampPartError = DocxArchiveError | DocxStampError;
 
+const partsSkipped = failureSink({
+  event: "files.document_reference_parts_skipped",
+  expected: [],
+});
+
+/**
+ * One record for each reason a file's parts were passed over. The file is the
+ * person's own, so its broken parts are not a failure of this code.
+ */
+const reportSkippedParts = (
+  operation: "extract" | "strip",
+  skipped: readonly StampPartError[],
+): void => {
+  const byReason = Map.groupBy(skipped, ({ reason }) => reason);
+  for (const [reason, [error, ...others]] of byReason) {
+    observeFailure(classifyFailure(error, "request_invalid"), {
+      sink: partsSkipped,
+      ctx: { operation, phase: reason },
+      measures: { skippedParts: others.length + 1 },
+    });
+  }
+};
+
+/** What a part holds; null when it is absent, or noted as `skipped`. */
+const openedPart = <T>(
+  loaded: Result<T | null, StampPartError>,
+  skipped: StampPartError[],
+): T | null => {
+  if (Result.isError(loaded)) {
+    skipped.push(loaded.error);
+    return null;
+  }
+  return loaded.value;
+};
+
 /**
  * The list a package part holds, or null when the part is absent or empty. A
  * list holds a few kilobytes, so one above the limit is refused before it is
@@ -158,26 +209,26 @@ const loadPackageList = async (
  * caller-controlled MIME type. Both the main part and its exact OOXML content
  * type must agree, so an XLSX, PPTX, or arbitrary ZIP is never rewritten.
  */
-const isDocxArchive = async (archive: DocxArchive): Promise<boolean> => {
+const isDocxArchive = async (
+  archive: DocxArchive,
+  skipped: StampPartError[],
+): Promise<boolean> => {
   const { mainPartContentType, mainPartPath } =
     DESKTOP_EDIT_FILE_TYPE_CONFIG.docx;
   if (!archive.zip.has(mainPartPath)) {
     return false;
   }
 
-  const contentTypes = await loadPackageList(
-    archive,
-    CONTENT_TYPES_PATH,
-    "contentTypes",
+  const contentTypes = openedPart(
+    await loadPackageList(archive, CONTENT_TYPES_PATH, "contentTypes"),
+    skipped,
   );
   return (
-    contentTypes
-      .unwrapOr(null)
-      ?.items.some(
-        (override) =>
-          attributeOf(override, "PartName") === `/${mainPartPath}` &&
-          attributeOf(override, "ContentType") === mainPartContentType,
-      ) === true
+    contentTypes?.items.some(
+      (override) =>
+        attributeOf(override, "PartName") === `/${mainPartPath}` &&
+        attributeOf(override, "ContentType") === mainPartContentType,
+    ) === true
   );
 };
 
@@ -248,14 +299,30 @@ const stripStampOutcome = async (
     return { kind: "unreadable" };
   }
   const { archive } = loaded;
-  const stripResult = await Result.tryPromise(async () => {
-    if (!(await isDocxArchive(archive))) {
-      return false;
-    }
-    const strippedProperties = await stripCustomProperties(archive);
-    const strippedFooter = await stripStampParagraph(archive);
-    return strippedProperties || strippedFooter;
+  const skipped: StampPartError[] = [];
+  const stripResult = await Result.tryPromise({
+    try: async () => {
+      if (!(await isDocxArchive(archive, skipped))) {
+        return false;
+      }
+      const strippedProperties = await stripCustomProperties(archive, skipped);
+      const strippedFooter = await stripStampParagraph(archive, skipped);
+      return strippedProperties || strippedFooter;
+    },
+    catch: (cause) => cause,
   });
+  if (Result.isError(stripResult)) {
+    const { error } = stripResult;
+    if (DocxArchiveError.is(error)) {
+      skipped.push(error);
+    } else {
+      observeFailure(error, {
+        sink: partsSkipped,
+        ctx: { operation: "strip" },
+      });
+    }
+  }
+  reportSkippedParts("strip", skipped);
   if (Result.isError(stripResult)) {
     return { kind: "unreadable" };
   }
@@ -291,12 +358,12 @@ export const extractStamp = async (
     return NO_STAMP;
   }
   const { archive } = loaded;
-
-  return (
-    (await readPropertyStamp(archive)) ??
-    (await readFooterStamp(archive)) ??
-    NO_STAMP
-  );
+  const skipped: StampPartError[] = [];
+  const stamp =
+    (await readPropertyStamp(archive, skipped)) ??
+    (await readFooterStamp(archive, skipped));
+  reportSkippedParts("extract", skipped);
+  return stamp ?? NO_STAMP;
 };
 
 /**
@@ -393,18 +460,19 @@ const declareContentType = async (
 
 type RemoveListItemsOptions = {
   path: string;
-  kind: PackageListKind;
+  list: PackageList | null;
   isRemoved: (item: PartElement) => boolean;
 };
 
-const removeListItems = async (
+const removeListItems = (
   archive: DocxArchive,
-  { path, kind, isRemoved }: RemoveListItemsOptions,
-): Promise<void> => {
-  const list = (await loadPackageList(archive, path, kind)).unwrapOr(null);
-  const removed = list?.items.filter(isRemoved) ?? [];
-  if (list !== null && removed.length > 0) {
-    archive.zip.set(path, editPart(list.xml, removed.map(removal)));
+  { path, list, isRemoved }: RemoveListItemsOptions,
+): void => {
+  if (list?.items.some(isRemoved) === true) {
+    archive.zip.set(
+      path,
+      editPart(list.xml, list.items.filter(isRemoved).map(removal)),
+    );
   }
 };
 
@@ -442,13 +510,12 @@ const propertyText = (
 
 const readPropertyStamp = async (
   archive: DocxArchive,
+  skipped: StampPartError[],
 ): Promise<ExtractedStamp | null> => {
-  const loaded = await loadPackageList(
-    archive,
-    CUSTOM_PROPS_PATH,
-    "customProperties",
+  const properties = openedPart(
+    await loadPackageList(archive, CUSTOM_PROPS_PATH, "customProperties"),
+    skipped,
   );
-  const properties = loaded.unwrapOr(null);
   if (properties === null) {
     return null;
   }
@@ -572,40 +639,58 @@ const ensureCustomPropsRelationship = async (
  * Remove the two stella custom properties and leave any the author set. When
  * they were the only ones the part goes too, along with its content-type
  * override and package relationship: Word refuses a package that declares a
- * part it does not contain.
+ * part it does not contain. Declarations that cannot be read therefore keep
+ * the part, without the properties.
  */
 const stripCustomProperties = async (
   archive: DocxArchive,
+  skipped: StampPartError[],
 ): Promise<boolean> => {
-  const loaded = await loadPackageList(
-    archive,
-    CUSTOM_PROPS_PATH,
-    "customProperties",
+  const properties = openedPart(
+    await loadPackageList(archive, CUSTOM_PROPS_PATH, "customProperties"),
+    skipped,
   );
-  const properties = loaded.unwrapOr(null);
-  const removed = properties?.items.filter(isStampProperty) ?? [];
-  if (properties === null || removed.length === 0) {
+  if (properties?.items.some(isStampProperty) !== true) {
     return false;
   }
-
-  if (removed.length < properties.items.length) {
-    archive.zip.set(
-      CUSTOM_PROPS_PATH,
-      editPart(properties.xml, removed.map(removal)),
-    );
+  archive.zip.set(
+    CUSTOM_PROPS_PATH,
+    editPart(
+      properties.xml,
+      properties.items.filter(isStampProperty).map(removal),
+    ),
+  );
+  if (!properties.items.every(isStampProperty)) {
     return true;
   }
 
+  const contentTypes = await loadPackageList(
+    archive,
+    CONTENT_TYPES_PATH,
+    "contentTypes",
+  );
+  const relationships = await loadPackageList(
+    archive,
+    ROOT_RELS_PATH,
+    "relationships",
+  );
+  const declarations = {
+    contentTypes: openedPart(contentTypes, skipped),
+    relationships: openedPart(relationships, skipped),
+  };
+  if (Result.isError(contentTypes) || Result.isError(relationships)) {
+    return true;
+  }
   archive.zip.delete(CUSTOM_PROPS_PATH);
-  await removeListItems(archive, {
+  removeListItems(archive, {
     path: CONTENT_TYPES_PATH,
-    kind: "contentTypes",
+    list: declarations.contentTypes,
     isRemoved: (item) =>
       attributeOf(item, "PartName") === `/${CUSTOM_PROPS_PATH}`,
   });
-  await removeListItems(archive, {
+  removeListItems(archive, {
     path: ROOT_RELS_PATH,
-    kind: "relationships",
+    list: declarations.relationships,
     isRemoved: (item) =>
       packagePath(attributeOf(item, "Target") ?? "", "") === CUSTOM_PROPS_PATH,
   });
@@ -614,27 +699,55 @@ const stripCustomProperties = async (
 
 // ── Footer Reading ──────────────────────────────────────
 
-const FOOTER_ELEMENTS: ReadonlySet<string> = new Set([
-  "w:ftr",
-  "w:p",
-  "w:bookmarkStart",
-  "w:bookmarkEnd",
-  "w:hyperlink",
-  "w:t",
-]);
+const isWordElement = (
+  { localName, namespace }: ElementKind,
+  name: string,
+): boolean =>
+  localName === name && namespace !== undefined && WORD.has(namespace);
+
+const wordAttributeOf = (
+  element: PartElement,
+  localName: string,
+): string | undefined =>
+  namespacedAttributeOf(element, { namespaces: WORD, localName });
+
+const relationshipIdOf = (element: PartElement): string | undefined =>
+  namespacedAttributeOf(element, {
+    namespaces: RELATIONSHIPS,
+    localName: "id",
+  });
+
+const namespacesOf = ({ namespace }: PartElement): WordNamespaces =>
+  WORD_NAMESPACES.find(({ word }) => word === namespace) ??
+  panic("The element is not one of a Word document");
+
+/** Declares the prefixes a stamp is written with, where `place` has others. */
+const stampDeclarations = (place: PartElement): string => {
+  const { word, relationships } = namespacesOf(place);
+  return missingDeclarations(place, { w: word, r: relationships });
+};
+
+const FOOTER_ELEMENTS = [
+  "ftr",
+  "p",
+  "bookmarkStart",
+  "bookmarkEnd",
+  "hyperlink",
+  "t",
+] as const;
 
 const isStampBookmark = (element: PartElement): boolean => {
-  const name = attributeOf(element, "w:name");
+  const name = wordAttributeOf(element, "name");
   return (
-    element.name === "w:bookmarkStart" &&
+    isWordElement(element, "bookmarkStart") &&
     name?.startsWith(STAMP_BOOKMARK) === true &&
     STAMP_BOOKMARK_SUFFIX_RE.test(name.slice(STAMP_BOOKMARK.length))
   );
 };
 
 const isStampHyperlink = (element: PartElement): boolean =>
-  element.name === "w:hyperlink" &&
-  attributeOf(element, "r:id") === STAMP_HYPERLINK_REL_ID;
+  isWordElement(element, "hyperlink") &&
+  relationshipIdOf(element) === STAMP_HYPERLINK_REL_ID;
 
 type ElementGroup = {
   owner: PartElement;
@@ -667,15 +780,19 @@ type FooterPart = {
 };
 
 const readFooterPart = (xml: string): FooterPart | null => {
-  const elements = readPartElements(xml, (name) => FOOTER_ELEMENTS.has(name));
+  const elements = readPartElements(xml, (scanned) =>
+    FOOTER_ELEMENTS.some((name) => isWordElement(scanned, name)),
+  );
   const root = elements?.at(0);
-  return elements === null || root?.name !== "w:ftr"
+  return elements === null || root === undefined || !isWordElement(root, "ftr")
     ? null
     : {
         xml,
         root,
         elements,
-        paragraphs: groupByOwner(elements, ({ name }) => name === "w:p"),
+        paragraphs: groupByOwner(elements, (element) =>
+          isWordElement(element, "p"),
+        ),
       };
 };
 
@@ -724,7 +841,7 @@ const isUntouchedStampLine = (text: string): boolean => {
 const contentOf = (xml: string, element: PartElement): string =>
   xml.slice(element.contentStart, element.contentEnd);
 
-const isText = ({ name }: PartElement): boolean => name === "w:t";
+const isText = (element: PartElement): boolean => isWordElement(element, "t");
 
 /**
  * Every verification code in a stella hyperlink's run text, including when
@@ -778,19 +895,19 @@ const stampRemovals = (
     .filter(isText)
     .map((run) => contentOf(xml, run))
     .join("");
-  const holdsParagraphs = inner.some(({ name }) => name === "w:p");
+  const holdsParagraphs = inner.some((element) => isWordElement(element, "p"));
   if (!holdsParagraphs && isUntouchedStampLine(text)) {
     return [removal(owner)];
   }
 
   const bookmarks = inner.filter(isStampBookmark);
   const bookmarkIds = new Set(
-    bookmarks.map((bookmark) => attributeOf(bookmark, "w:id")),
+    bookmarks.map((bookmark) => wordAttributeOf(bookmark, "id")),
   );
   const bookmarkEnds = inner.filter(
     (element) =>
-      element.name === "w:bookmarkEnd" &&
-      bookmarkIds.has(attributeOf(element, "w:id")),
+      isWordElement(element, "bookmarkEnd") &&
+      bookmarkIds.has(wordAttributeOf(element, "id")),
   );
   return [
     ...[...bookmarks, ...bookmarkEnds].map(removal),
@@ -832,7 +949,10 @@ const stripStampParagraphsFromFooter = ({
   return editPart(xml, edits);
 };
 
-const stripStampParagraph = async (archive: DocxArchive): Promise<boolean> => {
+const stripStampParagraph = async (
+  archive: DocxArchive,
+  skipped: StampPartError[],
+): Promise<boolean> => {
   const footerPaths = archive.zip
     .paths()
     .filter((path) => FOOTER_FILE_RE.test(path));
@@ -845,6 +965,7 @@ const stripStampParagraph = async (archive: DocxArchive): Promise<boolean> => {
     }
     const footer = readFooterPart(footerXml);
     if (footer === null) {
+      skipped.push(unreadablePart("footer"));
       continue;
     }
     const rewrittenFooter = stripStampParagraphsFromFooter(footer);
@@ -853,9 +974,13 @@ const stripStampParagraph = async (archive: DocxArchive): Promise<boolean> => {
     }
 
     archive.zip.set(path, rewrittenFooter);
-    await removeListItems(archive, {
-      path: footerRelsPathFor(path),
-      kind: "relationships",
+    const relsPath = footerRelsPathFor(path);
+    removeListItems(archive, {
+      path: relsPath,
+      list: openedPart(
+        await loadPackageList(archive, relsPath, "relationships"),
+        skipped,
+      ),
       isRemoved: (item) => attributeOf(item, "Id") === STAMP_HYPERLINK_REL_ID,
     });
     stripped = true;
@@ -866,12 +991,19 @@ const stripStampParagraph = async (archive: DocxArchive): Promise<boolean> => {
 
 // ── Footer Injection ────────────────────────────────────
 
-const buildStampParagraph = (
-  { stamp, verificationCode }: StampReference,
-  bookmarkId: string,
-): string =>
+type StampParagraphOptions = StampReference & {
+  bookmarkId: string;
+  declarations: string;
+};
+
+const buildStampParagraph = ({
+  stamp,
+  verificationCode,
+  bookmarkId,
+  declarations,
+}: StampParagraphOptions): string =>
   [
-    "<w:p>",
+    `<w:p${declarations}>`,
     '  <w:pPr><w:jc w:val="right"/></w:pPr>',
     `  <w:bookmarkStart w:id="${bookmarkId}"`,
     `    w:name="${STAMP_BOOKMARK}_${bookmarkId}"/>`,
@@ -897,11 +1029,27 @@ const buildStampParagraph = (
     "</w:p>",
   ].join("\n");
 
-const DOCUMENT_ELEMENTS: ReadonlySet<string> = new Set([
-  "w:body",
-  "w:sectPr",
-  "w:footerReference",
-]);
+const isSectionElement = (scanned: ElementKind): boolean =>
+  isWordElement(scanned, "sectPr") || isWordElement(scanned, "footerReference");
+
+/**
+ * The sections of a document with the footers they name, or the body when it
+ * has no section: the only places a footer reference is read from or added to.
+ */
+const readDocumentElements = (xml: string): readonly PartElement[] | null => {
+  const sections = readContainerElements({
+    xml,
+    container: { namespaces: WORD, localName: "sectPr" },
+    keep: isSectionElement,
+  });
+  return sections !== null && sections.length > 0
+    ? sections
+    : readPartElements(
+        xml,
+        (scanned) =>
+          isSectionElement(scanned) || isWordElement(scanned, "body"),
+      );
+};
 
 /** The visible stamp line, its code, and where the code links to. */
 type StampFooterContent = StampReference & {
@@ -911,6 +1059,8 @@ type StampFooterContent = StampReference & {
 type DocumentPart = {
   xml: string;
   elements: readonly PartElement[];
+  /** The first section, else the body: what a new footer is declared in. */
+  place: PartElement;
   relationships: PackageList | null;
 };
 
@@ -922,8 +1072,11 @@ const injectFooter = async (
   if (!xml) {
     return Result.ok();
   }
-  const elements = readPartElements(xml, (name) => DOCUMENT_ELEMENTS.has(name));
-  if (elements === null) {
+  const elements = readDocumentElements(xml);
+  const place =
+    elements?.find((element) => isWordElement(element, "sectPr")) ??
+    elements?.at(0);
+  if (elements === null || place === undefined) {
     return Result.err(unreadablePart("document"));
   }
   const relationships = await loadPackageList(
@@ -934,7 +1087,12 @@ const injectFooter = async (
   if (Result.isError(relationships)) {
     return relationships;
   }
-  const document = { xml, elements, relationships: relationships.value };
+  const document = {
+    xml,
+    elements,
+    place,
+    relationships: relationships.value,
+  };
 
   const footerPaths = findExistingFooters(document);
   if (footerPaths.length > LIMITS.docxStampFooterPartsMax) {
@@ -992,8 +1150,11 @@ const findExistingFooters = ({
   elements,
   relationships,
 }: DocumentPart): string[] => {
+  if (relationships === null) {
+    return [];
+  }
   const paths = new Map<string, string>();
-  for (const item of relationships?.items ?? []) {
+  for (const item of relationships.items) {
     const id = attributeOf(item, "Id");
     const target = attributeOf(item, "Target");
     if (id && target && attributeOf(item, "Type")?.endsWith("/footer")) {
@@ -1006,10 +1167,9 @@ const findExistingFooters = ({
 
   const referenced = new Set<string>();
   for (const element of elements) {
-    const path =
-      element.name === "w:footerReference"
-        ? paths.get(attributeOf(element, "r:id") ?? "")
-        : undefined;
+    const path = isWordElement(element, "footerReference")
+      ? paths.get(relationshipIdOf(element) ?? "")
+      : undefined;
     if (path !== undefined) {
       referenced.add(path);
     }
@@ -1049,12 +1209,19 @@ const updateExistingFooter = async (
     relsPath,
     withRelationship(
       relationships.value,
-      verificationRelationship(content.verifyUrl),
+      verificationRelationship(content.verifyUrl, namespacesOf(part.root)),
     ),
   );
   archive.zip.set(
     footer.path,
-    withStampParagraph(part, buildStampParagraph(content, bookmarkId)),
+    withStampParagraph(
+      part,
+      buildStampParagraph({
+        ...content,
+        bookmarkId,
+        declarations: stampDeclarations(part.root),
+      }),
+    ),
   );
   return Result.ok();
 };
@@ -1077,9 +1244,12 @@ const withStampParagraph = (
   ]);
 };
 
-const verificationRelationship = (verifyUrl: string): Relationship => ({
+const verificationRelationship = (
+  verifyUrl: string,
+  { relationships }: WordNamespaces,
+): Relationship => ({
   id: STAMP_HYPERLINK_REL_ID,
-  type: HYPERLINK_REL_TYPE,
+  type: `${relationships}/hyperlink`,
   target: verifyUrl,
   targetMode: "External",
 });
@@ -1094,26 +1264,30 @@ const createNewFooter = async (
   const footerFileName = findAvailableFooterName(archive);
   const footerPath = `word/${footerFileName}`;
   const footerRId = "rId_stella_footer";
+  const namespaces = namespacesOf(document.place);
 
   // Derive bookmark ID from the document body to avoid
   // collisions with existing w:id values across the package
   const bookmarkId = String(findNextBookmarkId([document.xml]));
   const footerXml = [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-    `<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}">`,
-    buildStampParagraph(content, bookmarkId),
+    `<w:ftr xmlns:w="${namespaces.word}" xmlns:r="${namespaces.relationships}">`,
+    buildStampParagraph({ ...content, bookmarkId, declarations: "" }),
     "</w:ftr>",
   ].join("\n");
   archive.zip.set(footerPath, footerXml);
   archive.zip.set(
     footerRelsPathFor(footerPath),
-    withRelationship(null, verificationRelationship(content.verifyUrl)),
+    withRelationship(
+      null,
+      verificationRelationship(content.verifyUrl, namespaces),
+    ),
   );
   archive.zip.set(
     DOCUMENT_RELS_PATH,
     withRelationship(document.relationships, {
       id: footerRId,
-      type: FOOTER_REL_TYPE,
+      type: `${namespaces.relationships}/footer`,
       target: footerFileName,
     }),
   );
@@ -1146,39 +1320,32 @@ const findNextBookmarkId = (xmlParts: Iterable<string>): number => {
 };
 
 const withFooterReference = (
-  { xml, elements }: DocumentPart,
+  { xml, place }: DocumentPart,
   footerRId: string,
 ): string => {
-  const reference = `<w:footerReference w:type="default" r:id="${footerRId}"/>`;
-  const section = elements.find(({ name }) => name === "w:sectPr");
-  if (section !== undefined) {
-    return editPart(xml, [
-      insertion({
-        xml,
-        into: section,
-        at: "start",
-        text: `\n    ${reference}`,
-      }),
-    ]);
-  }
-
-  const body = elements.find(({ name }) => name === "w:body");
-  return body === undefined
-    ? xml
-    : editPart(xml, [
-        insertion({
+  const declarations = stampDeclarations(place);
+  return editPart(xml, [
+    isWordElement(place, "sectPr")
+      ? insertion({
           xml,
-          into: body,
+          into: place,
+          at: "start",
+          text: `\n    <w:footerReference${declarations} w:type="default" r:id="${footerRId}"/>`,
+        })
+      : insertion({
+          xml,
+          into: place,
           at: "end",
-          text: `<w:sectPr>${reference}</w:sectPr>\n`,
+          text: `<w:sectPr${declarations}><w:footerReference w:type="default" r:id="${footerRId}"/></w:sectPr>\n`,
         }),
-      ]);
+  ]);
 };
 
 // ── Footer Extraction (fallback) ────────────────────────
 
 const readFooterStamp = async (
   archive: DocxArchive,
+  skipped: StampPartError[],
 ): Promise<ExtractedStamp | null> => {
   const footerFiles = archive.zip
     .paths()
@@ -1190,7 +1357,11 @@ const readFooterStamp = async (
       continue;
     }
     const footer = readFooterPart(xml);
-    const stamp = footer === null ? null : bookmarkStamp(footer);
+    if (footer === null) {
+      skipped.push(unreadablePart("footer"));
+      continue;
+    }
+    const stamp = bookmarkStamp(footer);
     if (stamp !== null) {
       return stamp;
     }
@@ -1205,7 +1376,7 @@ const bookmarkStamp = ({
 }: FooterPart): ExtractedStamp | null => {
   const start = elements.findIndex(isStampBookmark);
   const end = elements.findIndex(
-    ({ name }, index) => index > start && name === "w:bookmarkEnd",
+    (element, index) => index > start && isWordElement(element, "bookmarkEnd"),
   );
   if (start === -1 || end === -1) {
     return null;
