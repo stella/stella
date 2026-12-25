@@ -651,6 +651,36 @@ describe("deferred boot modules at startup", () => {
       },
     ]);
   });
+
+  test("a deferred package may enter startup only through its leaf modules", () => {
+    const startup = (modules: Record<string, number>) =>
+      startupDeferredModules(graphOf([chunk("vendor-a.js", modules)]));
+
+    expect(
+      startup({
+        "../../packages/legal-ast/src/document-window-budget.ts": 60,
+        "../../packages/money/src/cents.ts": 120,
+      }),
+    ).toEqual([]);
+    expect(
+      startup({
+        "../../packages/legal-ast/src/document-ast.ts": 6500,
+        "../../packages/legal-ast/src/inline.ts": 3200,
+        "../../packages/money/src/format.ts": 6100,
+        "../../node_modules/.bun/@noble+hashes@2.5.0/node_modules/@noble/hashes/legacy.js": 3700,
+        "../../packages/api-contract/src/statute-identity.ts": 8000,
+      }),
+    ).toEqual([
+      { target: "@stll/legal-ast", kind: "deferred-module", bytes: 9700 },
+      {
+        target: "packages/api-contract/src/statute-identity.ts",
+        kind: "deferred-module",
+        bytes: 8000,
+      },
+      { target: "@stll/money", kind: "deferred-module", bytes: 6100 },
+      { target: "@noble/hashes", kind: "deferred-module", bytes: 3700 },
+    ]);
+  });
 });
 
 describe("pending layer ratchet", () => {
