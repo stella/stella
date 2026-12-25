@@ -39,6 +39,7 @@ import {
   mockBlindTestPoints,
   mockBlindTestTurn,
 } from "@/api/dev/mock-ai-skill-blind-tests";
+import { mockSkillFileMove } from "@/api/dev/mock-ai-skill-files";
 import {
   mockAiStreamKindChunks,
   mockAiStreamKindOf,
@@ -354,7 +355,7 @@ async function* journeyReplyChunks({
     return true;
   }
 
-  let fixedReply: string | null = null;
+  let fixedReply: string | null;
   if (latestUserText.includes(MOCK_CHAT_PROMPT.checkMemory)) {
     fixedReply = systemText.includes("MEMORY-PREF-OSCOLA-STYLE")
       ? "Memory active: MEMORY-PREF-OSCOLA-STYLE."
@@ -367,6 +368,8 @@ async function* journeyReplyChunks({
     fixedReply = systemText.includes("VERIFY-PROPOSED-RULE-V2")
       ? "Applied the published rule: VERIFY-PROPOSED-RULE-V2."
       : "Published rule was not found in the active skill instructions.";
+  } else {
+    fixedReply = mockSkillFileMove(latestUserText);
   }
 
   if (fixedReply === null) {
