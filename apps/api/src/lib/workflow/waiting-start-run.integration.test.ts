@@ -79,10 +79,7 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let database: ReturnType<typeof applicationRoleDatabase>;
 let extractionRuns: ReturnType<typeof createExtractionRunStore>;
-let matter: Pick<
-  Parameters<typeof createRootRunActor>[0],
-  "organizationId" | "workspaceId"
->;
+let matter: { organizationId: TestIds["orgA"]; workspaceId: TestIds["wsA1"] };
 
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
