@@ -129,6 +129,10 @@ const READ_AS = new Map([
     "apps/api/src/lib/files/live-version-field.ts",
     new Map([["entityVersions", "entities"]]),
   ],
+  // A signal about the law is listed while its skill is there, to those who
+  // manage the skill. A deleted skill is announced for the signals; a change of
+  // its managers shows with the next read. Nothing of the skill is shown.
+  ["apps/api/src/lib/signals/read.ts", new Map([["agentSkills", "signals"]])],
 ]);
 /** Loaded on a developer's machine only, where nobody else saves. */
 const LOCAL_DEVELOPMENT_ROUTE = / \/dev\//u;

@@ -123,8 +123,6 @@ export const entityViewRowsOptions = ({
           RESOURCE_TYPE.USER,
           RESOURCE_TYPE.ORGANIZATION,
           RESOURCE_TYPE.SIGNAL,
-          // A law signal shows while its skill is there.
-          RESOURCE_TYPE.AGENT_SKILL,
         ],
       },
       scope:
