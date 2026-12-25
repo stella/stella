@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-fact-list",
+    "file": "apps/api/src/handlers/lists/generation-candidates/acceptance/create.ts",
+    "search": "scoring: candidate.scoring ?? \"included\",",
+    "replace": "scoring: \"included\",",
+    "expect": "the witness account waits for a reviewer"
+  }
+]
