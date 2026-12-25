@@ -90,7 +90,13 @@ export const reportExportsHistoryOptions = (
       },
     }),
     {
-      resources: [RESOURCE_TYPE.REPORT_EXPORT],
+      // The export, and the file of the document it was saved as.
+      resources: [
+        RESOURCE_TYPE.REPORT_EXPORT,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
     },
   );
@@ -116,7 +122,13 @@ export const reportExportDetailOptions = (
       staleTime: 0,
     }),
     {
-      resources: [RESOURCE_TYPE.REPORT_EXPORT],
+      // The export, and the file of the document it was saved as.
+      resources: [
+        RESOURCE_TYPE.REPORT_EXPORT,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
     },
   );
@@ -170,7 +182,13 @@ export const reportExportRecoveryOptions = ({
       staleTime: 0,
     }),
     {
-      resources: [RESOURCE_TYPE.REPORT_EXPORT],
+      // The export, and the file of the document it was saved as.
+      resources: [
+        RESOURCE_TYPE.REPORT_EXPORT,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
       scope: { type: "workspace", workspaceId },
     },
   );
