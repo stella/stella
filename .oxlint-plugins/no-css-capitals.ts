@@ -37,7 +37,6 @@ import {
 import {
   filenameForContext,
   getPropertyName,
-  isAstNode,
   jsxName,
   memberPropertyName,
 } from "./utils.ts";
@@ -71,50 +70,47 @@ const CARRIERS: ReadonlySet<string> = new Set([
 type StringUse = "class" | "text-transform" | "unknown";
 
 const stringUse = (node: ESTree.Node): StringUse => {
-  let current: unknown = node.parent;
-  while (isAstNode(current)) {
-    const ancestor = current as ESTree.Node;
-    switch (ancestor.type) {
-      case "JSXAttribute": {
-        return CLASS_PROP.test(jsxName(ancestor.name) ?? "")
-          ? "class"
-          : "unknown";
-      }
-      case "CallExpression": {
-        return ancestor.callee.type === "Identifier" &&
-          CLASS_COMPOSERS.has(ancestor.callee.name)
-          ? "class"
-          : "unknown";
-      }
-      case "VariableDeclarator": {
-        return ancestor.id.type === "Identifier" &&
-          CLASS_CONSTANT.test(ancestor.id.name)
-          ? "class"
-          : "unknown";
-      }
-      case "AssignmentExpression": {
-        return ancestor.left.type === "MemberExpression" &&
-          memberPropertyName(ancestor.left) === "textTransform"
-          ? "text-transform"
-          : "unknown";
-      }
-      case "Property": {
-        const name = getPropertyName(ancestor.key);
-        if (name === "textTransform") {
-          return "text-transform";
-        }
-        if (name !== null && CLASS_PROP.test(name)) {
-          return "class";
-        }
-        break;
-      }
-      default: {
-        if (!CARRIERS.has(ancestor.type)) {
-          return "unknown";
-        }
-      }
+  for (
+    let ancestor: ESTree.Node | null = node.parent;
+    ancestor !== null;
+    ancestor = ancestor.parent
+  ) {
+    if (ancestor.type === "JSXAttribute") {
+      return CLASS_PROP.test(jsxName(ancestor.name) ?? "")
+        ? "class"
+        : "unknown";
     }
-    current = ancestor.parent;
+    if (ancestor.type === "CallExpression") {
+      return ancestor.callee.type === "Identifier" &&
+        CLASS_COMPOSERS.has(ancestor.callee.name)
+        ? "class"
+        : "unknown";
+    }
+    if (ancestor.type === "VariableDeclarator") {
+      return ancestor.id.type === "Identifier" &&
+        CLASS_CONSTANT.test(ancestor.id.name)
+        ? "class"
+        : "unknown";
+    }
+    if (ancestor.type === "AssignmentExpression") {
+      return ancestor.left.type === "MemberExpression" &&
+        memberPropertyName(ancestor.left) === "textTransform"
+        ? "text-transform"
+        : "unknown";
+    }
+    if (ancestor.type === "Property") {
+      const name = getPropertyName(ancestor.key);
+      if (name === "textTransform") {
+        return "text-transform";
+      }
+      if (name !== null && CLASS_PROP.test(name)) {
+        return "class";
+      }
+      continue;
+    }
+    if (!CARRIERS.has(ancestor.type)) {
+      return "unknown";
+    }
   }
   return "unknown";
 };

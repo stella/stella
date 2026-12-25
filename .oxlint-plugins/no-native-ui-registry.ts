@@ -674,6 +674,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "calendar-primitives": webOnly(
     "the parts of the web's calendars; the app has no calendar view",
   ),
+  "capped-items": webOnly(
+    "its button and focus handling are the web's; the app has no capped lists yet",
+  ),
   checkbox: webOnly(
     "iOS has no checkbox control; a binary choice on a phone is a Switch",
   ),
