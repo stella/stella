@@ -144,6 +144,7 @@ export const seedLibraryBook = async ({
   return {
     workId,
     editionId,
+    revisionIds: stored.map(({ id }) => id),
     sectionIds: stored.map(({ sections }) => sections.map(({ id }) => id)),
   };
 };
