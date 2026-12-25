@@ -25,8 +25,10 @@ const {
   initializeRenderedLocale,
   loadLocaleMessages,
   selectLoadedLang,
+  synchronizeFormatterTimeZone,
   useI18nStore,
 } = await import("./i18n-store");
+const { resolveAppTimeZone } = await import("./time-zone");
 const { defaultPresentationPrefs, parseVisitorPresentationPrefs } =
   await import("@/lib/account/presentation-prefs/preferences");
 const { createPresentationPrefsSync } =
@@ -183,14 +185,6 @@ test("times hydrate in the server's UTC, then follow the reader's own time zone,
   const prefs = defaultPresentationPrefs;
   const messages = await loadLocaleMessages("en");
   initializeRenderedLocale({ locale: "en", messages, prefs });
-  let readerZone = "America/New_York";
-  const { resolvedOptions } = Intl.DateTimeFormat.prototype;
-  const zoneRead = spyOn(
-    Intl.DateTimeFormat.prototype,
-    "resolvedOptions",
-  ).mockImplementation(function readZone(this: Intl.DateTimeFormat) {
-    return { ...resolvedOptions.call(this), timeZone: readerZone };
-  });
   const noonInUtc = Date.UTC(2026, 0, 1, 12);
   const shown: string[] = [];
   const Zone = () => {
@@ -209,21 +203,30 @@ test("times hydrate in the server's UTC, then follow the reader's own time zone,
     </I18nProvider>
   );
   const container = document.createElement("div");
-  // safe-html: React serializes the local Zone fixture without external content.
-  container.innerHTML = renderToString(tree);
-  document.body.append(container);
-  const output = within(container).getByLabelText("time zone");
-  expect(output.textContent).toBe("12:00 UTC");
-  shown.length = 0;
-  const errors: unknown[] = [];
-  const root = await act(async () =>
-    hydrateRoot(container, tree, {
-      onRecoverableError: (error) => {
-        errors.push(error);
-      },
-    }),
-  );
+  let root: ReturnType<typeof hydrateRoot> | undefined;
+  let readerZone = "America/New_York";
+  const { resolvedOptions } = Intl.DateTimeFormat.prototype;
+  const zoneRead = spyOn(
+    Intl.DateTimeFormat.prototype,
+    "resolvedOptions",
+  ).mockImplementation(function readZone(this: Intl.DateTimeFormat) {
+    return { ...resolvedOptions.call(this), timeZone: readerZone };
+  });
   try {
+    // safe-html: React serializes the local Zone fixture without external content.
+    container.innerHTML = renderToString(tree);
+    document.body.append(container);
+    const output = within(container).getByLabelText("time zone");
+    expect(output.textContent).toBe("12:00 UTC");
+    shown.length = 0;
+    const errors: unknown[] = [];
+    root = await act(async () =>
+      hydrateRoot(container, tree, {
+        onRecoverableError: (error) => {
+          errors.push(error);
+        },
+      }),
+    );
     expect(errors).toEqual([]);
     expect(shown.at(0)).toBe("12:00 UTC");
     expect(output.textContent).toBe("07:00 America/New_York");
@@ -233,10 +236,18 @@ test("times hydrate in the server's UTC, then follow the reader's own time zone,
       globalThis.dispatchEvent(new Event("focus"));
     });
     expect(output.textContent).toBe("21:00 Asia/Tokyo");
+
+    // Once the page is gone, nothing still listens for the reader's return.
+    await act(async () => root?.unmount());
+    root = undefined;
+    zoneRead.mockClear();
+    globalThis.dispatchEvent(new Event("focus"));
+    expect(zoneRead).not.toHaveBeenCalled();
   } finally {
-    await act(async () => root.unmount());
-    container.remove();
+    await act(async () => root?.unmount());
     zoneRead.mockRestore();
+    synchronizeFormatterTimeZone(resolveAppTimeZone());
+    container.remove();
   }
 });
 

@@ -36,6 +36,7 @@ import {
 import {
   decodeProvisionCursor,
   encodeProvisionCursor,
+  type listDecisionProvisionsHandler,
 } from "@/api/handlers/case-law/provisions/list-for-decision";
 import { publicCaseLawRoute } from "@/api/handlers/case-law/public-routes";
 import {
@@ -54,6 +55,7 @@ import {
 import { createHttpApp } from "@/api/http/app";
 import type { RouteDefinition, RouteEntry } from "@/api/http/route";
 import { isPublicReadBudgetHandler } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -100,6 +102,15 @@ type ScopedDbIsPublicReadDb = ScopedDb extends CaseLawPublicReadDb
 
 // @ts-expect-error ScopedDb must not satisfy the branded public-read boundary.
 true satisfies ScopedDbIsPublicReadDb;
+
+type ProvisionsSubject = Parameters<
+  typeof listDecisionProvisionsHandler
+>[0]["subject"];
+type UngatedDecision = Pick<ProvisionsSubject, "id" | "tx">;
+type IsProvisionsSubject<T> = T extends ProvisionsSubject ? true : false;
+
+// @ts-expect-error A decision the public gate did not approve, given as its id alone or with a transaction, must not list provisions.
+true satisfies IsProvisionsSubject<SafeId<"caseLawDecision"> | UngatedDecision>;
 
 const DEFERRED_DOCUMENT_FILE =
   "apps/api/src/handlers/case-law/decisions/get-deferred-document.ts";
@@ -368,7 +379,7 @@ const CLOSED_TYPES = new Set([
 ]);
 
 /**
- * Every field name an answer declares, at any depth, and every place that
+ * Every field an answer declares, with its place, and every place that
  * takes a value its schema does not describe. Read from the schema itself:
  * its JSON Schema writes a loose object like a closed one. A kind of schema
  * neither list above names counts as open.
@@ -391,8 +402,9 @@ const declaredShape = (schema: unknown) => {
     const inner: Record<string, unknown> = { ...node };
     if (isRecord(inner["entries"])) {
       for (const [field, value] of Object.entries(inner["entries"])) {
-        fields.add(field);
-        visit(value, place === "" ? field : `${place}.${field}`, within);
+        const inside = place === "" ? field : `${place}.${field}`;
+        fields.add(inside);
+        visit(value, inside, within);
       }
     }
     if (inner["wrapped"] !== undefined) {
@@ -617,9 +629,30 @@ describe("public case-law route boundary", () => {
     ).toEqual([...PUBLIC_CASE_LAW_ROUTES]);
   });
 
+  test("only the launch switch runs before a public read", () => {
+    // A stage in front of a route can refuse a caller whatever the route's own
+    // access says. The switch is the one stage its deployment adds.
+    expect(
+      publicCaseLawRoute
+        .filter(
+          ({ deployment, middleware }) =>
+            deployment?.type !== "flag" ||
+            deployment.flag !== "FEATURE_PUBLIC_LAW" ||
+            middleware.length !== 1,
+        )
+        .map((route) => `${route.method} ${route.path}`),
+    ).toEqual([]);
+  });
+
   // The core answers with what the schema declares, so a field no schema
   // declares leaves the server only through one of the open places below.
-  test("no public answer declares a field of private data or of how ingestion runs, and only the listed places take fields it does not name", () => {
+  test("every public answer declares its fields, none of private data or of how ingestion runs, and only the listed places take fields it does not name", () => {
+    expect(
+      publicCaseLawRoute
+        .filter(({ definition }) => successSchemas(definition).length === 0)
+        .map((route) => `${route.method} ${route.path}`),
+    ).toEqual([]);
+
     const declared = publicCaseLawRoute.flatMap(
       ({ method, path, definition }) =>
         successSchemas(definition).map(([status, schema]) => ({
@@ -650,6 +683,24 @@ describe("public case-law route boundary", () => {
       // An image.
       "GET /case/judges/:judgeId/portrait 200: blob",
     ]);
+
+    // Names that are private only where they stand; the field beside each
+    // shows the place was read.
+    const answerFields = declared.flatMap(({ answer, fields }) =>
+      fields.map((field) => `${answer}: ${field}`),
+    );
+    expect(answerFields).toContain(
+      "GET /case/coverage 200: countries[].sources[].adapterKey",
+    );
+    expect(answerFields).not.toContain(
+      "GET /case/coverage 200: countries[].sources[].id",
+    );
+    expect(answerFields).toContain(
+      "POST /case/decisions/search 200: hits[].identifiers",
+    );
+    expect(answerFields).not.toContain(
+      "POST /case/decisions/search 200: hits[].languageAlternateCount",
+    );
   });
 
   test("the answer check sees a private name anywhere in a field, and an open object deep inside", () => {
@@ -952,10 +1003,12 @@ describe("public case-law route boundary", () => {
   ])(
     "a sitemap shard request for country $country is accepted: $accepted",
     ({ country, accepted }) => {
-      const issues =
-        v.safeParse(sitemapShardDecisionsQuerySchema, { country }).issues ?? [];
       expect(
-        issues.every((issue) => issue.path?.at(0)?.key !== "country"),
+        v.safeParse(sitemapShardDecisionsQuerySchema, {
+          country,
+          month: "03",
+          year: "2020",
+        }).success,
       ).toBe(accepted);
     },
   );
