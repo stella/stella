@@ -571,16 +571,10 @@ export const createInspectorTabsSlice = (
       const { tabs, groupAssignments, previousId } = upsertFileTab(state, tab, {
         renderIdPolicy: FILE_TAB_RENDER_ID_POLICY.always,
       });
-      // Focus follows a fresh tab, or a focused tab of the same file; an
-      // entity-driven refresh must not steal focus from another file.
-      const isFileFocused = state.tabs.some(
-        (open) =>
-          open.id === state.activeId &&
-          open.type === "pdf" &&
-          open.entityId === tab.entityId,
-      );
+      // Focus follows only a fresh tab or the tab that was already focused;
+      // an entity-driven refresh must not steal focus from another tab.
       const activated =
-        previousId === null || state.activeId === previousId || isFileFocused
+        previousId === null || state.activeId === previousId
           ? activateInspectorTab(
               {
                 tabs,
