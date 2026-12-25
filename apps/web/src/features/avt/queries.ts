@@ -147,7 +147,8 @@ export const originalPdfPagesOptions = ({
 const LATEST_READ_CHUNK = 200;
 
 export const verificationRunOptions = (workspaceId: string, runId: string) =>
-  // The run is read against the list as it stands, and holds each claim as
+  // The run is read against the list as it stands, names its document, the
+  // facts and their sources as they are called now, and holds each claim as
   // its reviewers see it. This client's own review decisions write it in
   // place (the claim's review from the server's answer), so they leave it
   // fresh; another reviewer's decision marks it stale.
@@ -174,6 +175,7 @@ export const verificationRunOptions = (workspaceId: string, runId: string) =>
       resources: [
         RESOURCE_TYPE.LEGAL_LIST,
         RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
+        RESOURCE_TYPE.ENTITY,
       ],
       scope: { type: "workspace", workspaceId },
       keptCurrentBy: ["recordClaimReview", "acceptRoutineClaims"],
@@ -350,8 +352,9 @@ export const verificationGraphOptions = ({
   workspaceId: string;
   listId: string;
 }) =>
-  // The graph reads the list's facts and their sources live and each claim
-  // as its reviewers see it, so a change to either marks it stale.
+  // The graph reads the list's facts, their sources and the names of both
+  // live, and each claim as its reviewers see it, so a change to any of them
+  // marks it stale.
   resourceQueryOptions(
     infiniteQueryOptions({
       queryKey: avtKeys.graph(workspaceId, listId),
@@ -375,6 +378,7 @@ export const verificationGraphOptions = ({
       resources: [
         RESOURCE_TYPE.LEGAL_LIST,
         RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
+        RESOURCE_TYPE.ENTITY,
       ],
       scope: { type: "workspace", workspaceId },
     },

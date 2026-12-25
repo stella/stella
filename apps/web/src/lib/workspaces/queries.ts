@@ -247,8 +247,13 @@ export const workspacesNavigationOptions = (
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      // The page also names the features the member turned on.
-      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
+      // A matter carries its client's name, and the page also names the
+      // features the member turned on.
+      resources: [
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.USER,
+      ],
       scope: { type: "organization", organizationId: caller.organizationId },
     },
   );
@@ -271,7 +276,8 @@ export const workspacesWithArchivedOptions = (
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.WORKSPACE],
+      // A matter carries its client's name.
+      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
       scope: { type: "organization", organizationId: caller.organizationId },
     },
   );
