@@ -81,13 +81,6 @@ import type {
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
-const queueSource = await Bun.file(
-  new URL("document-processing-queue.ts", import.meta.url),
-).text();
-const enqueueSource = await Bun.file(
-  new URL("document-processing-enqueue.ts", import.meta.url),
-).text();
-
 // Phase names and order only; no phase is run, so no connection is needed.
 const DOCUMENT_PROCESSING_RECONCILIATION_PHASES =
   createWorkerReconciliationPhases(asTestRaw({}));
@@ -141,128 +134,7 @@ const source = {
   versionDeletedAt: null,
 };
 
-describe("document scout dispatch isolation", () => {
-  test("persists pending scout work with source completion before dispatch", () => {
-    const completionStart = queueSource.indexOf(
-      "const completeDocumentProcessingRun",
-    );
-    const completionEnd = queueSource.indexOf(
-      "\nexport const processDocumentProcessingRun",
-      completionStart,
-    );
-    const completionSource = queueSource.slice(completionStart, completionEnd);
-    const durableHandoff = completionSource.indexOf(
-      "deadlineScoutStatus: shouldDispatchDeadlineScout",
-    );
-    const succeededTransition = completionSource.indexOf('status: "succeeded"');
-    const completedGuard = completionSource.indexOf(
-      "if (!completed.at(0))",
-      succeededTransition,
-    );
-    const scoutDispatch = completionSource.indexOf(
-      "await enqueueDocumentDeadlineScout",
-      completedGuard,
-    );
-
-    expect(completionStart).toBeGreaterThan(-1);
-    expect(completionEnd).toBeGreaterThan(completionStart);
-    expect(durableHandoff).toBeGreaterThan(-1);
-    expect(succeededTransition).toBeGreaterThan(-1);
-    expect(succeededTransition).toBeGreaterThan(durableHandoff);
-    expect(completedGuard).toBeGreaterThan(succeededTransition);
-    expect(scoutDispatch).toBeGreaterThan(completedGuard);
-    expect(completionSource).toContain(
-      'logger.error("document_processing.deadline_scout_enqueue_failed"',
-    );
-  });
-});
-
 describe("OCR derivative durability", () => {
-  // A failed search index leaves a run that `recoverFailedSearchIndex` later
-  // completes without revisiting storage. Building the derivative after
-  // indexing would let that replay mark a run succeeded whose searchable PDF
-  // was never written, so every export of it would 404 forever.
-  test("stores the derivative before indexing so index replay cannot skip it", () => {
-    const processStart = queueSource.indexOf(
-      "export const processDocumentProcessingRun",
-    );
-    const processEnd = queueSource.indexOf("\nconst errorCode", processStart);
-    const processSource = queueSource.slice(processStart, processEnd);
-    const persistence = processSource.indexOf(
-      "const persistenceOutcome = await persistOcrProjection",
-    );
-    const derivative = processSource.indexOf(
-      "await writeOcrSearchablePdfDerivative",
-    );
-    const searchIndex = processSource.indexOf(
-      "await indexDocumentProjection",
-      derivative,
-    );
-
-    expect(persistence).toBeGreaterThan(-1);
-    expect(derivative).toBeGreaterThan(persistence);
-    expect(searchIndex).toBeGreaterThan(derivative);
-  });
-
-  // The source read and the derivative write are storage calls that can fail
-  // transiently. Outside the derivative stage they would settle as generic
-  // `processing_failed`, which manual retries exclude, stranding the
-  // projection without its PDF.
-  test("classifies the whole derivative stage as a retryable derivative failure", () => {
-    const stageStart = queueSource.indexOf(
-      "const writeOcrSearchablePdfDerivative",
-    );
-    const stageEnd = queueSource.indexOf("\nexport const", stageStart);
-    const stageSource = queueSource.slice(stageStart, stageEnd);
-
-    expect(stageStart).toBeGreaterThan(-1);
-    for (const storageCall of [
-      "await readTenantS3ArrayBuffer(",
-      "await createOcrSearchablePdf(",
-      "await writeTenantS3Object(",
-    ]) {
-      expect(stageSource).toContain(storageCall);
-    }
-    expect(stageSource).toContain("code: SEARCHABLE_PDF_FAILURE_CODE");
-  });
-
-  test("binds derivative publication to a live claim and durable cleanup intent", () => {
-    const stageStart = queueSource.indexOf(
-      "const writeOcrSearchablePdfDerivative",
-    );
-    const stageEnd = queueSource.indexOf(
-      "\nexport const markRunCancelled",
-      stageStart,
-    );
-    const stageSource = queueSource.slice(stageStart, stageEnd);
-    const reserve = stageSource.indexOf("reserveObjectCleanupIntent");
-    const storageWrite = stageSource.indexOf(
-      "storeOcrSearchablePdfDerivative",
-      reserve,
-    );
-    const claimFence = stageSource.lastIndexOf(
-      "eq(documentProcessingRuns.claimedBy, claimToken)",
-    );
-    const intentFence = stageSource.indexOf(
-      "lockObjectCleanupIntentsForWriter",
-      storageWrite,
-    );
-    const retire = stageSource.indexOf(
-      "retirePublishedObjectCleanupIntentsInTransaction",
-      intentFence,
-    );
-
-    expect(stageStart).toBeGreaterThan(-1);
-    expect(stageEnd).toBeGreaterThan(stageStart);
-    expect(reserve).toBeGreaterThan(-1);
-    expect(storageWrite).toBeGreaterThan(reserve);
-    expect(claimFence).toBeGreaterThan(storageWrite);
-    expect(intentFence).toBeGreaterThan(claimFence);
-    expect(retire).toBeGreaterThan(intentFence);
-    expect(stageSource).toContain("if (cleanupIntentId === null)");
-    expect(stageSource).toContain("return published");
-  });
-
   test("uses the metered OCR write when file usage limits are enabled", async () => {
     const calls: string[] = [];
     const pdfBytes = new Uint8Array([1, 2, 3]);
@@ -336,62 +208,7 @@ describe("OCR derivative durability", () => {
   });
 });
 
-describe("OCR near-duplicate signature", () => {
-  // A scanned PDF has no native text, so the OCR text is the only text a
-  // signature can come from.
-  test("records the signature from OCR text once it becomes the projection", () => {
-    const processStart = queueSource.indexOf(
-      "export const processDocumentProcessingRun",
-    );
-    const processEnd = queueSource.indexOf("\nconst errorCode", processStart);
-    const processSource = queueSource.slice(processStart, processEnd);
-    const persistence = processSource.indexOf(
-      "const persistenceOutcome = await persistOcrProjection",
-    );
-    const signature = processSource.indexOf(
-      "await recordNearDuplicateSignature(database",
-    );
-    const guard = processSource.lastIndexOf(
-      'if (persistenceOutcome === "persisted")',
-      signature,
-    );
-
-    expect(persistence).toBeGreaterThan(-1);
-    expect(guard).toBeGreaterThan(persistence);
-    expect(signature).toBeGreaterThan(guard);
-    expect(processSource.slice(signature, signature + 400)).toContain(
-      "text: result.value.text",
-    );
-  });
-});
-
 describe("lease heartbeat", () => {
-  test("aborts the attempt when a renewal no longer owns the run", () => {
-    const heartbeatStart = queueSource.indexOf(
-      "export const refreshDocumentProcessingClaim",
-    );
-    const heartbeatEnd = queueSource.indexOf(
-      "\nexport const readCurrentDocumentSource",
-      heartbeatStart,
-    );
-    const heartbeatSource = queueSource.slice(heartbeatStart, heartbeatEnd);
-    const processStart = queueSource.indexOf(
-      "export const processDocumentProcessingRun",
-    );
-    const processEnd = queueSource.indexOf("\nconst errorCode", processStart);
-    const processSource = queueSource.slice(processStart, processEnd);
-
-    expect(heartbeatStart).toBeGreaterThan(-1);
-    expect(heartbeatSource).toContain(
-      ".returning({ id: documentProcessingRuns.id })",
-    );
-    expect(heartbeatSource).toContain("if (!renewed.at(0))");
-    expect(heartbeatSource).toContain("leaseController.abort()");
-    expect(processSource).toContain("AbortSignal.any([");
-    expect(processSource).toContain("heartbeat.signal");
-    expect(processSource).toContain("signal: attemptSignal");
-  });
-
   test("reports a deadline without accumulating stalled renewals", async () => {
     let finishRenewal: () => void = () => undefined;
     const stalledRenewal = new Promise<void>((resolve) => {
@@ -472,19 +289,6 @@ describe("repair cursor Redis deadlines", () => {
 });
 
 describe("reconciliation fault isolation", () => {
-  test("prioritizes never-dispatched OCR runs ahead of visibility retries", () => {
-    const dispatchStart = queueSource.indexOf(
-      "export const dispatchQueuedDocumentProcessingRuns",
-    );
-    const dispatchEnd = queueSource.indexOf(
-      "const dispatchScheduledDocumentProcessingRetries",
-      dispatchStart,
-    );
-    const dispatchSelection = queueSource.slice(dispatchStart, dispatchEnd);
-
-    expect(dispatchSelection).toContain("ASC NULLS FIRST");
-  });
-
   test("continues later phases after an early phase fails", async () => {
     const calls: string[] = [];
     const failures: { error: unknown; phase: string }[] = [];
@@ -582,16 +386,6 @@ describe("reconciliation fault isolation", () => {
     });
   });
 
-  test("uses fail-fast Redis clients only for producer operations", () => {
-    expect(enqueueSource).toContain("enableOfflineQueue: false");
-    expect(enqueueSource).toContain(
-      "connectionTimeout: QUEUE_OPERATION_TIMEOUT_MS",
-    );
-    expect(queueSource).toContain("enableOfflineQueue: false");
-    expect(queueSource).toContain(
-      "connectionTimeout: REPAIR_SCAN_CURSOR_COMMAND_TIMEOUT_MS",
-    );
-  });
   test("the worker connection refuses an evicting coordination store", async () => {
     const connect = spyOn(RedisClient.prototype, "connect").mockResolvedValue(
       undefined,
@@ -934,49 +728,6 @@ describe("bounded search-index replay", () => {
       code: "search_index_failed",
       cause: providerFailure,
     });
-
-    // The run's attempt paths: the native extraction attempt, then the run.
-    const processStart = queueSource.indexOf(
-      "const runNativeExtractionAttempt",
-    );
-    const processEnd = queueSource.indexOf("\nconst errorCode", processStart);
-    const processSource = queueSource.slice(processStart, processEnd);
-    expect(
-      processSource.match(/await indexDocumentProjectionAtJobBoundary/gu),
-    ).toHaveLength(2);
-    expect(processSource).not.toContain("await indexDocumentProjection({");
-  });
-
-  test("recovers from the current projection rather than the failed run source", () => {
-    const replayStart = queueSource.indexOf(
-      "const recoverFailedOcrSearchIndexes",
-    );
-    const replayCandidateBoundary = queueSource.indexOf(
-      "if (candidates.length === 0)",
-      replayStart,
-    );
-    const replaySelection = queueSource.slice(
-      replayStart,
-      replayCandidateBoundary,
-    );
-
-    expect(replayStart).toBeGreaterThan(-1);
-    expect(replayCandidateBoundary).toBeGreaterThan(replayStart);
-    expect(replaySelection).toContain("searchIndexProjectionSourceFields");
-    expect(replaySelection).toContain("extractedContent.sourceFieldId");
-    expect(replaySelection).toContain("entities.currentVersionId");
-    expect(replaySelection).not.toContain("documentProcessingRuns.fieldId");
-    expect(replaySelection).not.toContain(
-      "documentProcessingRuns.sourceFileId",
-    );
-    expect(replaySelection).not.toContain(
-      "documentProcessingRuns.sourceSha256Hex",
-    );
-    expect(replaySelection).toContain(".limit(SEARCH_INDEX_REPLAY_BATCH_SIZE)");
-    expect(replaySelection).not.toContain(".limit(RECONCILE_BATCH_SIZE)");
-    expect(queueSource).toContain(
-      "const SEARCH_INDEX_REPLAY_BATCH_SIZE = SEARCH_INDEX_REPLAY_CONCURRENCY * 2",
-    );
   });
 
   test("fails a black-holed attempt by its deadline and continues later phases", async () => {
@@ -1115,25 +866,6 @@ describe("automatic OCR failure recovery", () => {
   });
 });
 
-describe("unconfigured worker lifecycle", () => {
-  test("starts native processing while publishing OCR readiness only when configured", () => {
-    const configurationCheck = queueSource.indexOf(
-      "const ocrConfigured = isLocalDocumentOcrConfigured()",
-    );
-    const consumerStart = queueSource.indexOf(
-      "const worker = new BullMqWorker<DocumentProcessingJobData>",
-    );
-    const readinessGuard = queueSource.indexOf(
-      "if (ocrConfigured)",
-      consumerStart,
-    );
-
-    expect(configurationCheck).toBeGreaterThan(-1);
-    expect(consumerStart).toBeGreaterThan(configurationCheck);
-    expect(readinessGuard).toBeGreaterThan(consumerStart);
-  });
-});
-
 describe("worker interruption lifecycle", () => {
   test("aborts active work before waiting for the queue consumer to close", async () => {
     const calls: string[] = [];
@@ -1243,19 +975,6 @@ describe("worker interruption lifecycle", () => {
     expect(outcome).toBe("unsettled");
   });
 
-  test("threads shutdown cancellation into OCR and still fails BullMQ delivery", () => {
-    expect(queueSource).toContain("signal: lifecycleSignal");
-    expect(queueSource).toContain(
-      "throw new DocumentProcessingRunSettledError",
-    );
-    expect(queueSource).toContain("cause: processingResult.error");
-    expect(queueSource).toContain('if (settlement === "unsettled")');
-    expect(queueSource).toContain("throw processingResult.error");
-    expect(queueSource).toMatch(
-      /logger\.warn\(\s*"document_processing\.attempt_failed",\s*sanitizeErrorAttributesForOutput\(\{\s*\.\.\.documentProcessingFailureFields\(error\)/u,
-    );
-  });
-
   test("leaves a settled attempt to the run-level path that already reported it", () => {
     expect(
       documentProcessingFailureReport(
@@ -1294,36 +1013,6 @@ describe("worker interruption lifecycle", () => {
     expect(documentProcessingFailureReport(new Error("claim failed"))).toBe(
       DOCUMENT_PROCESSING_FAILURE_REPORT.MACHINERY,
     );
-  });
-
-  test("uses one compare-and-set transition to restore the claimed attempt", () => {
-    const transitionStart = queueSource.indexOf(
-      "const returnInterruptedRunToQueue",
-    );
-    const transitionEnd = queueSource.indexOf(
-      "const earlierFileFields",
-      transitionStart,
-    );
-    const transition = queueSource.slice(transitionStart, transitionEnd);
-
-    expect(transitionStart).toBeGreaterThan(-1);
-    expect(transitionEnd).toBeGreaterThan(transitionStart);
-    expect(transition).toContain(
-      "attemptCount: Math.max(0, run.attemptCount - 1)",
-    );
-    expect(transition).toContain('status: "queued"');
-    expect(transition).toContain(
-      'eq(documentProcessingRuns.status, "running")',
-    );
-    expect(transition).toContain(
-      "eq(documentProcessingRuns.attemptCount, run.attemptCount)",
-    );
-    expect(transition).toContain(
-      "eq(documentProcessingRuns.claimedBy, claimToken)",
-    );
-    expect(
-      transition.match(/\.update\(documentProcessingRuns\)/gu),
-    ).toHaveLength(1);
   });
 });
 

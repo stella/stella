@@ -331,6 +331,22 @@ describe("renderOwnershipDocument", () => {
     ).toContain("call `.getState()` in `apps/api/src/`");
   });
 
+  test("renders the receiver of a member-call row that names one", () => {
+    expect(
+      renderOwnershipDocument([
+        entry({
+          enforcement: {
+            kind: "member-call",
+            method: "setActive",
+            on: "organization",
+            within: ["apps/web/src/"],
+            allowed: [],
+          },
+        }),
+      ]),
+    ).toContain("call `organization.setActive()` in `apps/web/src/`");
+  });
+
   test("renders a function-call row with its scope", () => {
     expect(
       renderOwnershipDocument([
@@ -450,6 +466,67 @@ describe("cloud model availability ownership", () => {
           sourcePath,
         }),
       }).toEqual({ sourcePath, lines: [] });
+    }
+  });
+});
+
+describe("chat page tools ownership", () => {
+  const boundary = OWNERSHIP.find(({ id }) => id === "chat-page-tools");
+  if (
+    boundary?.enforcement.kind !== "import" ||
+    boundary.enforcement.names === undefined
+  ) {
+    throw new TypeError("The page tools' schemas must be import-confined");
+  }
+  const { names } = boundary.enforcement;
+  // Every line, as once the dated rollout ends.
+  const { rollout: _rollout, ...enforcement } = boundary.enforcement;
+  const ruleOptions = { entries: [{ ...boundary, enforcement }] };
+
+  test.each([
+    [
+      "the server",
+      "@stll/api-contract/browser-control",
+      "apps/api/src/handlers/chat/tools/browser-control-tool.ts",
+    ],
+    [
+      "the page",
+      "@stll/api-contract/browser-control",
+      "apps/web/src/features/chat/browser-control/browser-client-tool.ts",
+    ],
+    [
+      "another contract module",
+      "./browser-control",
+      "packages/api-contract/src/browser-tool-schema.ts",
+    ],
+  ])(
+    "rejects a second definition in %s",
+    async (_place, specifier, sourcePath) => {
+      for (const name of names) {
+        expect(
+          await lintSingleRule(
+            "confine-owner",
+            `import { ${name} } from "${specifier}";`,
+            // A relative import is resolved from the file it is in.
+            { cwd: "scratch", ruleOptions, sourcePath },
+          ),
+        ).toEqual([1]);
+      }
+    },
+  );
+
+  test("admits the definition and the listed tests", async () => {
+    for (const sourcePath of [
+      ...boundary.owner,
+      ...enforcement.allowed.map((allowed) => allowed.path),
+    ]) {
+      expect(
+        await lintSingleRule(
+          "confine-owner",
+          'import { browserControlCommandSchema } from "@stll/api-contract/browser-control";',
+          { cwd: "scratch", ruleOptions, sourcePath },
+        ),
+      ).toEqual([]);
     }
   });
 });

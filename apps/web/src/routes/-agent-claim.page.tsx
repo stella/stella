@@ -13,7 +13,7 @@ import { Input } from "@stll/ui/input";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { browserApiRootUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
-import { APIError } from "@/lib/errors/api";
+import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -187,10 +187,13 @@ const confirmAgentClaim = async (
     return Result.ok({ status: "invalid" });
   }
 
+  const refusal = await Result.tryPromise(
+    async (): Promise<unknown> => await response.json(),
+  );
   return Result.err(
-    new APIError({
+    toAPIError({
       status: response.status,
-      message: `Unexpected confirm response: ${response.status}`,
+      value: Result.isOk(refusal) ? refusal.value : response.statusText,
     }),
   );
 };

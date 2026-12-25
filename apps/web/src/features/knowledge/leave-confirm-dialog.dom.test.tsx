@@ -1,11 +1,13 @@
 import { TaggedError } from "better-result";
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { SAVE_ANSWER_WAIT_MS } from "@/hooks/open-work";
 import type { UnsavedWorkBlocker } from "@/hooks/use-unsaved-work";
 
 registerDomEnvironment();
@@ -18,6 +20,7 @@ const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { LeaveConfirmDialog } = await import("./leave-confirm-dialog");
 
 afterEach(async () => {
+  restoreRealTimers();
   await act(async () => cleanup());
 });
 afterAll(async () => await unregisterDomEnvironment());
@@ -95,6 +98,32 @@ for (const [name, choose] of Object.entries(OTHER_CHOICES)) {
     await act(async () => answered.resolve(true));
     expect(asked.proceed).toHaveBeenCalledTimes(1);
     expect(asked.reset).not.toHaveBeenCalled();
+  });
+}
+
+for (const { name, choose, answer } of [
+  {
+    name: "going back to editing",
+    choose: OTHER_CHOICES["going back to editing"],
+    answer: "reset",
+  },
+  {
+    name: "dropping the changes",
+    choose: OTHER_CHOICES["dropping the changes"],
+    answer: "proceed",
+  },
+] as const) {
+  test(`${name} is possible again once the save's answer is late`, async () => {
+    jest.useFakeTimers();
+    const asked = navigation();
+    openDialog(asked);
+    await press(saveAndLeave);
+    await act(async () => {
+      jest.advanceTimersByTime(SAVE_ANSWER_WAIT_MS);
+    });
+
+    await choose();
+    expect(asked[answer]).toHaveBeenCalledTimes(1);
   });
 }
 

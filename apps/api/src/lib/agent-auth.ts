@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 
 import {
   sha256Base64Url as hashSha256Base64Url,
@@ -455,6 +455,40 @@ export type ConfirmRegistrationResult =
   | { status: "not_found" }
   | { status: "expired" };
 
+type FindConfirmedRegistrationOptions = {
+  userCode: string;
+  userId: SafeId<"user">;
+  organizationId: SafeId<"organization">;
+};
+
+/**
+ * The outcome of a confirm that finds nothing pending: the same person
+ * repeating it in the same organization learns that it is done, until the
+ * request expires. Anybody else gets the answer of an unknown code.
+ */
+const findConfirmedRegistration = async ({
+  userCode,
+  userId,
+  organizationId,
+}: FindConfirmedRegistrationOptions): Promise<ConfirmRegistrationResult> => {
+  const [confirmed] = await rootDb
+    .select({ id: agentRegistration.id })
+    .from(agentRegistration)
+    .where(
+      and(
+        eq(agentRegistration.userCode, userCode),
+        eq(agentRegistration.status, "claimed"),
+        eq(agentRegistration.boundUserId, userId),
+        eq(agentRegistration.boundOrganizationId, organizationId),
+        gt(agentRegistration.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  return confirmed === undefined
+    ? { status: "not_found" }
+    : { status: "confirmed", registrationId: confirmed.id };
+};
+
 /**
  * Bind a pending service_auth registration to the confirming human and
  * their active org, then drive better-auth's authorize endpoint with the
@@ -493,7 +527,11 @@ export const confirmServiceAuthRegistration = async ({
 
   const registration = rows.at(0);
   if (!registration) {
-    return { status: "not_found" };
+    return await findConfirmedRegistration({
+      userCode,
+      userId,
+      organizationId,
+    });
   }
   if (registration.expiresAt < new Date()) {
     await rootDb
@@ -534,7 +572,7 @@ export const confirmServiceAuthRegistration = async ({
 
   // Flip pending -> claimed conditionally so two humans racing the same
   // user_code cannot both bind the agent: only the row still `pending` is
-  // updated, and the loser (0 rows) is treated as not_found. This keeps the
+  // updated, and the loser (0 rows) binds nothing. This keeps the
   // stored bound user + authorization code consistent with any durable
   // (iss, sub) delegation the confirm handler writes for the same winner.
   const claimed = await rootDb
@@ -553,7 +591,11 @@ export const confirmServiceAuthRegistration = async ({
     )
     .returning({ id: agentRegistration.id });
   if (claimed.length === 0) {
-    return { status: "not_found" };
+    return await findConfirmedRegistration({
+      userCode,
+      userId,
+      organizationId,
+    });
   }
 
   return { status: "confirmed", registrationId: registration.id };

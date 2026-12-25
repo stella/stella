@@ -881,6 +881,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/scripts/src/*",
     "packages/sha256/src/bun.ts",
     "scripts/*",
+    "scripts/ownership/active-organization.ts",
     "scripts/ownership/git-objects.ts",
     "scripts/ownership/git-tracked-paths.ts",
     "scripts/ownership/status-transition.ts",

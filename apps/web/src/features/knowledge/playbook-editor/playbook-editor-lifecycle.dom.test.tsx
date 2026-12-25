@@ -131,7 +131,7 @@ const {
 } = await import("./playbook-pane-parking");
 const { PLAYBOOK_DRAFT_VIEW, isPlaybookDraftViewPayload } =
   await import("@/lib/knowledge/playbook-draft-view");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { followReconciledPlaybookSave } =
   await import("@/features/chat/hooks/use-chat-session-playbook-save.logic");
 await import("./playbook-draft-view-registration");

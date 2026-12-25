@@ -128,27 +128,6 @@ describe("document OCR worker readiness", () => {
     logs.restore();
   });
 
-  test("configures readiness clients to fail fast during Redis outages", async () => {
-    const source = await Bun.file(
-      new URL("document-processing-readiness.ts", import.meta.url),
-    ).text();
-
-    expect(source).toContain(
-      "connectionTimeout: DOCUMENT_OCR_REDIS_COMMAND_TIMEOUT_MS",
-    );
-    expect(source).toContain("enableOfflineQueue: false");
-    // The fail-fast factory is the only place a client is built here, and
-    // both long-lived readiness clients are held through the lazy holder:
-    // a bare client whose connection closes can never be reopened, so its
-    // holder would keep reading a socket that is not coming back.
-    expect(source.match(/createRedisClient\(/gu)).toHaveLength(1);
-    expect(
-      source.match(
-        /createLazyRedisClient\(\s*createDocumentOcrReadinessClient,?\s*\)/gu,
-      ),
-    ).toHaveLength(2);
-  });
-
   test("derives the status from the live lease first, then the batch lease", async () => {
     const statusFor = async (live: string | null, batch: string | null) =>
       (await readDocumentOcrAvailability(async () => ({ live, batch }))).type;

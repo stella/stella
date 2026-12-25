@@ -32,7 +32,7 @@ import { StellaMark } from "@/components/stella-mark";
 import { env } from "@/env";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { useSignOut } from "@/hooks/use-sign-out";
+import { useEndedSessionSignOut } from "@/hooks/use-sign-out";
 import { createErrorReference } from "@/lib/analytics/error-reference";
 import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -482,7 +482,7 @@ const UnexpectedRouteError = ({
 
 const UnauthorizedError = () => {
   const t = useTranslations();
-  const { mutate, isPending } = useSignOut();
+  const { mutate, isPending } = useEndedSessionSignOut();
   const signOut = useLatestCallback(mutate);
 
   useMountEffect(() => {
