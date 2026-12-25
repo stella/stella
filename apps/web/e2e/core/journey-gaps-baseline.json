@@ -104,7 +104,6 @@
   "screen:/settings/organization/ai": "access",
   "screen:/settings/organization/anonymization": "access",
   "screen:/settings/organization/audit-logs": "access",
-  "screen:/settings/organization/billing": "access",
   "screen:/settings/organization/catalogue": "access",
   "screen:/settings/organization/connections": "access",
   "screen:/settings/organization/dictation": "access",
