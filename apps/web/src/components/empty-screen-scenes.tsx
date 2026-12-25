@@ -42,9 +42,8 @@ const CLIENT = "Northstar Robotics";
 
 /** Where each scene's glass is cut, so no two pages share their light. */
 const GLASS_PLACEMENT = {
-  agenda: 6,
-  clauses: 8,
-  contacts: 7,
+  clauses: 7,
+  contacts: 6,
   documents: 3,
   invoices: 4,
   matters: 1,
