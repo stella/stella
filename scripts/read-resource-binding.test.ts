@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { announcedAudiences } from "./announced-audiences";
 import { readDeclarations } from "./check-mutation-query-invalidation";
+import { ApiModules } from "./handler-modules";
 import { createHandlerTableReads } from "./handler-table-reads";
 import { inspectMutationQuerySources } from "./mutation-query-census";
 import { readBindingProblems, routeKey } from "./read-resource-binding";
@@ -440,7 +442,29 @@ const tables: Record<string, TableResource> = {
   entities: { type: "announced", resource: "entity" },
   contacts: { type: "announced", resource: "contact" },
   auditLogs: { type: "unannounced", reason: "The log reads when it opens." },
+  user: { type: "announced", resource: "user" },
 };
+const audiencesOf = (files: Readonly<Record<string, string>>) => {
+  const source = (file: string) => files[file];
+  return announcedAudiences({
+    api: new ApiModules(source),
+    files: Object.keys(files),
+    source,
+  });
+};
+const audiences = audiencesOf({
+  "apps/api/src/handlers/sets.ts": `
+import { RESOURCE_TYPE } from "@stll/api-contract";
+import { ACCOUNT } from "./account";
+export const matter = workspaceResourceSetUpdates([RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.CONTACT]);
+export const book = organizationResourceSetUpdates(RESOURCE_TYPE.CONTACT);
+export const account = userResourceSetUpdates(ACCOUNT);
+`,
+  "apps/api/src/handlers/account.ts": `
+import { RESOURCE_TYPE } from "@stll/api-contract";
+export const ACCOUNT = [RESOURCE_TYPE.USER] as const;
+`,
+});
 const route = routeKey("GET", "/v1/matters/:matterId");
 
 const problemsOf = (declaration: string, read: readonly string[]) => {
@@ -477,6 +501,7 @@ export const matterOptions = (id: string) => resourceQueryOptions(
         ),
         unreadable: [],
       }),
+      audiences,
       tables,
     }).map(({ key }) => key),
   );
@@ -520,6 +545,67 @@ describe("a read declaration against its handler", () => {
   { resources: [RESOURCE_TYPE.ENTITY], ${scope} },`;
     expect(problemsOf(declared, ["entities", "contacts"])).toEqual([]);
     expect(problemsOf(declared, ["entities"])).toEqual(["stale contact"]);
+  });
+
+  test("a matter's read names what only the organization's events carry for the organization", () => {
+    const matter = 'scope: { type: "workspace", workspaceId: id }';
+    const matters = 'scope: { type: "workspace-set", workspaceIds: [id] }';
+    const people =
+      "organizationReads: { organizationId: id, resources: [RESOURCE_TYPE.USER] }";
+    for (const place of [matter, matters]) {
+      expect(
+        problemsOf(
+          `{ resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER], ${place} },`,
+          ["entities", "user"],
+        ),
+      ).toEqual(["unheard user"]);
+      expect(
+        problemsOf(
+          `{ resources: [RESOURCE_TYPE.ENTITY], ${place}, ${people} },`,
+          ["entities", "user"],
+        ),
+      ).toEqual([]);
+    }
+    expect(
+      problemsOf(
+        `{ resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER], ${scope} },`,
+        ["entities", "user"],
+      ),
+    ).toEqual([]);
+  });
+
+  test("a matter's read names a type carried by both kinds of event in both lists", () => {
+    const matter = 'scope: { type: "workspace", workspaceId: id }';
+    const contacts =
+      "organizationReads: { organizationId: id, resources: [RESOURCE_TYPE.CONTACT] }";
+    const read = ["entities", "contacts"];
+    expect(
+      problemsOf(
+        `{ resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.CONTACT], ${matter} },`,
+        read,
+      ),
+    ).toEqual(["unheard contact"]);
+    expect(
+      problemsOf(
+        `{ resources: [RESOURCE_TYPE.ENTITY], ${matter}, ${contacts} },`,
+        read,
+      ),
+    ).toEqual(["unheard contact"]);
+    expect(
+      problemsOf(
+        `{ resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.CONTACT], ${matter}, ${contacts} },`,
+        read,
+      ),
+    ).toEqual([]);
+  });
+
+  test("an announcement whose type cannot be read is refused", () => {
+    expect(() =>
+      audiencesOf({
+        "apps/api/src/handlers/sets.ts":
+          "export const announce = (type) => broadcastWorkspaceResourceSetUpdated(id, type);",
+      }),
+    ).toThrow("Name the resource type where it is announced");
   });
 
   test("a read that stays as it was asked is left alone", () => {

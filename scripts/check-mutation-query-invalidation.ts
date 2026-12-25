@@ -22,8 +22,10 @@ import {
   type Program,
   type StringLiteral,
 } from "../packages/scripts/src/syntax-tree";
+import { announcedAudiences } from "./announced-audiences.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 import { guardEnforcesLine } from "./guard-rollouts.ts";
+import { API, ApiModules } from "./handler-modules.ts";
 import {
   createHandlerTableReads,
   type NamesTaken,
@@ -40,6 +42,7 @@ import {
   revisionTree,
 } from "./mutation-query-census.ts";
 import {
+  type MatterReads,
   NOT_REFRESHED,
   readBindingProblems,
   type ReadDeclaration,
@@ -85,7 +88,8 @@ const PASSED_THROUGH: ReadonlySet<string> = new Set([
   "apps/api/src/lib/desktop-runner/runtime.ts#getDesktopRunnerControl",
   // The code page an archive's older names are read in, from the practice
   // jurisdictions. Naming the organization would load every open file again
-  // whenever any of its settings is saved.
+  // whenever any of its settings is saved; a changed encoding of the names
+  // shows when the file is opened the next time.
   "apps/api/src/lib/files/organization-zip-name-code-page.ts#readZipNameCodePage",
   // Who last changed a library item: the id, name and picture of a member,
   // which the module joins under aliases of its own.
@@ -1164,6 +1168,11 @@ const isValidHelperConfig = (
 
 type MutationContract = { resources: string[]; writes: string[] };
 
+/** Scopes the events of a matter reach. */
+const MATTER_SCOPES: ReadonlySet<string> = new Set([
+  "workspace",
+  "workspace-set",
+]);
 const PUBLIC_TOKEN_SCOPE = "public-token";
 const PUBLIC_ROUTE_PREFIX = "/public/";
 
@@ -3636,6 +3645,30 @@ const namedResources = (config: Node): Set<string> | undefined => {
   ]);
 };
 
+/** What each branch of a declaration scoped to matters names, by list. */
+const namedMatterReads = (config: Node): MatterReads[] => {
+  const value = unwrap(config);
+  if (value.type === "ConditionalExpression") {
+    return [value.consequent, value.alternate].flatMap((branch) =>
+      namedMatterReads(bare(branch)),
+    );
+  }
+  const scope = objectProperty(value, "scope");
+  const type = scope && objectProperty(scope, "type");
+  const kind = type && unwrap(type);
+  if (!isStringLiteral(kind) || !MATTER_SCOPES.has(kind.value)) {
+    return [];
+  }
+  const named = (options: Node | undefined) =>
+    new Set(listedResources(options).map((name) => name.toLowerCase()));
+  return [
+    {
+      resources: named(value),
+      organizationReads: named(objectProperty(value, "organizationReads")),
+    },
+  ];
+};
+
 type PlacedReadDeclaration = ReadDeclaration & { lines: number[] };
 
 /** Every declared read of the web app with the routes its reader calls. */
@@ -3701,6 +3734,7 @@ export const readDeclarations = (
         file: source.file,
         name: enclosingFunctionName(node) ?? "a reader",
         resources: new Set([...resources].map((name) => name.toLowerCase())),
+        matterReads: namedMatterReads(reads),
         routes: [...new Set(routes)],
         gaps: new Map(
           [...text.matchAll(NOT_REFRESHED)].map(([, resource, reason]) => [
@@ -3732,6 +3766,8 @@ const storedFunctions = (): Map<string, string> => {
     ),
   );
 };
+
+const API_TEST = /\.test\.ts$|\/tests\//u;
 
 const schemaTables = async (): Promise<SchemaTables> => {
   await import("../apps/api/src/tests/setup-env");
@@ -3774,17 +3810,25 @@ const readBindingFindings = async (
   const schema = await schemaTables();
   const { TABLE_RESOURCES } = await import("./table-resources");
   const texts = new Map<string, string | undefined>();
+  const source = (file: string) => {
+    if (!texts.has(file)) {
+      const absolute = path.join(ROOT, file);
+      texts.set(
+        file,
+        existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined,
+      );
+    }
+    return texts.get(file);
+  };
+  const audiences = announcedAudiences({
+    api: new ApiModules(source),
+    files: [...new Bun.Glob(`${API}**/*.ts`).scanSync({ cwd: ROOT })]
+      .filter((file) => !API_TEST.test(file))
+      .toSorted(compareCodeUnit),
+    source,
+  });
   const walker = createHandlerTableReads({
-    source: (file) => {
-      if (!texts.has(file)) {
-        const absolute = path.join(ROOT, file);
-        texts.set(
-          file,
-          existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined,
-        );
-      }
-      return texts.get(file);
-    },
+    source,
     schema,
     passedThrough: PASSED_THROUGH,
     peopleChecks: PEOPLE_CHECKS,
@@ -3810,6 +3854,7 @@ const readBindingFindings = async (
       },
       handlers,
       readsOf: walker.readsOf,
+      audiences,
       tables: TABLE_RESOURCES,
     }).map(({ key, message }) => ({
       id: `${declaration.file}#${declaration.name}:${key}`,
