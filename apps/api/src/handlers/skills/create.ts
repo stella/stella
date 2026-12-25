@@ -18,6 +18,7 @@ import {
   rewriteSkillCitations,
 } from "@/api/lib/agent-skills/citations";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
+import { authorizeCreatedSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
 import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -245,7 +246,10 @@ const createSkill = createSafeRootHandler(
     }
     return Result.ok({ id: insertResult.value.id });
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: authorizeOrganizationReplay,
+    authorizeReplay: authorizeCreatedSkillReplay,
+  },
 );
 
 export default createSkill;
