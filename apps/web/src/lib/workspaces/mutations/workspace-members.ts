@@ -1,11 +1,10 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
@@ -18,7 +17,7 @@ export const useAddWorkspaceMember = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
-  return useIdempotentMutation({
+  return useMutation({
     mutationFn: resourceMutation({
       mutation: "addWorkspaceMember",
       queryClient,
