@@ -165,7 +165,7 @@ import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
 import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
 import {
   extractIncomingMessageWorkspaceIds,
-  extractThreadDataWorkspaceIds,
+  threadDataScopeRevisionOf,
 } from "@/api/handlers/chat/data-scope";
 import { createTurnDecisionPassageStamper } from "@/api/handlers/chat/decision-passage-numbers";
 import type { DecisionPassageNumbers } from "@/api/handlers/chat/decision-passage-numbers";
@@ -184,6 +184,7 @@ import {
   chatMessageExistsForThread,
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
+import type { TruncationTarget } from "@/api/handlers/chat/history-window";
 import { sourceScopesOfLatestUserMessage } from "@/api/handlers/chat/latest-source-scopes";
 import {
   chatMessageTextWriterReader,
@@ -376,7 +377,10 @@ import {
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
-import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
+import {
+  expandThreadDataScope,
+  reviseThreadDataScope,
+} from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -1698,9 +1702,11 @@ const acceptIncomingTurn = async ({
     // Every decision below reads this history; acceptance holds the turn to it.
     let plannedOnHistory = thread.data.historySnapshot;
     let deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[] = [];
+    let storedBeforeRewrite: TruncationTarget["storedMessages"] = [];
     let incomingMessageExists = false;
     if (answerAgain !== null) {
       messagesForPersistence = answerAgain.retainedMessages;
+      storedBeforeRewrite = answerAgain.storedMessages;
       plannedOnHistory = answerAgain.snapshot;
       deleteMessageIdsBeforeLatest = answerAgain.removedMessageIds;
     } else if (replayTargetMessageId !== undefined) {
@@ -1733,6 +1739,7 @@ const acceptIncomingTurn = async ({
         );
       }
       messagesForPersistence = truncationTarget.messagesForPersistence;
+      storedBeforeRewrite = truncationTarget.storedMessages;
       plannedOnHistory = truncationTarget.snapshot;
       deleteMessageIdsBeforeLatest =
         truncationTarget.deleteMessageIdsBeforeLatest;
@@ -1788,25 +1795,22 @@ const acceptIncomingTurn = async ({
       );
     }
 
-    const recomputedDataWorkspaceIds = replacesHistory
-      ? recomputeThreadDataScope({
-          accessibleSet,
-          baseWorkspaceId: workspaceId,
-          messages: latestMessagePlan.messages,
-        })
-      : null;
     const incomingMessageWorkspaceIds = extractIncomingMessageWorkspaceIds({
       mentions: parsedMessage.mentions,
       message: parsedMessage.message,
     }).filter((id) => accessibleSet.has(id));
-    const dataScopeAfterIncomingMessage =
-      recomputedDataWorkspaceIds ??
-      Array.from(
-        new Set([
-          ...thread.data.dataWorkspaceIds,
-          ...incomingMessageWorkspaceIds,
-        ]),
-      );
+    const dataScopeRevision = replacesHistory
+      ? threadDataScopeRevisionOf({
+          after: latestMessagePlan.messages,
+          before: readableMessagesOf(storedBeforeRewrite),
+          threadWorkspaceId: workspaceId,
+          usableWorkspaceIds: accessibleSet,
+        })
+      : { added: incomingMessageWorkspaceIds, leaving: [] };
+    const dataScopeAfterIncomingMessage = reviseThreadDataScope(
+      thread.data.dataWorkspaceIds,
+      dataScopeRevision,
+    );
     const toolWorkspaceIds = resolveToolWorkspaceIds({
       pinnedIds: effectiveContextMatterIds,
       accessibleWorkspaceIds,
@@ -1858,10 +1862,9 @@ const acceptIncomingTurn = async ({
       userId,
       workspaceId,
       persistencePlan: latestMessagePlan.persistencePlan,
-      dataScopeExpansion:
-        recomputedDataWorkspaceIds === null
-          ? { newWorkspaceIds: incomingMessageWorkspaceIds }
-          : undefined,
+      dataScopeExpansion: replacesHistory
+        ? undefined
+        : { newWorkspaceIds: incomingMessageWorkspaceIds },
       flushSearchRepairs,
     } as const;
 
@@ -1875,7 +1878,7 @@ const acceptIncomingTurn = async ({
         ? Result.err(
             await sharedScopeRefusalOf(accepted.error, {
               addedMatterIds: [
-                ...incomingMessageWorkspaceIds,
+                ...dataScopeRevision.added,
                 ...effectiveContextMatterIds,
               ],
               safeDb,
@@ -1967,13 +1970,7 @@ const acceptIncomingTurn = async ({
       const acceptance = persistAcceptedMessageWithClaim({
         ...persistenceProps,
         deleteMessageIds: deleteMessageIdsBeforeLatest,
-        dataScopeReplacement:
-          recomputedDataWorkspaceIds === null
-            ? undefined
-            : {
-                observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
-                newDataWorkspaceIds: recomputedDataWorkspaceIds,
-              },
+        dataScopeRevision: replacesHistory ? dataScopeRevision : undefined,
         ...memberMessageAcceptanceOf({
           turnIntent: body.turnIntent,
           replacesHistory,
@@ -5312,25 +5309,14 @@ const hydrateAssistantMessageRefs = ({
   return hydratedMessages;
 };
 
-type RecomputeThreadDataScopeProps = {
-  accessibleSet: ReadonlySet<string>;
-  baseWorkspaceId: SafeId<"workspace"> | null;
-  messages: readonly ChatMessage[];
-};
-
-const recomputeThreadDataScope = ({
-  accessibleSet,
-  baseWorkspaceId,
-  messages,
-}: RecomputeThreadDataScopeProps): SafeId<"workspace">[] => {
-  const ids = new Set<SafeId<"workspace">>();
-  if (baseWorkspaceId !== null && accessibleSet.has(baseWorkspaceId)) {
-    ids.add(baseWorkspaceId);
-  }
-  for (const id of extractThreadDataWorkspaceIds(messages)) {
-    if (accessibleSet.has(id)) {
-      ids.add(id);
-    }
-  }
-  return Array.from(ids);
-};
+/**
+ * The stored messages that can be read. One that cannot names no matter, so a
+ * rewrite that removes it leaves the thread's matters as they are.
+ */
+const readableMessagesOf = (
+  rows: TruncationTarget["storedMessages"],
+): ChatMessage[] =>
+  rows.flatMap((row) => {
+    const message = Result.try(() => chatMessageFromPersisted(row));
+    return Result.isError(message) ? [] : [message.value];
+  });

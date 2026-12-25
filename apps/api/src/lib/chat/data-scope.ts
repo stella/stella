@@ -23,10 +23,16 @@ type ExpandThreadDataScopeOnTxInput = Omit<
   "safeDb"
 > & { tx: Transaction };
 
-type ReplaceThreadDataScopeOnTxInput = {
-  newDataWorkspaceIds: readonly SafeId<"workspace">[];
-  observedDataWorkspaceIds: readonly SafeId<"workspace">[];
+/** What a rewrite of a thread's history changes in its list of matters. */
+export type ThreadDataScopeRevision = {
+  added: readonly SafeId<"workspace">[];
+  /** Matters only the messages it removes named. */
+  leaving: readonly SafeId<"workspace">[];
+};
+
+type ReviseThreadDataScopeOnTxInput = {
   recordAuditEvent: AuditRecorder;
+  revision: ThreadDataScopeRevision;
   threadId: SafeId<"chatThread">;
   threadWorkspaceId: SafeId<"workspace"> | null;
   tx: Transaction;
@@ -71,6 +77,21 @@ export const appendMissingWorkspaceIds = ({
     result.push(workspaceId);
   }
   return result;
+};
+
+/**
+ * The list of matters `held` becomes. Only a matter the revision names leaves
+ * it, so one nothing accounts for stays.
+ */
+export const reviseThreadDataScope = (
+  held: readonly SafeId<"workspace">[],
+  { added, leaving }: ThreadDataScopeRevision,
+): SafeId<"workspace">[] => {
+  const left = new Set(leaving);
+  return appendMissingWorkspaceIds({
+    additions: added,
+    base: held.filter((id) => !left.has(id)),
+  });
 };
 
 const workspaceIdsEqual = (
@@ -160,33 +181,27 @@ export const expandThreadDataScopeOnTx = async ({
 };
 
 /**
- * Replaces a replay's retained-message scope without erasing workspaces a
- * concurrent writer added after the replay read its thread snapshot. The
- * audit transition always comes from the locked row, never that snapshot.
+ * Applies a rewrite's revision to the locked row, so a matter a concurrent
+ * writer added stays, and the audit transition is the row's own.
  */
-export const replaceThreadDataScopeOnTx = async ({
-  newDataWorkspaceIds,
-  observedDataWorkspaceIds,
+export const reviseThreadDataScopeOnTx = async ({
   recordAuditEvent,
+  revision,
   threadId,
   threadWorkspaceId,
   tx,
-}: ReplaceThreadDataScopeOnTxInput): Promise<SafeId<"workspace">[]> => {
+}: ReviseThreadDataScopeOnTxInput): Promise<SafeId<"workspace">[]> => {
   const lockedDataWorkspaceIds = await lockThreadDataScopeOnTx({
     threadId,
     tx,
   });
-  const observedIds = new Set(observedDataWorkspaceIds);
-  const concurrentAdditions = lockedDataWorkspaceIds.filter(
-    (candidateId) => !observedIds.has(candidateId),
-  );
 
   return await updateThreadDataScopeOnTx({
     lockedDataWorkspaceIds,
-    newDataWorkspaceIds: appendMissingWorkspaceIds({
-      additions: concurrentAdditions,
-      base: newDataWorkspaceIds,
-    }),
+    newDataWorkspaceIds: reviseThreadDataScope(
+      lockedDataWorkspaceIds,
+      revision,
+    ),
     recordAuditEvent,
     threadId,
     threadWorkspaceId,
