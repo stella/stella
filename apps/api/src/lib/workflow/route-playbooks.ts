@@ -425,9 +425,8 @@ export const routeClassifiedDocuments = async ({
     propertyIds: materializedPropertyIds,
   });
   // Fire-and-forget: there is no caller to answer, so both a deferred start (a
-  // concurrent run holds the workspace; its straggler catch-up, or the next
-  // run, still grades these stale ASK columns) and a failed enqueue are
-  // recorded rather than surfaced.
+  // concurrent run holds the workspace; it is started once that run has ended)
+  // and a failed enqueue are recorded rather than surfaced.
   if (
     playbookRunStartOutcome(started.status) !==
     PLAYBOOK_RUN_START_OUTCOME.QUEUED

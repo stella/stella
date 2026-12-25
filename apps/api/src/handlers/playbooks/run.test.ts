@@ -173,9 +173,8 @@ describe("run playbook handler", () => {
   });
 
   test("a deferred enqueue still reports the run it opened", async () => {
-    // A concurrent run holds the workspace. The columns this run materialized
-    // are stale ai-model columns that the in-flight run's catch-up still
-    // grades, so the review did start.
+    // A concurrent run holds the workspace. This start is recorded and runs
+    // once that run has ended, so the review did start.
     startWorkflowMock.mockResolvedValue({ status: "already-running" });
 
     expect(await runColumnsProjection()).toEqual(successPayload);

@@ -19,11 +19,10 @@ import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
  * `queued`: the columns the run materialized are being extracted now.
  *
  * `deferred`: nothing was queued this time, because a run already holds the
- * workspace or the plan had no work left. The materialized columns are stale
- * ai-model columns either way, so the run in flight (or the next one) still
- * grades them, and reporting the review as started stays true.
+ * workspace or the plan had no work left. A start behind a run is recorded and
+ * runs once that run has ended, so reporting the review as started stays true.
  *
- * `not-started`: the enqueue failed. The columns exist and nothing is coming
+ * `not-started`: the enqueue failed, or the workspace keeps no more starts. The columns exist and nothing is coming
  * for them until someone asks again, so no surface may report success.
  */
 export const PLAYBOOK_RUN_START_OUTCOME = {
@@ -40,6 +39,7 @@ const OUTCOME_BY_STATUS = {
   "already-running": PLAYBOOK_RUN_START_OUTCOME.DEFERRED,
   skipped: PLAYBOOK_RUN_START_OUTCOME.DEFERRED,
   failed: PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED,
+  refused: PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED,
 } as const satisfies Record<WorkflowStartStatus, PlaybookRunStartOutcome>;
 
 /** Classify a start status. Total over the queue's statuses, so a new one

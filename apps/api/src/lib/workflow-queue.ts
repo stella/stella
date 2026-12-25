@@ -16,7 +16,6 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   cellMetadata,
   entityVersions,
-  type ExtractionRunScope,
   fields,
   justifications,
 } from "@/api/db/schema";
@@ -42,6 +41,7 @@ import {
   errorSystemFields,
   errorTag,
 } from "@/api/lib/errors/utils";
+import { extractionRunScope } from "@/api/lib/extraction-runs/scope";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
 import type {
   ExtractionRunStartStore,
@@ -126,7 +126,7 @@ import {
   WORKFLOW_ENTITY_JOB_BACKOFF_DELAY_MS,
 } from "@/api/lib/workflow/run-logic";
 import { requireWorkflowFinalizationManifest } from "@/api/lib/workflow/run-state-store";
-import { startStragglerCatchUp } from "@/api/lib/workflow/straggler-catchup";
+import { runWaitingStarts } from "@/api/lib/workflow/run-waiting-starts";
 import type { PartialAnswerUpdate } from "@/api/lib/workflow/streaming-answer";
 import { prepareBatch } from "@/api/lib/workflow/utils";
 import { computeVerdictBatch } from "@/api/lib/workflow/verdict-engine";
@@ -327,6 +327,15 @@ type StartWorkflowArgs = {
   queue?: WorkflowEntityQueue;
   /** Internal orphan recovery preserves the bounded second attempt. */
   recoveryAttempt?: 1;
+  /** The run's id, when the start was kept under it; a new one otherwise. */
+  runId?: SafeId<"extractionRun">;
+  /**
+   * What happens to a start another run is in the way of. `keep` records it as
+   * asked, answers `already-running`, and it runs once that run has ended.
+   * `refuse` answers `refused`: for a caller that tells the person so, or that
+   * comes back by itself.
+   */
+  whenBusy?: "keep" | "refuse";
 };
 
 /**
@@ -340,33 +349,14 @@ export const WORKFLOW_START_STATUSES = [
   "already-running",
   "skipped",
   "failed",
+  /** Another run is in the way, and this start is not kept for later. */
+  "refused",
 ] as const;
 
 export type WorkflowStartStatus = (typeof WORKFLOW_START_STATUSES)[number];
 
 type StartWorkflowResult = {
   status: WorkflowStartStatus;
-};
-
-const extractionRunScope = ({
-  entityIds,
-  propertyIds,
-}: {
-  entityIds: StartWorkflowArgs["entityIds"] | undefined;
-  propertyIds: StartWorkflowArgs["propertyIds"] | undefined;
-}): ExtractionRunScope => {
-  const hasEntities = entityIds !== undefined && entityIds.length > 0;
-  const hasProperties = propertyIds !== undefined && propertyIds.length > 0;
-  if (hasEntities && hasProperties) {
-    return "cells";
-  }
-  if (hasProperties) {
-    return "properties";
-  }
-  if (hasEntities) {
-    return "entities";
-  }
-  return "workspace";
 };
 
 type EnqueueEntityJobsArgs = {
@@ -739,6 +729,10 @@ const planAndEnqueueWorkflow = async (
 
 /**
  * Start a workflow: build execution plan, enqueue entity jobs.
+ *
+ * A start that ends without a run (nothing to do, a failure) releases the
+ * workspace here; what others asked for meanwhile is started by the next
+ * reconciliation, within a minute.
  */
 export const startWorkflow = async ({
   workspaceId,
@@ -754,8 +748,10 @@ export const startWorkflow = async ({
   kickoff = runQueuedKickoff,
   queue,
   recoveryAttempt,
+  runId,
+  whenBusy = "keep",
 }: StartWorkflowArgs): Promise<StartWorkflowResult> => {
-  const requestId = createSafeId<"extractionRun">();
+  const requestId = runId ?? createSafeId<"extractionRun">();
 
   // Check if already running (atomic check-and-set). The TTL is the
   // safety net for an uncleanly-killed worker; tuned tight enough that
@@ -766,7 +762,29 @@ export const startWorkflow = async ({
     workspaceId,
   });
   if (!wasSet) {
-    return { status: "already-running" };
+    if (whenBusy === "refuse") {
+      return { status: "refused" };
+    }
+    const kept = await Result.tryPromise({
+      try: async () =>
+        await extractionRunStore.waitingStarts.keep({
+          organizationId,
+          workspaceId,
+          userId,
+          serviceTier,
+          entityIds: inputEntityIds,
+          propertyIds: inputPropertyIds,
+        }),
+      catch: (cause) => cause,
+    });
+    if (Result.isError(kept)) {
+      captureError(
+        kept.error,
+        handlerErrorContext("lib.startWorkflow.keepWaiting", { workspaceId }),
+      );
+      return { status: "failed" };
+    }
+    return { status: kept.value === "kept" ? "already-running" : "refused" };
   }
 
   // Recording a claimed run can fail before planning starts. Release only
@@ -854,6 +872,8 @@ export const startWorkflow = async ({
 
 const RECONCILE_INTERVAL_MS = 60 * 1000;
 const PENDING_CELL_PAGE_SIZE = 100;
+/** Matters whose waiting starts one pass tries; a busy one goes to the back. */
+const WAITING_MATTERS_PER_PASS = 100;
 
 /** What scheduled cell reconciliation needs from the worker host. */
 type OrphanReconciliationWorker = {
@@ -866,7 +886,11 @@ export const settlePendingCellRecoveryStart = async (
   result: StartWorkflowResult,
   error: () => Promise<void>,
 ): Promise<void> => {
-  if (result.status === "started" || result.status === "already-running") {
+  if (
+    result.status === "started" ||
+    result.status === "already-running" ||
+    result.status === "refused"
+  ) {
     return;
   }
   await error();
@@ -920,6 +944,43 @@ export const executePendingCellRecoveryRetry = async ({
   });
 };
 
+/** Start what waits for this workspace, as each requester asked for it. */
+const startWaitingWorkflows = async (
+  workspaceId: SafeId<"workspace">,
+  extractionRuns: ExtractionRunStore,
+): Promise<void> => {
+  await runWaitingStarts({
+    workspaceId,
+    extractionRuns,
+    requesterOf: (waiting) =>
+      createRootRunActor(
+        {
+          organizationId: waiting.organizationId,
+          workspaceId,
+          userId: waiting.userId,
+          runId: waiting.id,
+        },
+        brandPersistedExtractionRunId,
+      ),
+    start: async ({ entityIds, propertyIds, serviceTier }, requester) => {
+      const { status } = await startWorkflow({
+        workspaceId,
+        organizationId: requester.organizationId,
+        userId: requester.userId,
+        scopedDb: requester.inputDb,
+        serviceTier,
+        extractionRunStore: extractionRuns,
+        ...(entityIds !== null && { entityIds }),
+        ...(propertyIds !== null && { propertyIds }),
+        runId: requester.runId,
+        // It stays kept until a run takes it over.
+        whenBusy: "refuse",
+      });
+      return status;
+    },
+  });
+};
+
 /**
  * Reconcile pending cells independently. Queue backlog and unrelated live jobs
  * are deliberately irrelevant: ownership and deadline on each cell are the
@@ -965,11 +1026,22 @@ const reconcileOrphanedWorkflows = async (
             propertyIds: [params.propertyId],
             extractionRunStore: extractionRuns,
             recoveryAttempt: params.attempt,
+            // The next pass meets the same cell again.
+            whenBusy: "refuse",
           });
         },
       });
     },
   });
+  // Starts left behind by a run that ended outside `finishWorkflow`: skipped,
+  // failed, or gone with its process.
+  const dueWorkspaceIds =
+    await extractionRuns.waitingStarts.listDueWorkspaceIds(
+      WAITING_MATTERS_PER_PASS,
+    );
+  for (const workspaceId of dueWorkspaceIds) {
+    await startWaitingWorkflows(workspaceId, extractionRuns);
+  }
 };
 
 // ── Worker ─────────────────────────────────────────────
@@ -2263,8 +2335,8 @@ const maybeRouteClassifiedDocuments = async ({
 };
 
 /**
- * End the run as failed before finalization: its lock is released, and
- * nothing is freshened or started after it.
+ * End the run as failed before finalization: its lock is released, nothing is
+ * freshened, and only what others asked for meanwhile is started after it.
  */
 const failRunBeforeFinalizing = async (
   actor: WorkflowRunActor,
@@ -2288,6 +2360,10 @@ const failRunBeforeFinalizing = async (
   await getRootWorkflowRunStateStore().clear(workspaceId);
   broadcastWorkflowStatus(workspaceId);
   broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.PROPERTY);
+  detached(
+    async () => await startWaitingWorkflows(workspaceId, extractionRuns),
+    "workflow-queue.waiting-starts",
+  );
 };
 
 const finishWorkflow = async (
@@ -2357,16 +2433,14 @@ const finishWorkflow = async (
   const manifest = manifestResult.value;
   // Scope gates freshening and nothing else. A cell-scoped run computed one
   // column for a few entities, so declaring that column workspace-wide fresh
-  // would hide every cell it did not touch from the next sweep. What the
-  // workspace still owes is read from durable state below, which a scoped run
-  // narrows no more than any other.
+  // would hide every cell it did not touch from the next sweep.
   const wasScopedRun = manifest.freshnessScope === "cells";
-  const { propertyIds: planPropertyIds, serviceTier } = manifest;
+  const { propertyIds: planPropertyIds } = manifest;
 
   if (!wasScopedRun) {
     // Freshen only the properties that were part of this workflow's
-    // plan. Properties created mid-workflow are not in the snapshot —
-    // they stay stale and trigger an automatic follow-up run below.
+    // plan. Properties created mid-workflow are not in the snapshot, so they
+    // stay stale for the start that asks for them.
     try {
       await actor.writeDb(async (tx) => {
         await markPropertiesFresh({
@@ -2424,18 +2498,13 @@ const finishWorkflow = async (
     "workflow-queue.maybe-route-classified-documents",
   );
 
-  // Grade whatever the workspace still owes: columns created mid-run, and the
-  // columns of any start this run answered `already-running`. Unconditional by
-  // design: a start deferred by a cell-scoped run has nothing else coming for
-  // it (see `startStragglerCatchUp`).
-  await startStragglerCatchUp({
-    workspaceId,
-    organizationId,
-    userId: actor.userId,
-    scopedDb: actor.inputDb,
-    serviceTier,
-    startWorkflow: startSuccessorWorkflow,
-  });
+  // Every finished run does this, a cell-scoped one too: nothing else is
+  // coming for a start it was in the way of. A stale column alone is no reason
+  // to run: a person who ran one page of it left the rest on purpose.
+  detached(
+    async () => await startWaitingWorkflows(workspaceId, extractionRuns),
+    "workflow-queue.waiting-starts",
+  );
 };
 
 // ── Helpers ────────────────────────────────────────────
