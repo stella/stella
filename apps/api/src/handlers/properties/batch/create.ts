@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/properties/create-schema";
 import { propertyKindsForTool } from "@/api/lib/properties/property-kinds";
 import { CREATE_PROPERTIES_BATCH_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/table-analysis-access";
+import { startNewColumnsAfterCommit } from "@/api/lib/workflow/new-column-starts";
 
 const config = {
   effect: "write",
@@ -55,7 +56,14 @@ const config = {
 
 const createPropertiesBatch = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    session,
+    user,
+    workspaceId,
+    body,
+    recordAuditEvent,
+  }) {
     const builtItems = body.items.map((item) => ({
       id: createSafeId<"property">(),
       name: item.name,
@@ -237,6 +245,15 @@ const createPropertiesBatch = createSafeHandler(
       }),
     );
 
+    startNewColumnsAfterCommit({
+      organizationId: session.activeOrganizationId,
+      workspaceId,
+      userId: user.id,
+      propertyIds: builtItems.flatMap(({ id, built }) =>
+        "tool" in built && built.tool.type === "ai-model" ? [id] : [],
+      ),
+      recordAuditEvent,
+    });
     return Result.ok({ ids: txResult.ids });
   },
 );

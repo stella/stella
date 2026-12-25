@@ -1,5 +1,5 @@
 {
   "metric": "audit-skip-directives",
-  "delta": 3,
-  "reason": "A start waiting behind another extraction is a work item of the queue: it is kept, tried and deleted once its run exists. The run it becomes is the lasting record of who asked for what, and a start whose tries are used up is recorded as a failed run."
+  "delta": 1,
+  "reason": "Keeping a start and its end are recorded. The one skipped write is the lease on a waiting start: it says which process tries it next and when, every few minutes at most, and changes nothing a person asked for."
 }

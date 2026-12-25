@@ -21,8 +21,13 @@ import {
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { AIRequestServiceTier } from "@/api/lib/ai-config";
-import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import {
+  loadOrgAISettings,
+  loadOrgSettingsForAuth,
+} from "@/api/lib/ai-config-loader";
 import { captureError, detached } from "@/api/lib/analytics/capture";
+import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { BullMqWorker, requireCommittedEnqueues } from "@/api/lib/bullmq-queue";
@@ -41,7 +46,10 @@ import {
   errorSystemFields,
   errorTag,
 } from "@/api/lib/errors/utils";
-import { extractionRunScope } from "@/api/lib/extraction-runs/scope";
+import {
+  entityIdsInOrder,
+  extractionRunScope,
+} from "@/api/lib/extraction-runs/scope";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
 import type {
   ExtractionRunStartStore,
@@ -338,6 +346,8 @@ type StartWorkflowArgs = {
    * comes back by itself.
    */
   whenBusy?: "keep" | "refuse";
+  /** Records a kept start; the request's own recorder where there is one. */
+  recordAuditEvent?: AuditRecorder;
 };
 
 /**
@@ -353,6 +363,8 @@ export const WORKFLOW_START_STATUSES = [
   "failed",
   /** Another run is in the way, and this start is not kept for later. */
   "refused",
+  /** Another run is in the way, and the matter keeps no more starts. */
+  "waiting-list-full",
 ] as const;
 
 export type WorkflowStartStatus = (typeof WORKFLOW_START_STATUSES)[number];
@@ -478,11 +490,12 @@ const filterPlanByPropertyIds = (
 
 type PlanAndEnqueueWorkflowOptions = Omit<
   StartWorkflowArgs,
-  "kickoff" | "runStateStore" | "serviceTier"
+  "kickoff" | "recordAuditEvent" | "runStateStore" | "serviceTier" | "whenBusy"
 > & {
   requestId: SafeId<"extractionRun">;
   runStateStore: ReturnType<typeof getRootWorkflowRunStateStore>;
   serviceTier: AIRequestServiceTier;
+  releaseClaim: () => Promise<void>;
   releaseClaimAndFail: (cause: unknown) => Promise<StartWorkflowResult>;
 };
 
@@ -523,6 +536,7 @@ const planAndEnqueueWorkflow = async (
     extractionRunStore,
     queue,
     requestId,
+    releaseClaim,
     releaseClaimAndFail,
     recoveryAttempt,
   }: PlanAndEnqueueWorkflowOptions,
@@ -558,6 +572,11 @@ const planAndEnqueueWorkflow = async (
   });
   if (Result.isError(runCreated)) {
     return await releaseClaimAndFail(runCreated.error);
+  }
+  // Only a kept start comes back to a run that exists.
+  if (runCreated.value !== "planning") {
+    await releaseClaim();
+    return { status: runCreated.value === "begun" ? "started" : "failed" };
   }
 
   try {
@@ -656,18 +675,6 @@ const planAndEnqueueWorkflow = async (
       workspaceId,
     });
 
-    await extractionRunStore
-      .start({ ...runKey, total: targetCount })
-      .catch((error: unknown) =>
-        captureError(
-          error,
-          handlerErrorContext("workflowPlan.startRun", { workspaceId }),
-        ),
-      );
-
-    // Broadcast running status
-    broadcastWorkflowStatus(workspaceId);
-
     // Select once for the whole workflow. The same queue instance owns every
     // chunk and any partial-enqueue cleanup, so one request cannot straddle
     // queue classes even during a rolling routing change.
@@ -707,10 +714,22 @@ const planAndEnqueueWorkflow = async (
       throw error;
     }
 
+    // Only now has the run begun: a start that comes back to one without its
+    // jobs plans it again.
+    await extractionRunStore
+      .start({ ...runKey, total: targetCount })
+      .catch((error: unknown) =>
+        captureError(
+          error,
+          handlerErrorContext("workflowPlan.startRun", { workspaceId }),
+        ),
+      );
+    broadcastWorkflowStatus(workspaceId);
+
     return { status: "started" };
   } catch (error: unknown) {
     await extractionRunStore
-      .fail({ ...runKey, errorCode: errorTag(error) })
+      .fail({ ...runKey, by: "starter", errorCode: errorTag(error) })
       .catch((runError: unknown) =>
         captureError(
           runError,
@@ -752,6 +771,15 @@ export const startWorkflow = async ({
   recoveryAttempt,
   runId,
   whenBusy = "keep",
+  recordAuditEvent = createBackgroundAuditRecorder({
+    organizationId,
+    workspaceId,
+    userId,
+    execution: {
+      performer: { type: "user", id: userId },
+      trigger: { type: "user_dispatch", source: "action", userId },
+    },
+  }),
 }: StartWorkflowArgs): Promise<StartWorkflowResult> => {
   const requestId = runId ?? createSafeId<"extractionRun">();
 
@@ -774,8 +802,9 @@ export const startWorkflow = async ({
           workspaceId,
           userId,
           serviceTier,
-          entityIds: inputEntityIds,
+          entityIds: entityIdsInOrder(inputEntityIds, inputOrder),
           propertyIds: inputPropertyIds,
+          recordAuditEvent,
         }),
       catch: (cause) => cause,
     });
@@ -786,16 +815,16 @@ export const startWorkflow = async ({
       });
       return { status: "failed" };
     }
-    return { status: kept.value === "kept" ? "already-running" : "refused" };
+    return {
+      status: kept.value === "kept" ? "already-running" : "waiting-list-full",
+    };
   }
 
   // Recording a claimed run can fail before planning starts. Release only
   // this request's claim and report the same in-band failure as enqueueing.
   // Release is best-effort on a failed connection; the claim TTL and orphan
   // reconciliation remain the backstop.
-  const releaseClaimAndFail = async (
-    cause: unknown,
-  ): Promise<StartWorkflowResult> => {
+  const releaseClaim = async (): Promise<void> => {
     // Compare-and-delete on this request's own id: the release runs after a
     // failure, so by the time it lands the claim's TTL may have lapsed and a
     // replacement run may hold the workspace. Releasing that one would hand a
@@ -810,6 +839,11 @@ export const startWorkflow = async ({
           }),
         ),
       );
+  };
+  const releaseClaimAndFail = async (
+    cause: unknown,
+  ): Promise<StartWorkflowResult> => {
+    await releaseClaim();
     captureError(
       cause,
       handlerErrorContext("lib.releaseClaimAndFail.cause", { workspaceId }),
@@ -828,6 +862,7 @@ export const startWorkflow = async ({
         runStateStore,
         extractionRunStore,
         requestId,
+        releaseClaim,
         releaseClaimAndFail,
         ...(inputEntityIds !== undefined && { entityIds: inputEntityIds }),
         ...(inputOrder !== undefined && { entityIdsOrder: inputOrder }),
@@ -895,7 +930,8 @@ export const settlePendingCellRecoveryStart = async (
   if (
     result.status === "started" ||
     result.status === "already-running" ||
-    result.status === "refused"
+    result.status === "refused" ||
+    result.status === "waiting-list-full"
   ) {
     return;
   }
@@ -952,16 +988,32 @@ export const executePendingCellRecoveryRetry = async ({
 
 /** Start what waits for this workspace, as each requester asked for it. */
 const startWaitingWorkflows = async (
-  workspaceId: SafeId<"workspace">,
+  {
+    organizationId,
+    workspaceId,
+  }: {
+    organizationId: SafeId<"organization">;
+    workspaceId: SafeId<"workspace">;
+  },
   extractionRuns: ExtractionRunStore,
 ): Promise<void> => {
   await runWaitingStarts({
+    organizationId,
     workspaceId,
-    extractionRuns,
+    waitingStarts: extractionRuns.waitingStarts,
+    announce: () => broadcastWorkflowStatus(workspaceId),
+    aiSettingsOf: async (requester) =>
+      await requester.writeDb(
+        async (tx) =>
+          await loadOrgSettingsForAuth(tx, {
+            organizationId,
+            userId: requester.userId,
+          }),
+      ),
     requesterOf: (waiting) =>
       createRootRunActor(
         {
-          organizationId: waiting.organizationId,
+          organizationId,
           workspaceId,
           userId: waiting.userId,
           runId: waiting.id,
@@ -1041,12 +1093,11 @@ const reconcileOrphanedWorkflows = async (
   });
   // Starts left behind by a run that ended outside `finishWorkflow`: skipped,
   // failed, or gone with its process.
-  const dueWorkspaceIds =
-    await extractionRuns.waitingStarts.listDueWorkspaceIds(
-      WAITING_MATTERS_PER_PASS,
-    );
-  for (const workspaceId of dueWorkspaceIds) {
-    await startWaitingWorkflows(workspaceId, extractionRuns);
+  const dueMatters = await extractionRuns.waitingStarts.listDueMatters(
+    WAITING_MATTERS_PER_PASS,
+  );
+  for (const matter of dueMatters) {
+    await startWaitingWorkflows(matter, extractionRuns);
   }
 };
 
@@ -2352,6 +2403,7 @@ const failRunBeforeFinalizing = async (
   const { workspaceId } = actor;
   await extractionRuns
     .fail({
+      by: "worker",
       id: actor.runId,
       organizationId: actor.organizationId,
       workspaceId,
@@ -2367,7 +2419,7 @@ const failRunBeforeFinalizing = async (
   broadcastWorkflowStatus(workspaceId);
   broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.PROPERTY);
   detached(
-    async () => await startWaitingWorkflows(workspaceId, extractionRuns),
+    async () => await startWaitingWorkflows(actor, extractionRuns),
     "workflow-queue.waiting-starts",
   );
 };
@@ -2508,7 +2560,7 @@ const finishWorkflow = async (
   // coming for a start it was in the way of. A stale column alone is no reason
   // to run: a person who ran one page of it left the rest on purpose.
   detached(
-    async () => await startWaitingWorkflows(workspaceId, extractionRuns),
+    async () => await startWaitingWorkflows(actor, extractionRuns),
     "workflow-queue.waiting-starts",
   );
 };

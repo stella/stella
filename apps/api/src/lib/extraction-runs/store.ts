@@ -5,6 +5,8 @@ import type { rootDb } from "@/api/db/root";
 import { extractionRuns } from "@/api/db/schema";
 import type { ExtractionRunScope } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readExtractionRunPhase } from "@/api/lib/extraction-runs/phase";
+import type { ExtractionRunPhase } from "@/api/lib/extraction-runs/phase";
 import { createWaitingStartStore } from "@/api/lib/extraction-runs/waiting-starts";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
@@ -38,6 +40,16 @@ type SyncExtractionRunProgressOptions = ExtractionRunKey & {
 
 type FinishExtractionRunOptions = ExtractionRunKey & {
   errorCode?: string;
+};
+
+export type FailExtractionRunOptions = FinishExtractionRunOptions & {
+  /**
+   * Who ends it. A `starter` whose jobs never got into the queue, or were taken
+   * out again, leaves a run that never began; a `worker` held one of them.
+   */
+  by: "starter" | "worker";
+  /** The transaction it belongs to, when it is one step of a larger write. */
+  tx?: Pick<ExtractionRunDb, "update">;
 };
 
 type FailActiveExtractionRunsOptions = {
@@ -95,22 +107,35 @@ export type ExtractionRunStartStore = Pick<
  * one from the host's connection when they start.
  */
 export const createExtractionRunStore = (db: ExtractionRunDb) => ({
-  waitingStarts: createWaitingStartStore(db),
+  waitingStarts: createWaitingStartStore(db, {
+    failRun: async (options) =>
+      await createExtractionRunStore(db).fail(options),
+  }),
 
-  /** A waiting start tried again finds the row of the try that died planning. */
+  /**
+   * Record the run, or find how far it got when a waiting start is tried again:
+   * only one in `planning` may be planned.
+   */
   create: async ({
     id,
     organizationId,
     requestedBy,
     scope,
     workspaceId,
-  }: CreateExtractionRunOptions): Promise<void> => {
+  }: CreateExtractionRunOptions): Promise<ExtractionRunPhase> => {
     await db
       .insert(extractionRuns)
       .values({ id, organizationId, requestedBy, scope, workspaceId })
       .onConflictDoNothing();
+    const phase = await readExtractionRunPhase(db, {
+      id,
+      organizationId,
+      workspaceId,
+    });
+    return phase ?? panic("A recorded run must be readable");
   },
 
+  /** The run began: its jobs are in the queue. */
   start: async ({
     id,
     organizationId,
@@ -228,16 +253,22 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => ({
   },
 
   fail: async ({
+    by,
     errorCode,
     id,
     organizationId,
+    tx = db,
     workspaceId,
-  }: FinishExtractionRunOptions): Promise<void> => {
-    await db
+  }: FailExtractionRunOptions): Promise<void> => {
+    await tx
       .update(extractionRuns)
       .set({
         errorCode: normalizeErrorCode(errorCode),
         finishedAt: new Date(),
+        startedAt:
+          by === "starter"
+            ? null
+            : sql`COALESCE(${extractionRuns.startedAt}, NOW())`,
         status: "failed",
       })
       .where(

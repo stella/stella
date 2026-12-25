@@ -41,6 +41,7 @@ import {
   hasDuplicateSorts,
   hasMultipleKindFilters,
 } from "@/api/lib/views/utils";
+import { startNewColumnsAfterCommit } from "@/api/lib/workflow/new-column-starts";
 
 const config = {
   effect: "write",
@@ -156,6 +157,13 @@ const createView = createSafeHandler(
         return Result.err(resolvedTemplateProperties.error);
       }
 
+      startNewColumnsAfterCommit({
+        organizationId: session.activeOrganizationId,
+        workspaceId,
+        userId: user.id,
+        propertyIds: resolvedTemplateProperties.value.createdAiPropertyIds,
+        recordAuditEvent,
+      });
       cleanStalePropertyIds(
         layout,
         resolvedTemplateProperties.value.propertyIds,

@@ -134,6 +134,32 @@ describe("extraction run store contract", () => {
     expect(run.startedAt).toBeNull();
   });
 
+  test("a run says how far it got to a start that comes back to it", async () => {
+    const again = async (key: Awaited<ReturnType<typeof createRun>>) =>
+      await store.create({ ...key, requestedBy: userId, scope: "workspace" });
+    const key = await createRun();
+    expect(await again(key)).toBe("planning");
+    await store.start({ ...key, total: 2 });
+    expect(await again(key)).toBe("begun");
+    await store.fail({ ...key, by: "worker" });
+    expect(await again(key)).toBe("begun");
+
+    // Its jobs were taken out of the queue again: it never began.
+    const rolledBack = await createRun();
+    await store.start({ ...rolledBack, total: 2 });
+    await store.fail({ ...rolledBack, by: "starter" });
+    expect(await again(rolledBack)).toBe("not-begun");
+
+    // A worker that got a job before the start was written began it too.
+    const early = await createRun();
+    await store.fail({ ...early, by: "worker" });
+    expect(await again(early)).toBe("begun");
+
+    const empty = await createRun();
+    await store.skip(empty);
+    expect(await again(empty)).toBe("begun");
+  });
+
   test("syncs absolute progress monotonically and bounds it to the target", async () => {
     const key = await createRun();
     await store.start({ ...key, total: 5 });
@@ -200,7 +226,7 @@ describe("extraction run store contract", () => {
     await store.complete(key);
 
     await store.syncProgress({ ...key, completed: 1, total: 2 });
-    await store.fail({ ...key, errorCode: "LateFailure" });
+    await store.fail({ ...key, by: "worker", errorCode: "LateFailure" });
 
     const run = await readRun(key.id);
     expect(run).toMatchObject({
@@ -249,6 +275,7 @@ describe("extraction run store contract", () => {
     });
     await store.fail({
       ...key,
+      by: "worker",
       workspaceId: otherWorkspaceId,
       errorCode: "WrongTenant",
     });

@@ -201,6 +201,43 @@ describe("startWorkflow when its run cannot be recorded", () => {
   });
 });
 
+describe("startWorkflow for a run that exists already", () => {
+  test.each([
+    ["begun", "started"],
+    ["not-begun", "failed"],
+  ] as const)(
+    "one that is %s is never planned again: %s",
+    async (phase, answer) => {
+      const released: string[] = [];
+      const readPlan = mock(() => {
+        throw new Error("a run that exists must not be planned again");
+      });
+      const { status } = await startWorkflow({
+        workspaceId: WORKSPACE_ID,
+        organizationId: ORGANIZATION_ID,
+        userId: USER_ID,
+        scopedDb: scopedDbDouble(readPlan),
+        runStateStore: asTestRaw<
+          NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
+        >({
+          tryClaim: async () => await Promise.resolve(true),
+          setRequestId: async () => await Promise.resolve(true),
+          releaseClaim: async ({ requestId }: { requestId: string }) => {
+            released.push(requestId);
+            return await Promise.resolve(true);
+          },
+        }),
+        extractionRunStore: asTestRaw<ExtractionRunStartStore>({
+          create: async () => await Promise.resolve(phase),
+        }),
+      });
+      expect(status).toBe(answer);
+      expect(readPlan).not.toHaveBeenCalled();
+      expect(released).toHaveLength(1);
+    },
+  );
+});
+
 describe("accepted extraction kickoff", () => {
   test("keeps enqueued work and its claim after late lease loss, including inherited admission", async () => {
     state.setConfig("FEATURE_ACTION_ADMISSION", true);
@@ -332,7 +369,7 @@ describe("accepted extraction kickoff", () => {
           scopedDb,
           runStateStore: claimingStore,
           extractionRunStore: {
-            create: async () => undefined,
+            create: async () => "planning",
             start: async () => undefined,
             skip: async () => undefined,
             fail: async () => undefined,
@@ -371,12 +408,16 @@ describe("startWorkflow while another run holds the matter", () => {
   const startWhileBusy = async (
     asked: Pick<
       Parameters<typeof startWorkflow>[0],
-      "entityIds" | "propertyIds" | "serviceTier" | "whenBusy"
+      | "entityIds"
+      | "entityIdsOrder"
+      | "propertyIds"
+      | "serviceTier"
+      | "whenBusy"
     >,
     keep: () => Promise<"kept" | "full"> = async () =>
       await Promise.resolve("kept"),
   ) => {
-    const kept: KeptStart[] = [];
+    const kept: Omit<KeptStart, "recordAuditEvent">[] = [];
     const { status } = await startWorkflow({
       workspaceId: WORKSPACE_ID,
       organizationId: ORGANIZATION_ID,
@@ -389,7 +430,7 @@ describe("startWorkflow while another run holds the matter", () => {
       >({ tryClaim: async () => await Promise.resolve(false) }),
       extractionRunStore: asTestRaw<ExtractionRunStartStore>({
         waitingStarts: {
-          keep: async (start: KeptStart) => {
+          keep: async ({ recordAuditEvent: _record, ...start }: KeptStart) => {
             kept.push(start);
             return await keep();
           },
@@ -424,6 +465,19 @@ describe("startWorkflow while another run holds the matter", () => {
     });
   });
 
+  test("it is kept in the order the person chose", async () => {
+    const [first] = entityIds;
+    const second = toSafeId<"entity">("01931f4a-0000-7000-8000-000000000106");
+    const elsewhere = toSafeId<"entity">(
+      "01931f4a-0000-7000-8000-000000000107",
+    );
+    const { kept } = await startWhileBusy({
+      entityIds: [first ?? panic("No document"), second],
+      entityIdsOrder: [elsewhere, second],
+    });
+    expect(kept.at(0)?.entityIds).toEqual([second, first]);
+  });
+
   test("a caller that handles the refusal itself leaves nothing", async () => {
     expect(
       await startWhileBusy({ entityIds, propertyIds, whenBusy: "refuse" }),
@@ -435,7 +489,7 @@ describe("startWorkflow while another run holds the matter", () => {
       { entityIds },
       async () => await Promise.resolve("full"),
     );
-    expect(full.status).toBe("refused");
+    expect(full.status).toBe("waiting-list-full");
     const unwritten = await startWhileBusy({ entityIds }, async () => {
       await Promise.resolve();
       throw new Error("database unreachable");

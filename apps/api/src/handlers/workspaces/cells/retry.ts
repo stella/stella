@@ -133,7 +133,8 @@ const cellRetry = createSafeHandler(
       return Result.err(
         new HandlerError({
           status: 409,
-          message: "A workflow is already running in this workspace",
+          code: "workflow_already_running",
+          message: "A workflow is already running in this matter",
         }),
       );
     }
@@ -162,11 +163,16 @@ const cellRetry = createSafeHandler(
       }),
     );
 
-    if (result.status === "already-running" || result.status === "refused") {
+    if (
+      result.status === "already-running" ||
+      result.status === "refused" ||
+      result.status === "waiting-list-full"
+    ) {
       return Result.err(
         new HandlerError({
           status: 409,
-          message: "A workflow is already running in this workspace",
+          code: "workflow_already_running",
+          message: "A workflow is already running in this matter",
         }),
       );
     }

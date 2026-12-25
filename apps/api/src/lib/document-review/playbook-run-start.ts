@@ -13,7 +13,9 @@
  * success for a review whose columns nothing will ever grade.
  */
 
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
+import { waitingListFullError } from "@/api/lib/workflow/workflow-start-disposition";
 
 /**
  * `queued`: the columns the run materialized are being extracted now.
@@ -22,8 +24,9 @@ import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
  * workspace or the plan had no work left. A start behind a run is recorded and
  * runs once that run has ended, so reporting the review as started stays true.
  *
- * `not-started`: the enqueue failed, or the workspace keeps no more starts. The columns exist and nothing is coming
- * for them until someone asks again, so no surface may report success.
+ * `not-started`: the enqueue failed, or the workspace keeps no more starts. The
+ * columns exist and nothing is coming for them until someone asks again, so no
+ * surface may report success (see `playbookRunStartError`).
  */
 export const PLAYBOOK_RUN_START_OUTCOME = {
   QUEUED: "queued",
@@ -40,6 +43,7 @@ const OUTCOME_BY_STATUS = {
   skipped: PLAYBOOK_RUN_START_OUTCOME.DEFERRED,
   failed: PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED,
   refused: PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED,
+  "waiting-list-full": PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED,
 } as const satisfies Record<WorkflowStartStatus, PlaybookRunStartOutcome>;
 
 /** Classify a start status. Total over the queue's statuses, so a new one
@@ -47,3 +51,17 @@ const OUTCOME_BY_STATUS = {
 export const playbookRunStartOutcome = (
   status: WorkflowStartStatus,
 ): PlaybookRunStartOutcome => OUTCOME_BY_STATUS[status];
+
+/** What every run surface answers when the start did not happen; else null. */
+export const playbookRunStartError = (
+  status: WorkflowStartStatus,
+): HandlerError | null => {
+  if (
+    playbookRunStartOutcome(status) !== PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED
+  ) {
+    return null;
+  }
+  return status === "waiting-list-full"
+    ? waitingListFullError()
+    : new HandlerError({ status: 500, message: "Failed to start the review." });
+};

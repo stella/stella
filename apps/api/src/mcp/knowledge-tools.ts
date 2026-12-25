@@ -66,10 +66,7 @@ import {
   playbookRunUse,
 } from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
-import {
-  PLAYBOOK_RUN_START_OUTCOME,
-  playbookRunStartOutcome,
-} from "@/api/lib/document-review/playbook-run-start";
+import { playbookRunStartError } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { withoutLibraryEditor } from "@/api/lib/library/last-editor";
@@ -1871,6 +1868,7 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
         scopedDb: context.scopedDb,
         propertyIds: outcome.materializedPropertyIds,
         extractionRunStore: requestExtractionRunStore,
+        recordAuditEvent,
       }),
     catch: (cause) => cause,
   });
@@ -1886,11 +1884,14 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
   // The queue reports an enqueue failure in band (having already captured the
   // cause), so a success envelope here would promise an agent a review nothing
   // drives.
-  if (
-    playbookRunStartOutcome(started.value.status) ===
-    PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED
-  ) {
-    return workflowStartFailureResult();
+  const startError = playbookRunStartError(started.value.status);
+  if (startError !== null) {
+    return startError.status === 409
+      ? internalFailureResult(
+          startError,
+          "mcp.handleRunPlaybookTool.start_refused",
+        )
+      : workflowStartFailureResult();
   }
 
   // Counted once the review is started, as the HTTP route counts it.

@@ -15,10 +15,7 @@ import {
 } from "@/api/lib/document-review/open-playbook-run";
 import type { OpenPlaybookRunResult } from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
-import {
-  PLAYBOOK_RUN_START_OUTCOME,
-  playbookRunStartOutcome,
-} from "@/api/lib/document-review/playbook-run-start";
+import { playbookRunStartError } from "@/api/lib/document-review/playbook-run-start";
 import { enqueueDocumentReviewRuns } from "@/api/lib/document-review/run-queue";
 import { PLAYBOOK_RUN_DOCUMENTS_MAX } from "@/api/lib/document-review/table-run-create";
 import type { CreatePlaybookTableRunsResult } from "@/api/lib/document-review/table-run-create";
@@ -238,6 +235,7 @@ export const createRunPlaybook = (
                 scopedDb,
                 propertyIds: txResult.materializedPropertyIds,
                 extractionRunStore: requestExtractionRunStore,
+                recordAuditEvent,
               }),
             catch: (cause) =>
               new HandlerError({
@@ -251,16 +249,9 @@ export const createRunPlaybook = (
         // nothing drives. Nothing is unwound: the columns are upserted by
         // playbook source id and left stale, and the runs this request opened
         // stay claimed, so a retry maps back to both.
-        if (
-          playbookRunStartOutcome(started.status) ===
-          PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED
-        ) {
-          return Result.err(
-            new HandlerError({
-              status: 500,
-              message: "Failed to start the review.",
-            }),
-          );
+        const startError = playbookRunStartError(started.status);
+        if (startError !== null) {
+          return Result.err(startError);
         }
       }
 

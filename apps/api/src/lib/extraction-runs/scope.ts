@@ -26,3 +26,15 @@ export const extractionRunScope = ({
   }
   return hasEntities ? "entities" : "workspace";
 };
+
+/** The chosen documents with those of `order` first, as a run works on them. */
+export const entityIdsInOrder = (
+  entityIds: readonly SafeId<"entity">[] | undefined,
+  order: readonly SafeId<"entity">[] | undefined,
+): SafeId<"entity">[] | undefined => {
+  if (entityIds === undefined || order === undefined) {
+    return entityIds === undefined ? undefined : [...entityIds];
+  }
+  const chosen = new Set(entityIds);
+  return [...new Set([...order.filter((id) => chosen.has(id)), ...entityIds])];
+};

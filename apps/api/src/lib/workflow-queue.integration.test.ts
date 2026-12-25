@@ -33,6 +33,7 @@ import {
   workspaceMembers,
 } from "@/api/db/schema";
 import * as aiConfigLoader from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
@@ -79,6 +80,8 @@ if (!originalOrganizationMember || !originalMatterMember) {
   panic("Workflow run fixture is incomplete");
 }
 
+/** Who asks for a second extraction while the first one runs. */
+const secondMatterMember = { workspaceId: ids.wsA1, userId: ids.userA2 };
 const extractedPropertyId = createSafeId<"property">();
 const extractedTool = {
   version: 1,
@@ -163,6 +166,20 @@ beforeEach(() => {
   waitingSpy.mockImplementation(async (args) => {
     const run = runActualWaitingStarts({
       ...args,
+      aiSettingsOf: async () =>
+        await Promise.resolve({
+          orgAIConfig: {
+            providers: [{ provider: "openai", apiKey: "test-openai-org-key" }],
+            overrideModels: {
+              pdf: { provider: "openai", modelId: "gpt-5.4" },
+            },
+            decision: null,
+          },
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          promptCachingEnabled: null,
+          managedAIResidency: null,
+          desktopAIActions: null,
+        }),
       requesterOf: ({ id, organizationId, userId, workspaceId }) =>
         createRootRunActor(
           { organizationId, workspaceId, userId, runId: id },
@@ -182,6 +199,14 @@ beforeEach(() => {
 afterEach(async () => {
   mock.restore();
   await testDb.delete(fields).where(eq(fields.propertyId, extractedPropertyId));
+  await testDb
+    .delete(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, secondMatterMember.workspaceId),
+        eq(workspaceMembers.userId, secondMatterMember.userId),
+      ),
+    );
   for (const runId of createdRunIds.splice(0)) {
     // db-await-in-loop: test cleanup of at most one run per test.
     await testDb
@@ -595,6 +620,7 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
 
   test("a start refused during a run is started as asked once the run has ended", async () => {
     const { actor, run, runId } = await queueRun(serviceTier);
+    await testDb.insert(workspaceMembers).values(secondMatterMember);
     // The other tier than the finished run's, so inheriting it would show.
     const askedTier = serviceTier === "flex" ? "standard" : "flex";
     generateSpy.mockImplementation(async ({ batch }) => {
@@ -624,6 +650,7 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
     expect(await successorsStarted()).toEqual([
       {
         id: expect.any(String),
+        leaseId: expect.any(String),
         organizationId: ids.orgA,
         workspaceId: ids.wsA1,
         userId: ids.userA2,
