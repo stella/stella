@@ -2913,7 +2913,10 @@ describe("a power of attorney the member uploaded, within the request's time", (
       });
       expect(settled).toMatchObject({
         status: "rejected",
-        reason: { code: expect.stringMatching(/^local_runner_/u) },
+        reason: {
+          code: AI_FAILURE_CODES.deadline_exceeded,
+          text: expect.stringContaining("on your computer"),
+        },
       });
       expect(upload).toEqual(AVAILABLE);
       expect(cloud.dispatches).toBe(0);
