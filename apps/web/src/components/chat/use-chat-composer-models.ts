@@ -5,7 +5,6 @@ import {
   hashKey,
   type QueryClient,
   type QueryKey,
-  QueryObserver,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -100,12 +99,16 @@ type StoredChatModelsView =
 
 type ComposerRunOn = "choice" | "cloud_only";
 
+type HoldRead = (queryClient: QueryClient) => () => void;
+
 type UseChatComposerModelsOptions = {
   activeOrganizationId: string;
   threadRef: ChatThreadRef;
   stored: StoredChatModelsView;
   /** The cache entry `stored` was read from; every stored write lands there. */
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
+  /** Holds that entry while a send waits on it (`holdQueryRead`). */
+  holdRead: HoldRead;
   /**
    * `cloud_only` for a surface whose turns need tools only stella's own
    * models drive in this page (the file chat's review queue): its menu offers
@@ -207,25 +210,6 @@ const withinStartWait = async <T>(
   const outcome = await Promise.race([read, elapsed.promise]);
   clearTimeout(timer);
   return outcome;
-};
-
-/**
- * Keeps a chat's stored choice in the cache, and its read under way, while a
- * send waits on them, also when the composer shows another chat meanwhile: a
- * read nobody observes is cancelled.
- */
-const holdQuery = (
-  queryClient: QueryClient,
-  queryKey: QueryKey,
-): (() => void) => {
-  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
-  return query === undefined
-    ? () => undefined
-    : new QueryObserver(queryClient, {
-        ...query.options,
-        queryKey,
-        enabled: false,
-      }).subscribe(() => undefined);
 };
 
 /** The start as decided, read when a send or a pick happens. */
@@ -456,6 +440,7 @@ const startAsRead = ({
 
 type ChatSendWaitOptions = {
   activeOrganizationId: string;
+  holdRead: HoldRead;
   queryClient: QueryClient;
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
   threadRef: ChatThreadRef;
@@ -472,6 +457,7 @@ type ChatSendWaitOptions = {
  */
 const chatSendWait = ({
   activeOrganizationId,
+  holdRead,
   queryClient,
   queryKey,
   runOn,
@@ -561,7 +547,7 @@ const chatSendWait = ({
         ? target
         : await settle();
     };
-    const release = holdQuery(queryClient, queryKey);
+    const release = holdRead(queryClient);
     return await settle().finally(release);
   };
   return {
@@ -609,6 +595,7 @@ export const useChatComposerModels = ({
   threadRef,
   stored: storedView,
   queryKey,
+  holdRead,
   runOn = "choice",
 }: UseChatComposerModelsOptions): ChatComposerModels => {
   const t = useTranslations();
@@ -675,6 +662,7 @@ export const useChatComposerModels = ({
   const runTarget = runOn === "choice" ? placeOfChoice : CHAT_CLOUD_RUN_TARGET;
   const sendWait = chatSendWait({
     activeOrganizationId,
+    holdRead,
     queryClient,
     queryKey,
     runOn,
