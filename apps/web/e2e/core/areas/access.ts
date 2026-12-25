@@ -19,6 +19,7 @@ const tags = {
   firmIdentity: "@core-firm-identity",
   dictationWords: "@core-dictation-words",
   notifications: "@core-notifications",
+  ownAccount: "@core-own-account",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -48,6 +49,13 @@ export const accessArea = {
     [tags.notifications]: {
       screens: ["/settings/account/notifications"],
       queues: ["notification-emails"],
+    },
+    [tags.ownAccount]: {
+      screens: [
+        "/settings/account/profile",
+        "/settings/account/desktop",
+        "/settings/account/beta",
+      ],
     },
   },
   required: {
@@ -168,6 +176,21 @@ export const accessArea = {
       "navigation",
       "notifications",
     ],
+    [tags.ownAccount]: [
+      "update-own-account",
+      "update-own-account",
+      "update-own-account",
+      "update-own-account",
+      "navigation",
+      "session",
+      "navigation",
+      "enrol-feature",
+      "navigation",
+      "feature-enrolments",
+      "leave-feature",
+      "navigation",
+      "feature-enrolments",
+    ],
     [tags.firmIdentity]: [
       "set-handle",
       "set-jurisdictions",
@@ -251,6 +274,19 @@ export const accessArea = {
         v.object({ sessionId: identifier }),
         v.transform(({ sessionId }) => ({ deviceId: sessionId })),
       ),
+    },
+    "update-own-account": {
+      pattern: /^POST \/api\/auth\/update-user$/u,
+      domain: null,
+    },
+    "enrol-feature": {
+      pattern: /^PUT \/v1\/organization-settings\/feature-enrolments\/[^/]+$/u,
+      domain: "organization-settings",
+    },
+    "leave-feature": {
+      pattern:
+        /^DELETE \/v1\/organization-settings\/feature-enrolments\/[^/]+$/u,
+      domain: "organization-settings",
     },
     "set-billing-access": {
       pattern: /^PUT \/v1\/organization-settings\/members\/[^/]+\/billing$/u,
@@ -352,6 +388,9 @@ export const accessArea = {
       pattern: /^GET \/v1\/organization-settings\/dictation-vocabulary$/u,
     },
     groups: { pattern: /^GET \/v1\/organization-settings\/groups$/u },
+    "feature-enrolments": {
+      pattern: /^GET \/v1\/organization-settings\/feature-enrolments$/u,
+    },
     // Counts only when the device that was signed out is no longer listed.
     devices: {
       pattern: /^GET \/api\/auth\/list-sessions$/u,
