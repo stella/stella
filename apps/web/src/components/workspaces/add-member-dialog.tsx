@@ -25,7 +25,6 @@ import { addMemberCandidates } from "@/components/workspaces/add-member-dialog.l
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useAddWorkspaceMember } from "@/lib/workspaces/mutations/workspace-members";
@@ -96,9 +95,6 @@ const AddMemberDialogBody = ({
             type: "success",
           });
           onAdded();
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );
