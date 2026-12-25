@@ -162,7 +162,6 @@ export const createScheduledFlowTask =
         organizationId,
         workspaceId,
         createdByUserId: definition.createdByUserId,
-        runId: scheduledFlowRunId(definitionId, dueAt),
         triggerSource: { type: "schedule" },
         inputEntityIds: [],
         logContext: { definitionId, workspaceId, trigger: "schedule" },
