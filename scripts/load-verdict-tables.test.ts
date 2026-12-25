@@ -51,7 +51,9 @@ const leavesTheLoad = (spread: Expression): boolean => {
     spread.type === "ObjectExpression" &&
     spread.properties.every(
       (property) =>
-        property.type === "Property" && keyOf(property) === "readEbsSignal",
+        property.type === "Property" &&
+        !property.computed &&
+        keyOf(property) === "readEbsSignal",
     )
   );
 };
@@ -64,11 +66,14 @@ const namedLoad = ({ arguments: [options] }: CallExpression): NamedLoad => {
   const properties = options.properties.filter(
     (property) => property.type === "Property",
   );
-  // A spread can name another table than the one written beside it.
+  // A spread or a computed key can name another table than the one beside it.
   const spread = options.properties.filter(
     (property) => property.type === "SpreadElement",
   );
-  if (!spread.every(({ argument }) => leavesTheLoad(argument))) {
+  if (
+    properties.some(({ computed }) => computed) ||
+    !spread.every(({ argument }) => leavesTheLoad(argument))
+  ) {
     return { type: "unread" };
   }
   const table = properties.find(
@@ -202,6 +207,14 @@ test.each([
   [
     '{ tableName: "case_law_decisions", ...(own ? { readEbsSignal } : {}) }',
     { type: "table", table: "case_law_decisions" },
+  ],
+  [
+    '{ tableName: "case_law_decisions", ["table" + "Name"]: "x" }',
+    { type: "unread" },
+  ],
+  [
+    '{ tableName: "case_law_decisions", ...(own ? { [readEbsSignal]: "x" } : {}) }',
+    { type: "unread" },
   ],
 ] as const)("a call with %s is read", (options, load) => {
   expect(loadsNamedIn("caller.ts", `${READER}(${options});`)).toEqual([load]);
