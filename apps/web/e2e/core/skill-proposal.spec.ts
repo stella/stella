@@ -85,7 +85,11 @@ test(
 
     const openProposal = async () => {
       await page.getByRole("button", { name: /^Proposals\b/u }).click(ready);
-      await page.getByText(PROPOSAL_SUMMARY, { exact: true }).click(ready);
+      // The open proposal carries the same title above its text.
+      await page
+        .getByRole("listitem")
+        .getByText(PROPOSAL_SUMMARY, { exact: true })
+        .click(ready);
     };
     const instructions = page.getByRole("region", { name: "Markdown source" });
     await page.goto(`/knowledge/tools/skills/${created.id}`, {

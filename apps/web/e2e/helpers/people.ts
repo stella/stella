@@ -71,16 +71,21 @@ export const openBrowserOf = async ({
   };
 };
 
-export type ApiCall = {
-  method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
-  path: string;
-  data?: Record<string, unknown>;
-  /** A form with a file, sent in place of `data`. */
-  multipart?: Record<
+type JsonBody = { data?: Record<string, unknown>; multipart?: never };
+
+/** A form with a file, sent in place of `data`. */
+type FormBody = {
+  data?: never;
+  multipart: Record<
     string,
     string | { name: string; mimeType: string; buffer: Buffer }
   >;
 };
+
+export type ApiCall = {
+  method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
+  path: string;
+} & (JsonBody | FormBody);
 
 /** The status and body of a call, whether it is refused or not. */
 export const apiAnswer = async (

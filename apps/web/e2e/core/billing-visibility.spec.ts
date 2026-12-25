@@ -186,7 +186,18 @@ test(
       });
       await chooseAction(FIRST_GROUP, "Members");
       await expect(associateChoice).not.toBeChecked(ready);
-      await associateChoice.click(ready);
+      const [joined] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "PUT" &&
+            /\/v1\/organization-settings\/groups\/[^/]+\/members\/[^/]+\/?$/u.test(
+              new URL(response.url()).pathname,
+            ),
+          ready,
+        ),
+        associateChoice.click(ready),
+      ]);
+      expect(joined.ok()).toBe(true);
       await expect
         .poll(groups, {
           ...ready,

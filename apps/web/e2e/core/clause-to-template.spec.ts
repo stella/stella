@@ -165,7 +165,7 @@ test(
     await syncButton.click(ready);
     await expect(
       syncButton,
-      "synced template links must no longer be outdated",
+      "syncing leaves the page nothing to sync",
     ).toBeHidden(ready);
 
     await page.reload({ waitUntil: "commit" });
