@@ -545,9 +545,9 @@ test("formats the selection cannot take are disabled with the reason", async () 
   }
   expect(view.queryByRole("alert")).toBeNull();
   expect(
-    view
-      .getByRole("button", { name: messages.chat.answerEdit.linkAddress })
-      .hasAttribute("aria-disabled"),
+    isDisabledControl(
+      view.getByRole("button", { name: messages.chat.answerEdit.linkAddress }),
+    ),
   ).toBe(false);
 });
 

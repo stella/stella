@@ -721,10 +721,11 @@ test("section removals and field edits keep sibling metadata out of requests", a
   await testing.act(async () =>
     update.response.resolve(Response.json({ success: true })),
   );
-  const removeButton = view.getByRole("button", {
-    name: messages.contacts.customFields.removeField,
-  });
-  await pressWhenEnabled(() => removeButton);
+  await pressWhenEnabled(() =>
+    view.getByRole("button", {
+      name: messages.contacts.customFields.removeField,
+    }),
+  );
   const removal = await nextPost(2);
   expect(removal.body).toEqual({ metadata: { customFields: [] } });
   view.unmount();

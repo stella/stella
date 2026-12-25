@@ -248,10 +248,11 @@ test.each(["during", "after"])(
       mountTerms();
       const store = useInspectorAnonymizationStore.getState();
       act(() => store.markAnonymizationPipelineRan(FIELD));
-      const button = screen.getByRole("button", {
-        name: messages.inspector.anonymization.downloadAction,
-      });
-      await pressWhenEnabled(() => button);
+      await pressWhenEnabled(() =>
+        screen.getByRole("button", {
+          name: messages.inspector.anonymization.downloadAction,
+        }),
+      );
       await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
       act(() => store.markAnonymizationPipelineStarted(FIELD));
       if (timing === "after") {
@@ -590,10 +591,11 @@ test("an export names the limit its own search ran into", async () => {
         .getState()
         .markAnonymizationPipelineRan(FIELD),
     );
-    const button = view.getByRole("button", {
-      name: messages.inspector.anonymization.downloadAction,
-    });
-    await pressWhenEnabled(() => button);
+    await pressWhenEnabled(() =>
+      view.getByRole("button", {
+        name: messages.inspector.anonymization.downloadAction,
+      }),
+    );
     await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
     expect(notify.mock.calls.at(0)?.at(0)).toMatchObject({
       title: overLimitMessage,

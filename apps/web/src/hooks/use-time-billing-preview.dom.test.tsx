@@ -360,10 +360,9 @@ describe("time billing access follows the caller's server decision", () => {
         view.getAllByText(messages.common.timeBilling).length,
       ).toBeGreaterThan(0),
     );
-    const billingSwitch = view.getByRole("switch", {
-      name: messages.common.timeBilling,
-    });
-    fireEvent.click(billingSwitch);
+    const billingSwitch = () =>
+      view.getByRole("switch", { name: messages.common.timeBilling });
+    fireEvent.click(billingSwitch());
     await waitFor(() =>
       expect(view.getByTestId("offer").textContent).toBe("true"),
     );
@@ -373,7 +372,7 @@ describe("time billing access follows the caller's server decision", () => {
         paths.filter((path) => path === WORKSPACES_NAVIGATION_PATH).length,
       ).toBeGreaterThan(1),
     );
-    await pressWhenEnabled(() => billingSwitch);
+    await pressWhenEnabled(billingSwitch);
     await waitFor(() =>
       expect(view.getByTestId("offer").textContent).toBe("false"),
     );

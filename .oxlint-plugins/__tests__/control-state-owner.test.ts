@@ -17,6 +17,16 @@ describe("control-state-owner", () => {
     'expect(control?.getAttribute("aria-disabled")).not.toBe("true");',
     'const isOn = control.getAttribute("aria-disabled") !== "true";',
     'const isOn = control.getAttribute("aria-disabled") === null;',
+    'const isOn = !control.getAttribute("aria-disabled");',
+    'expect(control.getAttribute("aria-disabled")).toBeFalsy();',
+    'expect(control.getAttribute("aria-disabled")).not.toBeTruthy();',
+    'expect(control.hasAttribute("aria-disabled")).toBe(false);',
+    'expect(control.hasAttribute("aria-disabled")).toBeFalsy();',
+    'const isOn = !control.hasAttribute("aria-disabled");',
+    'const isOn = control.hasAttribute("aria-disabled") === false;',
+    "expect(control.disabled).toBe(false);",
+    "expect(control?.disabled).toBe(false);",
+    "await pressWhenEnabled(() => control);",
   ])("reports %s", async (source) => {
     expect(await lint(source)).toEqual([1]);
   });
@@ -28,7 +38,21 @@ describe("control-state-owner", () => {
     'const isOff = control.getAttribute("aria-disabled") === "true";',
     'expect(control.matches(":disabled")).toBe(false);',
     'expect(control.hasAttribute("data-disabled")).toBe(false);',
+    'expect(control.closest("fieldset")?.disabled).toBe(false);',
+    'await pressWhenEnabled(() => screen.getByRole("button"));',
+    "await pressWhenEnabled(() => send());",
+    "await pressWhenEnabled(send);",
   ])("accepts %s", async (source) => {
     expect(await lint(source)).toEqual([]);
+  });
+
+  test("leaves a field called disabled alone outside DOM tests", async () => {
+    expect(
+      await lintSingleRule(
+        "control-state-owner",
+        "expect(options.disabled).toBe(true);",
+        { sourcePath: "source.test.ts" },
+      ),
+    ).toEqual([]);
   });
 });

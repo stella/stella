@@ -1,10 +1,14 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { WebRoutes } from "@/generated/api-routes.gen";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
@@ -394,14 +398,11 @@ const testTranslationOutput = (
         screen.getByLabelText(messages.translate.dialog.bilingualDocument),
       );
     }
-    const translateButtons = screen.getAllByRole("button", {
-      name: messages.common.translate,
-    });
-    const startButton = translateButtons.at(-1);
-    if (startButton === undefined) {
-      throw new Error("Translation start button was not rendered");
-    }
-    await pressWhenEnabled(() => startButton);
+    const startButton = () =>
+      screen
+        .getAllByRole("button", { name: messages.common.translate })
+        .at(-1) ?? panic("Translation start button was not rendered");
+    await pressWhenEnabled(startButton);
 
     await waitFor(() => expect(runRequests).toHaveLength(1));
     const request = runRequests[0];
@@ -420,10 +421,10 @@ const testTranslationOutput = (
         await waitFor(() => expect(client.isMutating()).toBe(0));
         expect(runReads).toHaveLength(0);
         await waitFor(() =>
-          expect(startButton.getAttribute("aria-disabled")).not.toBe("true"),
+          expect(isDisabledControl(startButton())).toBe(false),
         );
         await act(async () => {
-          fireEvent.click(startButton);
+          fireEvent.click(startButton());
           await response.promise;
         });
         expect(runRequests).toHaveLength(2);

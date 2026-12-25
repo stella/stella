@@ -1240,10 +1240,11 @@ test.each([
     draftPrompt(words);
     const ui = await openThreadPage(createClient());
     await ui.findByText(ANSWER);
-    const sendButton = ui.getByRole("button", {
-      name: messages.chat.sendPrompt,
-    });
-    await pressWhenEnabled(() => sendButton);
+    await pressWhenEnabled(() =>
+      ui.getByRole("button", {
+        name: messages.chat.sendPrompt,
+      }),
+    );
 
     if (lost === 0) {
       await testing.waitFor(() => expect(queued).toHaveLength(queuedMessages));
@@ -1279,8 +1280,9 @@ test("a message whose every answer is lost may have arrived, as its notice says"
   draftPrompt(words);
   const ui = await openThreadPage(createClient());
   await ui.findByText(ANSWER);
-  const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
-  await pressWhenEnabled(() => sendButton);
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
 
   await testing.screen.findByText(messages.chat.sendErrorConnectionFailed);
   testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
@@ -2121,8 +2123,9 @@ test("a steer a thread refresh overtakes declines the approval the page shows", 
   draftPrompt("Only rulings from this year");
   const ui = await openThreadPage(client);
   await ui.findByRole("button", { name: messages.chat.approval.deny });
-  const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
-  await pressWhenEnabled(() => sendButton);
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
   stored = waitingOnNextSearch;
   await refreshThread(client);
   await showsMessage(ui, NEXT_ASK_ID);

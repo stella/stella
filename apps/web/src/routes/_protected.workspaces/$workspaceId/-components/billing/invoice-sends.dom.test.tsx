@@ -555,10 +555,11 @@ test("a send retried after a lost reply shows and keeps the first send, and the 
       closed += 1;
     });
   const clickSend = async () => {
-    const send = await screen.findByRole("button", {
-      name: messages.billing.invoices.send,
-    });
-    await pressWhenEnabled(() => send);
+    await pressWhenEnabled(() =>
+      screen.getByRole("button", {
+        name: messages.billing.invoices.send,
+      }),
+    );
   };
   open();
   await clickSend();
@@ -656,10 +657,11 @@ test("a send whose outcome is unknown says so in the open form, and only the nex
       closed += 1;
     });
   const clickSend = async () => {
-    const send = await screen.findByRole("button", {
-      name: messages.billing.invoices.send,
-    });
-    await pressWhenEnabled(() => send);
+    await pressWhenEnabled(() =>
+      screen.getByRole("button", {
+        name: messages.billing.invoices.send,
+      }),
+    );
   };
   open();
   await clickSend();

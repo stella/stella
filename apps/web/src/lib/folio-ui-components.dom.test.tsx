@@ -85,7 +85,7 @@ test("lifting a folio Button's gate keeps the focused DOM button", () => {
   const open = view.getByRole("button", { name: label });
   expect(open).toBe(gated);
   expect(document.activeElement).toBe(gated);
-  expect(open.hasAttribute("aria-disabled")).toBe(false);
+  expect(isDisabledControl(open)).toBe(false);
   view.unmount();
 });
 
@@ -99,7 +99,7 @@ test("a natively disabled folio Button stays inert", () => {
   );
 
   const button = view.getByRole("button", { name: "Replace" });
-  expect(isDisabledControl(button)).toBe(true);
+  expect(button.matches(":disabled")).toBe(true);
   expect(button.hasAttribute("aria-describedby")).toBe(false);
   fireEvent.click(button);
   expect(onClick).toHaveBeenCalledTimes(0);

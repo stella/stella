@@ -604,10 +604,11 @@ test("a new chat runs on the member's computer when they choose it, and its firs
   expect(await ui.findByRole("button", { name: "GPT-5 Codex" })).toBeTruthy();
 
   typeDraft(server, "Run the tests");
-  const send = await ui.findByRole("button", {
-    name: messages.chat.sendPrompt,
-  });
-  await pressWhenEnabled(() => send);
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", {
+      name: messages.chat.sendPrompt,
+    }),
+  );
   await testing.waitFor(() => expect(server.sends).toHaveLength(1));
   expect(server.sends.at(0)).toMatchObject({
     forwardedProps: { runTarget: CODEX },
@@ -635,10 +636,11 @@ const sendFirstTurn = async (
   ui: ReturnType<typeof testing.render>,
 ) => {
   typeDraft(server, "Run the tests");
-  const send = await ui.findByRole("button", {
-    name: messages.chat.sendPrompt,
-  });
-  await pressWhenEnabled(() => send);
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", {
+      name: messages.chat.sendPrompt,
+    }),
+  );
   await testing.waitFor(() => expect(server.sends).toHaveLength(1));
   return server.sends.at(0);
 };
@@ -705,12 +707,11 @@ test.each(NEW_CHAT_PAGES)(
     const trigger = await ui.findByRole("button", { name: CLOUD_LABEL });
     await testing.waitFor(() => expect(cloudNotice()).toBe(true));
     typeDraft(server, "Run the tests");
-    const send = await ui.findByRole("button", {
-      name: messages.chat.sendPrompt,
-    });
-    expect(isDisabledControl(send)).toBe(true);
+    const send = () =>
+      ui.getByRole("button", { name: messages.chat.sendPrompt });
+    await testing.waitFor(() => expect(isDisabledControl(send())).toBe(true));
     await testing.act(async () => {
-      testing.fireEvent.click(send);
+      testing.fireEvent.click(send());
     });
     expect(server.sends).toEqual([]);
 
@@ -723,7 +724,7 @@ test.each(NEW_CHAT_PAGES)(
     });
     expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
     await testing.waitFor(() => expect(cloudNotice()).toBe(false));
-    await pressWhenEnabled(() => send);
+    await pressWhenEnabled(send);
     await testing.waitFor(() => expect(server.sends).toHaveLength(1));
     expect(server.sends.at(0)).toMatchObject({
       forwardedProps: { runTarget: CODEX },
@@ -825,10 +826,11 @@ test("a new chat left on stella cloud sends its first turn without a computer", 
   await ui.findByRole("button", { name: AUTO_LABEL });
 
   typeDraft(server, "Summarise the clause");
-  const send = await ui.findByRole("button", {
-    name: messages.chat.sendPrompt,
-  });
-  await pressWhenEnabled(() => send);
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", {
+      name: messages.chat.sendPrompt,
+    }),
+  );
   await testing.waitFor(() => expect(server.sends).toHaveLength(1));
   // Named, so the server never runs it on a computer the thread once used.
   expect(server.sends.at(0)).toMatchObject({

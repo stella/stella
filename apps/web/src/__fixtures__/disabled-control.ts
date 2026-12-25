@@ -10,9 +10,10 @@ export const isDisabledControl = (control: HTMLElement): boolean =>
   control.getAttribute("aria-disabled") === "true";
 
 /**
- * Presses a control once it can be pressed. `find` is asked again on every
+ * Presses a control once it can be pressed. `find` looks for it again on every
  * try, so the control that is pressed is the one on the page at that moment,
- * and not one a later render replaced.
+ * and not one a later render replaced; the rule `control-state-owner` refuses
+ * a `find` that returns an element found before.
  */
 export const pressWhenEnabled = async (
   find: () => HTMLElement,

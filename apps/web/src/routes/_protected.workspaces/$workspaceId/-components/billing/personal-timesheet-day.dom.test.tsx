@@ -78,8 +78,9 @@ const billable = (form: FormQueries) =>
     .getAttribute("aria-checked");
 
 const save = async (form: FormQueries) => {
-  const button = form.getByRole("button", { name: messages.common.save });
-  await pressWhenEnabled(() => button);
+  await pressWhenEnabled(() =>
+    form.getByRole("button", { name: messages.common.save }),
+  );
 };
 
 describe("the billable flag on the matter's day", () => {

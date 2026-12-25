@@ -220,13 +220,14 @@ test("a skill created for one matter carries the matter's id", async () => {
     fireEvent.keyDown(matterInput, { key: "ArrowDown" });
   });
   await pick(await screen.findByRole("option", { name: /Novák v\. Horák/u }));
-  const blank = screen.getByRole("button", {
-    name: new RegExp(
-      messages.knowledge.skills.blueprintGallery.startBlank,
-      "u",
-    ),
-  });
-  await pressWhenEnabled(() => blank);
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", {
+      name: new RegExp(
+        messages.knowledge.skills.blueprintGallery.startBlank,
+        "u",
+      ),
+    }),
+  );
   await waitFor(() => {
     expect(created).toEqual([
       {

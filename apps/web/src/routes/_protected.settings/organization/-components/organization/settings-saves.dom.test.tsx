@@ -312,10 +312,11 @@ test("a refused letterhead upload reports once and refreshes the revision before
   status = 400;
   const { view, settled } = await mount(<OrganizationLetterheadCard />);
   const upload = async () => {
-    const button = await view.findByRole("button", {
-      name: messages.common.chooseFile,
-    });
-    await pressWhenEnabled(() => button);
+    await pressWhenEnabled(() =>
+      view.getByRole("button", {
+        name: messages.common.chooseFile,
+      }),
+    );
     const picker =
       document.querySelector('input[type="file"]') ??
       panic("Missing file chooser");
@@ -373,8 +374,9 @@ const mountDenyList = async (terms: readonly string[]) => {
         target: { value: term },
       },
     );
-    const button = view.getByRole("button", { name: messages.common.add });
-    await pressWhenEnabled(() => button);
+    await pressWhenEnabled(() =>
+      view.getByRole("button", { name: messages.common.add }),
+    );
     await saved(saves);
   };
   return { ...mounted, add, saved };

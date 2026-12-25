@@ -244,10 +244,11 @@ test.each([
       }),
     );
     const create = async (attempt: number) => {
-      const button = await screen.findByRole("button", {
-        name: messages.styleSets.create,
-      });
-      await pressWhenEnabled(() => button);
+      await pressWhenEnabled(() =>
+        screen.getByRole("button", {
+          name: messages.styleSets.create,
+        }),
+      );
       await waitFor(() => expect(creates).toHaveLength(attempt));
     };
     await create(1);

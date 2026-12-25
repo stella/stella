@@ -82,10 +82,11 @@ test("quick entry opens and saves billable, and again for the next entry", async
         target: { value: "Draft notice" },
       });
     });
-    const saveAndNew = dialog.getByRole("button", {
-      name: messages.billing.quickEntry.saveAndNew,
-    });
-    await pressWhenEnabled(() => saveAndNew);
+    await pressWhenEnabled(() =>
+      dialog.getByRole("button", {
+        name: messages.billing.quickEntry.saveAndNew,
+      }),
+    );
     await waitFor(() => expect(writes).toHaveLength(saved));
     expect(writes.at(-1)).toMatchObject({
       method: "PUT",
@@ -196,10 +197,11 @@ for (const [browser, profile] of [
           target: { value: "Draft notice" },
         });
       });
-      const save = dialog.getByRole("button", {
-        name: messages.billing.quickEntry.saveAndAddExpense,
-      });
-      await pressWhenEnabled(() => save);
+      await pressWhenEnabled(() =>
+        dialog.getByRole("button", {
+          name: messages.billing.quickEntry.saveAndAddExpense,
+        }),
+      );
       await waitFor(() => expect(writes).toHaveLength(1));
       expect(writes.at(0)?.body).toMatchObject({
         dateWorked: todayIn(profile),
