@@ -37,36 +37,35 @@ const user = {
 const THREAD_ID = toChatThreadId("00000000-0000-7000-8000-0000000000c1");
 const threadRef = { scope: "global", threadId: THREAD_ID } as const;
 
-const SAVES = [
-  {
-    name: "a chat's new title",
-    queryKey: chatThreadTitleOptions({
-      activeOrganizationId: user.activeOrganizationId,
-      key: { threadId: THREAD_ID, workspaceId: undefined },
-      persistedThread: undefined,
-    }).queryKey,
-    before: "Limitation period",
-    after: "Unpaid invoices",
-    useSave: () => {
-      const { mutate } = useRenameChatThread(threadRef);
-      return () => {
-        mutate("Unpaid invoices");
-      };
-    },
+const TITLE = {
+  name: "a chat's new title",
+  queryKey: chatThreadTitleOptions({
+    activeOrganizationId: user.activeOrganizationId,
+    key: { threadId: THREAD_ID, workspaceId: undefined },
+    persistedThread: undefined,
+  }).queryKey,
+  before: "Limitation period",
+  after: "Unpaid invoices",
+  useSave: () => {
+    const { mutate } = useRenameChatThread(threadRef);
+    return () => {
+      mutate("Unpaid invoices");
+    };
   },
-  {
-    name: "a chat's web search",
-    queryKey: chatKeys.threadPrefix(user.activeOrganizationId, threadRef),
-    before: { webSearchEnabled: false },
-    after: { webSearchEnabled: true },
-    useSave: () => {
-      const setWebSearch = useSetChatWebSearch(threadRef);
-      return () => {
-        setWebSearch(true);
-      };
-    },
+};
+const WEB_SEARCH = {
+  name: "a chat's web search",
+  queryKey: chatKeys.threadPrefix(user.activeOrganizationId, threadRef),
+  before: { webSearchEnabled: false },
+  after: { webSearchEnabled: true },
+  useSave: () => {
+    const setWebSearch = useSetChatWebSearch(threadRef);
+    return () => {
+      setWebSearch(true);
+    };
   },
-];
+};
+const SAVES = [TITLE, WEB_SEARCH];
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -156,6 +155,7 @@ const saveUnderWay = async ({
     },
     after,
     before,
+    client,
     shown,
   };
 };
@@ -189,3 +189,30 @@ for (const save of SAVES) {
     });
   });
 }
+
+test("a web search save holds back only what shows the switch", async () => {
+  const chat = await saveUnderWay(WEB_SEARCH);
+  let reads = 0;
+  // Counts the reads for the assertion.
+  const queryFn = async () => {
+    reads += 1;
+    return await Promise.resolve({ suggestions: [] });
+  };
+  cleanups.push(
+    new QueryObserver<unknown>(chat.client, {
+      queryKey: [
+        ...chatKeys.threadPrefix(user.activeOrganizationId, threadRef),
+        "suggestions",
+      ],
+      queryFn,
+    }).subscribe(() => undefined),
+  );
+  await testing.waitFor(() => expect(reads).toBe(1));
+  await testing.waitFor(() => expect(chat.client.isFetching()).toBe(0));
+
+  await chat.liveEvent();
+  await testing.waitFor(() => expect(reads).toBe(2));
+  expect(chat.reads()).toBe(1);
+  expect(chat.shown()).toEqual(chat.after);
+  await chat.answer(Response.json({}));
+});
