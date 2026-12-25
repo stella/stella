@@ -467,7 +467,8 @@ test("after a lost reply the chosen work stays and is sent again as the same req
   });
   const [first] = saves;
   expect(first?.key).toBeTruthy();
-  expect(saves).toEqual([first, first]);
+  expect(saves).toHaveLength(2);
+  expect(new Set(saves.map((save) => JSON.stringify(save))).size).toBe(1);
 });
 
 test("a refused invoice shows the work that is left", async () => {

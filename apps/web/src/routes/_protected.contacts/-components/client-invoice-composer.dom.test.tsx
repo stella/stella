@@ -954,7 +954,8 @@ test("after a lost reply the chosen work stays and is sent again as the same req
   expect(first).toMatchObject({
     matters: [{ workspaceId: FIRST_MATTER_ID, timeEntryIds: [FIRST_ENTRY_ID] }],
   });
-  expect(requests).toEqual([first, first, first]);
+  expect(requests).toHaveLength(3);
+  expect(new Set(requests.map((body) => JSON.stringify(body))).size).toBe(1);
   expect(requestKeys.at(0)).toBeTruthy();
   expect(new Set(requestKeys).size).toBe(1);
 });
@@ -970,8 +971,8 @@ test("after a gateway answer the chosen work stays and is sent again as the same
   await screen.findByRole("heading", {
     name: messages.billing.invoiceComposer.draftSavedTitle,
   });
-  const [first] = requests;
-  expect(requests).toEqual([first, first]);
+  expect(requests).toHaveLength(2);
+  expect(new Set(requests.map((body) => JSON.stringify(body))).size).toBe(1);
   expect(requestKeys.at(0)).toBeTruthy();
   expect(new Set(requestKeys).size).toBe(1);
 });
