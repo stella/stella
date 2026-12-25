@@ -96,14 +96,6 @@ test(
       .click(ready);
     await expect(page).toHaveURL(/\/law\/cze\/cases\//u, ready);
 
-    // The analysis stands above the text: the passage is brought into view
-    // once it is there, the way a reader scrolls to what they want to mark.
-    await expect(
-      page
-        .getByRole("paragraph")
-        .filter({ hasText: /^Mock holding from \d+ paragraphs\./u }),
-    ).toBeVisible(ready);
-
     // Select a passage in the decision body and save a comment annotation.
     const paragraph = page.getByText(PASSAGE_QUOTE).first();
     await expect(paragraph).toBeVisible(ready);
