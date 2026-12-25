@@ -72,20 +72,14 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "POST", path: "/v1/skills/save-draft" },
   { method: "POST", path: "/v1/skills/upload" },
   { method: "POST", path: "/v1/tasks/:workspaceId/links" },
-  {
-    method: "POST",
-    path: "/v1/templates/:templateId/fill-to/:workspaceId",
-  },
+  { method: "POST", path: "/v1/templates/:templateId/fill-to/:workspaceId" },
   { method: "POST", path: "/v1/templates/lookup-formats" },
   {
     method: "POST",
     path: "/v1/time-entries/:workspaceId/suggestions/decisions",
   },
   { method: "POST", path: "/v1/time-entries/internal" },
-  {
-    method: "POST",
-    path: "/v1/uploads/:workspaceId/entity-create/tree",
-  },
+  { method: "POST", path: "/v1/uploads/:workspaceId/entity-create/tree" },
   { method: "POST", path: "/v1/vat-rates" },
   { method: "POST", path: "/v1/vat-rates/apply-preset" },
   {
