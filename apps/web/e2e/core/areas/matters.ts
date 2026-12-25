@@ -27,6 +27,7 @@ const tags = {
   inboxViews: "@core-inbox-views",
   hiddenNames: "@core-hidden-names",
   workflowLibrary: "@core-workflow-library",
+  reportCopy: "@core-report-copy",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -55,6 +56,13 @@ const listedMatters = v.object({
 export const mattersArea = {
   tags,
   required: {
+    [tags.reportCopy]: [
+      "copy-report-template",
+      "navigation",
+      "export-report",
+      "navigation",
+      "report-export",
+    ],
     // The reply to the first save is lost on purpose; the repeated one counts.
     [tags.workflowLibrary]: [
       "create-workflow",
@@ -288,6 +296,9 @@ export const mattersArea = {
     ],
   },
   covers: {
+    [tags.reportCopy]: {
+      screens: ["/workspaces/$workspaceId/reports/$exportId"],
+    },
     [tags.workflowLibrary]: { screens: ["/knowledge/workflows"] },
     [tags.taskName]: {
       screens: ["/workspaces/$workspaceId", "/workspaces/$workspaceId/$viewId"],
@@ -303,6 +314,11 @@ export const mattersArea = {
     [tags.inboxSignals]: { queues: ["document-deadline-scouts"] },
   },
   writes: {
+    "copy-report-template": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/reports\/templates\/clone-builtin$/u,
+      domain: "reports",
+    },
     "create-workflow": {
       pattern: /^POST \/v1\/flows$/u,
       domain: "flows",
