@@ -26,8 +26,51 @@ type OrganizationReplayAuthorizationOptions = {
   user: { id: SafeId<"user"> };
 };
 
-/** For creates whose entire resource scope is the caller's organization. */
-export const authorizeOrganizationReplay = async ({
+/** Records whose access can end while the caller stays in the organization. */
+type RestrictedSourceId = SafeId<"workspace" | "entity" | "chatThread">;
+
+type Primitive = bigint | boolean | number | string | symbol | null | undefined;
+
+/** How far below the request an ID is looked for; ends recursive bodies. */
+type NextDepth = [never, 0, 1, 2, 3, 4, 5, 6, 7];
+
+type RestrictedSourceIn<Value, Depth extends number> = Depth extends 0
+  ? never
+  : Value extends RestrictedSourceId
+    ? Value
+    : Value extends Blob | Date | Primitive
+      ? never
+      : Value extends readonly (infer Item)[]
+        ? RestrictedSourceIn<Item, NextDepth[Depth]>
+        : Value extends object
+          ? {
+              [Key in keyof Value]-?: RestrictedSourceIn<
+                Value[Key],
+                NextDepth[Depth]
+              >;
+            }[keyof Value]
+          : never;
+
+type RequestParts = "body" | "params" | "query";
+
+type OrganizationOnlyRequest<Context> = [
+  RestrictedSourceIn<Pick<Context, Extract<keyof Context, RequestParts>>, 8>,
+] extends [never]
+  ? unknown
+  : { __namesRestrictedSource: "use authorizeOrganizationReplayWith" };
+
+/**
+ * For creates whose entire resource scope is the caller's organization. A
+ * request that names a matter, a document or a thread does not compile here:
+ * `authorizeOrganizationReplayWith` also repeats the handler's access checks.
+ */
+export const authorizeOrganizationReplay = async <
+  Context extends OrganizationReplayAuthorizationOptions,
+>(
+  context: Context & OrganizationOnlyRequest<Context>,
+) => await requireOrganizationMember(context);
+
+const requireOrganizationMember = async ({
   scopedDb,
   session,
   user,
@@ -89,7 +132,7 @@ export const authorizeOrganizationReplayWith =
   async (
     context: Context,
   ): Promise<Result<void, HandlerError | SafeDbError>> => {
-    const membership = await authorizeOrganizationReplay(context);
+    const membership = await requireOrganizationMember(context);
     return membership.isErr()
       ? membership
       : (await check(context)).map(() => undefined);
