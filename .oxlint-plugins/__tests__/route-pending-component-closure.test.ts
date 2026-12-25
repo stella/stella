@@ -62,8 +62,23 @@ const importClosure = (entry: string) => {
   return { reached, unresolved: false };
 };
 
+const BANNED_PATTERNS = policy.closureBanned.map(
+  (pattern) => new RegExp(pattern, "u"),
+);
 const banned = (specifier: string) =>
-  policy.closureBanned.find((fragment) => specifier.includes(fragment));
+  BANNED_PATTERNS.find((pattern) => pattern.test(specifier));
+
+test("a form is heavy, a date format is not", () => {
+  for (const heavy of [
+    "@stll/ui/form",
+    "@tanstack/react-form",
+    "@/components/blocking-form",
+    "./clause-form-fields",
+  ]) {
+    expect(banned(heavy)).toBeDefined();
+  }
+  expect(banned("@/components/billing/format-plain-date")).toBeUndefined();
+});
 
 for (const entry of policy.pendingSafeModules) {
   test(`pending-safe module ${entry} reaches nothing heavy`, () => {
