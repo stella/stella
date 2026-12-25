@@ -258,7 +258,8 @@ type AnswerAskUserAgainResult = {
 /**
  * Answer an answered ask-user card again: the page rewinds to the card, and
  * the new answer drives the next turn. When the server did not take it, the
- * page shows the thread as the server stores it.
+ * page shows the thread as the server stores it. One held for its place
+ * leaves the page as it is.
  */
 export const answerAskUserAgain = async ({
   chat,
@@ -273,6 +274,10 @@ export const answerAskUserAgain = async ({
   sendMode: ChatSendMode | undefined;
   toolCallId: string;
 }): Promise<AnswerAskUserAgainResult> => {
+  const hold = chat.answerAgainHold(runTarget);
+  if (hold !== null) {
+    return { delivery: "not_sent", error: hold };
+  }
   const answered = await replayFromTruncation({
     chat,
     replay: async (options, rewoundFrom): Promise<AnswerAskUserAgainResult> => {

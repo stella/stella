@@ -5,6 +5,7 @@ import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
   createChatRuntime,
@@ -150,7 +151,7 @@ const sendOnLoadedThread = async (
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages,
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {
@@ -484,7 +485,7 @@ const openScriptedPage = (
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: loadedThread({ messages: 500, toolCalls: 200 }),
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {

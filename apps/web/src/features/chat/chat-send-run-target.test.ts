@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
   chatCloudRunTarget,
   type ChatRunTarget,
@@ -10,12 +11,15 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner";
 import { assertProperty } from "@stll/property-testing";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import { buildSendRequestBody } from "@/features/chat/chat-runtime";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
+import { templateStudioChatContext } from "@/routes/knowledge/-components/template-studio-chat-context";
 
-test("a new turn names the place shown, an answer to a waiting turn stella at no higher level", () => {
+test("every turn names a place: a new one the place shown, one that starts from an answer no higher level", () => {
   const threadId = toChatThreadId("thread-A");
   const user = {
     id: "message-A",
@@ -53,7 +57,7 @@ test("a new turn names the place shown, an answer to a waiting turn stella at no
       run,
     },
     answerAgain: {
-      kind: "new",
+      kind: "answered-again",
       message: assistant,
       requestBody: { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain },
       run,
@@ -82,18 +86,37 @@ test("a new turn names the place shown, an answer to a waiting turn stella at no
       reasoningEffort: fc.constant(null),
     }),
   );
+  // A composer with a Run on choice, a surface without one, and the studio.
+  const surface: fc.Arbitrary<ChatSurfaceContext> = fc.oneof(
+    place.map((picked) => ({ getRunTarget: () => picked })),
+    fc.constant(CLOUD_CHAT_SURFACE),
+    fc.constant(
+      templateStudioChatContext({
+        getActiveTemplate: () => undefined,
+        getSendMode: () => CHAT_SEND_MODE.anonymized,
+        getUserContext: () => ({
+          locale: "en",
+          timezone: "UTC",
+          userName: "",
+          wordEditAuthorName: "",
+          wordEditShortcut: "",
+        }),
+      }),
+    ),
+  );
   assertProperty(
-    "a new turn names the place shown, an answer to a waiting turn stella at no higher level",
+    "every turn names a place: a new one the place shown, one that starts from an answer no higher level",
     fc.property(
       fc.constantFrom(...Object.values(sends)),
-      place,
+      surface,
       fc.option(place, { nil: undefined }),
       place,
       level,
-      (send, picked, snapshot, turn, ceiling) => {
+      (send, context, snapshot, turn, ceiling) => {
+        const picked = context.getRunTarget();
         const { runTarget } = buildSendRequestBody({
           answers: { ceiling, turn },
-          context: { getRunTarget: () => picked },
+          context,
           key: { scope: "global", threadId },
           messages: [send.message],
           requestBody: {
@@ -102,15 +125,20 @@ test("a new turn names the place shown, an answer to a waiting turn stella at no
           },
           run: send.run,
         });
-        if (send.kind === "new") {
-          // What the composer snapshot for the send, else what it shows.
-          expect(runTarget).toEqual(snapshot ?? picked);
+        // What the composer snapshot for the send, else what it shows.
+        const shown = snapshot ?? picked;
+        if (
+          send.kind === "new" ||
+          (send.kind === "answered-again" && shown.kind === "local")
+        ) {
+          expect(runTarget).toEqual(shown);
           return;
         }
         expect(runTarget?.kind).toBe("cloud");
         const limits = [turn.approvals, ceiling];
-        if (picked.kind === "cloud") {
-          limits.push(picked.approvals);
+        const chosen = send.kind === "answered-again" ? shown : picked;
+        if (chosen.kind === "cloud") {
+          limits.push(chosen.approvals);
         }
         for (const limit of limits) {
           expect(

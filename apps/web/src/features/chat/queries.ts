@@ -32,7 +32,6 @@ import {
   CHAT_THREAD_ACCESS_TYPE,
   CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_SHARE_TARGET,
-  CHAT_THREAD_SHARING,
   type ChatThreadAccess,
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
@@ -62,6 +61,7 @@ import {
   chatKeys,
   getChatRuntimeContextKind,
   matchesChatDraftMetaKey,
+  OWN_THREAD_ACCESS,
   parseChatThreadQueryKey,
 } from "./chat-query-contract";
 import type {
@@ -189,16 +189,6 @@ export type ChatThreadAttachedFiles = Pick<
 const EMPTY_ATTACHED_FILES: ChatThreadAttachedFiles = {
   fileCount: 0,
   files: [],
-};
-
-/**
- * The caller's own thread where the read says nothing of its shares: a draft
- * not saved yet (shared with nobody), or a file thread seeded from its
- * document, whose surface shows no sharing.
- */
-const OWN_THREAD_ACCESS: ChatThreadAccess = {
-  type: CHAT_THREAD_ACCESS_TYPE.owner,
-  sharing: CHAT_THREAD_SHARING.private,
 };
 
 /** A page that names no one: its owner alone wrote it. */
@@ -1090,7 +1080,6 @@ export const chatContextCapabilityFingerprint = (
     getEditApplyMode: context?.getEditApplyMode,
     getSendMode: context?.getSendMode,
     getUserContext: context?.getUserContext,
-    getRunTarget: context?.getRunTarget,
     getDocxSuggestionSurface: context?.getDocxSuggestionSurface,
   } satisfies {
     [Key in ChatContextCapabilityKey]-?: ChatThreadOptionsContext[Key];

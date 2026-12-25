@@ -5,6 +5,11 @@ import type {
   DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_SHARING,
+  type ChatThreadAccess,
+} from "@stll/api-contract/chat-thread-shares";
 import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
 
 import type { SearchQuery } from "@/components/collection-empty.logic";
@@ -147,14 +152,32 @@ export type ChatThreadOptionsContext = {
     (() => DocxEditRepresentation | undefined) | undefined;
   getSendMode?: (() => ChatSendMode) | undefined;
   getUserContext?: (() => ChatUserContext) | undefined;
-  /** A surface's target override for the next turn, when it has one. */
-  getRunTarget?: (() => ChatRunTarget | undefined) | undefined;
   /**
    * Present on a surface that mounts a `suggest_changes` review-queue
    * bridge (the file overlay). Its presence, not its value, keys the
    * thread cache as "active-docx-edit"; see `getChatRuntimeContextKind`.
    */
   getDocxSuggestionSurface?: (() => DocxSuggestionSurface) | undefined;
+};
+
+/**
+ * The caller's own thread where the read says nothing of its shares: a draft
+ * not saved yet (shared with nobody), or a file thread seeded from its
+ * document, whose surface shows no sharing.
+ */
+export const OWN_THREAD_ACCESS: ChatThreadAccess = {
+  type: CHAT_THREAD_ACCESS_TYPE.owner,
+  sharing: CHAT_THREAD_SHARING.private,
+};
+
+/**
+ * What a surface that sends gives its runtime. Where its turns run is always
+ * part of it: a turn that names no place runs where the server last stored the
+ * chat, which the surface may not show.
+ */
+export type ChatSurfaceContext = ChatThreadOptionsContext & {
+  /** Where the next turn runs, as the surface shows it. */
+  getRunTarget: () => ChatRunTarget;
 };
 
 export type ChatRuntimeContextKind =

@@ -44,6 +44,11 @@ const ERROR_COPY = {
     kind: "computer_cannot_take",
     text: ({ chat }) => chat.localRun.refusalHarnessUnavailable,
   },
+  shared_chat_on_computer: {
+    kind: "shared_chat_on_computer",
+    text: ({ errors }) =>
+      errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking,
+  },
 } as const satisfies Record<
   InstanceType<typeof ChatRequestError>["kind"],
   {

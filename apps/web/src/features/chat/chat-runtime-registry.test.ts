@@ -23,6 +23,7 @@ import {
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -38,7 +39,7 @@ import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type {
   CHAT_KEY_SCOPE,
-  ChatThreadOptionsContext,
+  ChatSurfaceContext,
 } from "@/features/chat/chat-query-contract";
 import {
   createChatRuntime,
@@ -120,13 +121,14 @@ const pauseOn = async (wait: MemberWait) => {
 describe("the runtime a surface shows now", () => {
   // A second surface on the same thread, with a context of its own.
   const otherSurface = {
+    ...CLOUD_CHAT_SURFACE,
     allowMissingThread: true,
     getContextMatterIds: () => [],
   };
   const acquireFor = (
     queryClient: QueryClient,
     data: ChatThreadFetched,
-    surface: ChatThreadOptionsContext = context,
+    surface: ChatSurfaceContext = context,
   ) =>
     acquireChatRuntime({
       activeOrganizationId,
@@ -139,7 +141,7 @@ describe("the runtime a surface shows now", () => {
   /** The chat is left long enough for its read, and its runtime, to go. */
   const leaveUntilSwept = (
     queryClient: QueryClient,
-    surface: ChatThreadOptionsContext,
+    surface: ChatSurfaceContext,
     data: ChatThreadFetched,
   ) => {
     const queryKey = chatThreadCacheKey({
@@ -476,6 +478,7 @@ describe("the runtime a surface shows now", () => {
       const confirmed = answeredThread();
       expect(acquireFor(queryClient, confirmed)).toBe(page);
       const inspector = acquireFor(queryClient, delayed, {
+        ...CLOUD_CHAT_SURFACE,
         allowMissingThread,
         getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.manual,
       });
@@ -1004,7 +1007,7 @@ describe("a local run's question", () => {
     const reloaded = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: stored,
       key: threadRef,
       onError: () => undefined,

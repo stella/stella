@@ -2,7 +2,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
@@ -39,9 +42,7 @@ export const notifyNewThreadHandoffError = (
  * send already waited for (`runTarget`), never a getter: the page may show
  * another chat by the time one would be read.
  */
-type HandoffContext = Omit<ChatThreadOptionsContext, "getRunTarget"> & {
-  getRunTarget?: undefined;
-};
+type HandoffContext = ChatThreadOptionsContext & { getRunTarget?: undefined };
 
 type StartNewThreadCommandHandoffArgs = {
   activeOrganizationId: string;
@@ -80,15 +81,15 @@ export const readHandoffThread = async ({
     key: threadRef,
   });
   const data = await queryClient.query({ ...options, staleTime: "static" });
+  // A thread its read places nowhere runs on stella, as its page shows it.
   const runTarget =
     sentTo ??
     newChatRunTarget({
       ...data,
       anonymized: context.getSendMode?.() === CHAT_SEND_MODE.anonymized,
-    });
-  if (runTarget === null) {
-    return data;
-  }
+    }) ??
+    data.runTarget ??
+    CHAT_CLOUD_RUN_TARGET;
   const seeded = { ...data, runTarget };
   queryClient.setQueryData(options.queryKey, seeded);
   return seeded;
