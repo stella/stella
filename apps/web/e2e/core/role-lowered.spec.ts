@@ -220,7 +220,10 @@ test(
       const raised = await postAuth(
         deputyApi,
         "organization/update-member-role",
-        { memberId: lowered.id, role: "admin" },
+        {
+          memberId: lowered.id,
+          role: "admin",
+        },
       );
       expectRefused({
         call: "raising their own role",

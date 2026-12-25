@@ -76,7 +76,11 @@ test(
       request,
       matter.id,
       matter.filePropertyId,
-      { name: FILE_NAME, mimeType: PDF_MIME_TYPE, buffer: original },
+      {
+        name: FILE_NAME,
+        mimeType: PDF_MIME_TYPE,
+        buffer: original,
+      },
     );
     const entityPath = `/entities/${matter.id}/entity/${entityId}`;
     const signer = await connectDesktopSigner(

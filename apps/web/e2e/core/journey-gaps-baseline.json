@@ -135,7 +135,6 @@
   "write:organization-settings.billing-drafts": "access",
   "write:organization-settings.correspondence.allowed-senders": "access",
   "write:organization-settings.correspondence.allowed-senders.scope": "access",
-  "write:organization-settings.correspondence.data-boxes": "access",
   "write:organization-settings.sanctions-monitoring": "access",
   "write:playbooks": "documents",
   "write:playbooks.applicable": "documents",

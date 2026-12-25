@@ -44,7 +44,11 @@ test(
       request,
       matter.id,
       matter.filePropertyId,
-      { name: FILE_NAME, mimeType: DOCX_MIME_TYPE, buffer: original },
+      {
+        name: FILE_NAME,
+        mimeType: DOCX_MIME_TYPE,
+        buffer: original,
+      },
     );
     const files = async () => {
       const { items } = await apiWrite(request, {

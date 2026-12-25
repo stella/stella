@@ -129,7 +129,9 @@ test(
       // Whoever recorded it is neither offered the approval nor granted it.
       await colleague.goto(
         `/workspaces/${matter.id}/timesheets?view=approvals`,
-        { waitUntil: "commit" },
+        {
+          waitUntil: "commit",
+        },
       );
       await expect(
         colleague
