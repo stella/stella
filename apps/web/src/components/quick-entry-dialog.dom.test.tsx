@@ -154,8 +154,8 @@ test("a refused quick entry says why once and keeps the form", async () => {
     await waitFor(() => expect(refused).toHaveLength(1));
     await waitFor(() => expect(toasts).toHaveBeenCalled());
     await waitFor(() => expect(save.getAttribute("aria-disabled")).toBeNull());
-    expect(toasts.mock.calls.map(([{ title }]) => title)).toEqual([
-      messages.billing.quickEntry.periodLocked,
+    expect(toasts.mock.calls).toMatchObject([
+      [{ title: messages.billing.quickEntry.periodLocked }],
     ]);
     expect(dialog.queryAllByRole("alert")).toHaveLength(noticesBefore);
     expect(dialog.queryByDisplayValue("Draft notice")).toBeTruthy();

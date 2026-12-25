@@ -1249,8 +1249,8 @@ describe("my week", () => {
       await waitFor(() => expect(toasts).toHaveBeenCalled());
       // The write has settled once its control can act again.
       await findEnabledAction(saves ? messages.common.save : open);
-      expect(toasts.mock.calls.map(([{ title }]) => title)).toEqual([
-        messages.billing.quickEntry.periodLocked,
+      expect(toasts.mock.calls).toMatchObject([
+        [{ title: messages.billing.quickEntry.periodLocked }],
       ]);
       expect(calls.filter(({ method }) => method !== "GET")).toHaveLength(1);
     } finally {

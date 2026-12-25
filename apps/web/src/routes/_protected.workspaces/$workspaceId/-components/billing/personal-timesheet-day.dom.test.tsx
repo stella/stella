@@ -199,8 +199,8 @@ test("a refused deletion says why once and keeps the entry", async () => {
     await waitFor(() =>
       expect(confirm.getAttribute("aria-disabled")).toBeNull(),
     );
-    expect(toasts.mock.calls.map(([{ title }]) => title)).toEqual([
-      messages.billing.quickEntry.periodLocked,
+    expect(toasts.mock.calls).toMatchObject([
+      [{ title: messages.billing.quickEntry.periodLocked }],
     ]);
     expect(screen.queryByRole("alertdialog")).toBeTruthy();
     expect(screen.queryAllByText("Review lease schedule")).not.toEqual([]);

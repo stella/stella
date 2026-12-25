@@ -326,8 +326,8 @@ test("a refused expense says why once", async () => {
   fireEvent.click(screen.getByText(SUBMIT_LABEL));
   expect(await screen.findByText("Refused")).toBeTruthy();
   expect(refused).toEqual(["PUT"]);
-  expect(toasts.mock.calls.map(([{ title }]) => title)).toEqual([
-    messages.billing.quickEntry.periodLocked,
+  expect(toasts.mock.calls).toMatchObject([
+    [{ title: messages.billing.quickEntry.periodLocked }],
   ]);
   client.clear();
 });
