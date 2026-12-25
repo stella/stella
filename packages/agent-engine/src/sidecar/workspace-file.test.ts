@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -15,7 +16,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  createWorkspaceFolder,
   linkGuardOf,
+  moveIntoWorkspace,
   openInWorkspace,
   readWorkspaceFile,
   removeWorkspaceFile,
@@ -97,6 +100,29 @@ describe("a run's folder reached through a link above it", () => {
     expect(Result.isError(again) && again.error.reason).toBe("exists");
   });
 
+  test("a finished file is moved into folders made for it, once", async () => {
+    const { nested, outside, workspaceDir } = folders();
+    const staged = path.join(outside, "staged");
+    const place = "outputs/drafts/one/two/new.txt";
+    writeFileSync(staged, "first");
+    for (const folder of ["outputs/drafts/one/two", "outputs/drafts/one"]) {
+      // await-in-loop: the second one is there already.
+      const made = await createWorkspaceFolder(workspaceDir, folder);
+      expect(Result.isOk(made)).toBe(true);
+    }
+
+    const moved = await moveIntoWorkspace(staged, workspaceDir, place);
+    expect(Result.isOk(moved)).toBe(true);
+    expect(existsSync(staged)).toBe(false);
+    writeFileSync(staged, "second");
+    const again = await moveIntoWorkspace(staged, workspaceDir, place);
+
+    expect(Result.isError(again) && again.error.reason).toBe("exists");
+    expect(readFileSync(path.join(nested, "one/two/new.txt"), "utf-8")).toBe(
+      "first",
+    );
+  });
+
   test("a file it created is removed while it is still that file", async () => {
     const { nested, workspaceDir } = folders();
     const file = path.join(nested, "partial.pdf");
@@ -142,6 +168,28 @@ describe("a folder below the run's folder swapped for a link", () => {
 
     expect(Result.isError(created) && created.error.reason).toBe("link");
     expect(existsSync(path.join(outside, "new.txt"))).toBe(false);
+  });
+
+  test("no folder is made through it, and no file is moved through it", async () => {
+    const { nested, outside, workspaceDir } = folders();
+    const staged = path.join(path.dirname(outside), "staged");
+    writeFileSync(staged, "contents");
+    swapForLink(nested, outside);
+
+    const made = await createWorkspaceFolder(
+      workspaceDir,
+      "outputs/drafts/one/two",
+    );
+    const moved = await moveIntoWorkspace(
+      staged,
+      workspaceDir,
+      "outputs/drafts/new.txt",
+    );
+
+    expect(Result.isError(made) && made.error.reason).toBe("link");
+    expect(Result.isError(moved) && moved.error.reason).toBe("link");
+    expect(readdirSync(outside)).toEqual([]);
+    expect(readFileSync(staged, "utf-8")).toBe("contents");
   });
 
   test("a removal through it leaves the file outside alone", async () => {

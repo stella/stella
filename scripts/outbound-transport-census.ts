@@ -955,6 +955,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:node:net"],
   },
   {
+    path: "packages/agent-engine/src/sidecar/document-copies.ts",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Fetches a matter document's file for a local run from the configured stella API origin with the run's token, without following redirects.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "packages/agent-engine/src/sidecar/holder-server.ts",
     class: "package-owned-client",
     reason:

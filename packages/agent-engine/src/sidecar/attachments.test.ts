@@ -15,7 +15,7 @@ import path from "node:path";
 
 import type { Fetcher } from "@stll/fetch";
 
-import { copyAttachments } from "./attachments";
+import { copyAttachments, placeFile } from "./attachments";
 
 const FILE_ID = "019a0000-0000-7000-8000-000000000001";
 const PATH = `attachments/${FILE_ID}/smlouva o dílo.pdf`;
@@ -111,6 +111,43 @@ describe("copying a run's attached files", () => {
     );
     expect(Result.isError(copied)).toBe(true);
     expect(await readdir(outside)).toEqual([]);
+  });
+
+  test("a folder swapped for a link once it was made sends no file through it", async () => {
+    const folder = path.join(workspace, path.dirname(PATH));
+    const placed = await placeFile({
+      download: async () => await Promise.resolve(new Response("contents")),
+      path: PATH,
+      seams: {
+        afterFolders: async () => {
+          await rm(folder, { recursive: true });
+          await symlink(outside, folder);
+        },
+      },
+      signal: undefined,
+      workspaceDir: workspace,
+    });
+    expect(Result.isError(placed)).toBe(true);
+    expect(await readdir(outside)).toEqual([]);
+    expect(await readdir(root)).toEqual(["workspace"]);
+  });
+
+  test("a file that appears at the place meanwhile is not replaced", async () => {
+    const target = path.join(workspace, PATH);
+    const placed = await placeFile({
+      download: async () => await Promise.resolve(new Response("contents")),
+      path: PATH,
+      seams: {
+        afterFolders: async () => {
+          await writeFile(target, "the agent's");
+        },
+      },
+      signal: undefined,
+      workspaceDir: workspace,
+    });
+    expect(Result.isError(placed)).toBe(true);
+    expect(await readFile(target, "utf-8")).toBe("the agent's");
+    expect(await readdir(root)).toEqual(["workspace"]);
   });
 
   test("a link planted at the file's own place is not followed", async () => {
