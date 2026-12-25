@@ -63,6 +63,9 @@ const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
 const openedScreens = (tag: WorkflowTag) =>
   requiredAnnotations(tag).filter(({ type }) => type === SCREEN_ANNOTATION);
 
+/** Opening a decision writes the analysis it answers with, so it is both. */
+const READ_THAT_WRITES = "analyse-decision";
+
 test("no area replaces a name, a tag or a request that another area registers", () => {
   const areas: Record<string, WorkflowArea> = {
     access: accessArea,
@@ -87,13 +90,14 @@ test("no area replaces a name, a tag or a request that another area registers", 
       Object.values(own).toSorted(),
     );
   }
-  // The browser may ask for what the test also reads for itself, and some of
-  // its reads write: opening a decision makes the analysis it answers with.
+  // The browser may ask for what the test also reads for itself.
   const requestsOf = (kinds: { pattern: RegExp }[]) =>
     kinds.map(({ pattern }) => pattern.source.replaceAll(/\?<\w+>/gu, ""));
   const allWrites = registered.flatMap(({ writes }) => Object.values(writes));
-  const allChanges = allWrites.filter(
-    ({ pattern }) => !pattern.source.startsWith("^GET "),
+  const writesNotRead = registered.flatMap(({ writes }) =>
+    Object.entries(writes)
+      .filter(([name]) => name !== READ_THAT_WRITES)
+      .map(([, write]) => write),
   );
   const allReads = registered.flatMap((area) => Object.values(area.reads));
   const allAsks = registered.flatMap((area) => Object.values(area.asks));
@@ -107,7 +111,7 @@ test("no area replaces a name, a tag or a request that another area registers", 
       ...Object.keys(reads),
     ]),
     tags,
-    requestsOf([...allChanges, ...allReads]),
+    requestsOf([...writesNotRead, ...allReads]),
     requestsOf([...allWrites, ...allAsks]),
   ]) {
     expect(names.length).toBeGreaterThan(0);
