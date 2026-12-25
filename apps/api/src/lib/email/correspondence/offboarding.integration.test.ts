@@ -31,7 +31,7 @@ import { reassignActiveTaskAssignmentsAndDropMemberships } from "@/api/lib/accou
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resolveInboundSender } from "@/api/lib/email/inbound/sender";
-import { recordCorrespondenceAnnouncements } from "@/api/tests/helpers/correspondence-announcements";
+import { recordMatterAnnouncements } from "@/api/tests/helpers/matter-announcements";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -60,7 +60,7 @@ const otherActorDisplay = {
 
 let testDb: TestDatabase;
 let ids: TestIds;
-let announcements: ReturnType<typeof recordCorrespondenceAnnouncements>;
+let announcements: ReturnType<typeof recordMatterAnnouncements>;
 const migrationStatements = readFileSync(
   new URL(
     "../../../../drizzle/20260928090000_correspondence_core/migration.sql",
@@ -91,7 +91,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  announcements = recordCorrespondenceAnnouncements();
+  announcements = recordMatterAnnouncements(RESOURCE_TYPE.CORRESPONDENCE);
   await testDb.execute(
     sql`ALTER TABLE correspondence FORCE ROW LEVEL SECURITY`,
   );

@@ -12,6 +12,7 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { storedAnnotationMatchesRequest } from "@/api/lib/legal-search/reader-annotations/create.logic";
 import type { AnnotationReplayIdentity } from "@/api/lib/legal-search/reader-annotations/create.logic";
+import { announceAnnotationChange } from "@/api/lib/legal-search/reader-annotations/realtime";
 import {
   requireAnnotationColor,
   requireAnnotationStyle,
@@ -311,6 +312,10 @@ export const createReaderAnnotationHandler = async function* ({
       }
       const first = mutatedRows.at(0);
       if (first !== undefined) {
+        announceAnnotationChange({
+          visibilities: [visibility],
+          workspaceId: firstValue.workspaceId,
+        });
         const subject = annotationAuditSubject({
           annotationId: first.id,
           ...placementColumns(placement, firstValue.blockAnchorId),

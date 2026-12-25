@@ -205,7 +205,8 @@ export const annotationAuditSubject = ({
   }
 };
 
-/** The columns a change to stored marks returns to file its audit entry by. */
+/** The columns a change to stored marks returns, to file its audit entry by
+ *  and to tell who sees the mark. */
 export const ANNOTATION_TARGET_RETURNING = {
   id: legalReaderAnnotations.id,
   entityId: legalReaderAnnotations.entityId,
@@ -215,6 +216,7 @@ export const ANNOTATION_TARGET_RETURNING = {
   targetType: legalReaderAnnotations.targetType,
   verificationClaimId: legalReaderAnnotations.verificationClaimId,
   verificationRunId: legalReaderAnnotations.verificationRunId,
+  visibility: legalReaderAnnotations.visibility,
   workspaceId: legalReaderAnnotations.workspaceId,
 } as const;
 
