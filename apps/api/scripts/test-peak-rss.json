@@ -11669,14 +11669,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/entities/delete.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/entities/desktop-edit-handoffs.logic.test.ts": {
       "peakMb": 223,
       "baselineMb": 223,
