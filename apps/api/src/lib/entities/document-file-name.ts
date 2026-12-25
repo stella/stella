@@ -1,9 +1,13 @@
 import { panic } from "better-result";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 
-import { documentFormat } from "@stll/api-contract/document-format";
+import {
+  documentFormat,
+  documentFormatExtension,
+} from "@stll/api-contract/document-format";
 
 import { entities, fields, properties } from "@/api/db/schema";
+import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -16,6 +20,15 @@ import {
 import type { SanitizedFileName } from "@/api/lib/sanitize-filename";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { extensionOf } from "@/api/lib/uploads/document-naming/document-naming.logic";
+
+/** The extension a file counts with: its name's, else its format's. */
+const fileExtensionOf = ({
+  fileName,
+  mimeType,
+}: {
+  fileName: string;
+  mimeType: string;
+}): string => extensionOf(fileName) || documentFormatExtension(mimeType);
 
 const isExtensionOfFormat = (
   extension: string,
@@ -46,7 +59,7 @@ type DocumentNameForFileOptions = {
   name: string;
   /** Extension of the file the new one replaces, "" when there was none. */
   previousExtension: string;
-  /** Extension of the new file, "" when its name has none. */
+  /** Extension of the new file, "" when neither its name nor format has one. */
   extension: string;
 };
 
@@ -142,21 +155,23 @@ export const nameDocumentFile = async (
   }
   const fileName = documentFileName(
     name,
-    extensionOf(documentFile.content.fileName),
+    fileExtensionOf(documentFile.content),
   );
   if (fileName !== documentFile.content.fileName) {
+    const names = {
+      fileName,
+      ...(uploaded?.fieldId === documentFile.fieldId && {
+        uploadedFileName: uploaded.fileName,
+      }),
+    };
+    // Only the names: a derivative is published on the same row without the
+    // entity's lock, and may have been since the content was read.
     // audit: skip - the stored copy of the document's name; the rename or the
     // version that changes it is audited by the caller.
     await tx
       .update(fields)
       .set({
-        content: {
-          ...documentFile.content,
-          fileName,
-          ...(uploaded?.fieldId === documentFile.fieldId && {
-            uploadedFileName: uploaded.fileName,
-          }),
-        },
+        content: sql<FieldContent>`${fields.content} || ${JSON.stringify(names)}::text::jsonb`,
       })
       .where(
         and(
@@ -220,8 +235,9 @@ export const keepDocumentName = async (
   const name = normalizeEntityName(
     documentNameForFile({
       name: entity.name,
-      previousExtension: extensionOf(previousFile?.content.fileName ?? ""),
-      extension: extensionOf(documentFile.content.fileName),
+      previousExtension:
+        previousFile === null ? "" : fileExtensionOf(previousFile.content),
+      extension: fileExtensionOf(documentFile.content),
     }),
   );
   if (name !== entity.name) {

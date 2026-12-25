@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import path from "node:path";
 
+import { RECOGNISED_DOCUMENT_FORMATS } from "@stll/api-contract/document-format";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -83,7 +84,11 @@ describe("documentNameForFile", () => {
   );
 
   test("document-name-settles-in-one-step", () => {
-    const extension = fc.constantFrom(".docx", ".pdf", ".txt", ".dwg", "");
+    const extension = fc.constantFrom(
+      ...RECOGNISED_DOCUMENT_FORMATS.flatMap(({ extensions }) => extensions),
+      ".dwg",
+      "",
+    );
     assertProperty(
       "document-name-settles-in-one-step",
       fc.property(

@@ -402,7 +402,7 @@ const findDocumentFileField = async <TField extends RevisionFileField>(
  */
 const BRINGS_FILE_NAME = {
   "replace-current-file": true,
-  "replace-current-file-from-version": true,
+  "replace-current-file-from-version": false,
   "append-derived-file-from-version": false,
   "automatic-docx-edit": false,
   "linked-file-pull": true,

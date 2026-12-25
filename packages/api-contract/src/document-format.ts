@@ -328,6 +328,26 @@ const formatOf = (entry: RecognisedDocumentFormat): DocumentFormat => ({
   label: entry.label,
 });
 
+/** A media type without its parameters, in the form the table holds. */
+const mediaTypeOf = (mimeType: string | null | undefined): string =>
+  mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+
+/**
+ * The extension a media type stands for, for a file whose name has none; ""
+ * for an unknown type and for one that many formats are stored under.
+ */
+export const documentFormatExtension = (
+  mimeType: string | null | undefined,
+): string => {
+  const media = mediaTypeOf(mimeType);
+  if (GENERIC_MEDIA_TYPES.has(media)) {
+    return "";
+  }
+  const format =
+    media === PLAIN_TEXT_MIME_TYPE ? PLAIN_TEXT : BY_MIME_TYPE.get(media);
+  return format?.extensions.at(0) ?? "";
+};
+
 /**
  * A file's format from its media type, else its name's extension. A plain
  * text type is the weakest hint: "notes.md" stored as text/plain is Markdown,
@@ -339,7 +359,7 @@ export const documentFormat = (
   mimeType: string | null | undefined,
   fileName?: string | null,
 ): DocumentFormat => {
-  const media = mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  const media = mediaTypeOf(mimeType);
   const byMimeType = BY_MIME_TYPE.get(media);
   const extension = extensionOf(fileName);
   const byExtension =
@@ -405,7 +425,7 @@ export const signatureFormatCandidate = (
   if (family !== "file" && family !== "text" && family !== "xml") {
     return undefined;
   }
-  const media = mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  const media = mediaTypeOf(mimeType);
   const extension = extensionOf(fileName);
   const candidate = SIGNATURE_CONTENT_CANDIDATES.find(
     ({ extensions, mimeTypes }) =>

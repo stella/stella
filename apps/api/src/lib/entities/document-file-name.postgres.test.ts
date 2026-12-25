@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -13,6 +13,10 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import {
+  nameDocumentFile,
+  readDocumentFile,
+} from "@/api/lib/entities/document-file-name";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type { FileVersionWritePolicy } from "@/api/lib/entity-versions/write-file-version";
 import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
@@ -20,6 +24,7 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { withEntityWorkflow } from "@/api/tests/helpers/entity-workflow";
 import type { EntityWorkflow } from "@/api/tests/helpers/entity-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
@@ -236,8 +241,8 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
           },
         });
         const broughtIn =
-          policyType !== "collaboration-room-publish" &&
-          policyType !== "pdf-signature";
+          policyType === "replace-current-file" ||
+          policyType === "linked-file-pull";
         const uploadedFileName = broughtIn ? "Upload final (3).docx" : null;
         expect(written.fileName).toBe(DOCUMENT_NAME);
         expect(await lease.read()).toEqual({
@@ -292,6 +297,105 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
       ).toContainEqual({
         action: AUDIT_ACTION.UPDATE,
         changes: { name: { old: DOCUMENT_NAME, new: "Lease agreement.pdf" } },
+      });
+    });
+  });
+
+  test.each([
+    {
+      name: "Lease.docx",
+      file: { fileName: "scan", mimeType: PDF_MIME_TYPE },
+      stored: { name: "Lease.pdf", fileName: "Lease.pdf" },
+    },
+    {
+      name: "Lease",
+      file: { fileName: "scan", mimeType: PDF_MIME_TYPE },
+      stored: { name: "Lease", fileName: "Lease.pdf" },
+    },
+    // Many formats are stored as a ZIP, so the type alone names none.
+    {
+      name: "Lease.docx",
+      file: { fileName: "bundle", mimeType: "application/zip" },
+      stored: { name: "Lease.docx", fileName: "Lease.docx" },
+    },
+  ])(
+    "$name takes $file.fileName as $file.mimeType: $stored",
+    async ({ name, file, stored }) => {
+      await withDocument(async (lease) => {
+        await lease.scopedDb(async (tx) => {
+          await tx
+            .update(entities)
+            .set({ name })
+            .where(eq(entities.id, lease.target.id));
+        });
+        await lease.write(file);
+        expect(await lease.read()).toMatchObject({
+          ...stored,
+          uploadedFileName: file.fileName,
+        });
+        // The extension the file now counts with is settled.
+        await lease.write(file);
+        expect(await lease.read()).toMatchObject(stored);
+      });
+    },
+  );
+
+  test("a rename keeps the PDF published while it waited for the file's row", async () => {
+    await withDocument(async (lease) => {
+      const { documentPropertyId, scopedDb, target, workspaceId } = lease;
+      const version = { workspaceId, entityVersionId: target.currentVersionId };
+      const isDocumentFile = and(
+        eq(fields.workspaceId, workspaceId),
+        eq(fields.entityVersionId, target.currentVersionId),
+        eq(fields.propertyId, documentPropertyId),
+      );
+      const pdfFileId = allocateFileObject();
+      await withInterleaving({
+        databaseUrl:
+          process.env["DATABASE_URL"] ??
+          panic("Postgres test requires DATABASE_URL"),
+        a: {
+          steps: [
+            {
+              name: "publish",
+              run: async (tx) => {
+                await tx
+                  .update(fields)
+                  .set({
+                    content: sql`${fields.content} || ${JSON.stringify({
+                      pdfFileId,
+                      pdfDerivative: { status: "ready" },
+                    })}::text::jsonb`,
+                  })
+                  .where(isDocumentFile);
+              },
+            },
+          ],
+        },
+        b: {
+          steps: [
+            {
+              name: "rename",
+              run: async (tx) => {
+                await nameDocumentFile(tx, { ...version, name: "Sublease" });
+              },
+            },
+          ],
+        },
+        schedules: [["a.publish", "b.rename", "a.commit", "b.commit"]],
+        reset: async () => undefined,
+        readState: async () =>
+          await scopedDb(async (tx) => await readDocumentFile(tx, version)),
+        invariant: ({ blocked, outcomes, state }) => {
+          expect(blocked).toEqual(["b.rename"]);
+          expect(outcomes.a).toEqual({ status: "committed" });
+          expect(outcomes.b).toEqual({ status: "committed" });
+          expect(state?.content).toMatchObject({
+            fileName: "Sublease.docx",
+            pdfFileId,
+            pdfDerivative: { status: "ready" },
+          });
+        },
       });
     });
   });

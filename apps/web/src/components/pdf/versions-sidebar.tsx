@@ -571,9 +571,9 @@ const VersionItem = ({
                 </span>
               )}
               {uploadedFileName !== null && (
-                <TruncatedText className="text-muted-foreground text-3xs w-full">
+                <span className="text-muted-foreground text-3xs w-full wrap-anywhere">
                   {t("fileDetail.uploadedAs", { name: uploadedFileName })}
-                </TruncatedText>
+                </span>
               )}
             </div>
           )

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "./desktop-edit-file-types";
 import {
   documentFormat,
+  documentFormatExtension,
   RECOGNISED_DOCUMENT_FORMATS,
   signatureFormatCandidate,
 } from "./document-format";
@@ -16,6 +17,38 @@ import { EML_MIME_TYPE, MSG_MIME_TYPE } from "./mime-types";
 
 const kindOf = (mimeType: string | null, fileName?: string) =>
   documentFormat(mimeType, fileName).kind;
+
+describe("documentFormatExtension", () => {
+  test.each([
+    ["application/pdf", ".pdf"],
+    ["Application/PDF; version=1.7", ".pdf"],
+    ["text/plain; charset=utf-8", ".txt"],
+    ["image/jpeg", ".jpg"],
+    ["application/zip", ""],
+    ["application/x-zip-compressed", ""],
+    ["application/xml", ""],
+    ["text/xml", ""],
+    ["application/octet-stream", ""],
+    ["constructor", ""],
+    ["", ""],
+    [null, ""],
+  ])("%s stands for %p", (mimeType, extension) => {
+    expect(documentFormatExtension(mimeType)).toBe(extension);
+  });
+
+  test("an extension is read as the format whose media type gave it", () => {
+    for (const { mimeTypes } of RECOGNISED_DOCUMENT_FORMATS) {
+      for (const mimeType of mimeTypes) {
+        const extension = documentFormatExtension(mimeType);
+        if (extension !== "") {
+          expect(documentFormat(null, `file${extension}`)).toEqual(
+            documentFormat(mimeType),
+          );
+        }
+      }
+    }
+  });
+});
 
 describe("documentFormat", () => {
   test.each([
