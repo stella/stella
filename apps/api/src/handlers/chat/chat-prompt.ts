@@ -55,10 +55,15 @@ import type {
   ReaderAnnotationVisibility,
   ReaderDocumentTargetType,
 } from "@stll/api-contract/legal-reader-annotations";
-import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-expression";
+import {
+  isEligibleLegislationExpression,
+  legislationWindowEnd,
+} from "@stll/api-contract/legislation-expression";
 import type {
   LegislationExpressionKind,
   LegislationWindowDisposition,
+  LegislationWindowDispositionBasis,
+  LegislationWindowEnd,
 } from "@stll/api-contract/legislation-expression";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
@@ -3605,6 +3610,7 @@ type BuildActiveStatutePromptProps = {
   versionValidTo: string | null;
   expressionKind: LegislationExpressionKind;
   windowDisposition: LegislationWindowDisposition;
+  windowDispositionBasis: LegislationWindowDispositionBasis | null;
 };
 
 /**
@@ -3632,6 +3638,14 @@ const INELIGIBLE_WINDOW_LINES = {
     "This is the text as first promulgated, not a consolidation; it does not say which wording applied on any date.",
 } as const satisfies Record<LegislationWindowDisposition, string>;
 
+const UNDATED_WINDOW_ENDS = {
+  open: "no end",
+  "not-stated": "an end on a day it does not state",
+} as const satisfies Record<
+  Exclude<LegislationWindowEnd["type"], "ended">,
+  string
+>;
+
 /**
  * What the open version's stored dates mean. Only an eligible version's
  * window is a period the wording applied in; any other window is reported as
@@ -3643,27 +3657,34 @@ const describeStatuteWindow = ({
   versionValidFrom,
   versionValidTo,
   windowDisposition,
+  windowDispositionBasis,
 }: Pick<
   BuildActiveStatutePromptProps,
-  "expressionKind" | "versionValidFrom" | "versionValidTo" | "windowDisposition"
->): string[] =>
-  isEligibleLegislationExpression({ expressionKind, windowDisposition })
+  | "expressionKind"
+  | "versionValidFrom"
+  | "versionValidTo"
+  | "windowDisposition"
+  | "windowDispositionBasis"
+>): string[] => {
+  const end = legislationWindowEnd({ versionValidTo, windowDispositionBasis });
+  return isEligibleLegislationExpression({ expressionKind, windowDisposition })
     ? [
         // The version the reader has open, not today's law: an answer about a
         // repealed or future wording is wrong unless it says which one it is.
         versionValidFrom
           ? `This wording applies from: ${versionValidFrom}`
           : "This wording's start date is not recorded.",
-        versionValidTo
-          ? `This wording applies until: ${versionValidTo}`
+        end.type === "ended"
+          ? `This wording applies until: ${end.on}`
           : "This wording has no recorded end date.",
       ]
     : [
         // An effective window of a kind that cannot apply is a promulgated
         // text; every other disposition names itself.
         INELIGIBLE_WINDOW_LINES[windowDisposition],
-        `The publisher states this window: ${versionValidFrom ?? "no start"} to ${versionValidTo ?? "no end"}.`,
+        `The publisher states this window: ${versionValidFrom ?? "no start"} to ${end.type === "ended" ? end.on : UNDATED_WINDOW_ENDS[end.type]}.`,
       ];
+};
 
 type StatuteTextOptions = Pick<
   BuildActiveStatutePromptProps,
@@ -3723,6 +3744,7 @@ export const buildActiveStatutePrompt = ({
   versionValidTo,
   expressionKind,
   windowDisposition,
+  windowDispositionBasis,
 }: BuildActiveStatutePromptProps): string => {
   const { block, coverage } = statuteText({
     fulltext,
@@ -3748,6 +3770,7 @@ export const buildActiveStatutePrompt = ({
         versionValidFrom,
         versionValidTo,
         windowDisposition,
+        windowDispositionBasis,
       }),
       STATUTE_KIND_LINES[expressionKind],
     ]
@@ -4120,6 +4143,8 @@ export const buildActiveStatuteSection = async ({
                   versionValidTo: legislationDocuments.versionValidTo,
                   expressionKind: legislationDocuments.expressionKind,
                   windowDisposition: legislationDocuments.windowDisposition,
+                  windowDispositionBasis:
+                    legislationDocuments.windowDispositionBasis,
                   ...versionAstColumns(),
                 })
                 .from(legislationDocuments)
@@ -4263,6 +4288,7 @@ export const buildActiveStatuteSection = async ({
               versionValidTo: version.versionValidTo,
               expressionKind: version.expressionKind,
               windowDisposition: version.windowDisposition,
+              windowDispositionBasis: version.windowDispositionBasis,
             }),
         }),
       ),

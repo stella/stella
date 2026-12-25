@@ -432,6 +432,7 @@ describe("active statute prompt", () => {
     versionValidTo: null,
     expressionKind: "consolidation",
     windowDisposition: "effective",
+    windowDispositionBasis: null,
   } as const;
 
   const provision = (anchor: string, chars: number) => [
@@ -512,6 +513,23 @@ describe("active statute prompt", () => {
         "The publisher states this window: 2024-01-01 to 2023-12-31.",
       );
       expect(prompt).not.toContain("This wording applies from");
+    }
+
+    const undated = [
+      { basis: "missing-end", end: "an end on a day it does not state" },
+      { basis: null, end: "no end" },
+    ] as const;
+    for (const { basis, end } of undated) {
+      expect(
+        buildActiveStatutePrompt({
+          ...ACT,
+          fulltext: "",
+          selection,
+          versionValidTo: null,
+          windowDisposition: "invalid-window",
+          windowDispositionBasis: basis,
+        }),
+      ).toContain(`The publisher states this window: 2024-01-01 to ${end}.`);
     }
 
     const promulgated = buildActiveStatutePrompt({

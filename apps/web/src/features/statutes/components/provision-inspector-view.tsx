@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { pickVersionAt } from "@stll/api-contract/statute-version";
 import type { AISuggestionPreset } from "@stll/folio-react";
@@ -71,11 +72,9 @@ import { detached } from "@/lib/detached";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { provisionInText } from "@/lib/statutes/provision-link";
-import {
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { ProvisionSection } from "./provision-section";
@@ -447,7 +446,7 @@ const ProvisionVersionBar = ({
   versions: readonly PublicStatuteVersion[];
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   if (selectedVersion === undefined) {
     return <span className="min-w-0 flex-1" />;
   }
@@ -462,11 +461,9 @@ const ProvisionVersionBar = ({
   } else if (displayStatus !== null) {
     statusLabel = t(STATUTE_STATUS_LABEL_KEYS[displayStatus]);
   }
-  const range = formatValidityRange({
-    format,
-    openEnded: t("statutes.openEnded"),
+  const range = validityRange({
     validFrom: selectedVersion.versionValidFrom,
-    validTo: selectedVersion.versionValidTo,
+    end: legislationWindowEnd(selectedVersion),
   });
 
   return (

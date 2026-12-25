@@ -1,12 +1,5 @@
 import { panic, Result } from "better-result";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { deflateSync } from "node:zlib";
 
@@ -22,7 +15,6 @@ import { Temporal } from "@stll/time";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { PdfPage } from "@/api/lib/files/pdf-worker-protocol";
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 
 import { isirDocketPageHtml } from "./__fixtures__/isir-docket-page";
@@ -477,14 +469,6 @@ describe("readIsirDocument", () => {
   });
 
   describe("with the PDF worker", () => {
-    // Admission reads the process's real memory, which other suites share.
-    beforeEach(() => {
-      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-    });
-    afterEach(() => {
-      resetWorkAdmissionForTesting();
-    });
-
     test("reads a PDF page by page", async () => {
       const pdf = new PdfFixture();
       for (const text of ["Notice of the trustee's report", MARK]) {

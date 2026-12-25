@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
@@ -41,18 +42,14 @@ import { provisionHistoryWalkOptions } from "@/features/statutes/queries/provisi
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import {
   ineligibleExpressionLabelKey,
+  isComingVersion,
   isVersionInForce,
 } from "@/features/statutes/statute-expression";
-import {
-  resolveStatuteDisplayStatus,
-  STATUTE_STATUS_LABEL_KEYS,
-} from "@/features/statutes/statute-status";
+import { STATUTE_STATUS_LABEL_KEYS } from "@/features/statutes/statute-status";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
-import {
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 const RUN_START_LABEL_KEYS = {
   changed: "statutes.provisionWordingChanged",
@@ -229,12 +226,6 @@ const rowKey = (row: ProvisionVersionRow<PublicStatuteVersion>): string =>
     ? row.version.id
     : (row.members.at(0)?.id ?? row.type);
 
-const isFutureVersion = (version: PublicStatuteVersion): boolean =>
-  resolveStatuteDisplayStatus({
-    status: version.status,
-    validFrom: version.versionValidFrom,
-  }) === "future";
-
 /** The version a row opens by default; whether it is in force is its status. */
 const defaultVersionId = (
   versions: readonly PublicStatuteVersion[],
@@ -263,6 +254,7 @@ const ProvisionVersionRowItem = ({
 }: RowItemProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   const versionLabel = useStatuteVersionLabel();
 
   switch (row.type) {
@@ -301,15 +293,13 @@ const ProvisionVersionRowItem = ({
           target={
             runOpenTarget(row.members, {
               defaultId,
-              isFuture: isFutureVersion,
+              isFuture: isComingVersion,
               selectedId: currentVersionId,
             }) ?? newest
           }
-          title={formatValidityRange({
-            format,
-            openEnded: t("statutes.openEnded"),
+          title={validityRange({
             validFrom: oldest.versionValidFrom,
-            validTo: newest.versionValidTo,
+            end: legislationWindowEnd(newest),
           })}
         />
       );
@@ -317,13 +307,13 @@ const ProvisionVersionRowItem = ({
     case "run": {
       const target = runOpenTarget(row.members, {
         defaultId,
-        isFuture: isFutureVersion,
+        isFuture: isComingVersion,
         selectedId: currentVersionId,
       });
       if (target === undefined) {
         return null;
       }
-      const window = runWindow(row.members, isFutureVersion);
+      const window = runWindow(row.members, isComingVersion);
       const previous = previousWordingVersion(row, versions);
       const startLabelKey =
         row.start === null ? null : RUN_START_LABEL_KEYS[row.start];
@@ -343,12 +333,7 @@ const ProvisionVersionRowItem = ({
           ? t("lawHome.inForceFrom", {
               date: formatValidityDate(window.from, format) ?? "",
             })
-          : formatValidityRange({
-              format,
-              openEnded: t("statutes.openEnded"),
-              validFrom: window.from,
-              validTo: window.to,
-            });
+          : validityRange({ validFrom: window.from, end: window.end });
       return (
         <VersionRow
           compare={

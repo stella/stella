@@ -17,7 +17,8 @@ import type {
   SchedulerTask,
   SchedulerTaskContext,
 } from "@/api/lib/scheduler/types";
-import { upsertSearchDocument } from "@/api/lib/search/index-entity";
+import { getSearchMaintenance } from "@/api/lib/search/provider";
+import type { SearchMaintenance } from "@/api/lib/search/types";
 
 export const REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK =
   "search.repairSemanticTimestamps" as const;
@@ -41,7 +42,7 @@ type RepairPageRow = {
 
 type RepairSearchSemanticTimestampsOptions = {
   db: Pick<SchedulerDb, "execute">;
-  indexEntity?: typeof upsertSearchDocument;
+  indexEntity?: SearchMaintenance["indexEntity"];
   jobId: string;
   leaseToken: string;
   logger: Pick<SchedulerTaskContext["logger"], "warn">;
@@ -110,7 +111,8 @@ export const repairSearchSemanticTimestamps = async ({
   payload,
   signal,
   db,
-  indexEntity = upsertSearchDocument,
+  indexEntity = async (entityId) =>
+    await getSearchMaintenance().indexEntity(entityId),
 }: RepairSearchSemanticTimestampsOptions): Promise<RepairSearchSemanticTimestampsOutcome> => {
   const isAborted = () => signal.aborted;
   if (isAborted()) {

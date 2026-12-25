@@ -4,378 +4,378 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## entities · `entities` · entities.ts:88
+## entities · `entities` · entities.ts:89
 
 ```text
-entities.{...entityFeatureGateColumns()}  spread                             entities.ts:91
-entities.id                               pUuid            pk,not null       entities.ts:92
-entities.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:93
-entities.kind                             text             default,not null  entities.ts:96
-entities.list_item_type                   text             null              entities.ts:97
-entities.parent_id                        safeUuid         fk,null           entities.ts:98
-entities.name                             text             not null          entities.ts:104
-entities.duplicate_source_entity_id       safeUuid         null              entities.ts:107  The root of a copy records its source so a caller-provided target identity can be replayed without creating another document.
-entities.display_name                     varchar          default,not null  entities.ts:108
-entities.created_by                       text             fk,null           entities.ts:112
-entities.last_edited_by                   text             fk,null           entities.ts:115
-entities.current_version_id               safeUuid         fk,null           entities.ts:118
-entities.doc_sequence                     integer          null              entities.ts:124  Sequential document number within the workspace (null for folders).
-entities.status                           varchar          null              entities.ts:125
-entities.priority                         varchar          null              entities.ts:126
-entities.due_date                         date             null              entities.ts:127
-entities.agenda_kind                      text             null              entities.ts:128
-entities.start_at                         timestamptz      null              entities.ts:129
-entities.end_at                           timestamptz      null              entities.ts:130
-entities.occurred_at                      timestamptz      null              entities.ts:131
-entities.remind_at                        timestamptz      null              entities.ts:132
-entities.all_day                          boolean          default,not null  entities.ts:133
-entities.time_zone                        varchar          null              entities.ts:134
-entities.location                         text             null              entities.ts:135
-entities.online_meeting_url               text             null              entities.ts:136
-entities.availability                     text             null              entities.ts:137
-entities.sensitivity                      text             null              entities.ts:138
-entities.organizer                        jsonb            null              entities.ts:139
-entities.attendees                        jsonb            null              entities.ts:140
-entities.recurrence                       jsonb            null              entities.ts:141
-entities.agenda_source                    text             null              entities.ts:142
-entities.external_source                  varchar          null              entities.ts:143
-entities.external_id                      varchar          null              entities.ts:144
-entities.external_change_key              varchar          null              entities.ts:145
-entities.external_ical_uid                varchar          null              entities.ts:146
-entities.external_data                    jsonb            null              entities.ts:147
-entities.read_only                        boolean          default,not null  entities.ts:148
-entities.sort_order                       varchar          null              entities.ts:149
-entities.metadata                         jsonb            null              entities.ts:151  Structured metadata for non-document entity kinds (e.g. links).
-entities.created_at                       timestamptz      default,not null  entities.ts:152
-entities.updated_at                       timestamptz      default,null      entities.ts:153
+entities.{...entityFeatureGateColumns()}  spread                             entities.ts:92
+entities.id                               pUuid            pk,not null       entities.ts:93
+entities.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:94
+entities.kind                             text             default,not null  entities.ts:97
+entities.list_item_type                   text             null              entities.ts:98
+entities.parent_id                        safeUuid         fk,null           entities.ts:99
+entities.name                             text             not null          entities.ts:105
+entities.duplicate_source_entity_id       safeUuid         null              entities.ts:108  The root of a copy records its source so a caller-provided target identity can be replayed without creating another document.
+entities.display_name                     varchar          default,not null  entities.ts:109
+entities.created_by                       text             fk,null           entities.ts:113
+entities.last_edited_by                   text             fk,null           entities.ts:116
+entities.current_version_id               safeUuid         fk,null           entities.ts:119
+entities.doc_sequence                     integer          null              entities.ts:125  Sequential document number within the workspace (null for folders).
+entities.status                           varchar          null              entities.ts:126
+entities.priority                         varchar          null              entities.ts:127
+entities.due_date                         date             null              entities.ts:128
+entities.agenda_kind                      text             null              entities.ts:129
+entities.start_at                         timestamptz      null              entities.ts:130
+entities.end_at                           timestamptz      null              entities.ts:131
+entities.occurred_at                      timestamptz      null              entities.ts:132
+entities.remind_at                        timestamptz      null              entities.ts:133
+entities.all_day                          boolean          default,not null  entities.ts:134
+entities.time_zone                        varchar          null              entities.ts:135
+entities.location                         text             null              entities.ts:136
+entities.online_meeting_url               text             null              entities.ts:137
+entities.availability                     text             null              entities.ts:138
+entities.sensitivity                      text             null              entities.ts:139
+entities.organizer                        jsonb            null              entities.ts:140
+entities.attendees                        jsonb            null              entities.ts:141
+entities.recurrence                       jsonb            null              entities.ts:142
+entities.agenda_source                    text             null              entities.ts:143
+entities.external_source                  varchar          null              entities.ts:144
+entities.external_id                      varchar          null              entities.ts:145
+entities.external_change_key              varchar          null              entities.ts:146
+entities.external_ical_uid                varchar          null              entities.ts:147
+entities.external_data                    jsonb            null              entities.ts:148
+entities.read_only                        boolean          default,not null  entities.ts:149
+entities.sort_order                       varchar          null              entities.ts:150
+entities.metadata                         jsonb            null              entities.ts:152  Structured metadata for non-document entity kinds (e.g. links).
+entities.created_at                       timestamptz      default,not null  entities.ts:153
+entities.updated_at                       timestamptz      default,null      entities.ts:154
 ```
 
-## entity_deletion_cleanup_requests · `entityDeletionCleanupRequests` · entities.ts:257 · rls
+## entity_deletion_cleanup_requests · `entityDeletionCleanupRequests` · entities.ts:258 · rls
 
 Durable S3 cleanup work created in the same transaction as an entity delete.
 
 ```text
-entity_deletion_cleanup_requests.id                                  pUuid               pk,not null       entities.ts:260
-entity_deletion_cleanup_requests.organization_id                     safeOrganizationId  not null          entities.ts:261
-entity_deletion_cleanup_requests.workspace_id                        safeWorkspaceId     null              entities.ts:270  The matter whose storage this page erases, or null for keys the organization owns directly (`{org}/templates/…`, `{org}/style-sets/…`, and the user-prefixed ch…
-entity_deletion_cleanup_requests.s3_keys                             text                array,not null    entities.ts:271
-entity_deletion_cleanup_requests.status                              text                default,not null  entities.ts:272
-entity_deletion_cleanup_requests.{...deletionCleanupRetryColumns()}  spread                                entities.ts:277
+entity_deletion_cleanup_requests.id                                  pUuid               pk,not null       entities.ts:261
+entity_deletion_cleanup_requests.organization_id                     safeOrganizationId  not null          entities.ts:262
+entity_deletion_cleanup_requests.workspace_id                        safeWorkspaceId     null              entities.ts:271  The matter whose storage this page erases, or null for keys the organization owns directly (`{org}/templates/…`, `{org}/style-sets/…`, and the user-prefixed ch…
+entity_deletion_cleanup_requests.s3_keys                             text                array,not null    entities.ts:272
+entity_deletion_cleanup_requests.status                              text                default,not null  entities.ts:273
+entity_deletion_cleanup_requests.{...deletionCleanupRetryColumns()}  spread                                entities.ts:278
 ```
 
-## entity_deletion_effect_chunks · `entityDeletionEffectChunks` · entities.ts:299 · rls
+## entity_deletion_effect_chunks · `entityDeletionEffectChunks` · entities.ts:300 · rls
 
 Root-worker-only, bounded S3 deletion effects materialized from one durable entity-cleanup request.
 
 ```text
-entity_deletion_effect_chunks.id                                    pUuid     pk,not null  entities.ts:302
-entity_deletion_effect_chunks.request_id                            safeUuid  not null     entities.ts:303
-entity_deletion_effect_chunks.{...destructiveEffectChunkColumns()}  spread                 entities.ts:304
+entity_deletion_effect_chunks.id                                    pUuid     pk,not null  entities.ts:303
+entity_deletion_effect_chunks.request_id                            safeUuid  not null     entities.ts:304
+entity_deletion_effect_chunks.{...destructiveEffectChunkColumns()}  spread                 entities.ts:305
 ```
 
-## task_assignees · `taskAssignees` · entities.ts:314
+## task_assignees · `taskAssignees` · entities.ts:315
 
 ```text
-task_assignees.{...entityFeatureGateColumns()}           spread                             entities.ts:317
-task_assignees.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:318
-task_assignees.id                                        pUuid            pk,not null       entities.ts:319
-task_assignees.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:320
-task_assignees.entity_id                                 safeUuid         fk,not null       entities.ts:323
-task_assignees.user_id                                   text             fk,not null       entities.ts:326
-task_assignees.role                                      text             not null          entities.ts:330
-task_assignees.created_at                                timestamptz      default,not null  entities.ts:331
+task_assignees.{...entityFeatureGateColumns()}           spread                             entities.ts:318
+task_assignees.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:319
+task_assignees.id                                        pUuid            pk,not null       entities.ts:320
+task_assignees.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:321
+task_assignees.entity_id                                 safeUuid         fk,not null       entities.ts:324
+task_assignees.user_id                                   text             fk,not null       entities.ts:327
+task_assignees.role                                      text             not null          entities.ts:331
+task_assignees.created_at                                timestamptz      default,not null  entities.ts:332
 ```
 
-## entity_links · `entityLinks` · entities.ts:350
+## entity_links · `entityLinks` · entities.ts:351
 
 ```text
-entity_links.{...entityFeatureGateColumns()}           spread                             entities.ts:353
-entity_links.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:354
-entity_links.id                                        pUuid            pk,not null       entities.ts:355
-entity_links.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:356
-entity_links.source_entity_id                          safeUuid         fk,not null       entities.ts:359
-entity_links.target_entity_id                          safeUuid         fk,not null       entities.ts:362
-entity_links.link_type                                 varchar          default,not null  entities.ts:365
-entity_links.created_at                                timestamptz      default,not null  entities.ts:369
+entity_links.{...entityFeatureGateColumns()}           spread                             entities.ts:354
+entity_links.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:355
+entity_links.id                                        pUuid            pk,not null       entities.ts:356
+entity_links.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:357
+entity_links.source_entity_id                          safeUuid         fk,not null       entities.ts:360
+entity_links.target_entity_id                          safeUuid         fk,not null       entities.ts:363
+entity_links.link_type                                 varchar          default,not null  entities.ts:366
+entity_links.created_at                                timestamptz      default,not null  entities.ts:370
 ```
 
-## entity_versions · `entityVersions` · entities.ts:400
+## entity_versions · `entityVersions` · entities.ts:401
 
 ```text
-entity_versions.{...entityFeatureGateColumns()}     spread                             entities.ts:403
-entity_versions.id                                  pUuid            pk,not null       entities.ts:404
-entity_versions.workspace_id                        safeWorkspaceId  fk,not null       entities.ts:405
-entity_versions.entity_id                           safeUuid         fk,not null       entities.ts:406
-entity_versions.version_number                      integer          default,not null  entities.ts:407
-entity_versions.email_filing_refusal                jsonb            null              entities.ts:409  Refusal for the projected email file in this version, cleared on a successful replay.
-entity_versions.stamp                               varchar          null              entities.ts:414  Frozen human-readable reference (e.g. "2026/001/015.v3").
-entity_versions.label                               varchar          null              entities.ts:416  User-assigned workflow label (e.g. "Internal draft", "Final version").
-entity_versions.description                         varchar          null              entities.ts:418  Free-text note describing this version.
-entity_versions.diff_words_added                    integer          null              entities.ts:420  Word-level diff stats vs previous version (computed on finalization).
-entity_versions.diff_words_removed                  integer          null              entities.ts:421
-entity_versions.verification_code                   varchar          null              entities.ts:423  Globally unique verification code (no stl: prefix).
-entity_versions.created_by                          text             null              entities.ts:427  User who created this version (uploader, desktop editor, or restorer).
-entity_versions.source                              jsonb            null              entities.ts:433  Provenance of this version's bytes (see {@link DocumentSource}).
-entity_versions.collaboration_contributor_user_ids  jsonb            null              entities.ts:434
-entity_versions.detected_language                   varchar          null              entities.ts:444  The document's own language as declared by DOCX `w:lang` run defaults (see `lib/document-translation/docx-language.ts`), stored as a `DOCUMENT_TRANSLATION_SOUR…
-entity_versions.created_at                          timestamptz      default,not null  entities.ts:447
-entity_versions.deleted_at                          timestamptz      null              entities.ts:458  Version tombstone.
-entity_versions.deleted_by                          text             null              entities.ts:459
+entity_versions.{...entityFeatureGateColumns()}     spread                             entities.ts:404
+entity_versions.id                                  pUuid            pk,not null       entities.ts:405
+entity_versions.workspace_id                        safeWorkspaceId  fk,not null       entities.ts:406
+entity_versions.entity_id                           safeUuid         fk,not null       entities.ts:407
+entity_versions.version_number                      integer          default,not null  entities.ts:408
+entity_versions.email_filing_refusal                jsonb            null              entities.ts:410  Refusal for the projected email file in this version, cleared on a successful replay.
+entity_versions.stamp                               varchar          null              entities.ts:415  Frozen human-readable reference (e.g. "2026/001/015.v3").
+entity_versions.label                               varchar          null              entities.ts:417  User-assigned workflow label (e.g. "Internal draft", "Final version").
+entity_versions.description                         varchar          null              entities.ts:419  Free-text note describing this version.
+entity_versions.diff_words_added                    integer          null              entities.ts:421  Word-level diff stats vs previous version (computed on finalization).
+entity_versions.diff_words_removed                  integer          null              entities.ts:422
+entity_versions.verification_code                   varchar          null              entities.ts:424  Globally unique verification code (no stl: prefix).
+entity_versions.created_by                          text             null              entities.ts:428  User who created this version (uploader, desktop editor, or restorer).
+entity_versions.source                              jsonb            null              entities.ts:434  Provenance of this version's bytes (see {@link DocumentSource}).
+entity_versions.collaboration_contributor_user_ids  jsonb            null              entities.ts:435
+entity_versions.detected_language                   varchar          null              entities.ts:445  The document's own language as declared by DOCX `w:lang` run defaults (see `lib/document-translation/docx-language.ts`), stored as a `DOCUMENT_TRANSLATION_SOUR…
+entity_versions.created_at                          timestamptz      default,not null  entities.ts:448
+entity_versions.deleted_at                          timestamptz      null              entities.ts:459  Version tombstone.
+entity_versions.deleted_by                          text             null              entities.ts:460
 ```
 
-## entity_version_ai_summaries · `entityVersionAiSummaries` · entities.ts:501
+## entity_version_ai_summaries · `entityVersionAiSummaries` · entities.ts:502
 
 ```text
-entity_version_ai_summaries.{...entityFeatureGateColumns()}           spread                                entities.ts:504
-entity_version_ai_summaries.{...entityFeatureWorkspaceGateColumns()}  spread                                entities.ts:505
-entity_version_ai_summaries.id                                        pUuid               pk,not null       entities.ts:506
-entity_version_ai_summaries.organization_id                           safeOrganizationId  fk,not null       entities.ts:507
-entity_version_ai_summaries.workspace_id                              safeWorkspaceId     fk,not null       entities.ts:510
-entity_version_ai_summaries.entity_id                                 safeUuid            fk,not null       entities.ts:511
-entity_version_ai_summaries.entity_version_id                         safeUuid            fk,not null       entities.ts:512
-entity_version_ai_summaries.prompt_version                            smallint            not null          entities.ts:515
-entity_version_ai_summaries.source_text_hash                          varchar             not null          entities.ts:516
-entity_version_ai_summaries.summary                                   text                not null          entities.ts:517
-entity_version_ai_summaries.language                                  varchar             null              entities.ts:518
-entity_version_ai_summaries.model_provider                            varchar             not null          entities.ts:519
-entity_version_ai_summaries.model_id                                  varchar             not null          entities.ts:520
-entity_version_ai_summaries.generated_at                              timestamptz         default,not null  entities.ts:521
+entity_version_ai_summaries.{...entityFeatureGateColumns()}           spread                                entities.ts:505
+entity_version_ai_summaries.{...entityFeatureWorkspaceGateColumns()}  spread                                entities.ts:506
+entity_version_ai_summaries.id                                        pUuid               pk,not null       entities.ts:507
+entity_version_ai_summaries.organization_id                           safeOrganizationId  fk,not null       entities.ts:508
+entity_version_ai_summaries.workspace_id                              safeWorkspaceId     fk,not null       entities.ts:511
+entity_version_ai_summaries.entity_id                                 safeUuid            fk,not null       entities.ts:512
+entity_version_ai_summaries.entity_version_id                         safeUuid            fk,not null       entities.ts:513
+entity_version_ai_summaries.prompt_version                            smallint            not null          entities.ts:516
+entity_version_ai_summaries.source_text_hash                          varchar             not null          entities.ts:517
+entity_version_ai_summaries.summary                                   text                not null          entities.ts:518
+entity_version_ai_summaries.language                                  varchar             null              entities.ts:519
+entity_version_ai_summaries.model_provider                            varchar             not null          entities.ts:520
+entity_version_ai_summaries.model_id                                  varchar             not null          entities.ts:521
+entity_version_ai_summaries.generated_at                              timestamptz         default,not null  entities.ts:522
 ```
 
-## desktop_edit_sessions · `desktopEditSessions` · entities.ts:573
+## desktop_edit_sessions · `desktopEditSessions` · entities.ts:574
 
 ```text
-desktop_edit_sessions.{...entityFeatureGateColumns()}           spread                             entities.ts:576
-desktop_edit_sessions.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:577
-desktop_edit_sessions.id                                        pUuid            pk,not null       entities.ts:578
-desktop_edit_sessions.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:579
-desktop_edit_sessions.entity_id                                 safeUuid         fk,not null       entities.ts:582
-desktop_edit_sessions.property_id                               safeUuid         fk,not null       entities.ts:583
-desktop_edit_sessions.base_version_id                           safeUuid         fk,not null       entities.ts:584
-desktop_edit_sessions.finalized_version_id                      safeUuid         fk,null           entities.ts:587
-desktop_edit_sessions.created_by                                text             fk,not null       entities.ts:590
-desktop_edit_sessions.status                                    text             default,not null  entities.ts:594
-desktop_edit_sessions.file_type                                 text             not null          entities.ts:598
-desktop_edit_sessions.file_name                                 varchar          not null          entities.ts:599
-desktop_edit_sessions.checkpoint_file_id                        safeUuid         not null          entities.ts:600
-desktop_edit_sessions.checkpoint_sha256_hex                     varchar          null              entities.ts:601
-desktop_edit_sessions.checkpoint_size_bytes                     integer          null              entities.ts:602
-desktop_edit_sessions.checkpoint_scan_warnings                  jsonb            null              entities.ts:603
-desktop_edit_sessions.checkpoint_updated_at                     timestamptz      null              entities.ts:606
-desktop_edit_sessions.session_token_hash                        varchar          not null          entities.ts:607
-desktop_edit_sessions.token_expires_at                          timestamptz      not null          entities.ts:608
-desktop_edit_sessions.takeover_requested_by                     text             fk,null           entities.ts:609
-desktop_edit_sessions.takeover_requested_at                     timestamptz      null              entities.ts:612
-desktop_edit_sessions.created_at                                timestamptz      default,not null  entities.ts:613
-desktop_edit_sessions.updated_at                                timestamptz      default,not null  entities.ts:614
-desktop_edit_sessions.closed_at                                 timestamptz      null              entities.ts:618
-desktop_edit_sessions.on_expiry                                 text             default,not null  entities.ts:620  A browser has no local file to recover after a crash.
-desktop_edit_sessions.expiry_notification_published_at          timestamptz      null              entities.ts:624
+desktop_edit_sessions.{...entityFeatureGateColumns()}           spread                             entities.ts:577
+desktop_edit_sessions.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:578
+desktop_edit_sessions.id                                        pUuid            pk,not null       entities.ts:579
+desktop_edit_sessions.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:580
+desktop_edit_sessions.entity_id                                 safeUuid         fk,not null       entities.ts:583
+desktop_edit_sessions.property_id                               safeUuid         fk,not null       entities.ts:584
+desktop_edit_sessions.base_version_id                           safeUuid         fk,not null       entities.ts:585
+desktop_edit_sessions.finalized_version_id                      safeUuid         fk,null           entities.ts:588
+desktop_edit_sessions.created_by                                text             fk,not null       entities.ts:591
+desktop_edit_sessions.status                                    text             default,not null  entities.ts:595
+desktop_edit_sessions.file_type                                 text             not null          entities.ts:599
+desktop_edit_sessions.file_name                                 varchar          not null          entities.ts:600
+desktop_edit_sessions.checkpoint_file_id                        safeUuid         not null          entities.ts:601
+desktop_edit_sessions.checkpoint_sha256_hex                     varchar          null              entities.ts:602
+desktop_edit_sessions.checkpoint_size_bytes                     integer          null              entities.ts:603
+desktop_edit_sessions.checkpoint_scan_warnings                  jsonb            null              entities.ts:604
+desktop_edit_sessions.checkpoint_updated_at                     timestamptz      null              entities.ts:607
+desktop_edit_sessions.session_token_hash                        varchar          not null          entities.ts:608
+desktop_edit_sessions.token_expires_at                          timestamptz      not null          entities.ts:609
+desktop_edit_sessions.takeover_requested_by                     text             fk,null           entities.ts:610
+desktop_edit_sessions.takeover_requested_at                     timestamptz      null              entities.ts:613
+desktop_edit_sessions.created_at                                timestamptz      default,not null  entities.ts:614
+desktop_edit_sessions.updated_at                                timestamptz      default,not null  entities.ts:615
+desktop_edit_sessions.closed_at                                 timestamptz      null              entities.ts:619
+desktop_edit_sessions.on_expiry                                 text             default,not null  entities.ts:621  A browser has no local file to recover after a crash.
+desktop_edit_sessions.expiry_notification_published_at          timestamptz      null              entities.ts:625
 ```
 
-## desktop_edit_handoffs · `desktopEditHandoffs` · entities.ts:701
+## desktop_edit_handoffs · `desktopEditHandoffs` · entities.ts:702
 
 ```text
-desktop_edit_handoffs.{...entityFeatureGateColumns()}           spread                             entities.ts:704
-desktop_edit_handoffs.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:705
-desktop_edit_handoffs.id                                        pUuid            pk,not null       entities.ts:706
-desktop_edit_handoffs.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:707
-desktop_edit_handoffs.entity_id                                 safeUuid         fk,not null       entities.ts:710
-desktop_edit_handoffs.property_id                               safeUuid         fk,not null       entities.ts:711
-desktop_edit_handoffs.created_by                                text             fk,not null       entities.ts:712
-desktop_edit_handoffs.token_hash                                varchar          not null          entities.ts:716
-desktop_edit_handoffs.api_base_url                              text             not null          entities.ts:717
-desktop_edit_handoffs.linked_account                            jsonb            null              entities.ts:718
-desktop_edit_handoffs.force_takeover                            boolean          default,not null  entities.ts:721
-desktop_edit_handoffs.expires_at                                timestamptz      not null          entities.ts:722
-desktop_edit_handoffs.consumed_at                               timestamptz      null              entities.ts:723
-desktop_edit_handoffs.failed_at                                 timestamptz      null              entities.ts:724
-desktop_edit_handoffs.failure_reason                            text             null              entities.ts:725
-desktop_edit_handoffs.desktop_session_id                        safeUuid         fk,null           entities.ts:728
-desktop_edit_handoffs.opened_at                                 timestamptz      null              entities.ts:729
-desktop_edit_handoffs.created_at                                timestamptz      default,not null  entities.ts:730
-desktop_edit_handoffs.updated_at                                timestamptz      default,not null  entities.ts:731
+desktop_edit_handoffs.{...entityFeatureGateColumns()}           spread                             entities.ts:705
+desktop_edit_handoffs.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:706
+desktop_edit_handoffs.id                                        pUuid            pk,not null       entities.ts:707
+desktop_edit_handoffs.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:708
+desktop_edit_handoffs.entity_id                                 safeUuid         fk,not null       entities.ts:711
+desktop_edit_handoffs.property_id                               safeUuid         fk,not null       entities.ts:712
+desktop_edit_handoffs.created_by                                text             fk,not null       entities.ts:713
+desktop_edit_handoffs.token_hash                                varchar          not null          entities.ts:717
+desktop_edit_handoffs.api_base_url                              text             not null          entities.ts:718
+desktop_edit_handoffs.linked_account                            jsonb            null              entities.ts:719
+desktop_edit_handoffs.force_takeover                            boolean          default,not null  entities.ts:722
+desktop_edit_handoffs.expires_at                                timestamptz      not null          entities.ts:723
+desktop_edit_handoffs.consumed_at                               timestamptz      null              entities.ts:724
+desktop_edit_handoffs.failed_at                                 timestamptz      null              entities.ts:725
+desktop_edit_handoffs.failure_reason                            text             null              entities.ts:726
+desktop_edit_handoffs.desktop_session_id                        safeUuid         fk,null           entities.ts:729
+desktop_edit_handoffs.opened_at                                 timestamptz      null              entities.ts:730
+desktop_edit_handoffs.created_at                                timestamptz      default,not null  entities.ts:731
+desktop_edit_handoffs.updated_at                                timestamptz      default,not null  entities.ts:732
 ```
 
-## folio_collab_rooms · `folioCollabRooms` · entities.ts:797
+## folio_collab_rooms · `folioCollabRooms` · entities.ts:798
 
 ```text
-folio_collab_rooms.{...entityFeatureGateColumns()}      spread                             entities.ts:800
-folio_collab_rooms.id                                   pUuid            pk,not null       entities.ts:801
-folio_collab_rooms.workspace_id                         safeWorkspaceId  fk,not null       entities.ts:802
-folio_collab_rooms.entity_id                            safeUuid         fk,not null       entities.ts:805
-folio_collab_rooms.property_id                          safeUuid         fk,not null       entities.ts:806
-folio_collab_rooms.generation                           bigint           default,not null  entities.ts:807
-folio_collab_rooms.authority_term                       integer          default,not null  entities.ts:809  The last term issued to a native room authority, or zero before takeover.
-folio_collab_rooms.base_version_id                      safeUuid         fk,not null       entities.ts:810
-folio_collab_rooms.source_version_id                    safeUuid         fk,not null       entities.ts:811
-folio_collab_rooms.file_name                            varchar          not null          entities.ts:812
-folio_collab_rooms.yjs_snapshot_file_id                 safeUuid         not null          entities.ts:813
-folio_collab_rooms.yjs_snapshot_revision                bigint           default,not null  entities.ts:814
-folio_collab_rooms.saved_snapshot_cut                   jsonb            null              entities.ts:819  Immutable snapshot hash bound to its saved DOCX version; null for unknown historical cuts.
-folio_collab_rooms.yjs_snapshot_size_bytes              integer          null              entities.ts:821
-folio_collab_rooms.yjs_snapshot_updated_at              timestamptz      null              entities.ts:822
-folio_collab_rooms.docx_checkpoint_file_id              safeUuid         not null          entities.ts:823
-folio_collab_rooms.docx_checkpoint_sha256_hex           varchar          null              entities.ts:826
-folio_collab_rooms.docx_checkpoint_snapshot_sha256_hex  varchar          null              entities.ts:830  Persisted snapshot hash captured with this checkpoint, before any normalization.
-folio_collab_rooms.docx_checkpoint_size_bytes           integer          null              entities.ts:836
-folio_collab_rooms.docx_checkpoint_scan_warnings        jsonb            null              entities.ts:837
-folio_collab_rooms.docx_checkpoint_updated_at           timestamptz      null              entities.ts:840
-folio_collab_rooms.seed_state                           text             default,not null  entities.ts:841
-folio_collab_rooms.seed_claimed_by                      text             fk,null           entities.ts:845
-folio_collab_rooms.seed_claimed_at                      timestamptz      null              entities.ts:848
-folio_collab_rooms.seeded_at                            timestamptz      null              entities.ts:849
-folio_collab_rooms.snapshot_recovered_at                timestamptz      null              entities.ts:852  Set when recovery discarded known or possible unsaved changes; cleared after reseeding, so the seeding client can report the recovery.
-folio_collab_rooms.last_activity_at                     timestamptz      null              entities.ts:853
-folio_collab_rooms.created_at                           timestamptz      default,not null  entities.ts:854
-folio_collab_rooms.updated_at                           timestamptz      default,not null  entities.ts:855
+folio_collab_rooms.{...entityFeatureGateColumns()}      spread                             entities.ts:801
+folio_collab_rooms.id                                   pUuid            pk,not null       entities.ts:802
+folio_collab_rooms.workspace_id                         safeWorkspaceId  fk,not null       entities.ts:803
+folio_collab_rooms.entity_id                            safeUuid         fk,not null       entities.ts:806
+folio_collab_rooms.property_id                          safeUuid         fk,not null       entities.ts:807
+folio_collab_rooms.generation                           bigint           default,not null  entities.ts:808
+folio_collab_rooms.authority_term                       integer          default,not null  entities.ts:810  The last term issued to a native room authority, or zero before takeover.
+folio_collab_rooms.base_version_id                      safeUuid         fk,not null       entities.ts:811
+folio_collab_rooms.source_version_id                    safeUuid         fk,not null       entities.ts:812
+folio_collab_rooms.file_name                            varchar          not null          entities.ts:813
+folio_collab_rooms.yjs_snapshot_file_id                 safeUuid         not null          entities.ts:814
+folio_collab_rooms.yjs_snapshot_revision                bigint           default,not null  entities.ts:815
+folio_collab_rooms.saved_snapshot_cut                   jsonb            null              entities.ts:820  Immutable snapshot hash bound to its saved DOCX version; null for unknown historical cuts.
+folio_collab_rooms.yjs_snapshot_size_bytes              integer          null              entities.ts:822
+folio_collab_rooms.yjs_snapshot_updated_at              timestamptz      null              entities.ts:823
+folio_collab_rooms.docx_checkpoint_file_id              safeUuid         not null          entities.ts:824
+folio_collab_rooms.docx_checkpoint_sha256_hex           varchar          null              entities.ts:827
+folio_collab_rooms.docx_checkpoint_snapshot_sha256_hex  varchar          null              entities.ts:831  Persisted snapshot hash captured with this checkpoint, before any normalization.
+folio_collab_rooms.docx_checkpoint_size_bytes           integer          null              entities.ts:837
+folio_collab_rooms.docx_checkpoint_scan_warnings        jsonb            null              entities.ts:838
+folio_collab_rooms.docx_checkpoint_updated_at           timestamptz      null              entities.ts:841
+folio_collab_rooms.seed_state                           text             default,not null  entities.ts:842
+folio_collab_rooms.seed_claimed_by                      text             fk,null           entities.ts:846
+folio_collab_rooms.seed_claimed_at                      timestamptz      null              entities.ts:849
+folio_collab_rooms.seeded_at                            timestamptz      null              entities.ts:850
+folio_collab_rooms.snapshot_recovered_at                timestamptz      null              entities.ts:853  Set when recovery discarded known or possible unsaved changes; cleared after reseeding, so the seeding client can report the recovery.
+folio_collab_rooms.last_activity_at                     timestamptz      null              entities.ts:854
+folio_collab_rooms.created_at                           timestamptz      default,not null  entities.ts:855
+folio_collab_rooms.updated_at                           timestamptz      default,not null  entities.ts:856
 ```
 
-## folio_collab_room_records · `folioCollabRoomRecords` · entities.ts:969 · rls
+## folio_collab_room_records · `folioCollabRoomRecords` · entities.ts:970 · rls
 
 ```text
-folio_collab_room_records.{...entityFeatureGateColumns()}  spread                             entities.ts:972
-folio_collab_room_records.room_id                          safeUuid         fk,not null       entities.ts:973
-folio_collab_room_records.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:974
-folio_collab_room_records.seq                              integer          not null          entities.ts:976  Position in the record log, including lease records.
-folio_collab_room_records.term                             integer          not null          entities.ts:978  Holder term under which this record was appended.
-folio_collab_room_records.record                           jsonb            not null          entities.ts:979
-folio_collab_room_records.created_at                       timestamptz      default,not null  entities.ts:980
+folio_collab_room_records.{...entityFeatureGateColumns()}  spread                             entities.ts:973
+folio_collab_room_records.room_id                          safeUuid         fk,not null       entities.ts:974
+folio_collab_room_records.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:975
+folio_collab_room_records.seq                              integer          not null          entities.ts:977  Position in the record log, including lease records.
+folio_collab_room_records.term                             integer          not null          entities.ts:979  Holder term under which this record was appended.
+folio_collab_room_records.record                           jsonb            not null          entities.ts:980
+folio_collab_room_records.created_at                       timestamptz      default,not null  entities.ts:981
 ```
 
-## folio_collab_room_tokens · `folioCollabRoomTokens` · entities.ts:1020
+## folio_collab_room_tokens · `folioCollabRoomTokens` · entities.ts:1021
 
 ```text
-folio_collab_room_tokens.{...entityFeatureGateColumns()}  spread                             entities.ts:1023
-folio_collab_room_tokens.id                               pUuid            pk,not null       entities.ts:1024
-folio_collab_room_tokens.room_id                          safeUuid         fk,not null       entities.ts:1025
-folio_collab_room_tokens.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1026
-folio_collab_room_tokens.user_id                          text             fk,not null       entities.ts:1029
-folio_collab_room_tokens.source_session_id                text             fk,null           entities.ts:1033
-folio_collab_room_tokens.token_hash                       varchar          not null          entities.ts:1036
-folio_collab_room_tokens.generation                       bigint           not null          entities.ts:1037
-folio_collab_room_tokens.permissions                      jsonb            not null          entities.ts:1038
-folio_collab_room_tokens.expires_at                       timestamptz      not null          entities.ts:1041
-folio_collab_room_tokens.created_at                       timestamptz      default,not null  entities.ts:1042
+folio_collab_room_tokens.{...entityFeatureGateColumns()}  spread                             entities.ts:1024
+folio_collab_room_tokens.id                               pUuid            pk,not null       entities.ts:1025
+folio_collab_room_tokens.room_id                          safeUuid         fk,not null       entities.ts:1026
+folio_collab_room_tokens.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1027
+folio_collab_room_tokens.user_id                          text             fk,not null       entities.ts:1030
+folio_collab_room_tokens.source_session_id                text             fk,null           entities.ts:1034
+folio_collab_room_tokens.token_hash                       varchar          not null          entities.ts:1037
+folio_collab_room_tokens.generation                       bigint           not null          entities.ts:1038
+folio_collab_room_tokens.permissions                      jsonb            not null          entities.ts:1039
+folio_collab_room_tokens.expires_at                       timestamptz      not null          entities.ts:1042
+folio_collab_room_tokens.created_at                       timestamptz      default,not null  entities.ts:1043
 ```
 
-## folio_collab_contributions · `folioCollabContributions` · entities.ts:1080
+## folio_collab_contributions · `folioCollabContributions` · entities.ts:1081
 
 Contribution rows are capped per room and reset after every publication; deleting the durable room cascades any unpublished remainder.
 
 ```text
-folio_collab_contributions.{...entityFeatureGateColumns()}  spread                             entities.ts:1083
-folio_collab_contributions.id                               pUuid            pk,not null       entities.ts:1084
-folio_collab_contributions.room_id                          safeUuid         fk,not null       entities.ts:1085
-folio_collab_contributions.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1086
-folio_collab_contributions.entity_id                        safeUuid         fk,not null       entities.ts:1087
-folio_collab_contributions.user_id                          text             fk,not null       entities.ts:1088
-folio_collab_contributions.since_version_id                 safeUuid         fk,not null       entities.ts:1092
-folio_collab_contributions.created_at                       timestamptz      default,not null  entities.ts:1093
-folio_collab_contributions.updated_at                       timestamptz      default,not null  entities.ts:1094
+folio_collab_contributions.{...entityFeatureGateColumns()}  spread                             entities.ts:1084
+folio_collab_contributions.id                               pUuid            pk,not null       entities.ts:1085
+folio_collab_contributions.room_id                          safeUuid         fk,not null       entities.ts:1086
+folio_collab_contributions.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1087
+folio_collab_contributions.entity_id                        safeUuid         fk,not null       entities.ts:1088
+folio_collab_contributions.user_id                          text             fk,not null       entities.ts:1089
+folio_collab_contributions.since_version_id                 safeUuid         fk,not null       entities.ts:1093
+folio_collab_contributions.created_at                       timestamptz      default,not null  entities.ts:1094
+folio_collab_contributions.updated_at                       timestamptz      default,not null  entities.ts:1095
 ```
 
-## folio_collab_publications · `folioCollabPublications` · entities.ts:1147
+## folio_collab_publications · `folioCollabPublications` · entities.ts:1148
 
 Publications are the durable idempotency ledger for immutable versions.
 
 ```text
-folio_collab_publications.{...entityFeatureGateColumns()}  spread                             entities.ts:1150
-folio_collab_publications.id                               pUuid            pk,not null       entities.ts:1151
-folio_collab_publications.room_id                          safeUuid         fk,not null       entities.ts:1152
-folio_collab_publications.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1153
-folio_collab_publications.entity_id                        safeUuid         fk,not null       entities.ts:1154
-folio_collab_publications.entity_version_id                safeUuid         fk,not null       entities.ts:1155
-folio_collab_publications.idempotency_key                  varchar          not null          entities.ts:1156
-folio_collab_publications.generation                       bigint           not null          entities.ts:1157
-folio_collab_publications.checkpoint_sha256_hex            varchar          not null          entities.ts:1158
-folio_collab_publications.snapshot_sha256_hex              varchar          null              entities.ts:1162  Immutable persisted snapshot bytes represented by this publication's DOCX.
-folio_collab_publications.created_at                       timestamptz      default,not null  entities.ts:1163
+folio_collab_publications.{...entityFeatureGateColumns()}  spread                             entities.ts:1151
+folio_collab_publications.id                               pUuid            pk,not null       entities.ts:1152
+folio_collab_publications.room_id                          safeUuid         fk,not null       entities.ts:1153
+folio_collab_publications.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1154
+folio_collab_publications.entity_id                        safeUuid         fk,not null       entities.ts:1155
+folio_collab_publications.entity_version_id                safeUuid         fk,not null       entities.ts:1156
+folio_collab_publications.idempotency_key                  varchar          not null          entities.ts:1157
+folio_collab_publications.generation                       bigint           not null          entities.ts:1158
+folio_collab_publications.checkpoint_sha256_hex            varchar          not null          entities.ts:1159
+folio_collab_publications.snapshot_sha256_hex              varchar          null              entities.ts:1163  Immutable persisted snapshot bytes represented by this publication's DOCX.
+folio_collab_publications.created_at                       timestamptz      default,not null  entities.ts:1164
 ```
 
-## pending_uploads · `pendingUploads` · entities.ts:1333
+## pending_uploads · `pendingUploads` · entities.ts:1334
 
 ```text
-pending_uploads.id                     pUuid               pk,not null       entities.ts:1336
-pending_uploads.organization_id        safeOrganizationId  fk,not null       entities.ts:1337
-pending_uploads.workspace_id           safeWorkspaceId     fk,not null       entities.ts:1338
-pending_uploads.user_id                text                fk,not null       entities.ts:1341
-pending_uploads.purpose                text                not null          entities.ts:1345
-pending_uploads.purpose_data           jsonb               not null          entities.ts:1346
-pending_uploads.declared_name          varchar             not null          entities.ts:1349
-pending_uploads.declared_mime          varchar             not null          entities.ts:1350
-pending_uploads.declared_size          bigint              not null          entities.ts:1351
-pending_uploads.declared_sha256        varchar             not null          entities.ts:1353  hex; matches `fields.content.sha256Hex` storage shape
-pending_uploads.status                 text                default,not null  entities.ts:1354
-pending_uploads.finalized_result       jsonb               null              entities.ts:1359  Populated on success so retries return the same response shape.
-pending_uploads.reject_reason          text                null              entities.ts:1362
-pending_uploads.rejection_details      jsonb               null              entities.ts:1363
-pending_uploads.claimed_at             timestamptz         null              entities.ts:1367  Set inside the claim transaction.
-pending_uploads.claimed_by_request_id  varchar             null              entities.ts:1368
-pending_uploads.expires_at             timestamptz         not null          entities.ts:1370  Finalize deadline (`uploadTimeline`); later requests only replay terminal results.
-pending_uploads.created_at             timestamptz         default,not null  entities.ts:1371
-pending_uploads.finalized_at           timestamptz         null              entities.ts:1372
+pending_uploads.id                     pUuid               pk,not null       entities.ts:1337
+pending_uploads.organization_id        safeOrganizationId  fk,not null       entities.ts:1338
+pending_uploads.workspace_id           safeWorkspaceId     fk,not null       entities.ts:1339
+pending_uploads.user_id                text                fk,not null       entities.ts:1342
+pending_uploads.purpose                text                not null          entities.ts:1346
+pending_uploads.purpose_data           jsonb               not null          entities.ts:1347
+pending_uploads.declared_name          varchar             not null          entities.ts:1350
+pending_uploads.declared_mime          varchar             not null          entities.ts:1351
+pending_uploads.declared_size          bigint              not null          entities.ts:1352
+pending_uploads.declared_sha256        varchar             not null          entities.ts:1354  hex; matches `fields.content.sha256Hex` storage shape
+pending_uploads.status                 text                default,not null  entities.ts:1355
+pending_uploads.finalized_result       jsonb               null              entities.ts:1360  Populated on success so retries return the same response shape.
+pending_uploads.reject_reason          text                null              entities.ts:1363
+pending_uploads.rejection_details      jsonb               null              entities.ts:1364
+pending_uploads.claimed_at             timestamptz         null              entities.ts:1368  Set inside the claim transaction.
+pending_uploads.claimed_by_request_id  varchar             null              entities.ts:1369
+pending_uploads.expires_at             timestamptz         not null          entities.ts:1371  Finalize deadline (`uploadTimeline`); later requests only replay terminal results.
+pending_uploads.created_at             timestamptz         default,not null  entities.ts:1372
+pending_uploads.finalized_at           timestamptz         null              entities.ts:1373
 ```
 
-## buffer_object_cleanup_intents · `bufferObjectCleanupIntents` · entities.ts:1431 · rls
+## buffer_object_cleanup_intents · `bufferObjectCleanupIntents` · entities.ts:1432 · rls
 
 Durable tombstones for server-generated object writes interrupted by a workspace, organization, or account deletion.
 
 ```text
-buffer_object_cleanup_intents.id               pUuid               pk,not null       entities.ts:1434
-buffer_object_cleanup_intents.organization_id  safeOrganizationId  not null          entities.ts:1435
-buffer_object_cleanup_intents.workspace_id     safeWorkspaceId     null              entities.ts:1436
-buffer_object_cleanup_intents.chat_thread_id   safeUuid            null              entities.ts:1438  Deliberately not a foreign key: the cleanup proof must outlive its chat.
-buffer_object_cleanup_intents.writer_user_id   text                default,null      entities.ts:1441  No FK: a writer must retain settlement authority after its owning workspace, thread, or organization has been removed.
-buffer_object_cleanup_intents.object_key       text                not null          entities.ts:1448
-buffer_object_cleanup_intents.status           text                default,not null  entities.ts:1449
-buffer_object_cleanup_intents.attempt_count    integer             default,not null  entities.ts:1459
-buffer_object_cleanup_intents.next_attempt_at  timestamptz         default,not null  entities.ts:1460
-buffer_object_cleanup_intents.created_at       timestamptz         default,not null  entities.ts:1461
+buffer_object_cleanup_intents.id               pUuid               pk,not null       entities.ts:1435
+buffer_object_cleanup_intents.organization_id  safeOrganizationId  not null          entities.ts:1436
+buffer_object_cleanup_intents.workspace_id     safeWorkspaceId     null              entities.ts:1437
+buffer_object_cleanup_intents.chat_thread_id   safeUuid            null              entities.ts:1439  Deliberately not a foreign key: the cleanup proof must outlive its chat.
+buffer_object_cleanup_intents.writer_user_id   text                default,null      entities.ts:1442  No FK: a writer must retain settlement authority after its owning workspace, thread, or organization has been removed.
+buffer_object_cleanup_intents.object_key       text                not null          entities.ts:1449
+buffer_object_cleanup_intents.status           text                default,not null  entities.ts:1450
+buffer_object_cleanup_intents.attempt_count    integer             default,not null  entities.ts:1460
+buffer_object_cleanup_intents.next_attempt_at  timestamptz         default,not null  entities.ts:1461
+buffer_object_cleanup_intents.created_at       timestamptz         default,not null  entities.ts:1462
 ```
 
-## fields · `fields` · entities.ts:1608
+## fields · `fields` · entities.ts:1609
 
 ```text
-fields.{...entityFeatureGateColumns()}           spread                        entities.ts:1611
-fields.{...entityFeatureWorkspaceGateColumns()}  spread                        entities.ts:1612
-fields.id                                        pUuid            pk,not null  entities.ts:1613
-fields.workspace_id                              safeWorkspaceId  fk,not null  entities.ts:1614
-fields.property_id                               safeUuid         fk,not null  entities.ts:1615
-fields.entity_version_id                         safeUuid         fk,not null  entities.ts:1616
-fields.file_id                                   safeUuid         null         entities.ts:1619
-fields.content                                   jsonb            not null     entities.ts:1620
-fields.ai_settlement                             jsonb            null         entities.ts:1622  Durable terminal outcome of the latest AI run for this cell.
-fields.owner_run_id                              text             null         entities.ts:1624  Workflow run that currently owns this non-terminal cell.
-fields.owner_batch_id                            text             null         entities.ts:1626  Batch within the workflow run that currently owns this cell.
-fields.deadline_at                               timestamptz      null         entities.ts:1628  Time after which the cell owner may be reconciled.
-fields.attempt                                   smallint         null         entities.ts:1630  Bounded automatic-retry attempt for an owned cell.
+fields.{...entityFeatureGateColumns()}           spread                        entities.ts:1612
+fields.{...entityFeatureWorkspaceGateColumns()}  spread                        entities.ts:1613
+fields.id                                        pUuid            pk,not null  entities.ts:1614
+fields.workspace_id                              safeWorkspaceId  fk,not null  entities.ts:1615
+fields.property_id                               safeUuid         fk,not null  entities.ts:1616
+fields.entity_version_id                         safeUuid         fk,not null  entities.ts:1617
+fields.file_id                                   safeUuid         null         entities.ts:1620
+fields.content                                   jsonb            not null     entities.ts:1621
+fields.ai_settlement                             jsonb            null         entities.ts:1623  Durable terminal outcome of the latest AI run for this cell.
+fields.owner_run_id                              text             null         entities.ts:1625  Workflow run that currently owns this non-terminal cell.
+fields.owner_batch_id                            text             null         entities.ts:1627  Batch within the workflow run that currently owns this cell.
+fields.deadline_at                               timestamptz      null         entities.ts:1629  Time after which the cell owner may be reconciled.
+fields.attempt                                   smallint         null         entities.ts:1631  Bounded automatic-retry attempt for an owned cell.
 ```
 
-## cell_metadata · `cellMetadata` · entities.ts:1734
+## cell_metadata · `cellMetadata` · entities.ts:1735
 
 ```text
-cell_metadata.{...entityFeatureGateColumns()}           spread                             entities.ts:1737
-cell_metadata.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:1738
-cell_metadata.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:1739
-cell_metadata.entity_version_id                         safeUuid         fk,not null       entities.ts:1740
-cell_metadata.property_id                               safeUuid         fk,not null       entities.ts:1743
-cell_metadata.metadata                                  jsonb            not null          entities.ts:1744
-cell_metadata.created_by                                text             fk,null           entities.ts:1745
-cell_metadata.updated_by                                text             fk,null           entities.ts:1748
-cell_metadata.created_at                                timestamptz      default,not null  entities.ts:1751
-cell_metadata.updated_at                                timestamptz      default,not null  entities.ts:1752
+cell_metadata.{...entityFeatureGateColumns()}           spread                             entities.ts:1738
+cell_metadata.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:1739
+cell_metadata.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:1740
+cell_metadata.entity_version_id                         safeUuid         fk,not null       entities.ts:1741
+cell_metadata.property_id                               safeUuid         fk,not null       entities.ts:1744
+cell_metadata.metadata                                  jsonb            not null          entities.ts:1745
+cell_metadata.created_by                                text             fk,null           entities.ts:1746
+cell_metadata.updated_by                                text             fk,null           entities.ts:1749
+cell_metadata.created_at                                timestamptz      default,not null  entities.ts:1752
+cell_metadata.updated_at                                timestamptz      default,not null  entities.ts:1753
 ```
 
-## justifications · `justifications` · entities.ts:1781
+## justifications · `justifications` · entities.ts:1782
 
 ```text
-justifications.{...entityFeatureGateColumns()}           spread                                   entities.ts:1784
-justifications.{...entityFeatureWorkspaceGateColumns()}  spread                                   entities.ts:1785
-justifications.id                                        pUuid            pk,not null             entities.ts:1786
-justifications.workspace_id                              safeWorkspaceId  fk,not null             entities.ts:1787
-justifications.field_id                                  safeUuid         fk,not null             entities.ts:1788
-justifications.content                                   jsonb            not null                entities.ts:1789
-justifications.bounding_boxes                            jsonb            null                    entities.ts:1790
-justifications.file_field_ids                            safeUuid         array,default,not null  entities.ts:1791
+justifications.{...entityFeatureGateColumns()}           spread                                   entities.ts:1785
+justifications.{...entityFeatureWorkspaceGateColumns()}  spread                                   entities.ts:1786
+justifications.id                                        pUuid            pk,not null             entities.ts:1787
+justifications.workspace_id                              safeWorkspaceId  fk,not null             entities.ts:1788
+justifications.field_id                                  safeUuid         fk,not null             entities.ts:1789
+justifications.content                                   jsonb            not null                entities.ts:1790
+justifications.bounding_boxes                            jsonb            null                    entities.ts:1791
+justifications.file_field_ids                            safeUuid         array,default,not null  entities.ts:1792
 ```

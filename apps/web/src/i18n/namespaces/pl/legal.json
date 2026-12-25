@@ -1981,6 +1981,7 @@
     "leadingDecision": "Orzeczenie wiodące",
     "leadingDecisionsExplanation": "Pierwsza wzmianka w każdym orzeczeniu, uszeregowana według autorytetu cytowania: ważone cytowania przychodzące, z uwzględnieniem rangi sądu, wydźwięku cytowania i jego wieku.",
     "noVersionInForce": "W wybranym dniu nie obowiązywała żadna wersja tego aktu.",
+    "endNotStated": "data końcowa niepodana",
     "openEnded": "nadal",
     "outline": "Spis treści",
     "outlineJumpLabel": "Przejdź do przepisu",

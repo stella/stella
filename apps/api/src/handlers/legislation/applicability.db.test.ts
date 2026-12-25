@@ -18,6 +18,8 @@ import type {
   LegislationWindowDisposition,
   LegislationWindowDispositionBasis,
 } from "@stll/api-contract/legislation-expression";
+import { LEGISLATION_LIST_VALIDITIES } from "@stll/api-contract/legislation-status";
+import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
 
 import {
   legislationDocuments,
@@ -214,6 +216,22 @@ const missingOnly = version({
   from: null,
   to: null,
 });
+// The last version ended on a day its publisher does not state.
+const MISSING_END_ELI = "CZ/2002/4";
+const missingEnd = {
+  earlier: version({
+    eli: MISSING_END_ELI,
+    from: "2002-01-01",
+    to: "2004-01-22",
+  }),
+  last: version({
+    eli: MISSING_END_ELI,
+    disposition: "invalid-window",
+    basis: "missing-end",
+    from: "2004-01-22",
+    to: null,
+  }),
+};
 const MISSING_BEFORE_DATED_ELI = "CZ/2002/3";
 const missingBeforeDated = {
   missing: version({
@@ -630,13 +648,19 @@ const listPageSchema = v.object({
   items: v.array(
     v.object({
       id: v.string(),
+      eli: v.string(),
       validity: v.string(),
       amendmentCount: v.number(),
     }),
   ),
 });
 
-const listed = async (query: { asOf?: string; validity?: "in-force" } = {}) =>
+const listed = async (
+  query: {
+    asOf?: string;
+    validity?: LegislationListValidity;
+  } = {},
+) =>
   v.parse(
     listPageSchema,
     await listStatutesHandler(
@@ -934,6 +958,56 @@ describe("the gap reason", () => {
     expect(idOf(await readEli(MISSING_BEFORE_DATED_ELI, "2016-01-01"))).toBe(
       missingBeforeDated.dated,
     );
+  });
+
+  test("a version that ended on no stated day is never the text in force", async () => {
+    expect(idOf(await readEli(MISSING_END_ELI, "2004-01-21"))).toBe(
+      missingEnd.earlier,
+    );
+    for (const asOf of [
+      "2004-01-22",
+      "2004-01-23",
+      "2010-01-01",
+      daysFromToday(0),
+    ]) {
+      expect(await readEli(MISSING_END_ELI, asOf)).toMatchObject(
+        inconsistentBody([
+          {
+            id: missingEnd.last,
+            language: "cs",
+            from: "2004-01-22",
+            to: null,
+            basis: "missing-end",
+          },
+        ]),
+      );
+      expect(await resolveOne(MISSING_END_ELI, asOf)).toEqual({
+        id: null,
+        reason: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
+      });
+    }
+    // The day before the last version opened, the earlier one was in force.
+    const standing = {
+      "2004-01-21": "in-force",
+      "2004-01-22": "unknown",
+      "2004-01-23": "unknown",
+      [daysFromToday(0)]: "unknown",
+    } as const satisfies Record<string, LegislationListValidity>;
+    for (const [asOf, expected] of Object.entries(standing)) {
+      for (const validity of LEGISLATION_LIST_VALIDITIES) {
+        const found = (await listed({ asOf, validity })).filter(
+          ({ eli }) => eli === MISSING_END_ELI,
+        );
+        expect({ asOf, validity, found }).toMatchObject({
+          asOf,
+          validity,
+          found:
+            validity === expected
+              ? [{ id: missingEnd.earlier, validity: expected }]
+              : [],
+        });
+      }
+    }
   });
 
   test("a Work with a never-in-force wording is uncovered, not inconsistent", async () => {
@@ -1445,7 +1519,9 @@ describe("a stored row of a country without a legal day", () => {
     for (const { eli } of unlistedRows) {
       expect(
         await resolveStatuteExpression({ eli }, legislationDb, "search"),
-      ).toMatchObject({ type: "unknown-work" });
+      ).toMatchObject({
+        type: "unknown-work",
+      });
     }
     const items = await listed();
     expect(items.length).toBeGreaterThan(0);

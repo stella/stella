@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
+import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { Button } from "@stll/ui/button";
 import {
@@ -647,6 +648,15 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
   );
 };
 
+/** What a run draws, by where its results land: a column fills in a workflow. */
+const PLAYBOOK_RUN_ACTION_KINDS = {
+  columns: "workflow.start",
+  none: "document-reviews.start",
+} as const satisfies Record<PlaybookRunProjection, AIActionKind>;
+
+/** Auto-run always lands in columns, whatever is chosen for one playbook. */
+const AUTO_RUN_ACTION_KIND = PLAYBOOK_RUN_ACTION_KINDS.columns;
+
 type RunPlaybookControlProps = {
   workspaceId: string;
 };
@@ -801,7 +811,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
 
   return (
     <Menu onOpenChange={setOpen} open={open}>
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: AUTO_RUN_ACTION_KIND }}
+        surface="control"
+      >
         {(capabilityProps) => (
           <MenuTrigger
             render={
@@ -821,7 +834,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         )}
       </CapabilityAction>
       <MenuPopup>
-        <CapabilityAction action={{ capability: "ai" }} surface="menu">
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: AUTO_RUN_ACTION_KIND }}
+          surface="menu"
+        >
           {(capabilityProps) => (
             <MenuItem
               closeOnClick={false}
@@ -874,7 +890,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         )}
         {playbooks.map((playbook) => (
           <CapabilityAction
-            action={{ capability: "ai" }}
+            action={{
+              capability: "ai",
+              actionKind: PLAYBOOK_RUN_ACTION_KINDS[projection],
+            }}
             surface="menu"
             key={playbook.id}
           >

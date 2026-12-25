@@ -59,8 +59,32 @@ describe("readEntityByIdHandler", () => {
       expect.objectContaining({
         with: expect.objectContaining({
           extractedContent: {
+            with: {
+              citations: {
+                columns: {
+                  entityVersionId: true,
+                  ordinal: true,
+                  kind: true,
+                  rawText: true,
+                  start: true,
+                  end: true,
+                  page: true,
+                  jurisdiction: true,
+                  eli: true,
+                  anchor: true,
+                  resolution: true,
+                  decisionId: true,
+                  legislationDocumentId: true,
+                },
+                where: { ordinal: { gt: -1 } },
+                limit: 101,
+                orderBy: { ordinal: "asc" },
+              },
+            },
+            extras: { extractedAtToken: expect.any(Function) },
             columns: {
               extractedAt: true,
+              citationsOutcome: true,
               sourceEntityVersionId: true,
               sourceFieldId: true,
               sourceFileId: true,
@@ -90,7 +114,40 @@ describe("readEntityByIdHandler", () => {
       name: "Share Purchase Agreement",
       extractedContent: {
         extractedAt: new Date("2026-01-03T00:00:00.000Z"),
+        citationsOutcome: "indexed",
         sourceEntityVersionId: "entity_version_1",
+        citations: [
+          {
+            entityVersionId: "entity_version_1",
+            ordinal: 0,
+            kind: "decision",
+            rawText: "ECLI:EU:C:2020:559",
+            start: 0,
+            end: 18,
+            page: 1,
+            jurisdiction: "EU",
+            eli: null,
+            anchor: null,
+            resolution: "unresolved",
+            decisionId: null,
+            legislationDocumentId: null,
+          },
+          {
+            entityVersionId: "withdrawn",
+            ordinal: 1,
+            kind: "decision",
+            rawText: "old",
+            start: 20,
+            end: 23,
+            page: 1,
+            jurisdiction: "EU",
+            eli: null,
+            anchor: null,
+            resolution: "unresolved",
+            decisionId: null,
+            legislationDocumentId: null,
+          },
+        ],
         sourceFieldId: "field_sibling",
         sourceFileId: "file_sibling",
         sourceSha256Hex: "b".repeat(64),
@@ -144,6 +201,11 @@ describe("readEntityByIdHandler", () => {
 
     expect(Result.isOk(result)).toBe(true);
     if (Result.isOk(result)) {
+      expect(result.value.citations).toMatchObject([
+        { ordinal: 0, rawText: "ECLI:EU:C:2020:559", resolution: "unresolved" },
+      ]);
+      expect(result.value.citationsStatus).toBe("indexed");
+      expect(result.value.hasMoreCitations).toBe(false);
       expect(result.value.extractionFileFieldId).toBe(
         toSafeId<"field">("field_sibling"),
       );
@@ -158,6 +220,7 @@ describe("readEntityByIdHandler", () => {
       kind: "document",
       name: "Replacement Agreement",
       extractedContent: {
+        citations: [],
         extractedAt: new Date("2026-01-01T00:00:00.000Z"),
         sourceEntityVersionId: "entity_version_old",
         sourceFieldId: "field_old",
@@ -211,6 +274,7 @@ describe("readEntityByIdHandler", () => {
       kind: "document",
       name: "Replacement Email",
       extractedContent: {
+        citations: [],
         extractedAt: new Date("2026-01-01T00:00:00.000Z"),
         sourceEntityVersionId: null,
         sourceFieldId: null,

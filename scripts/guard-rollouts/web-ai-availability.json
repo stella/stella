@@ -1,0 +1,18 @@
+{
+  "id": "web-ai-availability",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-31T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "confine-owner/confine-owner",
+    "apps/web/src"
+  ]
+}
