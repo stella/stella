@@ -118,43 +118,37 @@ const verificationFlow = (
 };
 
 const declares = (node: Node, name: string) => {
-  switch (node.type) {
-    case "ArrowFunctionExpression":
-    case "FunctionExpression":
-    case "FunctionDeclaration":
-      return node.params.some(
-        (param) => param.type === "Identifier" && param.name === name,
-      );
-    case "VariableDeclarator":
-      return node.id.type === "Identifier" && node.id.name === name;
-    default:
-      return false;
+  if (node.type === "VariableDeclarator") {
+    return node.id.type === "Identifier" && node.id.name === name;
   }
+  return (
+    (node.type === "ArrowFunctionExpression" ||
+      node.type === "FunctionExpression" ||
+      node.type === "FunctionDeclaration") &&
+    node.params.some(
+      (param) => param.type === "Identifier" && param.name === name,
+    )
+  );
 };
 
-type DirectStepsOptions = {
-  /** The callback whose first parameter is the step. */
-  setup: ArrowFunctionExpression;
-  /** The part of it that has to await the step. */
-  scope?: ArrowFunctionExpression;
-};
-
-/**
- * Every awaited call of the callback's first parameter. None unless each runs
- * whenever the callback does, under a name nothing else in it takes.
- */
-const directSteps = ({
-  setup,
-  scope = setup,
-}: DirectStepsOptions): readonly CallExpression[] => {
+/** Whether the setup awaits its verifier once, whenever it runs at all. */
+const awaitsVerification = (
+  setup: ArrowFunctionExpression,
+  postgres: boolean,
+) => {
+  // Postgres may only run in the merge queue. Require the verification
+  // step here too, leaving proof of completion to the runtime helper.
+  const scope = postgres ? postgresFixture(setup) : setup;
   const step = setup.params.at(0);
-  if (step?.type !== "Identifier") {
-    return [];
+  if (!scope || step?.type !== "Identifier") {
+    return false;
   }
   const steps: { wait: AwaitExpression; call: CallExpression }[] = [];
-  let isTaken = false;
+  const namesakes: Node[] = [];
   walk(scope, (node) => {
-    isTaken ||= node !== setup && declares(node, step.name);
+    if (node !== setup && declares(node, step.name)) {
+      namesakes.push(node);
+    }
     if (
       node.type === "AwaitExpression" &&
       node.argument.type === "CallExpression" &&
@@ -164,24 +158,15 @@ const directSteps = ({
       steps.push({ wait: node, call: node.argument });
     }
   });
-  return !isTaken &&
-    steps.every(({ wait }) => verificationFlow(scope.body, wait) === "verified")
-    ? steps.map(({ call }) => call)
-    : [];
-};
-
-const awaitsVerification = (
-  setup: ArrowFunctionExpression,
-  postgres: boolean,
-) => {
-  // Postgres may only run in the merge queue. Require the verification
-  // step here too, leaving proof of completion to the runtime helper.
-  const scope = postgres ? postgresFixture(setup) : setup;
-  if (!scope) {
-    return false;
-  }
-  const calls = directSteps({ setup, scope });
-  return calls.length === 1 && calls[0]?.arguments.length === 1;
+  return (
+    namesakes.length === 0 &&
+    steps.length === 1 &&
+    steps.every(
+      ({ wait, call }) =>
+        call.arguments.length === 1 &&
+        verificationFlow(scope.body, wait) === "verified",
+    )
+  );
 };
 
 // Gated discovery scans raw file text. An escaped literal can have the
@@ -352,9 +337,10 @@ const queueTestAt = (file: string) => {
 };
 
 /**
- * The registration of a queue test: the steps its scenario always awaits and
- * the wait it names. Undefined unless the file is where the queue's test
- * belongs and holds one gated call that starts the queue's own worker.
+ * The registration of a queue test and the wait it names. Undefined unless the
+ * file is where the queue's test belongs and holds one gated call that starts
+ * the queue's own worker. Whether its scenario looked is for the helper to
+ * say, which fails a test that ends before each of its steps did.
  */
 export const registeredQueueTest = (file: string, source: string) => {
   const place = queueTestAt(file);
@@ -389,10 +375,9 @@ export const registeredQueueTest = (file: string, source: string) => {
     name.value !== queue ||
     starter?.type !== "Identifier" ||
     imported.get(starter.name) !== worker ||
-    scenario?.type !== "ArrowFunctionExpression" ||
-    !scenario.async
+    scenario?.type !== "ArrowFunctionExpression"
   ) {
     return undefined;
   }
-  return { steps: directSteps({ setup: scenario }), wait, imported, worker };
+  return { wait, imported, worker };
 };

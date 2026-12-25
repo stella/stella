@@ -88,7 +88,7 @@ const delivery = `
 const registered = (source: string) =>
   registeredPhoneDelivery(deliveryTest, source);
 
-test("a phone delivery names its queue, starts its worker and reads what the phone got", () => {
+test("a phone delivery names its queue and starts its worker", () => {
   expect(registered(delivery)).toBe(true);
 });
 
@@ -96,15 +96,10 @@ test.each([
   ["another queue", `"${queue}"`, '"timer-activity-updates"'],
   ["another worker", worker, "@/api/lib/push/timer-activity-worker"],
   ["a helper of its own", "@/api/tests/helpers/phone-delivery", "./own"],
-  ["nothing read from the phone", "await sentTo(token)", "{ body: 1 }"],
   ["a second statement", "testPhoneDelivery(", "prepare(); testPhoneDelivery("],
   ["another gate", '"STELLA_RUN_POSTGRES_TESTS"', '"STELLA_RUN_OTHER_TESTS"'],
   ["a gate by another name", '"STELLA_RUN_POSTGRES_TESTS"', "GATE"],
   ["a gate the runner cannot find", "STELLA_RUN", "\\x53TELLA_RUN"],
-  ["a look only sometimes", "const {", "if (now) return; const {"],
-  ["a look in a branch", "const { body } = await", "if (now) await"],
-  ["a look nobody starts", "const { body } =", "const look = async () =>"],
-  ["a look of its own", "const { body }", "const sentTo = own; const { body }"],
   ["the type of the worker", "import { initPush", "import type { initPush"],
 ])("a phone delivery with %s closes no queue", (_, from, to) => {
   const changed = delivery.replaceAll(from, () => to);
@@ -147,23 +142,16 @@ const delayed = (source: string, seconds = "15 * 60") =>
     modules(seconds),
   );
 
-test("a late job is covered by a look before and after a wait no journey can take", () => {
+test("a late job is covered once its wait is one no journey can take", () => {
   expect(delayed(delayedJob)).toBe(true);
   expect(delayed(delayedJob, "60")).toBe(false);
   expect(delayed(delayedJob, "readSeconds()")).toBe(false);
 });
 
 test.each([
-  ["no look before the wait ends", '"before"', '"after"'],
-  ["no look after it", '"after"', '"before"'],
   ["another queue", `"${cleanupQueue}"`, '"document-naming"'],
   ["another worker", cleanupWorker, "@/api/lib/other-queue"],
   ["another gate", "STELLA_RUN_POSTGRES_TESTS", "STELLA_RUN_OTHER_TESTS"],
-  [
-    "a look in a branch",
-    'await workerAt("after"',
-    'if (now) await workerAt("after"',
-  ],
   ["a wait of its own", 'CLEANUP_DELAY_MS, "STELLA', '900_000, "STELLA'],
 ])("a late job with %s closes no queue", (_, from, to) => {
   const changed = delayedJob.replaceAll(from, () => to);

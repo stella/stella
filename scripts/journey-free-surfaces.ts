@@ -176,11 +176,11 @@ export const serverOnlyResources = ({
 
 /**
  * Whether the file registers the delivery of its queue: one gated call, on the
- * worker the queue is drained by, whose scenario awaits what the phone was
- * sent.
+ * worker the queue is drained by. The helper fails a scenario that does not
+ * wait for what the phone was sent.
  */
 export const registeredPhoneDelivery = (file: string, source: string) =>
-  (registeredQueueTest(file, source)?.steps.length ?? 0) > 0;
+  registeredQueueTest(file, source) !== undefined;
 
 /** Whether a module takes a value from the client that sends to phones. */
 export const sendsToPhones = (file: string, source: string) =>
@@ -258,9 +258,9 @@ export const exportedNumber = ({
 };
 
 /**
- * Whether the file registers the late job of its queue: its scenario looks
- * before and after the wait, and the wait, which the queue's own module
- * states, is longer than a journey may take.
+ * Whether the file registers the late job of its queue, with a wait the
+ * queue's own module states and no journey may take. The helper fails a
+ * scenario that does not look both before and after it.
  */
 export const registeredDelayedJob = (
   file: string,
@@ -271,23 +271,12 @@ export const registeredDelayedJob = (
   if (registration?.wait?.type !== "Identifier") {
     return false;
   }
-  const { steps, wait, imported, worker } = registration;
+  const { wait, imported, worker } = registration;
   if (imported.get(wait.name) !== worker) {
     return false;
   }
-  const moments = new Set(
-    steps.map((call) => {
-      const [moment] = call.arguments;
-      return moment?.type === "Literal" ? moment.value : undefined;
-    }),
-  );
   const waited = exportedNumber({ module: worker, name: wait.name, load });
-  return (
-    moments.has("before") &&
-    moments.has("after") &&
-    waited !== undefined &&
-    waited > JOURNEY_LIMIT_MS
-  );
+  return waited !== undefined && waited > JOURNEY_LIMIT_MS;
 };
 
 /** The queues a server test follows to an outcome no journey can see. */
