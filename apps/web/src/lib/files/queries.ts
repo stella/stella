@@ -343,13 +343,18 @@ export const documentPropertiesOptions = ({
   workspaceId,
   fieldId,
 }: FileOptionsProps) =>
-  queryOptions({
-    gcTime: Number.POSITIVE_INFINITY,
-    queryKey: documentPropertiesQueryKey({ workspaceId, fieldId }),
-    queryFn: async ({ signal }) =>
-      await readDocumentProperties({ fieldId, signal, workspaceId }),
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      gcTime: Number.POSITIVE_INFINITY,
+      queryKey: documentPropertiesQueryKey({ workspaceId, fieldId }),
+      queryFn: async ({ signal }) =>
+        await readDocumentProperties({ fieldId, signal, workspaceId }),
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+    // A save makes a new version with its own file, and every read of a file
+    // is recorded, so a live event never reads one again.
+    { type: "independent" },
+  );
 
 export const textFileOptions = (props: FileOptionsProps) =>
   resourceQueryOptions(
