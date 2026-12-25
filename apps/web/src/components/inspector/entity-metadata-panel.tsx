@@ -474,7 +474,7 @@ const EntityMetadataContent = ({
           )}
           {property.name}
           {verdictField !== undefined && verdictProperty !== undefined && (
-            <span className="normal-case">
+            <span>
               <EditableField
                 content={verdictField.content}
                 entityId={entity.entityId}

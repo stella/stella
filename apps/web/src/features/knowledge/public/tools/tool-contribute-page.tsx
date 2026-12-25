@@ -416,7 +416,7 @@ const AddSkillForm = () => {
             id="skill-jurisdictions"
             maxLength={CATALOGUE_JURISDICTION_LENGTH}
             onChange={(event) =>
-              setJurisdictionInput(event.currentTarget.value)
+              setJurisdictionInput(event.currentTarget.value.toUpperCase())
             }
             onKeyDown={(event) => {
               if (event.key === "Enter") {

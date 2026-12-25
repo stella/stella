@@ -342,7 +342,7 @@ const RowStats = ({ template, lang, usage, usageRef }: RowStatsProps) => {
               key={tag}
               role="group"
             >
-              {tag}
+              {tag.toUpperCase()}
             </span>
           ))}
         </span>

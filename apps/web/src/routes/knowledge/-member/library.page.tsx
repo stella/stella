@@ -768,7 +768,9 @@ const LibraryWorkRow = ({
                   {fileFormat ? (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="text-2xs font-mono">{fileFormat}</span>
+                      <span className="text-2xs font-mono">
+                        {fileFormat.toUpperCase()}
+                      </span>
                     </>
                   ) : null}
                 </>

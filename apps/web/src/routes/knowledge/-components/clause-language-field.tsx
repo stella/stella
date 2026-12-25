@@ -102,7 +102,9 @@ export const ClauseLanguageField = ({
             {(item: LanguagePickerOption) => (
               <ComboboxItem key={item.code} value={item}>
                 {item.label}
-                <span className="text-muted-foreground ms-2">{item.code}</span>
+                <span className="text-muted-foreground ms-2">
+                  {item.code.toUpperCase()}
+                </span>
               </ComboboxItem>
             )}
           </ComboboxList>

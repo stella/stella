@@ -125,30 +125,30 @@ describe("InspectorEntityTab", () => {
 
 describe("entityTabGlyph", () => {
   test("drops the extension and uppercases the stem", () => {
-    expect(entityTabGlyph("contract.docx")).toBe("con");
+    expect(entityTabGlyph("contract.docx")).toBe("CON");
   });
 
   test("keeps a short name as-is, uppercased", () => {
-    expect(entityTabGlyph("ab")).toBe("ab");
+    expect(entityTabGlyph("ab")).toBe("AB");
   });
 
   test("a name with no extension uses the whole stem", () => {
-    expect(entityTabGlyph("readme")).toBe("rea");
+    expect(entityTabGlyph("readme")).toBe("REA");
   });
 
   test("a leading dot is part of the name, not an extension separator", () => {
-    expect(entityTabGlyph(".gitignore")).toBe(".gi");
+    expect(entityTabGlyph(".gitignore")).toBe(".GI");
   });
 
   test("a dotfile with no further dot keeps its leading dot in full", () => {
-    expect(entityTabGlyph(".env")).toBe(".en");
+    expect(entityTabGlyph(".env")).toBe(".EN");
   });
 
   test("a dotfile's own extension (a second dot) still drops", () => {
-    expect(entityTabGlyph(".settings.local")).toBe(".se");
+    expect(entityTabGlyph(".settings.local")).toBe(".SE");
   });
 
   test("honours a custom length", () => {
-    expect(entityTabGlyph("contract.docx", 5)).toBe("contr");
+    expect(entityTabGlyph("contract.docx", 5)).toBe("CONTR");
   });
 });

@@ -6,7 +6,7 @@ import { cn } from "../lib/utils";
 import { DetailsListFace, DetailsListItemFace } from "./details-list-face";
 
 /**
- * - `sheet`: a fact sheet; small uppercase labels, up to three pairs per row
+ * - `sheet`: a fact sheet; small labels, up to three pairs per row
  *   as the container widens.
  * - `list`: one pair per row in body type with a muted label, for a short
  *   list inside a card or dialog (who is signed in, which organization).

@@ -25,13 +25,13 @@ export const TEXT_VARIANT_CLASS_NAMES = {
   label: "text-sm",
   /** A button's label. */
   button: "text-base",
-  /** The small capitals over a group of rows. */
+  /** The quiet name over a group of rows. */
   section: "text-xs text-muted-foreground",
   headline: "text-lg",
   title: "text-2xl",
   /** A sign-in page's heading: the auth panel's light 2rem title. */
   display: "text-[32px] leading-[37px] tracking-tight",
-  /** A small bordered tag in capitals, as the beta is marked. */
+  /** A small bordered tag, as the beta is marked. */
   badge: "text-[10px] text-muted-foreground",
   /** An inline link in a caption, underlined as legal links are. */
   link: "text-sm text-muted-foreground underline",
