@@ -543,11 +543,9 @@ export const plainWrapperRead = () => usePlainQuery({ queryKey: ["plain"], query
 `,
     },
   ];
-  expect(
-    violations(wrongFixture).filter(
-      ({ file }) => file === "apps/web/src/features.ts",
-    ),
-  ).toHaveLength(2);
+  expect(violations(wrongFixture).map(({ id }) => id)).toEqual([
+    "apps/web/src/features.ts:plainWrapperRead:usePlainQuery:reader",
+  ]);
 });
 
 test("custom query wrapper coverage requires tagged options to reach every reader", () => {
@@ -580,10 +578,219 @@ export const wrappedRead = () => useWrappedQuery(tagged);
     "apps/web/src/features.ts:wrappedRead:useWrappedQuery:reader";
   expect(ignoringFindings).toContain(callerId);
   expect(forwardingFindings).not.toContain(callerId);
-  expect(forwardingFindings).toEqual([
-    "apps/web/src/features.ts:useWrappedQuery:useQuery:reader",
-  ]);
+  expect(forwardingFindings).toEqual([]);
 });
+
+const FEATURES = "apps/web/src/features.ts";
+const HELPERS = "apps/web/src/helpers.ts";
+const TAGGED_READ = `resourceQueryOptions(
+  { queryKey: ["tagged"], queryFn: async () => [] },
+  { resources: [RESOURCE_TYPE.ENTITY], scope: { type: "organization", organizationId } },
+)`;
+const PLAIN_READ = `({ queryKey: ["plain"], queryFn: async () => [] })`;
+
+/** The entries found in a module of helpers and in the module that uses it. */
+const helperFindings = (helpers: string, features: string) => {
+  const imports = `
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RESOURCE_TYPE } from "@stll/api-contract";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+`;
+  return violations([
+    ...validSources.slice(0, 3),
+    { file: HELPERS, text: `${imports}${helpers}` },
+    { file: FEATURES, text: `${imports}${features}` },
+  ]).map(({ id }) => id);
+};
+
+const FORWARDING_READ = `${HELPERS}:useForwarded:useQuery:reader`;
+
+test.each([
+  {
+    name: "returns the options",
+    fresh: `(options) => options`,
+    findings: [],
+  },
+  {
+    name: "returns the options with an allowed override",
+    fresh: `(options) => {
+  if (options.staleTime === 0) {
+    return options;
+  }
+  return { ...options, staleTime: 1 };
+}`,
+    findings: [],
+  },
+  {
+    name: "drops the declaration",
+    fresh: `(options) => ({ queryKey: options.queryKey, queryFn: options.queryFn })`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "drops the declaration on one way out",
+    fresh: `(options) => {
+  if (options.staleTime === 0) {
+    return { queryKey: options.queryKey, queryFn: options.queryFn };
+  }
+  return options;
+}`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "replaces the declaration",
+    fresh: `(options) => ({ ...options, meta: {} })`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "can end without a return",
+    fresh: `(options) => {
+  if (options.staleTime === 0) {
+    return options;
+  }
+}`,
+    findings: [FORWARDING_READ],
+  },
+])(
+  "a read through a helper that $name reports $findings",
+  ({ fresh, findings }) => {
+    expect(
+      helperFindings(
+        `
+const fresh = ${fresh};
+export const useForwarded = (options: unknown) => useQuery(fresh(options));
+`,
+        `
+import { useForwarded } from "@/helpers";
+`,
+      ),
+    ).toEqual([...findings]);
+  },
+);
+
+test.each([
+  {
+    name: "called with declared options",
+    use: `export const read = () => useForwarded(${TAGGED_READ});`,
+    findings: [],
+  },
+  {
+    name: "called with plain options",
+    use: `export const read = () => useForwarded(${PLAIN_READ});`,
+    findings: [`${FEATURES}:read:useForwarded:reader`],
+  },
+  {
+    name: "kept in an object",
+    use: `export const readers = { useForwarded };`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "passed on as a value",
+    use: `export const read = (run) => run(useForwarded);`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "exported again",
+    use: `export { useForwarded as useOther } from "@/helpers";`,
+    findings: [FORWARDING_READ],
+  },
+  {
+    name: "reached through its module",
+    use: `import * as helpers from "@/helpers";
+export const read = () => helpers.useForwarded(${PLAIN_READ});`,
+    findings: [FORWARDING_READ],
+  },
+])("a forwarding helper $name reports $findings", ({ use, findings }) => {
+  const found = helperFindings(
+    `export const useForwarded = (options: unknown) => useQuery(options);`,
+    `
+import { useForwarded } from "@/helpers";
+${use}
+`,
+  );
+  for (const finding of findings) {
+    expect(found).toContain(finding);
+  }
+  expect(found.length > 0).toBe(findings.length > 0);
+});
+
+test.each([
+  { name: "constant", rows: `{ page: declared } as const`, isFollowed: true },
+  { name: "plain", rows: `{ page: plain } as const`, isFollowed: false },
+  {
+    name: "spread over",
+    rows: `{ page: declared, ...other }`,
+    isFollowed: false,
+  },
+  {
+    name: "reassigned where it is written",
+    rows: `{ page: declared }`,
+    helpers: `rows.page = plain;`,
+    isFollowed: false,
+  },
+  {
+    name: "reassigned where it is imported",
+    rows: `{ page: declared }`,
+    features: `rows.page = plain;`,
+    isFollowed: false,
+  },
+  {
+    name: "replaced through Object.assign",
+    rows: `{ page: declared }`,
+    features: `Object.assign(rows, { page: plain });`,
+    isFollowed: false,
+  },
+])(
+  "options from a member of an object that is $name are followed: $isFollowed",
+  ({ rows, helpers = "", features = "", isFollowed }) => {
+    expect(
+      helperFindings(
+        `
+const declared = () => ${TAGGED_READ};
+export const plain = () => ${PLAIN_READ};
+const other = { page: plain };
+export const rows = ${rows};
+${helpers}
+`,
+        `
+import { plain, rows } from "@/helpers";
+${features}
+export const read = () => useQuery({ ...rows.page(), enabled: true });
+`,
+      ),
+    ).toEqual(isFollowed ? [] : [`${FEATURES}:read:useQuery:reader`]);
+  },
+);
+
+test.each([
+  { name: "a declared read", second: TAGGED_READ, isCovered: true },
+  { name: "one plain read", second: PLAIN_READ, isCovered: false },
+])(
+  "a hook whose returned function runs $name is covered: $isCovered",
+  ({ second, isCovered }) => {
+    const caller = `${FEATURES}:read:useStart:reader`;
+    const found = helperFindings(
+      `
+export const useStart = () => {
+  const queryClient = useQueryClient();
+  const start = async () => {
+    await queryClient.fetchQuery(${TAGGED_READ});
+    await queryClient.fetchQuery(${second});
+  };
+  return { start };
+};
+`,
+      `
+import { useStart } from "@/helpers";
+export const read = () => useStart();
+`,
+    );
+    if (isCovered) {
+      expect(found).toEqual([]);
+    } else {
+      expect(found).toContain(caller);
+    }
+  },
+);
 
 test("query wrappers lose coverage when their options parameter or aliases are mutated", () => {
   const fixture = (mutation: string) => [
