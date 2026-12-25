@@ -2473,6 +2473,7 @@ const config = {
     "./.oxlint-plugins/require-matter-option-label.ts",
     "./.oxlint-plugins/no-raw-route-query-client.ts",
     "./.oxlint-plugins/no-discarded-toast-error.ts",
+    "./.oxlint-plugins/one-notice-per-write.ts",
     "./.oxlint-plugins/no-direct-error-toast.ts",
     "./.oxlint-plugins/no-rendered-error-translation.ts",
     "./.oxlint-plugins/require-valibot-message.ts",
@@ -4600,6 +4601,14 @@ const config = {
       ],
       rules: {
         "calendar-day/no-utc-user-day": "error",
+      },
+    },
+    {
+      // A write reports its failure once, where it is sent.
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/web/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "one-notice-per-write/one-notice-per-write": "error",
       },
     },
     {
