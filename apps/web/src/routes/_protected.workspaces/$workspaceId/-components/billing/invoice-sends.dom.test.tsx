@@ -6,6 +6,10 @@ import * as v from "valibot";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { InvoiceSends } from "@/lib/workspaces/queries/invoices";
 import type { OrganizationSettings } from "@/queries/organization-settings";
@@ -399,9 +403,9 @@ test.each([{ outcome: "sent" }, { outcome: "refused" }])(
     }
     await waitFor(() =>
       expect(
-        screen
-          .getByRole("button", { name: messages.billing.invoices.send })
-          .hasAttribute("disabled"),
+        isDisabledControl(
+          screen.getByRole("button", { name: messages.billing.invoices.send }),
+        ),
       ).toBe(false),
     );
     expect(closed).toBe(0);
@@ -554,8 +558,7 @@ test("a send retried after a lost reply shows and keeps the first send, and the 
     const send = await screen.findByRole("button", {
       name: messages.billing.invoices.send,
     });
-    await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(send);
+    await pressWhenEnabled(() => send);
   };
   open();
   await clickSend();
@@ -656,8 +659,7 @@ test("a send whose outcome is unknown says so in the open form, and only the nex
     const send = await screen.findByRole("button", {
       name: messages.billing.invoices.send,
     });
-    await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(send);
+    await pressWhenEnabled(() => send);
   };
   open();
   await clickSend();

@@ -10,6 +10,10 @@ import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { ContactUpdate } from "@/lib/contacts/mutations";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
 
@@ -375,12 +379,7 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
       Response.json({ ...original, defaultHourlyRate: cents(15_050) }),
     );
   });
-  await testing.waitFor(() =>
-    expect(
-      button("Hourly rate 150.50").getAttribute("aria-disabled"),
-    ).toBeNull(),
-  );
-  testing.fireEvent.click(button("Hourly rate 150.50"));
+  await pressWhenEnabled(() => button("Hourly rate 150.50"));
   const revert = view.getByRole("textbox");
   testing.fireEvent.change(revert, { target: { value: "1.00" } });
   testing.fireEvent.blur(revert);
@@ -725,10 +724,7 @@ test("section removals and field edits keep sibling metadata out of requests", a
   const removeButton = view.getByRole("button", {
     name: messages.contacts.customFields.removeField,
   });
-  await testing.waitFor(() =>
-    expect(removeButton.getAttribute("aria-disabled")).toBeNull(),
-  );
-  testing.fireEvent.click(removeButton);
+  await pressWhenEnabled(() => removeButton);
   const removal = await nextPost(2);
   expect(removal.body).toEqual({ metadata: { customFields: [] } });
   view.unmount();
@@ -1252,9 +1248,11 @@ test("two quick data-box additions build on refreshed detail while lists refetch
   });
   expect(client.isMutating()).toBe(1);
   expect(
-    view
-      .getByPlaceholderText(messages.contacts.communication.dataBoxPlaceholder)
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      view.getByPlaceholderText(
+        messages.contacts.communication.dataBoxPlaceholder,
+      ),
+    ),
   ).toBe(true);
   heldContactReads.delete(A);
   await testing.act(async () =>
@@ -1262,11 +1260,11 @@ test("two quick data-box additions build on refreshed detail while lists refetch
   );
   await testing.waitFor(() =>
     expect(
-      view
-        .getByPlaceholderText(
+      isDisabledControl(
+        view.getByPlaceholderText(
           messages.contacts.communication.dataBoxPlaceholder,
-        )
-        .hasAttribute("disabled"),
+        ),
+      ),
     ).toBe(false),
   );
   expect(observer.getCurrentResult().isFetching).toBe(true);

@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import type { WebRoutes } from "@/generated/api-routes.gen";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
@@ -400,10 +401,7 @@ const testTranslationOutput = (
     if (startButton === undefined) {
       throw new Error("Translation start button was not rendered");
     }
-    await waitFor(() =>
-      expect(startButton.getAttribute("aria-disabled")).not.toBe("true"),
-    );
-    fireEvent.click(startButton);
+    await pressWhenEnabled(() => startButton);
 
     await waitFor(() => expect(runRequests).toHaveLength(1));
     const request = runRequests[0];

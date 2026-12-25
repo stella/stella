@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
@@ -54,9 +55,7 @@ const mount = ({
 };
 
 const isDisabled = (control: HTMLElement) =>
-  control.getAttribute("aria-disabled") === "true" ||
-  control.hasAttribute("disabled") ||
-  Object.hasOwn(control.dataset, "disabled");
+  isDisabledControl(control) || Object.hasOwn(control.dataset, "disabled");
 
 test("off with a decision model available, it can be turned on", () => {
   const { control, changes } = mount({ enabled: false, available: true });

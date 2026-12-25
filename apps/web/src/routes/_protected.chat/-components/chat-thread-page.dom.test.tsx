@@ -12,7 +12,10 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
@@ -1240,12 +1243,7 @@ test.each([
     const sendButton = ui.getByRole("button", {
       name: messages.chat.sendPrompt,
     });
-    await testing.waitFor(() =>
-      expect(isDisabledControl(sendButton)).toBe(false),
-    );
-    await testing.act(async () => {
-      testing.fireEvent.click(sendButton);
-    });
+    await pressWhenEnabled(() => sendButton);
 
     if (lost === 0) {
       await testing.waitFor(() => expect(queued).toHaveLength(queuedMessages));
@@ -1282,12 +1280,7 @@ test("a message whose every answer is lost may have arrived, as its notice says"
   const ui = await openThreadPage(createClient());
   await ui.findByText(ANSWER);
   const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
-  await testing.waitFor(() =>
-    expect(isDisabledControl(sendButton)).toBe(false),
-  );
-  await testing.act(async () => {
-    testing.fireEvent.click(sendButton);
-  });
+  await pressWhenEnabled(() => sendButton);
 
   await testing.screen.findByText(messages.chat.sendErrorConnectionFailed);
   testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
@@ -2129,13 +2122,7 @@ test("a steer a thread refresh overtakes declines the approval the page shows", 
   const ui = await openThreadPage(client);
   await ui.findByRole("button", { name: messages.chat.approval.deny });
   const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
-  await testing.waitFor(() =>
-    expect(isDisabledControl(sendButton)).toBe(false),
-  );
-
-  await testing.act(async () => {
-    testing.fireEvent.click(sendButton);
-  });
+  await pressWhenEnabled(() => sendButton);
   stored = waitingOnNextSearch;
   await refreshThread(client);
   await showsMessage(ui, NEXT_ASK_ID);

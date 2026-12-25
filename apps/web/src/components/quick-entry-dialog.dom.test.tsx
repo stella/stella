@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/time" });
@@ -84,12 +85,7 @@ test("quick entry opens and saves billable, and again for the next entry", async
     const saveAndNew = dialog.getByRole("button", {
       name: messages.billing.quickEntry.saveAndNew,
     });
-    await waitFor(() =>
-      expect(saveAndNew.getAttribute("aria-disabled")).toBeNull(),
-    );
-    await act(async () => {
-      fireEvent.click(saveAndNew);
-    });
+    await pressWhenEnabled(() => saveAndNew);
     await waitFor(() => expect(writes).toHaveLength(saved));
     expect(writes.at(-1)).toMatchObject({
       method: "PUT",
@@ -203,12 +199,7 @@ for (const [browser, profile] of [
       const save = dialog.getByRole("button", {
         name: messages.billing.quickEntry.saveAndAddExpense,
       });
-      await waitFor(() =>
-        expect(save.getAttribute("aria-disabled")).toBeNull(),
-      );
-      await act(async () => {
-        fireEvent.click(save);
-      });
+      await pressWhenEnabled(() => save);
       await waitFor(() => expect(writes).toHaveLength(1));
       expect(writes.at(0)?.body).toMatchObject({
         dateWorked: todayIn(profile),

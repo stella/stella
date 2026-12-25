@@ -3,6 +3,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/chat", width: 1280 });
 
 const THREAD_ID = "00000000-0000-7000-8000-00000000c0a1";
@@ -448,14 +450,14 @@ describe("refusals", () => {
     try {
       await testing.waitFor(() => expect(server.writes).toEqual(["POST /"]));
       await testing.waitFor(() =>
-        expect(picker().hasAttribute("disabled")).toBe(true),
+        expect(isDisabledControl(picker())).toBe(true),
       );
     } finally {
       response.resolve(undefined);
     }
     await testing.screen.findByRole("alert");
     await testing.waitFor(() =>
-      expect(picker().hasAttribute("disabled")).toBe(false),
+      expect(isDisabledControl(picker())).toBe(false),
     );
     const input = picker();
     if (!(input instanceof HTMLInputElement)) {

@@ -17,7 +17,10 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
@@ -604,10 +607,7 @@ test("a new chat runs on the member's computer when they choose it, and its firs
   const send = await ui.findByRole("button", {
     name: messages.chat.sendPrompt,
   });
-  await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
-  await testing.act(async () => {
-    testing.fireEvent.click(send);
-  });
+  await pressWhenEnabled(() => send);
   await testing.waitFor(() => expect(server.sends).toHaveLength(1));
   expect(server.sends.at(0)).toMatchObject({
     forwardedProps: { runTarget: CODEX },
@@ -638,10 +638,7 @@ const sendFirstTurn = async (
   const send = await ui.findByRole("button", {
     name: messages.chat.sendPrompt,
   });
-  await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
-  await testing.act(async () => {
-    testing.fireEvent.click(send);
-  });
+  await pressWhenEnabled(() => send);
   await testing.waitFor(() => expect(server.sends).toHaveLength(1));
   return server.sends.at(0);
 };
@@ -726,10 +723,7 @@ test.each(NEW_CHAT_PAGES)(
     });
     expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
     await testing.waitFor(() => expect(cloudNotice()).toBe(false));
-    await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
-    await testing.act(async () => {
-      testing.fireEvent.click(send);
-    });
+    await pressWhenEnabled(() => send);
     await testing.waitFor(() => expect(server.sends).toHaveLength(1));
     expect(server.sends.at(0)).toMatchObject({
       forwardedProps: { runTarget: CODEX },
@@ -834,10 +828,7 @@ test("a new chat left on stella cloud sends its first turn without a computer", 
   const send = await ui.findByRole("button", {
     name: messages.chat.sendPrompt,
   });
-  await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
-  await testing.act(async () => {
-    testing.fireEvent.click(send);
-  });
+  await pressWhenEnabled(() => send);
   await testing.waitFor(() => expect(server.sends).toHaveLength(1));
   // Named, so the server never runs it on a computer the thread once used.
   expect(server.sends.at(0)).toMatchObject({

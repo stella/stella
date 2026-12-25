@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
@@ -250,12 +251,7 @@ test.each(["during", "after"])(
       const button = screen.getByRole("button", {
         name: messages.inspector.anonymization.downloadAction,
       });
-      await waitFor(() =>
-        expect(button.getAttribute("aria-disabled")).not.toBe("true"),
-      );
-      await act(async () => {
-        fireEvent.click(button);
-      });
+      await pressWhenEnabled(() => button);
       await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
       act(() => store.markAnonymizationPipelineStarted(FIELD));
       if (timing === "after") {
@@ -597,12 +593,7 @@ test("an export names the limit its own search ran into", async () => {
     const button = view.getByRole("button", {
       name: messages.inspector.anonymization.downloadAction,
     });
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
-    );
-    await act(async () => {
-      fireEvent.click(button);
-    });
+    await pressWhenEnabled(() => button);
     await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
     expect(notify.mock.calls.at(0)?.at(0)).toMatchObject({
       title: overLimitMessage,

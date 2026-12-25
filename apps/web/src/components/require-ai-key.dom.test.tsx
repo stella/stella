@@ -17,7 +17,10 @@ import {
   aiAvailableResponse,
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/cases/1" });
@@ -662,8 +665,7 @@ test.each([
     const save = dialog.getByRole("button", {
       name: messages.organization.aiConfig.configure,
     });
-    await waitFor(() => expect(isDisabledControl(save)).toBe(false));
-    fireEvent.click(save);
+    await pressWhenEnabled(() => save);
     expect(await dialog.findByText(message)).toBeDefined();
     expect(dialog.queryByText("Internal diagnostic")).toBeNull();
     expect(suggestions.get("template")).toBeNull();
