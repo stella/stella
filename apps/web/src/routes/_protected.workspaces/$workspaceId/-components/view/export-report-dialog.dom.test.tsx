@@ -80,6 +80,9 @@ const openExport = async (firstAnswer: () => Response | Promise<Response>) => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+      if (new URL(request.url).pathname.endsWith("/reports")) {
+        return Response.json({ items: [], nextCursor: null });
+      }
       if (!request.url.endsWith("/clone-builtin")) {
         return Response.json({
           builtins: [
