@@ -7,7 +7,6 @@ import {
 } from "@stll/api-contract/document-format";
 
 import { entities, fields, properties } from "@/api/db/schema";
-import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -177,7 +176,7 @@ export const nameDocumentFile = async (
     await tx
       .update(fields)
       .set({
-        content: sql<FieldContent>`${fields.content} || ${JSON.stringify(names)}::text::jsonb`,
+        content: { ...documentFile.content, ...names },
       })
       .where(
         and(
