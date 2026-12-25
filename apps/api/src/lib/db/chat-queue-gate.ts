@@ -512,20 +512,13 @@ export type ChatQueueGate =
   | { type: "held"; reason: ChatQueueHoldReason }
   | { type: "turn-active" };
 
-/**
- * The one gate of the queue: a queued message goes only when the thread has
- * no hold and no active turn. A turn waiting on the member is active, so no
- * wait of any kind lets the queue go; Send now ends such a turn first. The
- * caller holds the thread lock and has ended a running turn whose lease
- * lapsed (`canAcceptChatTurnOnTx`).
- */
-export const readChatQueueGateOnTx = async ({
+const readQueueHeadHoldAndActiveOnTx = async ({
   threadId,
   tx,
 }: {
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<ChatQueueGate> => {
+}) => {
   const head = (
     await tx
       .select({
@@ -541,7 +534,7 @@ export const readChatQueueGateOnTx = async ({
       .limit(1)
   ).at(0);
   if (head === undefined) {
-    return { type: "empty" };
+    return null;
   }
   const hold = (
     await tx
@@ -550,9 +543,6 @@ export const readChatQueueGateOnTx = async ({
       .where(eq(chatQueueHolds.threadId, threadId))
       .limit(1)
   ).at(0);
-  if (hold !== undefined) {
-    return { type: "held", reason: hold.reason };
-  }
   const active = await tx
     .select({ id: chatTurns.id })
     .from(chatTurns)
@@ -563,19 +553,34 @@ export const readChatQueueGateOnTx = async ({
       ),
     )
     .limit(1);
-  if (active.length > 0) {
+  return { head, hold, hasActiveTurn: active.length > 0 };
+};
+
+/**
+ * The one gate of the queue: a queued message goes only when the thread has
+ * no hold and no active turn. A turn waiting on the member is active, so no
+ * wait of any kind lets the queue go; Send now ends such a turn first. The
+ * caller holds the thread lock and has ended a running turn whose lease
+ * lapsed (`canAcceptChatTurnOnTx`).
+ */
+export const readChatQueueGateOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<ChatQueueGate> => {
+  const state = await readQueueHeadHoldAndActiveOnTx({ threadId, tx });
+  if (state === null) {
+    return { type: "empty" };
+  }
+  if (state.hold !== undefined) {
+    return { type: "held", reason: state.hold.reason };
+  }
+  if (state.hasActiveTurn) {
     return { type: "turn-active" };
   }
-  return {
-    type: "due",
-    head: {
-      id: head.id,
-      revision: head.revision,
-      userId: head.userId,
-      request: head.request,
-      createdAt: head.createdAt,
-    },
-  };
+  return { type: "due", head: state.head };
 };
 
 /** The queued message the sender read, by id and revision. */
@@ -690,52 +695,19 @@ export const readDrainableChatQueueHeadOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<DrainableChatQueueHead> => {
-  const head = (
-    await tx
-      .select({
-        id: chatQueuedMessages.id,
-        revision: chatQueuedMessages.revision,
-        userId: chatQueuedMessages.userId,
-        request: chatQueuedMessages.request,
-        createdAt: chatQueuedMessages.createdAt,
-      })
-      .from(chatQueuedMessages)
-      .where(eq(chatQueuedMessages.threadId, threadId))
-      .orderBy(asc(chatQueuedMessages.position))
-      .limit(1)
-  ).at(0);
-  if (head === undefined) {
+  const state = await readQueueHeadHoldAndActiveOnTx({ threadId, tx });
+  if (state === null || state.hasActiveTurn) {
     return { type: "not-due" };
   }
-  const hold = (
-    await tx
-      .select({ reason: chatQueueHolds.reason })
-      .from(chatQueueHolds)
-      .where(eq(chatQueueHolds.threadId, threadId))
-      .limit(1)
-  ).at(0);
   if (
-    hold !== undefined &&
-    hold.reason !== CHAT_QUEUE_HOLD_REASON.computerAway
+    state.hold !== undefined &&
+    state.hold.reason !== CHAT_QUEUE_HOLD_REASON.computerAway
   ) {
     return { type: "not-due" };
   }
-  const active = await tx
-    .select({ id: chatTurns.id })
-    .from(chatTurns)
-    .where(
-      and(
-        eq(chatTurns.threadId, threadId),
-        inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
-      ),
-    )
-    .limit(1);
-  if (active.length > 0) {
-    return { type: "not-due" };
-  }
-  return hold === undefined
-    ? { type: "due", head }
-    : { type: "computer-away", head };
+  return state.hold === undefined
+    ? { type: "due", head: state.head }
+    : { type: "computer-away", head: state.head };
 };
 
 /**
