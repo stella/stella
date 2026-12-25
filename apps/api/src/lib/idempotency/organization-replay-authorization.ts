@@ -17,8 +17,6 @@ import type {
   documentTypes,
   libraryEditions,
   librarySections,
-  sellerProfiles,
-  styleSets,
   templateCategories,
   templates,
 } from "@/api/db/schema";
@@ -42,7 +40,8 @@ type OrganizationReplayAuthorizationOptions = {
 /**
  * The tables of records that every member of the organization may read. Only
  * their IDs pass the organization check alone; any other ID, a new one too,
- * needs `authorizeOrganizationReplayWith`.
+ * needs `authorizeOrganizationReplayWith`. A test holds each one to the
+ * permission its read route asks for.
  */
 type OrganizationWideTable =
   | typeof clauseCategories
@@ -52,8 +51,6 @@ type OrganizationWideTable =
   | typeof documentTypes
   | typeof libraryEditions
   | typeof librarySections
-  | typeof sellerProfiles
-  | typeof styleSets
   | typeof templateCategories
   | typeof templates;
 

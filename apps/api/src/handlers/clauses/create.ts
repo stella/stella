@@ -6,7 +6,6 @@ import { CLAUSE_LANGUAGE_MAX_LENGTH } from "@stll/api-contract/limits";
 
 import { resultTx, type SafeDb } from "@/api/db/safe-db";
 import { clauses, clauseVersions } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { clauseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -24,7 +23,7 @@ import {
   withDescription,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 import { lockClauseCapacity } from "./capacity";
@@ -68,37 +67,6 @@ type CreateClauseProps = {
   recordAuditEvent: AuditRecorder;
 };
 
-type RequireClauseCategoryOptions = {
-  organizationId: SafeId<"organization">;
-  categoryId: SafeId<"clauseCategory"> | undefined;
-};
-
-/** A new clause goes into a category of its organization, or into none. */
-const requireClauseCategory = async (
-  tx: Transaction,
-  { organizationId, categoryId }: RequireClauseCategoryOptions,
-): Promise<Result<void, HandlerError>> => {
-  if (categoryId === undefined) {
-    return Result.ok(undefined);
-  }
-  const category = await tx.query.clauseCategories.findFirst({
-    where: {
-      id: { eq: categoryId },
-      organizationId: { eq: organizationId },
-    },
-    columns: { id: true },
-  });
-  return category === undefined
-    ? Result.err(
-        new HandlerError({
-          status: 404,
-          code: CATEGORY_NOT_FOUND_ERROR_CODE,
-          message: "Category not found",
-        }),
-      )
-    : Result.ok(undefined);
-};
-
 export const createClauseHandler = async function* ({
   safeDb,
   organizationId,
@@ -117,12 +85,24 @@ export const createClauseHandler = async function* ({
       if (capacity.isErr()) {
         return capacity;
       }
-      const category = await requireClauseCategory(tx, {
-        organizationId,
-        categoryId: body.categoryId,
-      });
-      if (category.isErr()) {
-        return category;
+      const { categoryId } = body;
+      if (categoryId) {
+        const category = await tx.query.clauseCategories.findFirst({
+          where: {
+            id: { eq: categoryId },
+            organizationId: { eq: organizationId },
+          },
+          columns: { id: true },
+        });
+        if (!category) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: CATEGORY_NOT_FOUND_ERROR_CODE,
+              message: "Category not found",
+            }),
+          );
+        }
       }
 
       const [row] = await tx
@@ -230,17 +210,10 @@ const createClause = createSafeRootHandler(
     });
   },
   {
-    // The metadata is kept as it is sent and names nothing that is read.
-    authorize: authorizeOrganizationReplayWith(
-      async ({ body, scopedDb, session }) =>
-        await scopedDb(
-          async (tx) =>
-            await requireClauseCategory(tx, {
-              organizationId: session.activeOrganizationId,
-              categoryId: body.categoryId,
-            }),
-        ),
-    ),
+    // The metadata is kept as it is sent and names nothing that is read. The
+    // category may be gone by the time of a repeat: the clause outlives it.
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
   },
 );
 

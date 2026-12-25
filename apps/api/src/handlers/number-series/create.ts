@@ -11,7 +11,7 @@ import {
   validateNumberPattern,
 } from "@/api/lib/billing/number-pattern";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 const config = {
   effect: "write",
@@ -107,5 +107,8 @@ export default createSafeRootHandler(
     }
     return Result.ok(created.row);
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
+  },
 );

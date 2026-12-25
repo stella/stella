@@ -156,25 +156,11 @@ type Accepts<Body> =
     : "refused";
 
 /** Every kind of ID the organization check alone accepts. */
-type AcceptedId = {
+export type AcceptedId = {
   [Kind in SafeIdType]: Accepts<{ id: SafeId<Kind> }> extends "accepted"
     ? Kind
     : never;
 }[SafeIdType];
-
-export const acceptedIds = {
-  clause: true,
-  clauseCategory: true,
-  clauseVariant: true,
-  contact: true,
-  documentType: true,
-  libraryEdition: true,
-  librarySection: true,
-  sellerProfile: true,
-  styleSet: true,
-  template: true,
-  templateCategory: true,
-} as const satisfies Record<AcceptedId, true>;
 
 // Written out, because a kind the check refuses is the one to notice here.
 export const refusedRequests = {
@@ -185,6 +171,8 @@ export const refusedRequests = {
   workspaceView: "refused",
   chatMessage: "refused",
   rateTable: "refused",
+  sellerProfile: "refused",
+  styleSet: "refused",
 } as const satisfies {
   [Kind in Exclude<SafeIdType, AcceptedId>]?: Accepts<{ id: SafeId<Kind> }>;
 };
