@@ -115,7 +115,10 @@ const openRoom = async () => {
     </IntlProvider>,
   );
   await screen.findByText("synced");
-  const room = seen.at(-1)?.room ?? panic("The document is not in its room");
+  // The page shows a state before its effects have run.
+  const room = await waitFor(
+    () => seen.at(-1)?.room ?? panic("The document is not in its room"),
+  );
   return {
     /** What the editor tells the room is not confirmed yet. */
     report: (batches: number) =>
