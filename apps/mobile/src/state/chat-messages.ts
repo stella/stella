@@ -262,6 +262,8 @@ export type ChatRetry = {
  * the thread's latest page, what its paused turn waits for.
  */
 export type ChatMessagesPage = {
+  /** Whether the server stores the thread; not one this phone just named. */
+  readonly stored: boolean;
   readonly entries: readonly ChatEntry[];
   /** What the page shows the thread's commands (`shownInChatThread`). */
   readonly shown: ReadonlySet<string>;
@@ -450,6 +452,8 @@ const withAuthors = (
 const toPage = (
   page: v.InferOutput<typeof messagesPageSchema>,
 ): ChatMessagesPage => ({
+  // The server answers a thread it does not store with a 404.
+  stored: true,
   entries: withAuthors(
     page.messages.flatMap((message) => toChatEntry(message) ?? []),
     page.authorship,

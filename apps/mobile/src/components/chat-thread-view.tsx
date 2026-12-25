@@ -103,6 +103,7 @@ import { createUserFileLinks } from "@/state/user-file-image";
 import { useAppColors } from "@/theme";
 
 const EMPTY_PAGE: ChatMessagesPage = {
+  stored: false,
   entries: [],
   shown: new Set(),
   olderCursor: null,
@@ -364,6 +365,32 @@ const ThreadEnd = ({
   );
 };
 
+/**
+ * A conversation with nothing in it yet is the web's new chat: the mark, the
+ * greeting and the message box together, centred, not a card over a box at
+ * the bottom. A chat shared with the reader always holds what was shared, so
+ * it never opens as one; nor does one the server stores, whose first message
+ * may still wait in its queue.
+ */
+const opensAsNewChat = ({
+  cursor,
+  live,
+  seat,
+  shown,
+  stored,
+}: {
+  cursor: string | null;
+  live: LiveTurn | null;
+  seat: ChatThreadSeat;
+  shown: readonly ChatEntry[];
+  stored: boolean;
+}): boolean =>
+  !stored &&
+  shown.length === 0 &&
+  live === null &&
+  cursor === null &&
+  seat.type === "owner";
+
 const ThreadMessages = ({
   firstPage,
   matterId,
@@ -406,6 +433,7 @@ const ThreadMessages = ({
       threadId,
     });
   const [anonymized, setAnonymized] = useState(firstPage.usedAnonymization);
+  const [stored, setStored] = useState(firstPage.stored);
   const [pending, setPending] = useState(firstPage.pendingInput);
   const [storedTurnId, setStoredTurnId] = useState(firstPage.activeTurnId);
   const [retry, setRetry] = useState(firstPage.retry);
@@ -496,6 +524,7 @@ const ThreadMessages = ({
       return latest.value;
     }
     showLatest(latest.value);
+    setStored(latest.value.stored);
     setAnonymized(latest.value.usedAnonymization);
     setPending(latest.value.pendingInput);
     setStoredTurnId(latest.value.activeTurnId);
@@ -591,16 +620,7 @@ const ThreadMessages = ({
     turn,
   });
 
-  // A conversation with nothing in it yet is the web's new chat: the mark,
-  // the greeting and the message box together, centred, not a card over a
-  // box at the bottom. A chat shared with the reader always holds what was
-  // shared, so it never opens as one.
-  if (
-    shown.length === 0 &&
-    live === null &&
-    cursor === null &&
-    seat.type === "owner"
-  ) {
+  if (opensAsNewChat({ cursor, live, seat, shown, stored })) {
     return <EmptyThreadLanding turn={turn} />;
   }
 

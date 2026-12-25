@@ -854,6 +854,14 @@ function turnStreams({
     if (!current(opened)) {
       return;
     }
+    // The message waits in the thread's queue: no turn started, so there is
+    // no answer to rejoin or to call failed.
+    if (Result.isOk(read) && read.value.queued) {
+      turn.close();
+      await onSettled();
+      turn.clear(opened);
+      return;
+    }
     // A broken stream still names the last event it delivered, so the
     // rejoin does not draw those events a second time.
     const { lastEventId } = Result.isOk(read) ? read.value : read.error;

@@ -1045,6 +1045,13 @@ const undeliveredOf = (
   return end.type === "failed" ? end.delivery : null;
 };
 
+/** How an ended request went: 202 queues the message and streams nothing. */
+const streamEndOf = (
+  lastEventId: string | undefined,
+  status: number,
+): StreamEnd =>
+  status === 202 ? { lastEventId, queued: true } : { lastEventId };
+
 /**
  * Opens one SSE request and hands each answer event to `onEvent` as it
  * arrives. The turn id the server names in its response reaches `onTurn`
@@ -1055,12 +1062,6 @@ const undeliveredOf = (
  * frame whenever a turn has nothing to say, so one that stays silent past
  * `SSE_SILENCE_BOUND_MS` has lost its connection and breaks, to be rejoined.
  */
-const streamEndOf = (
-  lastEventId: string | undefined,
-  status: number,
-): StreamEnd =>
-  status === 202 ? { lastEventId, queued: true } : { lastEventId };
-
 const readChatStream = async ({
   body,
   command,
