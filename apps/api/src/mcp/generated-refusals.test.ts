@@ -390,6 +390,10 @@ describe("generated refusals through real dispatch over every served tool and au
         code: "not_found",
         reason: "organizations.create capability unavailable in test env",
       },
+      write_capability: {
+        code: "feature_disabled",
+        reason: "the documents audience has no capability writes",
+      },
       prepare_file_comparison_from_links: {
         code: "permission_denied",
         reason: "third-party egress gate runs before handler validation",
@@ -439,7 +443,6 @@ describe("generated refusals through real dispatch over every served tool and au
         reason: "confirm:true gate runs before handler validation",
       },
     };
-    const FEATURE_DISABLED_CODES = new Set(["feature_disabled", "not_found"]);
 
     const unexpectedNonValidation: string[] = [];
     const assertRefusalOrExempt = ({
@@ -500,11 +503,6 @@ describe("generated refusals through real dispatch over every served tool and au
           [unknownKey]: "x",
         });
         const unknownEnv = readEnvelope(unknownRes);
-
-        // Tools behind a disabled feature flag refuse with feature_disabled / not_found at gate.
-        if (FEATURE_DISABLED_CODES.has(unknownEnv.code)) {
-          continue;
-        }
 
         if (
           assertRefusalOrExempt({
@@ -1083,9 +1081,10 @@ describe("generated refusals through real dispatch over every served tool and au
       );
     };
 
-    const readsMessageOnIdentifier = (
+    const readsMemberOf = (
       node: unknown,
       identName: string,
+      member: "issues" | "message",
     ): boolean => {
       if (!isRecord(node)) {
         return false;
@@ -1096,16 +1095,16 @@ describe("generated refusals through real dispatch over every served tool and au
         node["object"]["type"] === "Identifier" &&
         node["object"]["name"] === identName &&
         isRecord(node["property"]) &&
-        node["property"]["name"] === "message"
+        node["property"]["name"] === member
       ) {
         return true;
       }
       for (const value of Object.values(node)) {
         if (isUnknownArray(value)) {
-          if (value.some((item) => readsMessageOnIdentifier(item, identName))) {
+          if (value.some((item) => readsMemberOf(item, identName, member))) {
             return true;
           }
-        } else if (readsMessageOnIdentifier(value, identName)) {
+        } else if (readsMemberOf(value, identName, member)) {
           return true;
         }
       }
@@ -1144,6 +1143,9 @@ describe("generated refusals through real dispatch over every served tool and au
     for (const dir of dirs) {
       for (const full of walkTsFiles(dir)) {
         const content = readFileSync(full, "utf-8");
+        if (!content.includes(`from "valibot"`)) {
+          continue;
+        }
         const parsed = parseSync(full, content);
         const safeParseVars = new Set<string>();
         const rel = full.slice(process.cwd().length + 1);
@@ -1153,20 +1155,13 @@ describe("generated refusals through real dispatch over every served tool and au
           (isRecord(param) &&
             param["type"] === "Identifier" &&
             typeof param["name"] === "string" &&
-            readsMessageOnIdentifier(body, param["name"]));
+            readsMemberOf(body, param["name"], "message"));
 
         const touchesIssuesOf = (
           node: unknown,
           vars: ReadonlySet<string>,
-        ): string | undefined => {
-          const serialized = JSON.stringify(node);
-          if (!serialized.includes('"issues"')) {
-            return undefined;
-          }
-          return [...vars].find((varName) =>
-            serialized.includes(`"${varName}"`),
-          );
-        };
+        ): string | undefined =>
+          [...vars].find((varName) => readsMemberOf(node, varName, "issues"));
 
         const checkNode = (node: Record<string, unknown>): void => {
           if (
