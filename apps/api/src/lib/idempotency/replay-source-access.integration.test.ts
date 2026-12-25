@@ -9,6 +9,7 @@ import { BLUEPRINTS } from "@stll/skills";
 import { member } from "@/api/db/auth-schema";
 import {
   agentSkills,
+  contacts,
   documentReviewReferencePassages,
   documentReviewRuns,
   playbookDefinitions,
@@ -16,6 +17,7 @@ import {
   savedSearches,
   workspaceMembers,
 } from "@/api/db/schema";
+import createContact from "@/api/handlers/contacts/create";
 import createPlaybook from "@/api/handlers/playbooks/create";
 import createPlaybookFromRun from "@/api/handlers/playbooks/from-run/create";
 import createSavedSearch from "@/api/handlers/saved-searches/create";
@@ -197,6 +199,35 @@ test("a saved search repeats its answer while its matters are open to the person
       code: 422,
       message: "Saved search includes an inaccessible or inactive workspace",
     },
+  });
+});
+
+test("a contact with its own rate repeats its answer while the person sees billing", async () => {
+  const { ids, request, testDb } = await twoMatters();
+  let seesBilling = true;
+  await expectAnswerFollowsAccess({
+    subject: createContact,
+    input: () =>
+      request(createContact, {
+        by: "lawyer",
+        method: "POST",
+        route: "/v1/contacts",
+        memberRole: sessionMemberRole("member", seesBilling),
+        body: v.parse(createContact.config.body, {
+          type: "organization",
+          displayName: "Example Bakery",
+          organizationName: "Example Bakery",
+          defaultHourlyRate: 12_000,
+        }),
+      }),
+    close: async () => {
+      seesBilling = false;
+      await Promise.resolve();
+    },
+    testDb,
+    stored: async () =>
+      await testDb.$count(contacts, eq(contacts.organizationId, ids.orgA)),
+    refusal: { code: 403, message: "Forbidden" },
   });
 });
 
