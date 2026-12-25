@@ -1,7 +1,13 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -24,15 +30,15 @@ import {
   annotationProperty,
   baseHelpers,
   BUDGET_MS,
-  enforcesLimitsUnderLoadAt,
   executeGate,
   failureAnnotation,
   firstSeedOf,
   gateBudgetMs,
   JOB_REPEAT_WINDOW_MS,
-  LIMITS_UNDER_LOAD_REPORTED_UNTIL,
+  limitProbePasses,
   MAX_REPEATED_TEST_FILES,
   planRepeats,
+  probeLimitsUnderLoad,
   reachedTargets,
   readChangeSizes,
   renderReport,
@@ -1752,44 +1758,73 @@ test.each([
     exitCode: 0,
   },
   {
+    name: "a time limit in a file reached through a helper fails once enforced",
+    onlyRanOutOfTime: true,
+    reachedBy: HELPER,
+    isEnforced: true,
+    exitCode: 1,
+  },
+  {
     name: "a wrong value in a file reached through a helper fails",
     onlyRanOutOfTime: false,
     reachedBy: HELPER,
     exitCode: 1,
   },
-])("under load $name", async ({ onlyRanOutOfTime, reachedBy, exitCode }) => {
-  const report = await executeGate({
-    targets: [{ ...targetFor("/fixture", "a.test.ts"), reachedBy }],
-    skipped: [],
-    hasLoad: true,
-    enforcesLimitsUnderLoad: enforcesLimitsUnderLoadAt(0),
-    reportFailureOutput: () => undefined,
-    run: async ({ trial: { kind } }) => {
-      const passed = kind !== "under-load";
-      return await Promise.resolve({
-        type: "executed",
-        passed,
-        status: passed ? 0 : 1,
-        ranTests: true,
-        failedTests: passed ? [] : ["waits"],
-        onlyRanOutOfTime: !passed && onlyRanOutOfTime,
-      });
-    },
-  });
-  expect(reportExitCode(report, true)).toBe(exitCode);
-  expect(renderReport(report)).toContain(
-    exitCode === 1
-      ? "was a run on a busy machine, seed"
-      : "waits ran out of time under load (reported only",
-  );
-});
+])(
+  "under load $name",
+  async ({ onlyRanOutOfTime, reachedBy, isEnforced = false, exitCode }) => {
+    const report = await executeGate({
+      targets: [{ ...targetFor("/fixture", "a.test.ts"), reachedBy }],
+      skipped: [],
+      hasLoad: true,
+      enforcesLimitUnderLoad: () => isEnforced,
+      reportFailureOutput: () => undefined,
+      run: async ({ trial: { kind } }) => {
+        const passed = kind !== "under-load";
+        return await Promise.resolve({
+          type: "executed",
+          passed,
+          status: passed ? 0 : 1,
+          ranTests: true,
+          failedTests: passed ? [] : ["waits"],
+          onlyRanOutOfTime: !passed && onlyRanOutOfTime,
+        });
+      },
+    });
+    expect(reportExitCode(report, true)).toBe(exitCode);
+    expect(renderReport(report)).toContain(
+      exitCode === 1
+        ? "was a run on a busy machine, seed"
+        : "reported only: out of time under load",
+    );
+  },
+);
 
-test("a time limit under load fails every file once its date has come", () => {
-  const until = Date.parse(LIMITS_UNDER_LOAD_REPORTED_UNTIL);
-  expect(enforcesLimitsUnderLoadAt(until - 1)({ reachedBy: HELPER })).toBe(
-    false,
-  );
-  expect(enforcesLimitsUnderLoadAt(until)({ reachedBy: HELPER })).toBe(true);
+test("the probe of the limits under load needs many files that keep theirs, and none that does not", async () => {
+  const probeOf = async (files: number, slow: string | null) =>
+    await probeLimitsUnderLoad({
+      targets: Array.from({ length: files }, (_, index) =>
+        targetFor("/fixture", `${index}.test.ts`),
+      ),
+      seed: 1,
+      run: async ({ target, trial }) => {
+        expect(trial.kind).toBe("under-load");
+        const isSlow = target.file === slow;
+        return await Promise.resolve({
+          type: "executed",
+          passed: !isSlow,
+          status: Number(isSlow),
+          ranTests: true,
+          failedTests: isSlow ? ["waits"] : [],
+          onlyRanOutOfTime: isSlow,
+        });
+      },
+    });
+  expect(limitProbePasses(await probeOf(100, null))).toBe(true);
+  const slow = await probeOf(100, "7.test.ts");
+  expect(slow.outOfTime).toEqual([{ file: "7.test.ts", tests: ["waits"] }]);
+  expect(limitProbePasses(slow)).toBe(false);
+  expect(limitProbePasses(await probeOf(1, null))).toBe(false);
 });
 
 test("only the runner's own result makes a failure a time limit", async () => {
@@ -1896,6 +1931,79 @@ test("a file a helper brought in fails only when the helper of the merge base le
     });
     expect(reportExitCode(touched, true)).toBe(1);
   });
+});
+
+test("the comparison puts back what the change deleted, and a run that cannot load is no excuse", async () => {
+  await withFixture(async (root) => {
+    const helper = "scripts/testing/limit.ts";
+    const deleted = "scripts/testing/base-limit.ts";
+    git(root, "init", "--quiet", "--initial-branch=main");
+    write(root, deleted, "export const base = 1;\n");
+    write(
+      root,
+      helper,
+      'import { base } from "./base-limit";\nexport const limit = base;\n',
+    );
+    write(
+      root,
+      "scripts/uses.test.ts",
+      'import { expect, test } from "bun:test";\nimport { limit } from "./testing/limit";\ntest("holds", () => { expect(limit).toBe(1); });\n',
+    );
+    git(root, "add", ".");
+    git(root, "commit", "--quiet", "--message=base");
+    git(root, "switch", "--quiet", "--create=change");
+    rmSync(path.join(root, deleted));
+    write(root, helper, "export const limit = 2;\n");
+    git(root, "commit", "--quiet", "--all", "--message=change");
+    const failuresWith = async (helpers: readonly string[]) => {
+      const { results } = await executeGate({
+        targets: [
+          { ...targetFor(root, "scripts/uses.test.ts"), reachedBy: helper },
+        ],
+        skipped: [],
+        reportFailureOutput: () => undefined,
+        withBaseHelpers: baseHelpers({
+          repository: root,
+          base: "main",
+          helpers,
+        }),
+      });
+      return results.at(0)?.failures;
+    };
+    expect(await failuresWith([helper, deleted])).toBe(REPEATS);
+    expect(existsSync(path.join(root, deleted))).toBe(false);
+    // Without the deleted module the helper of the merge base does not load.
+    expect(await failuresWith([helper])).toBe(REPEATS);
+  });
+});
+
+test("a comparison that throws is named, and the other files go on", async () => {
+  const report = await executeGate({
+    targets: ["a.test.ts", "b.test.ts"].map((file) => ({
+      ...targetFor("/fixture", file),
+      reachedBy: HELPER,
+    })),
+    skipped: [],
+    reportFailureOutput: () => undefined,
+    withBaseHelpers: async () =>
+      await Promise.reject(new TypeError("no merge base")),
+    run: async ({ target }) => {
+      const passed = target.file === "b.test.ts";
+      return await Promise.resolve({
+        type: "executed",
+        passed,
+        status: Number(!passed),
+        ranTests: true,
+        failedTests: passed ? [] : ["holds"],
+      });
+    },
+  });
+  expect(report.results.map(({ file, runs }) => [file, runs])).toEqual([
+    ["a.test.ts", REPEATS],
+    ["b.test.ts", REPEATS],
+  ]);
+  expect(report.errors).toEqual([]);
+  expect(renderReport(report)).toContain("not compared with the merge base: ");
 });
 
 test("the seeds of a run follow from its commit", () => {

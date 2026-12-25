@@ -15,8 +15,9 @@ const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const HELPER =
   /(?:^|\/)(?:tests?|__tests__|testing|property-testing|test-state)\/|\.test-[a-z-]+\.[cm]?[jt]sx?$/u;
 
-const isHelper = (file: string) =>
-  MODULE.test(file) && !TEST.test(file) && HELPER.test(file);
+const isHelperFile = (file: string) => !TEST.test(file) && HELPER.test(file);
+
+const isHelper = (file: string) => MODULE.test(file) && isHelperFile(file);
 
 /**
  * The word an import of the module must contain. An index module is imported by
@@ -51,11 +52,12 @@ type ReachedOptions = {
   changed: readonly string[];
 };
 
-/** The test helpers among the changed files that are still there. */
-export const changedHelpers = ({ root, changed }: ReachedOptions): string[] => {
-  const present = new Set(trackedPaths(root));
-  return changed.filter((file) => isHelper(file) && present.has(file));
-};
+/**
+ * The changed files of shared test code, with the data beside it, and with what
+ * the change deleted or moved away (`changed` names both ends of a move).
+ */
+export const changedHelperFiles = (changed: readonly string[]): string[] =>
+  changed.filter(isHelperFile);
 
 /**
  * The unchanged test files that import a changed test helper, directly or
@@ -66,10 +68,13 @@ export const testsReachedByHelpers = ({
   root,
   changed,
 }: ReachedOptions): ReadonlyMap<string, string> => {
+  const present = new Set(trackedPaths(root));
   const unchanged = (file: string) => !changed.includes(file);
   const reached = new Map<string, string>();
   const origins = new Map(
-    changedHelpers({ root, changed }).map((file) => [file, file]),
+    changed
+      .filter((file) => isHelper(file) && present.has(file))
+      .map((file) => [file, file]),
   );
   // A map also visits the entries added while it is walked.
   for (const [helper, origin] of origins) {

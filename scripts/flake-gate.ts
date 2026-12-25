@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import {
   appendFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -18,6 +19,7 @@ import {
   parseGitChangedLines,
   parseGitRenames,
 } from "@stll/scripts/src/git-renames";
+import { trackedPaths } from "@stll/scripts/src/git-tracked-paths";
 import {
   type JunitTestCase,
   parseJunitTestCases,
@@ -32,7 +34,10 @@ import {
   analyzeModule,
   selectApiTestImpact,
 } from "./api-test-impact";
-import { changedHelpers, testsReachedByHelpers } from "./changed-test-helpers";
+import {
+  changedHelperFiles,
+  testsReachedByHelpers,
+} from "./changed-test-helpers";
 import { testFailures } from "./ci-failure-digest";
 import { parseBunTestScript } from "./flake-gate-command";
 import {
@@ -49,6 +54,7 @@ import {
   type RustTarget,
   selectRustTargets,
 } from "./flake-gate-rust";
+import { guardEnforcesFile } from "./guard-rollouts";
 import {
   encodePlanFileList,
   encodePostgresTestSelection,
@@ -376,12 +382,8 @@ export type Measurement = {
   failedTrials?: (Trial & { iteration: number })[];
   /** How many runs say how long the file takes. */
   timedRuns?: number;
-  /** Tests of a file this change did not touch that only ran out of time under
-   *  load: reported, not failed, while the guard's first week lasts. */
-  limitsUnderLoad?: string[];
-  /** Failed trials that also fail with the helpers of the merge base, or that
-   *  the budget left no time to compare: reported, not failed. */
-  notBrought?: (Trial & { iteration: number; tests: readonly string[] })[];
+  /** Failed trials the change is not shown to bring: reported, not failed. */
+  notBrought?: NotBroughtTrial[];
   /** The changed helper that brought in a file this change did not touch. */
   reachedBy?: string;
   // Trials each Bun test failed in, by full test name: a test that failed in
@@ -400,6 +402,31 @@ export type Measurement = {
   inconclusive?: { iteration: number; ranMs: number };
   // Changed tests that took more than their share of the limit in every run.
   slowTests?: SlowTest[];
+};
+/** Why a failed trial of a file that a helper brought in does not count. */
+type Excuse =
+  /** The same tests fail with the helpers of the merge base. */
+  | { type: "fails-before" }
+  /** Out of time under load, in the first week of that trial. */
+  | { type: "limit-under-load" }
+  | { type: "not-compared"; reason: string };
+type NotBroughtTrial = Trial & {
+  iteration: number;
+  tests: readonly string[];
+  excuse: Excuse;
+};
+const excuseText = (excuse: Excuse): string => {
+  switch (excuse.type) {
+    case "fails-before":
+      return "it fails with the helpers of the merge base too";
+    case "limit-under-load":
+      return "out of time under load, in a file this change does not touch";
+    case "not-compared":
+      return `not compared with the merge base: ${excuse.reason}`;
+    default:
+      excuse satisfies never;
+      return panic("Unknown excuse");
+  }
 };
 export type Report = {
   cleanup: FlakeCleanup;
@@ -536,14 +563,8 @@ export const renderReport = (report: Report) =>
     ),
     ...report.results.flatMap(({ file, notBrought = [] }) =>
       notBrought.map(
-        ({ tests, ...trial }) =>
-          `- \`${markdown(file)}\` › ${markdown(tests.join(", ") || "no test named")} failed in ${describeTrial(file, trial)} (reported only: not shown to pass with the helpers of the merge base)`,
-      ),
-    ),
-    ...report.results.flatMap(({ file, limitsUnderLoad = [] }) =>
-      limitsUnderLoad.map(
-        (name) =>
-          `- \`${markdown(file)}\` › ${markdown(name)} ran out of time under load (reported only: this change does not touch the file)`,
+        ({ tests, excuse, ...trial }) =>
+          `- \`${markdown(file)}\` › ${markdown(tests.join(", ") || "no test named")} failed in ${describeTrial(file, trial)} (reported only: ${markdown(excuseText(excuse))})`,
       ),
     ),
     ...report.results.flatMap(({ file, slowTests = [] }) =>
@@ -652,12 +673,6 @@ export const trialKinds = (
   }
   return kinds;
 };
-
-/**
- * Until then a file the change does not touch is only reported when its tests
- * run out of time under load. The value and its use go once it has passed.
- */
-export const LIMITS_UNDER_LOAD_REPORTED_UNTIL = "2027-01-01T00:00:00.000Z";
 
 const LATE_REACT_WORK_PRELOAD = path.join(
   root,
@@ -1088,34 +1103,27 @@ const createAttempt = ({
   };
 };
 
-const isLimitUnderLoad = (
-  { kind }: Trial,
-  outcome: RunOutcome,
-): outcome is ExecutedOutcome =>
-  kind === "under-load" &&
-  outcome.type === "executed" &&
-  outcome.onlyRanOutOfTime === true;
-
 type RepeatRecord = {
   trial: Trial & { iteration: number };
   outcome: RunOutcome;
-  notBrought: boolean;
+  excuse: Excuse | null;
 };
 
 /** Counts one repeat that is not left out as inconclusive or only reported. */
 const recordRepeat = (
   result: Measurement,
-  { trial, outcome, notBrought }: RepeatRecord,
+  { trial, outcome, excuse }: RepeatRecord,
 ) => {
   result.runs += 1;
   result.timedRuns = (result.timedRuns ?? 0) + Number(isTimed(trial.kind));
   if (outcome.type === "no-tests" || !outcome.passed) {
-    if (notBrought) {
+    if (excuse !== null) {
       result.notBrought = [
         ...(result.notBrought ?? []),
         {
           ...trial,
           tests: outcome.type === "executed" ? outcome.failedTests : [],
+          excuse,
         },
       ];
     } else {
@@ -1143,6 +1151,107 @@ type WithBaseHelpers = <Outcome>(
   run: () => Promise<Outcome>,
 ) => Promise<Outcome>;
 
+/** While this rollout has a date, a file the change does not touch is only
+ *  reported when its tests run out of time under load. */
+const LIMITS_UNDER_LOAD = "limits-under-load";
+const limitUnderLoadIsEnforced = (file: string) =>
+  guardEnforcesFile({
+    guard: LIMITS_UNDER_LOAD,
+    file,
+    changedLines: new Map(),
+  });
+
+type ExcusesOptions = {
+  run: typeof runOnce;
+  remaining: () => number;
+  withBaseHelpers: WithBaseHelpers | undefined;
+  enforcesLimitUnderLoad: (file: string) => boolean;
+};
+
+/** Whether a run with the base's helpers shows that the failure is an old one:
+ *  every failed test fails there too. A file that does not load shows nothing. */
+const failsLikewise = (
+  { file }: Target,
+  failed: ExecutedOutcome,
+  before: ExecutedOutcome,
+) =>
+  !before.passed &&
+  // Bun names a file it cannot load as the failed test.
+  !before.failedTests.some(
+    (name) => file === name || file.endsWith(`/${name}`),
+  ) &&
+  failed.failedTests.length > 0 &&
+  failed.failedTests.every((name) => before.failedTests.includes(name));
+
+/**
+ * Judges a failed trial of a file that only a changed helper brought in, by
+ * running it again with the helpers of the merge base. Null when it counts.
+ */
+const createExcuses =
+  ({
+    run,
+    remaining,
+    withBaseHelpers,
+    enforcesLimitUnderLoad,
+  }: ExcusesOptions) =>
+  async (
+    target: Target,
+    trial: Trial,
+    outcome: RunOutcome,
+  ): Promise<Excuse | null> => {
+    if (
+      outcome.type !== "executed" ||
+      outcome.passed ||
+      target.reachedBy === undefined
+    ) {
+      return null;
+    }
+    if (
+      trial.kind === "under-load" &&
+      outcome.onlyRanOutOfTime === true &&
+      !enforcesLimitUnderLoad(target.file)
+    ) {
+      return { type: "limit-under-load" };
+    }
+    if (withBaseHelpers === undefined) {
+      return null;
+    }
+    const onBase = async (): Promise<RunOutcome | "no-time"> => {
+      const timeoutMs = remaining();
+      if (timeoutMs <= 0) {
+        return "no-time";
+      }
+      let isCut = false;
+      const repeated = await run({
+        target,
+        trial,
+        timeoutMs,
+        onDeadline: () => {
+          isCut = true;
+        },
+      });
+      return isCut ? "no-time" : repeated;
+    };
+    const compared = await Result.tryPromise(
+      async (): Promise<Excuse | null> => {
+        const before = await withBaseHelpers(onBase);
+        if (before === "no-time") {
+          return { type: "not-compared", reason: "the budget ended" };
+        }
+        if (
+          before.type === "executed" &&
+          failsLikewise(target, outcome, before)
+        ) {
+          return { type: "fails-before" };
+        }
+        return null;
+      },
+    );
+    return compared.isOk()
+      ? compared.value
+      : { type: "not-compared", reason: compared.error.message };
+  };
+
 type ExecuteOptions = {
   targets: readonly Target[];
   skipped: Skipped[];
@@ -1154,8 +1263,9 @@ type ExecuteOptions = {
   firstSeed?: number;
   /** Whether this machine may be kept busy for one trial of each file. */
   hasLoad?: boolean;
-  /** Whether a test of the file may fail for running out of time under load. */
-  enforcesLimitsUnderLoad?: (target: Target) => boolean;
+  /** Whether a file that only a changed helper brought in may fail for running
+   *  out of time under load. */
+  enforcesLimitUnderLoad?: (file: string) => boolean;
   /**
    * Runs with the changed test helpers as they were on the merge base. With it
    * a file that only a changed helper brought in fails for a trial that passes
@@ -1173,7 +1283,7 @@ export const executeGate = async ({
   budgetMs = BUDGET_MS,
   firstSeed = 1,
   hasLoad = false,
-  enforcesLimitsUnderLoad = () => true,
+  enforcesLimitUnderLoad = limitUnderLoadIsEnforced,
   withBaseHelpers,
   reportFailureOutput = (output) => {
     process.stderr.write(output);
@@ -1206,29 +1316,12 @@ export const executeGate = async ({
   };
   const remaining = () => Math.max(0, budgetMs - (now() - start));
   const attempt = createAttempt({ run, report, reportFailureOutput });
-  /** Whether the change is not to blame for the failed trial of the target. */
-  const isNotBrought = async (
-    target: Target,
-    trial: Trial,
-    outcome: RunOutcome,
-  ) => {
-    if (
-      outcome.type !== "executed" ||
-      outcome.passed ||
-      target.reachedBy === undefined ||
-      withBaseHelpers === undefined
-    ) {
-      return false;
-    }
-    const timeoutMs = remaining();
-    if (timeoutMs <= 0) {
-      return true;
-    }
-    const before = await withBaseHelpers(
-      async () => await run({ target, trial, timeoutMs }),
-    );
-    return before.type !== "executed" || !before.passed;
-  };
+  const excuseOf = createExcuses({
+    run,
+    remaining,
+    withBaseHelpers,
+    enforcesLimitUnderLoad,
+  });
   for (const target of targets) {
     if (remaining() <= 0) {
       report.skipped.push({
@@ -1266,21 +1359,21 @@ export const executeGate = async ({
       continue;
     }
     measured.push({ file: target.file, durationMs });
-    const notBrought = await isNotBrought(target, trial, outcome);
-    const hasFailed = !outcome.passed && !notBrought;
+    const excuse = await excuseOf(target, trial, outcome);
+    const hasFailed = !outcome.passed && excuse === null;
     const first: Measurement = {
       file: target.file,
       runs: 1,
       failures: Number(hasFailed),
       failedIterations: hasFailed ? [1] : [],
       failedTrials: hasFailed ? [{ iteration: 1, ...trial }] : [],
-      ...(notBrought
-        ? {
+      ...(excuse === null
+        ? {}
+        : {
             notBrought: [
-              { iteration: 1, ...trial, tests: outcome.failedTests },
+              { iteration: 1, ...trial, tests: outcome.failedTests, excuse },
             ],
-          }
-        : {}),
+          }),
       timedRuns: Number(isTimed(trial.kind)),
       ...(target.reachedBy === undefined
         ? {}
@@ -1332,19 +1425,11 @@ export const executeGate = async ({
         result.inconclusive = { iteration: index + 1, ranMs: timeoutMs };
         break;
       }
-      if (
-        isLimitUnderLoad(trial, outcome) &&
-        !enforcesLimitsUnderLoad(target)
-      ) {
-        result.runs += 1;
-        result.limitsUnderLoad = [...outcome.failedTests];
-        continue;
-      }
       printFailure();
       recordRepeat(result, {
         trial: { iteration: index + 1, ...trial },
         outcome,
-        notBrought: await isNotBrought(target, trial, outcome),
+        excuse: await excuseOf(target, trial, outcome),
       });
       recordTimes(result.file, trial, outcome);
     }
@@ -1356,18 +1441,21 @@ export const executeGate = async ({
   return report;
 };
 
-const gitOutput = async (repository: string, args: readonly string[]) => {
+const gitBytes = async (repository: string, args: readonly string[]) => {
   const child = Bun.spawn(["git", ...args], {
     cwd: repository,
     stdout: "pipe",
     stderr: "inherit",
   });
-  const output = await new Response(child.stdout).text();
+  const output = await new Response(child.stdout).bytes();
   if ((await child.exited) !== 0) {
     throw new FlakeGateError({ message: `git ${args.join(" ")} failed` });
   }
   return output;
 };
+
+const gitOutput = async (repository: string, args: readonly string[]) =>
+  new TextDecoder().decode(await gitBytes(repository, args));
 
 type ChangeSizes = {
   /** Files the base does not hold under this or an earlier name. */
@@ -1405,6 +1493,14 @@ type ReachedTargetsOptions = {
   seed: number;
 };
 
+/** An order that follows from the seed alone. */
+const bySeed = (files: readonly string[], seed: number): string[] =>
+  files.toSorted((left, right) =>
+    Bun.hash.wyhash(left, BigInt(seed)) < Bun.hash.wyhash(right, BigInt(seed))
+      ? -1
+      : 1,
+  );
+
 /**
  * Unchanged test files that import a changed helper, to repeat beside the
  * changed ones. Which of them get the room depends on the seed, so that a
@@ -1421,11 +1517,7 @@ export const reachedTargets = ({
     return { targets: [], skipped: [] };
   }
   const reached = testsReachedByHelpers({ root: repo, changed });
-  const order = [...reached.keys()].toSorted((left, right) =>
-    Bun.hash.wyhash(left, BigInt(seed)) < Bun.hash.wyhash(right, BigInt(seed))
-      ? -1
-      : 1,
-  );
+  const order = bySeed([...reached.keys()], seed);
   const targets: Target[] = [];
   for (const file of order) {
     if (targets.length === room) {
@@ -1519,12 +1611,6 @@ export const readChangedSource =
     };
   };
 
-export const enforcesLimitsUnderLoadAt =
-  (nowMs: number) =>
-  ({ reachedBy }: Pick<Target, "reachedBy">) =>
-    reachedBy === undefined ||
-    nowMs >= Date.parse(LIMITS_UNDER_LOAD_REPORTED_UNTIL);
-
 type BaseHelpersOptions = {
   repository: string;
   base: string;
@@ -1532,8 +1618,9 @@ type BaseHelpersOptions = {
 };
 
 /**
- * Puts the helpers the merge base holds in place of the changed ones for the
- * time of a run. A helper the change adds stays: no unchanged file imports it.
+ * Puts the shared test code of the merge base in place for the time of a run,
+ * with the files the change deleted or moved away. A file the change adds
+ * stays: nothing of the merge base imports it.
  */
 export const baseHelpers = ({
   repository,
@@ -1563,11 +1650,11 @@ export const baseHelpers = ({
           const absolute = path.join(repository, file);
           return {
             absolute,
-            before: await gitOutput(repository, [
+            before: await gitBytes(repository, [
               "show",
               `${mergeBase}:${file}`,
             ]),
-            now: readFileSync(absolute, "utf-8"),
+            now: existsSync(absolute) ? readFileSync(absolute) : null,
           };
         }),
     );
@@ -1578,18 +1665,114 @@ export const baseHelpers = ({
     const files = await versions;
     try {
       for (const { absolute, before } of files) {
+        mkdirSync(path.dirname(absolute), { recursive: true });
         writeFileSync(absolute, before);
       }
       return await run();
     } finally {
       for (const { absolute, now } of files) {
-        writeFileSync(absolute, now);
+        if (now === null) {
+          rmSync(absolute, { force: true });
+        } else {
+          writeFileSync(absolute, now);
+        }
       }
     }
   };
 };
 
-if (import.meta.main) {
+/** Below the ten minutes the healing run gives one command. */
+const LIMIT_PROBE_BUDGET_MS = 8 * 60_000;
+/** Fewer files than this say nothing about the tests of the repository. */
+const MIN_FILES_WITHIN_LIMIT = 40;
+/** More files than the budget can hold. */
+const LIMIT_PROBE_FILES = 400;
+
+type ProbeLimitsOptions = {
+  targets: readonly Target[];
+  seed: number;
+  run?: typeof runOnce;
+  now?: () => number;
+  budgetMs?: number;
+};
+export type LimitProbe = {
+  /** Files that passed on a busy machine. */
+  within: number;
+  outOfTime: { file: string; tests: readonly string[] }[];
+  /** Files that failed for another reason, which this does not judge. */
+  notJudged: string[];
+};
+
+/** Runs the files once under load, as many as the budget allows. */
+export const probeLimitsUnderLoad = async ({
+  targets,
+  seed,
+  run = runOnce,
+  now = Date.now,
+  budgetMs = LIMIT_PROBE_BUDGET_MS,
+}: ProbeLimitsOptions): Promise<LimitProbe> => {
+  const probe: LimitProbe = { within: 0, outOfTime: [], notJudged: [] };
+  const end = now() + budgetMs;
+  for (const target of targets) {
+    const timeoutMs = end - now();
+    if (timeoutMs <= 0) {
+      break;
+    }
+    const ran = await Result.tryPromise(
+      async () =>
+        await run({ target, trial: { kind: "under-load", seed }, timeoutMs }),
+    );
+    if (ran.isErr() || ran.value.type !== "executed") {
+      probe.notJudged.push(target.file);
+    } else if (ran.value.passed) {
+      probe.within += 1;
+    } else if (ran.value.onlyRanOutOfTime === true) {
+      probe.outOfTime.push({
+        file: target.file,
+        tests: ran.value.failedTests,
+      });
+    } else {
+      probe.notJudged.push(target.file);
+    }
+  }
+  return probe;
+};
+
+export const limitProbePasses = ({ within, outOfTime }: LimitProbe) =>
+  outOfTime.length === 0 && within >= MIN_FILES_WITHIN_LIMIT;
+
+/** The check of the rollout: a sample of the test files that follows from the
+ *  commit, each run once under load with its own limits. */
+const checkLimitsUnderLoad = async () => {
+  const seed = firstSeedOf(
+    (await gitOutput(root, ["rev-parse", "HEAD"])).trim(),
+  );
+  const files = bySeed(
+    trackedPaths(root).filter((file) => TEST_FILE.test(file)),
+    seed,
+  ).slice(0, LIMIT_PROBE_FILES);
+  const { targets } = selectTargets({
+    root,
+    changed: files,
+    hasDb: Boolean(process.env["DATABASE_URL"]),
+    apiImpact: allApiTests,
+  });
+  const probe = await probeLimitsUnderLoad({ targets, seed });
+  console.log(
+    `${probe.within} test files kept their limits under load (at least ${MIN_FILES_WITHIN_LIMIT} are needed).`,
+  );
+  for (const { file, tests } of probe.outOfTime) {
+    console.log(`Out of time under load: ${file} › ${tests.join(", ")}`);
+  }
+  for (const file of probe.notJudged) {
+    console.log(`Not judged: ${file}`);
+  }
+  process.exitCode = limitProbePasses(probe) ? 0 : 1;
+};
+
+if (import.meta.main && process.argv.includes("--limits-under-load")) {
+  await checkLimitsUnderLoad();
+} else if (import.meta.main) {
   const report: Report = {
     cleanup: cleanupCapability(),
     results: [],
@@ -1645,14 +1828,13 @@ if (import.meta.main) {
       firstSeed,
       // The runner of a pull request is this job's alone.
       hasLoad: process.env["GITHUB_ACTIONS"] === "true",
-      enforcesLimitsUnderLoad: enforcesLimitsUnderLoadAt(Date.now()),
       // The helpers are exchanged in the checkout, so only in a job's own.
       ...(process.env["GITHUB_ACTIONS"] === "true"
         ? {
             withBaseHelpers: baseHelpers({
               repository: root,
               base,
-              helpers: changedHelpers({ root, changed }),
+              helpers: changedHelperFiles(changed),
             }),
           }
         : {}),
