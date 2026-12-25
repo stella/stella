@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Qui non ci sono ancora voci",
       "entries": "{count, plural, one {# voce} many {# di voci} other {# voci}}",
-      "entriesChecked": "{checked} di {count, number} verificate",
+      "entriesChecked": "{checked, number} di {count, number} verificate",
       "fillIn": "Compila dai documenti",
       "markChecked": "Segna come verificato",
       "newList": "Nuovo elenco",

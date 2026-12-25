@@ -165,6 +165,72 @@ test(
         await undo.click();
         await expect(savedItem).toBeVisible();
         expect(await activeListIds()).toEqual([listId]);
+
+        await listsPage
+          .getByRole("button", { name: "New list", exact: true })
+          .click();
+        await listsPage
+          .getByRole("button", { name: "What happened and when", exact: true })
+          .click();
+        await expect(
+          listsPage.getByRole("heading", { name: "Timeline", exact: true }),
+        ).toBeVisible();
+        const timelineId =
+          new URL(page.url()).searchParams.get("list") ??
+          panic("The new timeline was not opened");
+        const event = (name: string) =>
+          listsPage.getByRole("listitem").filter({ hasText: name });
+        const pickDay = async (day: string) =>
+          await page
+            .getByRole("gridcell")
+            .getByText(day, { exact: true })
+            .first()
+            .click();
+        // Entered out of order: the later event first, with its day.
+        await newItem.fill("Final notice sent");
+        await listsPage
+          .getByRole("button", { name: "Add a date", exact: true })
+          .click();
+        await pickDay("20");
+        await newItem.press("Enter");
+        await expect(event("Final notice sent")).toBeVisible();
+        await newItem.fill("Agreement signed");
+        await newItem.press("Enter");
+        await event("Agreement signed")
+          .getByRole("button", { name: "Add a date", exact: true })
+          .click();
+        await pickDay("10");
+        const events = listsPage
+          .getByRole("listitem")
+          .filter({ hasText: /Final notice sent|Agreement signed/u });
+        await expect(events).toHaveText([
+          /Agreement signed/u,
+          /Final notice sent/u,
+        ]);
+        await page.keyboard.press("Escape");
+        await event("Agreement signed")
+          .getByRole("button", { name: "Mark as checked", exact: true })
+          .click();
+        await expect(listsPage.getByText("1 of 2 checked")).toBeVisible();
+
+        await page.reload({ waitUntil: "commit" });
+        await expect(events).toHaveText([
+          /Agreement signed/u,
+          /Final notice sent/u,
+        ]);
+        const timeline = await apiGet<
+          ApiOk<"v1/lists/:workspaceId/:listId/items", "get">
+        >(api, `/lists/${workspace.id}/${timelineId}/items?order=date`);
+        expect(
+          timeline.items.map(({ name, factDetails, verified }) => ({
+            name,
+            day: factDetails?.occurredOn?.slice(-2),
+            checked: verified !== null,
+          })),
+        ).toEqual([
+          { name: "Agreement signed", day: "10", checked: true },
+          { name: "Final notice sent", day: "20", checked: false },
+        ]);
       } finally {
         await deleteTestWorkspace(api, workspace.id);
       }

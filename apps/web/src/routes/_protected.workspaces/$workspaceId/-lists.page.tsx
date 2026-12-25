@@ -3,12 +3,13 @@ import type { ReactNode } from "react";
 
 import {
   useInfiniteQuery,
+  useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { InferDataFromTag } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useRouter } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -144,6 +145,7 @@ function LegalListsPage() {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const navigate = routeApi.useNavigate();
+  const router = useRouter();
   const workspaceId = routeApi.useParams({
     select: (params) => params.workspaceId,
   });
@@ -155,7 +157,21 @@ function LegalListsPage() {
   const [creating, setCreating] = useState<ListPurpose | null>(null);
   const [startingNew, setStartingNew] = useState(false);
 
+  // Counts the reader's own moves between lists. A write that finishes after
+  // one of them, or after the page was left, does not move the reader again.
+  const moves = useRef(0);
+  const followUp = () => {
+    const startedAt = moves.current;
+    return () =>
+      moves.current === startedAt &&
+      router.matchRoute({
+        to: "/workspaces/$workspaceId/lists",
+        params: { workspaceId },
+      }) !== false;
+  };
+
   const createList = async (purpose: ListPurpose) => {
+    const readerStayed = followUp();
     setCreating(purpose);
     const result = await Result.tryPromise(async () => {
       const response = await submit.run({
@@ -178,10 +194,13 @@ function LegalListsPage() {
       notifyUserError(rejectionCause(result.error), t("errors.actionFailed"));
       return;
     }
-    setStartingNew(false);
     await queryClient.invalidateQueries({
       queryKey: legalListKeys.all(workspaceId),
     });
+    if (!readerStayed()) {
+      return;
+    }
+    setStartingNew(false);
     await navigate({
       search: { list: result.value.id },
       replace: true,
@@ -221,21 +240,31 @@ function LegalListsPage() {
     return "saved";
   };
 
-  const renameList = async (name: string) => {
+  const renameList = async (name: string) =>
     await updateList({ id: selectedListId, name });
-  };
 
   const restoreList = async (id: string) => {
-    if ((await updateList({ id, status: "active" })) === "saved") {
-      openList(id);
+    if ((await updateList({ id, status: "active" })) === "refused") {
+      return;
     }
+    moves.current += 1;
+    setStartingNew(false);
+    // The notice outlives the page, so Undo names where the list is.
+    await navigate({
+      to: "/workspaces/$workspaceId/lists",
+      params: { workspaceId },
+      search: { list: id },
+    });
   };
 
   const archiveList = async (id: string) => {
+    const readerStayed = followUp();
     if ((await updateList({ id, status: "archived" })) === "refused") {
       return;
     }
-    await navigate({ search: {}, replace: true });
+    if (readerStayed()) {
+      await navigate({ search: {}, replace: true });
+    }
     stellaToast.add({
       title: t("workspaces.lists.archived"),
       type: "success",
@@ -247,6 +276,7 @@ function LegalListsPage() {
   };
 
   const openList = (listId: string) => {
+    moves.current += 1;
     setStartingNew(false);
     detached(navigate({ search: { list: listId } }), "lists.navigate");
   };
@@ -316,6 +346,9 @@ function LegalListsPage() {
             detached(archiveList(selectedListId), "lists.archive")
           }
           onRename={renameList}
+          onRestore={() =>
+            detached(restoreList(selectedListId), "lists.restore")
+          }
           storedPurpose={
             data.items.find((list) => list.id === selectedListId)?.purpose ??
             null
@@ -363,12 +396,28 @@ const useListReads = ({
   const list = useQuery(legalListOptions(workspaceId, listId));
   const listView = queryView(list);
   const listData = listView.type === "items" ? listView.items : undefined;
+  const itemsQuery = {
+    workspaceId,
+    listId,
+    viewer: { userId: user.id, organizationId: user.activeOrganizationId },
+  };
+  // A list without a recorded purpose is read in its own order first; what it
+  // holds then decides how it is shown and ordered.
+  const unordered = queryView(
+    useInfiniteQuery({
+      ...legalListItemsOptions(itemsQuery),
+      enabled: storedPurpose === null,
+    }),
+  );
+  const purpose =
+    storedPurpose ??
+    (unordered.type === "items"
+      ? purposeOfEntries(unordered.items.pages.flatMap((page) => page.items))
+      : "open");
   const items = useInfiniteQuery(
     legalListItemsOptions({
-      workspaceId,
-      listId,
-      order: storedPurpose === "timeline" ? "date" : "position",
-      viewer: { userId: user.id, organizationId: user.activeOrganizationId },
+      ...itemsQuery,
+      order: purpose === "timeline" ? "date" : "position",
     }),
   );
   const itemsView = queryView(items);
@@ -397,6 +446,7 @@ const useListReads = ({
     candidatesView.type === "items" ? candidatesView.items : undefined;
   const feedback =
     listQueryFailure(itemsView) ??
+    listQueryFailure(unordered) ??
     listQueryFailure(listView) ??
     listQueryFailure(propertiesView) ??
     listQueryFailure(generationsView) ??
@@ -411,6 +461,7 @@ const useListReads = ({
     listData,
     listView,
     propertiesData,
+    purpose,
     reviewRun,
   };
 };
@@ -419,10 +470,13 @@ type LegalListDetailProps = {
   workspaceId: string;
   listId: string;
   onArchive: () => void;
-  onRename: (name: string) => Promise<void>;
+  onRename: (name: string) => Promise<"saved" | "refused">;
+  onRestore: () => void;
   /** What the list was made for, or null where nobody recorded it. */
   storedPurpose: ListPurpose | null;
 };
+
+type EntryDay = { itemEntityId: string; day: string | null };
 
 /** The one form open above the entries. */
 type OpenForm = "none" | "entry" | "section" | "column";
@@ -432,6 +486,7 @@ const LegalListDetail = ({
   listId,
   onArchive,
   onRename,
+  onRestore,
   storedPurpose,
 }: LegalListDetailProps) => {
   const t = useTranslations();
@@ -445,11 +500,16 @@ const LegalListDetail = ({
     listData,
     listView,
     propertiesData,
+    purpose,
     reviewRun,
   } = useListReads({ listId, storedPurpose, workspaceId });
   const rename = useInlineRename({
     initial: listData?.name ?? "",
-    onCommit: onRename,
+    onCommit: async (name, { setError }) => {
+      if ((await onRename(name)) === "refused") {
+        setError(t("workspaces.lists.changeFailed"));
+      }
+    },
   });
   const [sourceItemId, setSourceItemId] = useState("");
   const [openForm, setOpenForm] = useState<OpenForm>("none");
@@ -491,10 +551,11 @@ const LegalListDetail = ({
     });
   };
 
-  const saveDate = async (itemEntityId: string, day: string | null) => {
-    const response = await invokeCapability(
-      "lists.items.update",
-      async (request) =>
+  // One scope per list, so the day picked last is the day that is stored.
+  const { mutateAsync: writeDate } = useMutation({
+    scope: { id: `lists.item-date:${listId}` },
+    mutationFn: async ({ itemEntityId, day }: EntryDay) =>
+      await invokeCapability("lists.items.update", async (request) =>
         api
           .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
           .items.patch(
@@ -505,7 +566,11 @@ const LegalListDetail = ({
             },
             request,
           ),
-    );
+      ),
+  });
+
+  const saveDate = async (itemEntityId: string, day: string | null) => {
+    const response = await writeDate({ itemEntityId, day });
     if (response.error) {
       notifyUserError(
         toAPIError(response.error),
@@ -521,9 +586,28 @@ const LegalListDetail = ({
   if (!listData) {
     return listQueryFailure(listView) ?? <ListDetailPending />;
   }
+  if (listData.status === "archived") {
+    return (
+      <ListDetailShell
+        heading={
+          <ListDetailHeading
+            checked={null}
+            description={t("workspaces.lists.archived")}
+            entries={listData.itemCount}
+            name={<TruncatedText>{listData.name}</TruncatedText>}
+          />
+        }
+        tools={
+          <Button onClick={onRestore} variant="outline">
+            {t("common.restore")}
+          </Button>
+        }
+      >
+        {feedback}
+      </ListDetailShell>
+    );
+  }
   const listItems = itemsData?.pages.flatMap((page) => page.items);
-  const purpose =
-    storedPurpose ?? (listItems ? purposeOfEntries(listItems) : "open");
   const checked = itemsData ? countChecked(itemsData.pages) : null;
   const readsDocuments = purpose === "facts" && canFillIn;
   const form =
@@ -538,7 +622,11 @@ const LegalListDetail = ({
         <ListDetailHeading
           checked={checked}
           description={listData.description}
-          entries={listData.itemCount}
+          entries={
+            checked === null || !listItems
+              ? listData.itemCount
+              : listItems.length
+          }
           name={
             rename.state.mode === "edit" ? (
               <InlineRenameInput
@@ -604,7 +692,6 @@ const LegalListDetail = ({
       {form === "entry" && (
         <ListCreateItemForm
           initialType={PURPOSE_ITEM_TYPE[purpose]}
-          key={purpose}
           listId={listId}
           onClose={openForm === "entry" ? closeForm : undefined}
           onCreated={() => setOpenForm("entry")}
@@ -772,7 +859,7 @@ const ListDetailHeading = ({
           (checked === null || checked === 0
             ? t("workspaces.lists.entries", { count: entries })
             : t("workspaces.lists.entriesChecked", {
-                checked: String(checked),
+                checked,
                 count: entries,
               }))}
       </p>
@@ -966,7 +1053,8 @@ const ListCreateItemForm = ({
   const queryClient = useQueryClient();
   const submit = useIdempotentSubmit();
   const [name, setName] = useState("");
-  const [itemType, setItemType] = useState<ListItemType>(initialType);
+  const [chosenType, setChosenType] = useState<ListItemType | null>(null);
+  const itemType = chosenType ?? initialType;
   const [selectedSectionId, setSelectedSectionId] = useState(NO_SECTION_VALUE);
   const [creating, setCreating] = useState(false);
   const [day, setDay] = useState<string | null>(null);
@@ -1026,7 +1114,7 @@ const ListCreateItemForm = ({
     onCreated();
     nameRef.current?.focus();
     await queryClient.invalidateQueries({
-      queryKey: legalListKeys.items(workspaceId, listId),
+      queryKey: legalListKeys.detail(workspaceId, listId),
     });
   };
 
@@ -1045,7 +1133,7 @@ const ListCreateItemForm = ({
         placement="form"
         ariaLabel={t("common.kind")}
         value={itemType}
-        onChange={setItemType}
+        onChange={setChosenType}
       />
       {happens && (
         <DatePickerPopover

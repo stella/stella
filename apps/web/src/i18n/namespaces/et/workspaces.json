@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Siin pole veel ühtegi kirjet",
       "entries": "{count, plural, one {# kirje} other {# kirjet}}",
-      "entriesChecked": "Kontrollitud {checked}/{count, number}",
+      "entriesChecked": "Kontrollitud {checked, number}/{count, number}",
       "fillIn": "Täida dokumentide põhjal",
       "markChecked": "Märgi kontrollituks",
       "newList": "Uus loend",

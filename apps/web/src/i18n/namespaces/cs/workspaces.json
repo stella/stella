@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Zatím tu nejsou žádné záznamy",
       "entries": "{count, plural, one {# položka} few {# položky} many {# položky} other {# položek}}",
-      "entriesChecked": "Zkontrolováno {checked} z {count, number}",
+      "entriesChecked": "Zkontrolováno {checked, number} z {count, number}",
       "fillIn": "Doplnit z dokumentů",
       "markChecked": "Označit jako zkontrolované",
       "newList": "Nový seznam",

@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Nie ma tu jeszcze żadnych wpisów",
       "entries": "{count, plural, one {# pozycja} few {# pozycje} many {# pozycji} other {# pozycji}}",
-      "entriesChecked": "Sprawdzono {checked} z {count, number}",
+      "entriesChecked": "Sprawdzono {checked, number} z {count, number}",
       "fillIn": "Uzupełnij z dokumentów",
       "markChecked": "Oznacz jako sprawdzone",
       "newList": "Nowa lista",

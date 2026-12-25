@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Šeit vēl nav ierakstu",
       "entries": "{count, plural, zero {# ierakstu} one {# ieraksts} other {# ieraksti}}",
-      "entriesChecked": "Pārbaudīti {checked} no {count, number}",
+      "entriesChecked": "Pārbaudīti {checked, number} no {count, number}",
       "fillIn": "Aizpildīt no dokumentiem",
       "markChecked": "Atzīmēt kā pārbaudītu",
       "newList": "Jauns saraksts",

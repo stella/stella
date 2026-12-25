@@ -8595,7 +8595,7 @@
   "workspaces.lists.dates.saveFailed": "The date could not be saved",
   "workspaces.lists.emptySection": "No entries here yet",
   "workspaces.lists.entries": "{count, plural, one {# entry in all} other {# entries in all}}",
-  "workspaces.lists.entriesChecked": "{checked} of {count, number} checked",
+  "workspaces.lists.entriesChecked": "{checked, number} of {count, number} checked",
   "workspaces.lists.fillIn": "Fill in from documents",
   "workspaces.lists.markChecked": "Mark as checked",
   "workspaces.lists.newList": "New list",

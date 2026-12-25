@@ -1064,8 +1064,8 @@
         "saveFailed": "تعذر حفظ التاريخ"
       },
       "emptySection": "لا توجد عناصر هنا بعد",
-      "entries": "{count, plural, zero {# عنصر} one {عنصر واحد (#)} two {عنصران (#)} few {# عناصر} many {# عنصرًا} other {# عنصر}}",
-      "entriesChecked": "تم التحقق من {checked} من أصل {count, number}",
+      "entries": "{count, plural, zero {# عنصر} one {عنصر واحد} two {عنصران} few {# عناصر} many {# عنصرًا} other {# عنصر}}",
+      "entriesChecked": "تم التحقق من {checked, number} من أصل {count, number}",
       "fillIn": "التعبئة من المستندات",
       "markChecked": "وضع علامة تم التحقق",
       "newList": "قائمة جديدة",

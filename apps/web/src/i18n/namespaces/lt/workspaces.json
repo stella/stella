@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Čia dar nėra įrašų",
       "entries": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}}",
-      "entriesChecked": "Patikrinta {checked} iš {count, number}",
+      "entriesChecked": "Patikrinta {checked, number} iš {count, number}",
       "fillIn": "Užpildyti iš dokumentų",
       "markChecked": "Žymėti kaip patikrintą",
       "newList": "Naujas sąrašas",

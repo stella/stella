@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Aucune entrée ici pour l’instant",
       "entries": "{count, plural, one {# entrée} many {# d’entrées} other {# entrées}}",
-      "entriesChecked": "{checked} sur {count, number} vérifiées",
+      "entriesChecked": "{checked, number} sur {count, number} vérifiées",
       "fillIn": "Remplir à partir de documents",
       "markChecked": "Marquer comme vérifié",
       "newList": "Nouvelle liste",

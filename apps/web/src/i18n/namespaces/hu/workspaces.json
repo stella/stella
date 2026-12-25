@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Itt még nincsenek bejegyzések",
       "entries": "{count, plural, one {# tétel} other {# tétel}}",
-      "entriesChecked": "{count, number} tételből {checked} ellenőrizve",
+      "entriesChecked": "{count, number} tételből {checked, number} ellenőrizve",
       "fillIn": "Kitöltés dokumentumokból",
       "markChecked": "Megjelölés ellenőrzöttként",
       "newList": "Új lista",

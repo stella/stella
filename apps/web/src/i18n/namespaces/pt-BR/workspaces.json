@@ -1065,7 +1065,7 @@
       },
       "emptySection": "Ainda não há itens aqui",
       "entries": "{count, plural, one {# item} many {# de itens} other {# itens}}",
-      "entriesChecked": "{checked} de {count, number} conferidos",
+      "entriesChecked": "{checked, number} de {count, number} conferidos",
       "fillIn": "Preencher com base em documentos",
       "markChecked": "Marcar como conferido",
       "newList": "Nova lista",

@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type { InferDataFromTag } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -28,6 +30,7 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import {
   MEDIUM_DATE,
@@ -172,7 +175,17 @@ const EntryRow = ({
       workspaceId,
       isNew: false,
     });
-  const check = () => detached(verifyItem(entry.id), "lists.verify-item");
+  const [checking, setChecking] = useState(false);
+  const check = () => {
+    if (checking) {
+      return;
+    }
+    setChecking(true);
+    detached(
+      verifyItem(entry.id).finally(() => setChecking(false)),
+      "lists.verify-item",
+    );
+  };
   return (
     <EntityActions
       actions={[
@@ -223,14 +236,27 @@ const EntryRow = ({
             propertiesData={propertiesData}
             workspaceId={workspaceId}
           />
+          {entry.verified && (
+            <span className="@lg/list:hidden">
+              <CheckedBy layout="line" verified={entry.verified} />
+            </span>
+          )}
         </ListItemContent>
         <ListItemActions className="relative z-10">
           <span className="flex justify-start text-xs @lg/list:w-36 @lg/list:ps-2">
             {entry.verified ? (
-              <CheckedBy verified={entry.verified} />
+              <span className="hidden @lg/list:block">
+                <CheckedBy layout="column" verified={entry.verified} />
+              </span>
             ) : (
-              <Button onClick={check} size="inline" variant="plain">
-                <span className="text-muted-foreground flex items-center gap-1.5 text-xs font-normal [&_svg]:size-4">
+              <Button
+                disabled={checking}
+                disabledReason={t("common.saving")}
+                onClick={check}
+                size="inline"
+                variant="plain"
+              >
+                <span className="text-muted-foreground flex min-h-8 min-w-8 items-center justify-center gap-1.5 text-xs font-normal @lg/list:min-h-0 [&_svg]:size-4">
                   <CircleIcon />
                   <span className="sr-only @lg/list:not-sr-only">
                     {t("workspaces.lists.markChecked")}
@@ -273,19 +299,26 @@ const TimelineDate = ({ date, entry, saveDate }: TimelineDateProps) => {
   );
 };
 
-/** Who checked an entry, and the day they did. */
-const CheckedBy = ({
-  verified: { at, by },
-}: {
+type CheckedByProps = {
+  /** Beside the entry, or as a line under it where there is no room. */
+  layout: "column" | "line";
   verified: NonNullable<ListEntry["verified"]>;
-}) => {
+};
+
+/** Who checked an entry, and the day they did. */
+const CheckedBy = ({ layout, verified: { at, by } }: CheckedByProps) => {
   const t = useTranslations();
   const format = useFormatter();
   return (
-    <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 [&_svg]:size-4 [&_svg]:shrink-0">
+    <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs [&_svg]:size-4 [&_svg]:shrink-0">
       <CircleCheckIcon className="text-success" />
       <span className="sr-only">{t("workspaces.lists.checked")}</span>
-      <span className="sr-only min-w-0 flex-col @lg/list:not-sr-only @lg/list:flex">
+      <span
+        className={cn(
+          "flex min-w-0",
+          layout === "column" ? "flex-col" : "flex-wrap gap-x-1.5",
+        )}
+      >
         <TruncatedText>
           {by.type === "member" ? (
             <bdi>{by.name}</bdi>

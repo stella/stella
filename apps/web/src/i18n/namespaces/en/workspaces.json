@@ -1065,7 +1065,7 @@
       },
       "emptySection": "No entries here yet",
       "entries": "{count, plural, one {# entry in all} other {# entries in all}}",
-      "entriesChecked": "{checked} of {count, number} checked",
+      "entriesChecked": "{checked, number} of {count, number} checked",
       "fillIn": "Fill in from documents",
       "markChecked": "Mark as checked",
       "newList": "New list",
