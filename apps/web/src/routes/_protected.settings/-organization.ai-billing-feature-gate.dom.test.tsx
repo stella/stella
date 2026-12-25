@@ -38,7 +38,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");

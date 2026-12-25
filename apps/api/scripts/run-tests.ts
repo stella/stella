@@ -47,8 +47,8 @@ import {
   exitAfterSnapshotFailure,
   SnapshotBuildError,
   snapshotCacheDir,
-  snapshotDigest,
   snapshotKey,
+  snapshotMatchesDigest,
 } from "./test-db-snapshot-cache";
 import {
   API_TEST_FILES_ENCODED_ENV,
@@ -279,10 +279,7 @@ const buildPrivateSnapshot = async (): Promise<string> => {
 };
 
 const validateSnapshot = async (snapshotPath: string): Promise<boolean> => {
-  const digestPath = snapshotPath.replace(/\.tar$/u, ".sha256");
-  if (
-    readFileSync(digestPath, "utf-8") !== (await snapshotDigest(snapshotPath))
-  ) {
+  if (!(await snapshotMatchesDigest(snapshotPath))) {
     return false;
   }
   const { exitCode } = await processSupervisor.run({

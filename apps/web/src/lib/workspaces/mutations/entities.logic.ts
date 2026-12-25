@@ -10,31 +10,6 @@ import {
 } from "@/lib/account/auth-query-owner";
 import { shouldRetryAPIRequest } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
-import { workspacesKeys } from "@/lib/workspaces/queries.logic";
-import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
-import { taskKeys } from "@/lib/workspaces/queries/tasks.logic";
-
-type InvalidateDeletedEntityQueriesOptions = {
-  queryClient: QueryClient;
-  workspaceId: string;
-  entityIds: readonly string[];
-};
-
-export const invalidateDeletedEntityQueries = async ({
-  queryClient,
-  workspaceId,
-  entityIds,
-}: InvalidateDeletedEntityQueriesOptions): Promise<void> => {
-  await Promise.all([
-    invalidateChangedEntities({ queryClient, workspaceId, entityIds }),
-    queryClient.invalidateQueries({
-      queryKey: taskKeys.all(workspaceId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: workspacesKeys.overview(workspaceId),
-    }),
-  ]);
-};
 
 export type DeleteEntitiesVars = {
   workspaceId: string;

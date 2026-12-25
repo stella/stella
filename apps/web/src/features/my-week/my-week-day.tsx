@@ -20,7 +20,7 @@ import {
   TimeSuggestionRow,
   type TimeSuggestionRowActions,
 } from "@/components/billing/time-suggestion-row";
-import { EmptyPeriod } from "@/features/my-week/empty-period";
+import { EmptyPeriod } from "@/components/empty-period";
 import {
   MyWeekEntryList,
   TimeEntryRow,

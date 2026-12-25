@@ -428,6 +428,8 @@ test("resource-independent readers require an explicit closed declaration", () =
   for (const config of [
     { text: '{ type: "independent" }', valid: true },
     { text: "{ type: 'independent' }", valid: true },
+    { text: '{ type: "no-live-refresh" }', valid: true },
+    { text: '{ type: "no-live-refresh", resources: [] }', valid: false },
     { text: '{ type: "unknown" }', valid: false },
     { text: '{ type: "independent", resources: [] }', valid: false },
     {

@@ -12,8 +12,8 @@ import {
   professionalUseOptions,
   refreshAuthQueries,
   roleOptions,
-  sessionOptions,
 } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import {
   ensureRouteQueryData,
   ROUTE_QUERY_STALE_TIME_MS,

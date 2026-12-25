@@ -17,7 +17,7 @@ const { installUserScopedStorage } =
   await import("@/lib/account/install-user-scoped-storage");
 const { releaseUserStorage, userStorageKey } =
   await import("@/lib/account/user-scoped-storage");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { DOCX_OUTLINE_DEPTH, DOCX_OUTLINE_DEPTH_STORAGE_KEY } =
   await import("./docx-outline-depth.logic");
 const { useDocxOutlineDepth } = await import("./use-docx-outline-depth");

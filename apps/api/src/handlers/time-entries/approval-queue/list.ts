@@ -1,18 +1,21 @@
 import { Result } from "better-result";
-import { and, asc, eq, gt, gte, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, or } from "drizzle-orm";
 import * as v from "valibot";
 
-import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { parsePlainDate } from "@stll/time";
 
-import { BILLING_STATUS, timeEntries, workspaces } from "@/api/db/schema";
+import { timeEntries, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import {
+  type ApprovalQueueScope,
+  approvalQueueScope,
+  countApprovalQueue,
+} from "@/api/lib/billing/approval-queue";
 import { timeEntryPageMoneyResponse } from "@/api/lib/billing/response-schemas";
-import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
 import {
   selectTimekeeperNames,
   timekeeperIdsOf,
@@ -24,7 +27,6 @@ import {
   resourceIdSchema,
   userIdSchema,
 } from "@/api/lib/custom-schema";
-import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -35,7 +37,6 @@ import {
   isUuidPaginationCursorPart,
 } from "@/api/lib/pagination";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
-import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -45,11 +46,7 @@ import {
   brandPersistedTimeEntryId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
-import {
-  type ValidatedOrgUserId,
-  validateOrgUserId,
-} from "@/api/lib/validated-org-user-id";
-import { visibleWorkspaceSql } from "@/api/lib/workspaces/visible-workspace-sql";
+import { validateOrgUserId } from "@/api/lib/validated-org-user-id";
 
 const queueColumns = {
   id: timeEntries.id,
@@ -108,54 +105,8 @@ type ExtraQueueColumn = UnbackedProjectionKeys<
 true satisfies MissingQueueColumn extends never ? true : never;
 true satisfies ExtraQueueColumn extends never ? true : never;
 
-type QueueScopeOptions = {
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
-  memberRole: AuthorizedMemberRole;
-  from: string | undefined;
-  to: string | undefined;
-  member: ValidatedOrgUserId | null;
-  matter: SafeId<"workspace"> | undefined;
-};
-
-/**
- * The entries waiting for this approver: submitted only, in a live matter or
- * internal, assigned to them (owners/admins also see unassigned ones), within
- * the optional filters. The page and its count share it.
- */
-const queueScope = ({
-  organizationId,
-  userId,
-  memberRole,
-  from,
-  to,
-  member,
-  matter,
-}: QueueScopeOptions) =>
-  and(
-    eq(timeEntries.organizationId, organizationId),
-    eq(timeEntries.status, BILLING_STATUS.SUBMITTED),
-    or(
-      eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.INTERNAL),
-      and(
-        eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
-        visibleWorkspaceSql(),
-      ),
-    ),
-    canApproveTimeEntries(memberRole)
-      ? or(
-          eq(timeEntries.approverUserId, userId),
-          isNull(timeEntries.approverUserId),
-        )
-      : eq(timeEntries.approverUserId, userId),
-    from ? gte(timeEntries.dateWorked, from) : undefined,
-    to ? lte(timeEntries.dateWorked, to) : undefined,
-    member ? eq(timeEntries.userId, member) : undefined,
-    matter ? eq(timeEntries.workspaceId, matter) : undefined,
-  );
-
 type QueuePageOptions = {
-  scope: ReturnType<typeof queueScope>;
+  scope: ApprovalQueueScope;
   organizationId: SafeId<"organization">;
   cursor: { dateWorked: string; id: SafeId<"timeEntry"> } | null;
   limit: number;
@@ -189,17 +140,7 @@ const readQueuePage = async (
     )
     .orderBy(asc(timeEntries.dateWorked), asc(timeEntries.id))
     .limit(limit + 1);
-  // Counted up to a ceiling, so a long backlog costs a bounded scan.
-  const pending = await readBounded(
-    tx
-      .select({ id: timeEntries.id })
-      .from(timeEntries)
-      .leftJoin(workspaces, liveMatter)
-      .where(scope),
-    LIMITS.timeApprovalPendingCountMax,
-  );
-  const pendingCount =
-    pending.type === "overflow" ? pending.cap : pending.rows.length;
+  const pendingCount = await countApprovalQueue(tx, { scope, organizationId });
   const page = createCursorPage({
     rows,
     limit,
@@ -320,7 +261,7 @@ const listApprovalQueue = createSafeRootHandler(
       safeDb(
         async (tx) =>
           await readQueuePage(tx, {
-            scope: queueScope({
+            scope: approvalQueueScope({
               organizationId: session.activeOrganizationId,
               userId: user.id,
               memberRole,

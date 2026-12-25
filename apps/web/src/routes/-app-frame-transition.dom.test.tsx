@@ -15,7 +15,7 @@ const testing = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, hashKey, useQuery, useQueryClient } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
-const { rootKeys, sessionOptions } = await import("@/lib/auth-queries");
+const { rootKeys, sessionOptions } = await import("@/lib/auth-query-options");
 const { useMountEffect } = await import("@stll/ui/effects");
 const { memberKnowledgeKeys } = await import("@/lib/knowledge/knowledge-cache");
 const { installSessionCacheGuard, settleAuthTransition } =

@@ -12,7 +12,7 @@ const { browserStorage, browserStateStorage, deviceStorage } =
 const { USER_STORAGE_FAMILIES, DEVICE_STORAGE_FAMILIES } =
   await import("./storage-families");
 const { useUserStorageState } = await import("./use-user-storage-state");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { installUserScopedStorage } =
   await import("./install-user-scoped-storage");
 const { releaseUserStorage, userStorageKey, userScopedStateStorage } =

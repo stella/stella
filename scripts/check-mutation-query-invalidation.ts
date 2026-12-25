@@ -43,6 +43,8 @@ const MUTATION_HELPER = "resourceMutation";
 const MUTATION_HOOK_HELPER = "useResourceMutation";
 const READER_HELPER = "resourceQueryOptions";
 const READER_HOOK_HELPER = "useResourceQuery";
+/** Readers no write refreshes: nothing saved is read, or reading costs. */
+const UNREFRESHED_READER_TYPES = new Set(["independent", "no-live-refresh"]);
 const READER_PRIMITIVES = new Set(["queryOptions", "infiniteQueryOptions"]);
 const READER_EXECUTORS = new Set([
   ...READER_PRIMITIVES,
@@ -954,7 +956,7 @@ const isValidHelperConfig = (
     return (
       hasExactProperties(config, ["type"]) &&
       isStringLiteral(value) &&
-      value.value === "independent"
+      UNREFRESHED_READER_TYPES.has(value.value)
     );
   }
   const organizationReads = objectProperty(config, "organizationReads");
@@ -2450,7 +2452,7 @@ const validateResourceQueryHook = ({
     return {
       status: "invalid",
       reason:
-        "useResourceQuery requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit independent declaration.",
+        'useResourceQuery requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit "independent" or "no-live-refresh" declaration.',
     };
   }
   return { status: "valid" };
@@ -2671,7 +2673,7 @@ const invalidReaderHelperFindings = (
           id: `${module.file}:${READER_HELPER}:${String(line)}:${String(column)}:reader-helper`,
           file: module.file,
           reason:
-            "resourceQueryOptions requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit independent declaration.",
+            'resourceQueryOptions requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit "independent" or "no-live-refresh" declaration.',
           disposition: "invalid-declaration",
         });
       }

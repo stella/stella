@@ -21,7 +21,8 @@ const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { OrganizationLetterheadCard } =
   await import("@/routes/_protected.settings/organization/-components/organization/letterhead-card");
 const { StyleSetPickerDialog } =

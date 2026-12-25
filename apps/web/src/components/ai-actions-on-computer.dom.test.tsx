@@ -63,7 +63,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
-const { professionalUseOptions, roleOptions, sessionOptions } =
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { professionalUseOptions, roleOptions } =
   await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");

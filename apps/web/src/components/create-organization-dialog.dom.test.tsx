@@ -45,7 +45,8 @@ const { CreateOrganizationDialog } =
   await import("./create-organization-dialog");
 const { SidebarUserMenu } = await import("./sidebar-user-menu");
 const { SidebarProvider, SidebarMenu } = await import("@stll/ui/sidebar");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { organizationListOptions } = await import("@/lib/organization/queries");
