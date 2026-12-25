@@ -15,7 +15,7 @@
 import { panic } from "better-result";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { parseArgs } from "node:util";
+import { parseArgs, stripVTControlCharacters } from "node:util";
 import * as v from "valibot";
 
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -41,8 +41,6 @@ const TEST_JOB = /^(?:ci-tests|ci-checks|postgres-service-suites)\b/u;
 export type LoggedTest = { file: string; name: string; ms: number };
 
 const TIMESTAMP = /^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /u;
-// oxlint-disable-next-line no-control-regex -- the escape starts a color code
-const COLOR = /\u001B\[[\d;]*m/gu;
 const TASK = /^((?:@[\w-]+\/)?[\w.-]+:test[\w:.-]*): /u;
 const FILE = /^(?:##\[group\]|::group::)?(\S+\.test\.tsx?):$/u;
 const PASSED = /^\(pass\) (.*) \[([\d.]+)ms\]$/u;
@@ -56,7 +54,7 @@ export const loggedTests = (log: string): LoggedTest[] => {
   const files = new Map<string, string>();
   const tests: LoggedTest[] = [];
   for (const raw of log.split("\n")) {
-    const line = raw.replace(TIMESTAMP, "").replaceAll(COLOR, "").trimEnd();
+    const line = stripVTControlCharacters(raw.replace(TIMESTAMP, "")).trimEnd();
     const task = TASK.exec(line)?.[1] ?? "";
     const text = task === "" ? line : line.slice(task.length + 2);
     const file = FILE.exec(text)?.[1];
