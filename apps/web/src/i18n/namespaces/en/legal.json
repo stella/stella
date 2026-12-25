@@ -1839,7 +1839,6 @@
     "missingFromCatalogue": "This tool is not in your organization’s catalogue.",
     "nativeToolInfo": "This is a built-in stella capability. Enable it from your workspace to use it in chat.",
     "notFound": "Tool not found.",
-    "practiceArea": "Practice area",
     "practiceAreas": {
       "bankingFinance": "Banking and finance",
       "capitalMarkets": "Capital markets",

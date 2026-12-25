@@ -16,7 +16,7 @@ const EARLY_CLICK_CASES = [
   {
     name: "public tools filter button",
     path: "/knowledge/tools/catalogue",
-    buttonName: /^Practice area$/u,
+    buttonName: /^Jurisdiction$/u,
   },
 ] as const;
 

@@ -154,7 +154,7 @@ test("public tools catalogue returns SSR content for anonymous visitors", async 
   });
 });
 
-test("anonymous visitors can search and browse by practice area", async ({
+test("anonymous visitors can search and browse by jurisdiction", async ({
   context,
   page,
 }) => {
@@ -241,10 +241,9 @@ test("anonymous visitors can search and browse by practice area", async ({
 
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(contractReview).toBeVisible();
-  await page
-    .getByRole("button", { name: "Practice area", exact: true })
-    .click();
-  await page.getByRole("button", { name: "Commercial", exact: true }).click();
+  await page.getByRole("button", { name: "Jurisdiction", exact: true }).click();
+  await page.getByRole("button", { name: "CZ", exact: true }).click();
+  // A tool of another country leaves; one for any country stays.
   await expect(companiesHouse).toHaveCount(0);
   await expect(contractReview).toBeVisible();
   await policy.assertClean();

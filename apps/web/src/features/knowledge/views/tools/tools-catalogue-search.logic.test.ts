@@ -78,11 +78,7 @@ const entries = [
   },
 ] as const;
 
-const filter = (
-  query: string,
-  jurisdictionFilter = new Set<string>(),
-  practiceAreaFilter = new Set<string>(),
-) =>
+const filter = (query: string, jurisdictionFilter = new Set<string>()) =>
   filterToolsCatalogueEntries({
     compareName,
     entries,
@@ -90,7 +86,6 @@ const filter = (
     jurisdictionFilter,
     localizedDescription: (entry) => entry.description,
     localizedName: (entry) => entry.displayName,
-    practiceAreaFilter,
     query,
   });
 
@@ -113,7 +108,6 @@ describe("knowledge tool catalogue filtering", () => {
       localizedDescription: (entry) =>
         entry.slug === "source" ? "Vyhledávání v rejstříku" : entry.description,
       localizedName: (entry) => entry.displayName,
-      practiceAreaFilter: new Set(),
       query: "rejstřík",
     });
     expect(matches.map(({ slug }) => slug)).toEqual(["source"]);
@@ -138,17 +132,6 @@ describe("knowledge tool catalogue filtering", () => {
     expect(slugs("review  adrian")).toEqual(["skill"]);
     expect(slugs("registry CZ")).toEqual(["source"]);
     expect(slugs("adrian CZ")).toEqual([]);
-  });
-
-  test("a practice area keeps only the entries tagged with it", () => {
-    const slugs = (areas: string[], query = "", codes: string[] = []) =>
-      filter(query, new Set(codes), new Set(areas)).map(({ slug }) => slug);
-    expect(slugs(["review"])).toEqual(["skill", "universal"]);
-    expect(slugs(["review", "law"])).toEqual(["skill", "source", "universal"]);
-    expect(slugs(["tax"])).toEqual([]);
-    // Every filter and the search narrow together.
-    expect(slugs(["review"], "", ["CZ"])).toEqual(["universal"]);
-    expect(slugs(["review"], "contract")).toEqual(["skill"]);
   });
 
   test("keeps punctuation literal while ignoring case and accents", () => {
@@ -179,7 +162,6 @@ describe("knowledge tool catalogue filtering", () => {
         jurisdictionFilter: new Set(),
         localizedDescription: (entry) => entry.description,
         localizedName: (entry) => entry.displayName,
-        practiceAreaFilter: new Set(),
         query: "+",
       }).map(({ displayName }) => displayName),
     ).toEqual(["Punctuation"]);
@@ -201,7 +183,6 @@ describe("knowledge tool catalogue filtering", () => {
         jurisdictionFilter: new Set(),
         localizedDescription: (entry) => entry.description,
         localizedName: (entry) => entry.displayName,
-        practiceAreaFilter: new Set(),
         query: "cafe strasse",
       }).map(({ displayName }) => displayName),
     ).toEqual(["Accented"]);
@@ -238,7 +219,6 @@ describe("knowledge tool catalogue filtering", () => {
         jurisdictionFilter: new Set(),
         localizedDescription: (entry) => entry.description,
         localizedName: (entry) => entry.displayName,
-        practiceAreaFilter: new Set(),
         query,
       });
     expect(filterEntries(malformedEntries, "\ufffd")).toEqual(malformedEntries);
@@ -273,20 +253,10 @@ describe("knowledge tool catalogue filtering", () => {
         fc.array(searchTextArbitrary, {
           maxLength: PROPERTY_MAX_METADATA_VALUES,
         }),
-        fc.array(searchTextArbitrary, {
-          maxLength: PROPERTY_MAX_METADATA_VALUES,
-        }),
-        (
-          generatedEntries,
-          filterKind,
-          query,
-          jurisdictionCodes,
-          practiceAreas,
-        ) => {
+        (generatedEntries, filterKind, query, jurisdictionCodes) => {
           const localizedName = (entry: (typeof generatedEntries)[number]) =>
             entry.localizedName;
           const jurisdictionFilter = new Set(jurisdictionCodes);
-          const practiceAreaFilter = new Set(practiceAreas);
           const subset = generatedEntries.filter((entry) => {
             if (filterKind !== "all" && entry.kind !== filterKind) {
               return false;
@@ -295,12 +265,6 @@ describe("knowledge tool catalogue filtering", () => {
               jurisdictionFilter.size > 0 &&
               entry.jurisdictions.length > 0 &&
               !entry.jurisdictions.some((code) => jurisdictionFilter.has(code))
-            ) {
-              return false;
-            }
-            if (
-              practiceAreaFilter.size > 0 &&
-              !entry.tags.some((area) => practiceAreaFilter.has(area))
             ) {
               return false;
             }
@@ -329,7 +293,6 @@ describe("knowledge tool catalogue filtering", () => {
               jurisdictionFilter,
               localizedDescription: (entry) => entry.description,
               localizedName,
-              practiceAreaFilter,
               query,
             }),
           ).toEqual(expected);

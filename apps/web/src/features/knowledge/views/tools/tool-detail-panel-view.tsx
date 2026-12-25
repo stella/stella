@@ -15,7 +15,6 @@ import {
   LinkIcon,
   type LucideIcon,
   TagIcon,
-  TagsIcon,
   UserIcon,
   XIcon,
 } from "@stll/ui/icons";
@@ -31,7 +30,6 @@ import {
   ToolDetailSection,
 } from "@/features/knowledge/views/tools/tool-detail-panel.pending";
 import type { KnowledgeToolDetail } from "@/features/knowledge/views/tools/tools-seam";
-import { PRACTICE_AREA_LABEL_KEY } from "@/lib/tools-catalogue";
 
 type ToolDetailPanelViewProps = {
   tool: KnowledgeToolDetail;
@@ -133,15 +131,6 @@ export const ToolDetailPanelView = ({
                   value={t(`catalogue.setup.${setupKey(tool.setup)}`)}
                 />
               </div>
-              {tool.tags.length > 0 && (
-                <ChipRow
-                  ariaLabel={t("publicTools.practiceArea")}
-                  icon={TagsIcon}
-                  values={tool.tags.map((area) =>
-                    t(PRACTICE_AREA_LABEL_KEY[area]),
-                  )}
-                />
-              )}
               {tool.jurisdictions.length > 0 && (
                 <ChipRow
                   ariaLabel={t("onboarding.catalogueDetailJurisdictions")}

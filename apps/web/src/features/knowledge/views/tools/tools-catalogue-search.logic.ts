@@ -20,7 +20,6 @@ type FilterToolsCatalogueOptions<T extends SearchableTool> = {
   jurisdictionFilter: ReadonlySet<string>;
   localizedDescription: (entry: T) => string;
   localizedName: (entry: T) => string;
-  practiceAreaFilter: ReadonlySet<string>;
   query: string;
 };
 
@@ -39,7 +38,6 @@ export const filterToolsCatalogueEntries = <T extends SearchableTool>({
   jurisdictionFilter,
   localizedDescription,
   localizedName,
-  practiceAreaFilter,
   query,
 }: FilterToolsCatalogueOptions<T>): T[] => {
   const wordMatchers = createWordMatchers(query);
@@ -51,12 +49,6 @@ export const filterToolsCatalogueEntries = <T extends SearchableTool>({
       jurisdictionFilter.size > 0 &&
       entry.jurisdictions.length > 0 &&
       !entry.jurisdictions.some((code) => jurisdictionFilter.has(code))
-    ) {
-      return false;
-    }
-    if (
-      practiceAreaFilter.size > 0 &&
-      !entry.tags.some((area) => practiceAreaFilter.has(area))
     ) {
       return false;
     }

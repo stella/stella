@@ -73,19 +73,14 @@ describe("tools catalogue", () => {
   });
 });
 
-describe("tools catalogue filters", () => {
-  test("the practice-area and jurisdiction filters are closed disclosures before hydration", () => {
-    const html = catalogue([{ ...TOOL, tags: ["commercial"] }]);
+describe("tools catalogue controls", () => {
+  test("the jurisdiction filter is a closed disclosure before hydration", () => {
+    const name = messages.onboarding.stepJurisdiction;
     // An early click is replayed only on a control that says it opens one.
-    for (const name of [
-      messages.publicTools.practiceArea,
-      messages.onboarding.stepJurisdiction,
-    ]) {
-      const trigger = new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`, "u")
-        .exec(html)
-        ?.at(0);
-      expect(trigger).toContain('aria-expanded="false"');
-    }
+    const trigger = new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`, "u")
+      .exec(catalogue([TOOL]))
+      ?.at(0);
+    expect(trigger).toContain('aria-expanded="false"');
   });
 
   test("a row that links to its tool's page is a link, not a toggle", () => {
@@ -119,17 +114,6 @@ describe("tool detail panel", () => {
     expect(titled()).toMatch(/<h2[^>]*>.*Registry.*<\/h2>/u);
     expect(titled()).not.toContain("<h1");
     expect(titled("h1")).toMatch(/<h1[^>]*>.*Registry.*<\/h1>/u);
-  });
-
-  test("lists the practice areas by name", () => {
-    expect(
-      render(
-        <ToolDetailPanelView
-          onClose={() => undefined}
-          tool={{ ...DETAIL, tags: ["data-protection"] }}
-        />,
-      ),
-    ).toContain(messages.publicTools.practiceAreas.dataProtection);
   });
 
   test("shows long-form content and the footer only when given", () => {

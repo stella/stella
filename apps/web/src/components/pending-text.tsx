@@ -461,7 +461,6 @@ type PendingTextMessageKey =
   | "publicTools.contribute.form.title"
   | "publicTools.contribute.intro"
   | "publicTools.contribute.title"
-  | "publicTools.practiceArea"
   | "search.dateFrom"
   | "search.dateTo"
   | "search.kinds.link"

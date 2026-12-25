@@ -6206,7 +6206,6 @@
   "publicTools.missingFromCatalogue": "This tool is not in your organization’s catalogue.",
   "publicTools.nativeToolInfo": "This is a built-in stella capability. Enable it from your workspace to use it in chat.",
   "publicTools.notFound": "Tool not found.",
-  "publicTools.practiceArea": "Practice area",
   "publicTools.practiceAreas.bankingFinance": "Banking and finance",
   "publicTools.practiceAreas.capitalMarkets": "Capital markets",
   "publicTools.practiceAreas.commercial": "Commercial",
