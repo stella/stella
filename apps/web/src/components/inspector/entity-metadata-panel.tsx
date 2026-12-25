@@ -215,6 +215,8 @@ const EntityMetadataContent = ({
   }
   const filePropertiesOpenState = useState(false);
   const hiddenTextOpenState = useState(false);
+  const filePropertiesFold = useRef<HTMLDivElement>(null);
+  const hiddenTextFold = useRef<HTMLDivElement>(null);
   const unusual = useUnusualFileProperties({
     entityId: entity.entityId,
     fields: entity.fields,
@@ -565,11 +567,16 @@ const EntityMetadataContent = ({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <UnusualFileProperties
           onOpen={({ type }) => {
-            const [, setOpen] =
+            const [[, setOpen], fold] =
               type === "hidden-text"
-                ? hiddenTextOpenState
-                : filePropertiesOpenState;
+                ? [hiddenTextOpenState, hiddenTextFold]
+                : [filePropertiesOpenState, filePropertiesFold];
             setOpen(true);
+            // The fold may stand below the visible part of the tab.
+            fold.current
+              ?.querySelector("button")
+              ?.focus({ preventScroll: true });
+            fold.current?.scrollIntoView({ block: "start" });
           }}
           unusual={unusual}
         />
@@ -635,11 +642,13 @@ const EntityMetadataContent = ({
             <HiddenTextSection
               entityId={entity.entityId}
               fieldId={fileFieldId}
+              foldRef={hiddenTextFold}
               openState={hiddenTextOpenState}
               workspaceId={workspaceId}
             />
             <DocumentPropertiesSection
               fileFieldId={fileFieldId}
+              foldRef={filePropertiesFold}
               openState={filePropertiesOpenState}
               unusual={unusual}
               workspaceId={workspaceId}

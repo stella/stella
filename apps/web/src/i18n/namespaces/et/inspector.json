@@ -696,6 +696,9 @@
           "savedInFuture": "Faili andmetel salvestati see tulevikus"
         }
       },
+      "foldNotChecked": "Kontrollimine ebaõnnestus",
+      "foldNotCheckedYet": "Veel kontrollimata",
+      "foldNotRead": "Ei saa lugeda",
       "lastUpdatedBy": "Viimati uuendas",
       "matterColumnsHeading": "Toimiku andmed",
       "similarDocuments": {

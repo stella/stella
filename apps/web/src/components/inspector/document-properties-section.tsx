@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type Ref, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
@@ -20,6 +20,7 @@ import {
   MetadataRow,
 } from "@/components/inspector/metadata-section";
 import type { UnusualFileProperty } from "@/components/inspector/unusual-file-properties.logic";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
@@ -98,6 +99,7 @@ type PropertyRow =
     };
 
 type DocumentPropertiesSectionProps = {
+  foldRef?: Ref<HTMLDivElement> | undefined;
   workspaceId: string;
   fileFieldId: string;
   openState: MetadataFoldState;
@@ -110,26 +112,48 @@ type DocumentPropertiesSectionProps = {
  * Folded, it still names the author, the one property people open it for.
  */
 export const DocumentPropertiesSection = ({
+  foldRef,
   workspaceId,
   fileFieldId,
   openState,
   unusual,
 }: DocumentPropertiesSectionProps) => {
   const t = useTranslations();
-  // The open list says why the file could not be read; folded, a name that is
-  // not known is only left out.
   const properties = queryView(
     useQuery(documentPropertiesOptions({ workspaceId, fieldId: fileFieldId })),
   );
-  const author =
-    properties.type === "items" && properties.items.status === "available"
-      ? properties.items.properties.find(({ key }) => key === "author")?.value
-      : undefined;
+  if (properties.type === "error") {
+    return <QueryViewFeedback view={properties} />;
+  }
+  const summaryOf = (result: DocumentPropertiesResult): string | undefined => {
+    switch (result.status) {
+      case "available": {
+        const author = result.properties.find(
+          ({ key }) => key === "author",
+        )?.value;
+        return author?.type === "text" ? author.value : undefined;
+      }
+      case "unsupported-format":
+        return undefined;
+      // Folded, a file nobody could read must not look like a clean one; the
+      // open list says why.
+      case "password-protected":
+      case "too-large":
+      case "unreadable":
+        return t("inspector.metadata.foldNotRead");
+      default:
+        result satisfies never;
+        return panic("Unhandled document properties result");
+    }
+  };
 
   return (
     <MetadataFold
       openState={openState}
-      summary={author?.type === "text" ? author.value : undefined}
+      ref={foldRef}
+      summary={
+        properties.type === "items" ? summaryOf(properties.items) : undefined
+      }
       title={t("inspector.metadata.documentProperties.heading")}
     >
       <DocumentPropertiesList
@@ -145,7 +169,7 @@ const DocumentPropertiesList = ({
   workspaceId,
   fileFieldId,
   unusual,
-}: Omit<DocumentPropertiesSectionProps, "openState">) => {
+}: Omit<DocumentPropertiesSectionProps, "foldRef" | "openState">) => {
   const t = useTranslations();
   const format = useFormatter();
   const { data, isPending, isError } = useQuery(
@@ -289,11 +313,12 @@ const EditablePropertyValue = ({
 }: EditablePropertyValueProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState(value);
+  // Only what was typed is a draft; an untouched field follows the file.
+  const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
-    if (draft === value) {
+    if (draft === null || draft === value) {
       return;
     }
     setSaving(true);
@@ -316,13 +341,15 @@ const EditablePropertyValue = ({
       );
       return;
     }
-    await queryClient.invalidateQueries({
-      exact: true,
-      queryKey: documentPropertiesQueryKey({
-        workspaceId,
-        fieldId: fileFieldId,
-      }),
+    const queryKey = documentPropertiesQueryKey({
+      workspaceId,
+      fieldId: fileFieldId,
     });
+    await queryClient.invalidateQueries({ exact: true, queryKey });
+    // Until the file is read again, only the draft shows what was saved.
+    if (queryClient.getQueryState(queryKey)?.status === "success") {
+      setDraft(null);
+    }
   };
 
   return (
@@ -339,11 +366,11 @@ const EditablePropertyValue = ({
           event.currentTarget.blur();
         }
         if (event.key === "Escape") {
-          setDraft(value);
+          setDraft(null);
         }
       }}
       placeholder="—"
-      value={draft}
+      value={draft ?? value}
     />
   );
 };

@@ -205,3 +205,66 @@ test("a draft kept for one file is neither shown nor saved in the next", async (
   expect(saves).toHaveLength(1);
   expect(saves.at(0)).toContain(fieldId);
 });
+
+const renderSection = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  return {
+    client,
+    view: render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <QueryClientProvider client={client}>
+            <FoldedSection fileFieldId={fieldId} workspaceId={workspaceId} />
+          </QueryClientProvider>
+        </FormattingProvider>
+      </IntlProvider>,
+    ),
+  };
+};
+
+const answerWith = (answer: () => Response) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => await Promise.resolve(answer()), {
+      preconnect: globalThis.fetch.preconnect,
+    }),
+  );
+
+test("a file nobody could read says so while folded", async () => {
+  answerWith(() => Response.json({ status: "password-protected" }));
+  const { view } = renderSection();
+  await view.findByText(messages.inspector.metadata.foldNotRead);
+});
+
+test("a failed read offers another try without opening anything", async () => {
+  answerWith(() => Response.json({ message: "Down" }, { status: 500 }));
+  const { view } = renderSection();
+  await view.findByRole("button", { name: messages.common.retry });
+});
+
+test("an untouched field follows the file and saves nothing", async () => {
+  let author = "Former author";
+  const requests = answerWith(() =>
+    Response.json({
+      status: "available",
+      editable: true,
+      properties: [{ key: "author", value: { type: "text", value: author } }],
+    }),
+  );
+  const { client, view } = renderSection();
+  openSection(view);
+  const field = async () =>
+    inputElement(await view.findByLabelText(messages.common.author));
+  expect((await field()).value).toBe("Former author");
+
+  author = "Rosa Villalba";
+  await client.invalidateQueries();
+  await waitFor(async () =>
+    expect((await field()).value).toBe("Rosa Villalba"),
+  );
+  const reads = requests.mock.calls.length;
+  fireEvent.blur(await field());
+  expect(requests.mock.calls).toHaveLength(reads);
+});

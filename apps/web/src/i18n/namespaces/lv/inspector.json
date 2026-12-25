@@ -696,6 +696,9 @@
           "savedInFuture": "Saskaņā ar faila datiem tas saglabāts nākotnē"
         }
       },
+      "foldNotChecked": "Neizdevās pārbaudīt",
+      "foldNotCheckedYet": "Vēl nav pārbaudīts",
+      "foldNotRead": "Nevar nolasīt",
       "lastUpdatedBy": "Pēdējoreiz atjaunināja",
       "matterColumnsHeading": "Lietas dati",
       "similarDocuments": {

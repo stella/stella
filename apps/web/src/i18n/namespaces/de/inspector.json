@@ -696,6 +696,9 @@
           "savedInFuture": "Laut Datei wurde sie in der Zukunft gespeichert"
         }
       },
+      "foldNotChecked": "Prüfung nicht möglich",
+      "foldNotCheckedYet": "Noch nicht geprüft",
+      "foldNotRead": "Nicht lesbar",
       "lastUpdatedBy": "Zuletzt aktualisiert von",
       "matterColumnsHeading": "Angaben in der Akte",
       "similarDocuments": {

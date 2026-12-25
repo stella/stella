@@ -696,6 +696,9 @@
           "savedInFuture": "The file says it was saved in the future"
         }
       },
+      "foldNotChecked": "Could not be checked",
+      "foldNotCheckedYet": "Not checked yet",
+      "foldNotRead": "Cannot be read",
       "lastUpdatedBy": "Last updated by",
       "matterColumnsHeading": "Matter information",
       "similarDocuments": {

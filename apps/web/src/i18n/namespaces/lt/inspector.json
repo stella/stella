@@ -690,12 +690,15 @@
           "comment": "Faile yra komentaras: „{comment}“",
           "heading": "Verta peržiūrėti",
           "hiddenTextOnPage": "{page} puslapyje yra teksto, kurio nematote",
-          "hiddenTextOnPages": "{count, plural, one {# puslapyje yra teksto, kurio nematote} few {# puslapiuose yra teksto, kurio nematote} many {# puslapio yra teksto, kurio nematote} other {# puslapių yra teksto, kurio nematote}}",
+          "hiddenTextOnPages": "{count, plural, one {Tekstas, kurio nematote, yra # puslapyje} few {Tekstas, kurio nematote, yra # puslapiuose} many {Tekstas, kurio nematote, yra # puslapio} other {Tekstas, kurio nematote, yra # puslapių}}",
           "otherTitle": "Faile įrašytas pavadinimas „{title}“",
           "savedBeforeCreated": "Failo duomenimis, jis įrašytas anksčiau, nei sukurtas",
           "savedInFuture": "Failo duomenimis, jis įrašytas ateityje"
         }
       },
+      "foldNotChecked": "Nepavyko patikrinti",
+      "foldNotCheckedYet": "Dar nepatikrinta",
+      "foldNotRead": "Neįmanoma perskaityti",
       "lastUpdatedBy": "Paskutinį kartą atnaujino",
       "matterColumnsHeading": "Bylos duomenys",
       "similarDocuments": {

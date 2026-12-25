@@ -1,4 +1,6 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
+
+import { useTranslations } from "use-intl";
 
 import {
   Accordion,
@@ -21,20 +23,30 @@ export const MetadataRow = ({
   label: ReactNode;
   /** Whether the tab's opening lines point at this row. */
   marked?: boolean;
-}) => (
-  <span className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-start gap-x-3 px-2 py-1.5 text-start text-sm leading-5">
-    <span className="text-muted-foreground min-w-0 wrap-break-word">
-      {label}
-      {marked && (
-        <span
-          aria-hidden="true"
-          className="bg-warning ms-1.5 inline-block size-1.5 rounded-full align-middle"
-        />
-      )}
+}) => {
+  const t = useTranslations();
+  return (
+    <span className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-start gap-x-3 px-2 py-1.5 text-start text-sm leading-5">
+      <span className="text-muted-foreground min-w-0 wrap-break-word">
+        {label}
+        {marked && (
+          <>
+            <span
+              aria-hidden="true"
+              className="bg-warning ms-1.5 inline-block size-1.5 rounded-full align-middle"
+            />
+            <span className="sr-only">
+              {` (${t("inspector.metadata.documentProperties.unusual.heading")})`}
+            </span>
+          </>
+        )}
+      </span>
+      <span className="text-foreground min-w-0 wrap-break-word">
+        {children}
+      </span>
     </span>
-    <span className="text-foreground min-w-0 wrap-break-word">{children}</span>
-  </span>
-);
+  );
+};
 
 /** A value that is not known. */
 export const MetadataBlank = () => (
@@ -53,6 +65,7 @@ type MetadataFoldProps = {
   children: ReactNode;
   /** The owner's open state, when something else in the tab opens the fold. */
   openState?: MetadataFoldState | undefined;
+  ref?: Ref<HTMLDivElement> | undefined;
   /** What the fold holds, said without opening it: a count, a name. */
   summary?: string | number | undefined;
   title: string;
@@ -65,13 +78,14 @@ type MetadataFoldProps = {
 export const MetadataFold = ({
   children,
   openState,
+  ref,
   summary,
   title,
 }: MetadataFoldProps) => {
   const ownState = useState(false);
   const [open, setOpen] = openState ?? ownState;
   return (
-    <div className="border-t px-4">
+    <div className="border-t px-4" ref={ref}>
       <Accordion
         hiddenUntilFound={false}
         onValueChange={(value) => setOpen(value.length > 0)}

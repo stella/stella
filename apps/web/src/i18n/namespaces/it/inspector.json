@@ -690,12 +690,15 @@
           "comment": "Il file contiene un commento: «{comment}»",
           "heading": "Da controllare",
           "hiddenTextOnPage": "La pagina {page} contiene testo che non si vede",
-          "hiddenTextOnPages": "{count, plural, one {# pagina contiene testo che non si vede} many {# di pagine contengono testo che non si vede} other {# pagine contengono testo che non si vede}}",
+          "hiddenTextOnPages": "{count, plural, one {# pagina contiene testo che non si vede} many {# pagine contengono testo che non si vede} other {# pagine contengono testo che non si vede}}",
           "otherTitle": "Il file si definisce «{title}»",
           "savedBeforeCreated": "Secondo il file, è stato salvato prima di essere creato",
           "savedInFuture": "Secondo il file, è stato salvato nel futuro"
         }
       },
+      "foldNotChecked": "Controllo non riuscito",
+      "foldNotCheckedYet": "Non ancora controllato",
+      "foldNotRead": "Non leggibile",
       "lastUpdatedBy": "Ultimo aggiornamento di",
       "matterColumnsHeading": "Informazioni sulla pratica",
       "similarDocuments": {

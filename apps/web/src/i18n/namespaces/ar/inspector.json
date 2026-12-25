@@ -696,6 +696,9 @@
           "savedInFuture": "وفقًا للملف، حُفظ في تاريخ مستقبلي"
         }
       },
+      "foldNotChecked": "تعذّر الفحص",
+      "foldNotCheckedYet": "لم يُفحص بعد",
+      "foldNotRead": "لا يمكن قراءته",
       "lastUpdatedBy": "آخر تحديث بواسطة",
       "matterColumnsHeading": "بيانات الملف القانوني",
       "similarDocuments": {

@@ -696,6 +696,9 @@
           "savedInFuture": "Podľa súboru bol uložený v budúcnosti"
         }
       },
+      "foldNotChecked": "Nepodarilo sa skontrolovať",
+      "foldNotCheckedYet": "Zatiaľ neskontrolované",
+      "foldNotRead": "Nedá sa prečítať",
       "lastUpdatedBy": "Naposledy upravil(a)",
       "matterColumnsHeading": "Údaje v spise",
       "similarDocuments": {

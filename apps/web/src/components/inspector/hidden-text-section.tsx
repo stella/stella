@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -33,11 +35,13 @@ const NOT_CHECKED_KEYS = {
 } as const satisfies Record<NotCheckedReason, TranslationKey>;
 
 type HiddenTextSectionProps = HiddenTextKey & {
+  foldRef?: Ref<HTMLDivElement> | undefined;
   openState: MetadataFoldState;
 };
 
 /** What the check for hidden text says about the file the panel describes. */
 export const HiddenTextSection = ({
+  foldRef,
   openState,
   ...key
 }: HiddenTextSectionProps) => {
@@ -50,14 +54,29 @@ export const HiddenTextSection = ({
   if (view.items.status === "not_pdf") {
     return null;
   }
+  const summaryOf = (
+    check: Exclude<HiddenTextCheck, { status: "not_pdf" }>,
+  ): string | undefined => {
+    switch (check.status) {
+      case "found":
+        return format.number(check.findings.hiddenTotal);
+      case "none_found":
+        return undefined;
+      // Folded, a file nobody could check must not look like a clean one.
+      case "not_checked":
+        return t("inspector.metadata.foldNotChecked");
+      case "none":
+        return t("inspector.metadata.foldNotCheckedYet");
+      default:
+        check satisfies never;
+        return panic("Unhandled hidden text check");
+    }
+  };
   return (
     <MetadataFold
       openState={openState}
-      summary={
-        view.items.status === "found"
-          ? format.number(view.items.findings.hiddenTotal)
-          : undefined
-      }
+      ref={foldRef}
+      summary={summaryOf(view.items)}
       title={t("workspaces.pdf.hiddenText.heading")}
     >
       <div className="px-4 pb-3">

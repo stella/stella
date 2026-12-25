@@ -696,6 +696,9 @@
           "savedInFuture": "A fájl szerint a jövőben mentették"
         }
       },
+      "foldNotChecked": "Nem sikerült ellenőrizni",
+      "foldNotCheckedYet": "Még nincs ellenőrizve",
+      "foldNotRead": "Nem olvasható",
       "lastUpdatedBy": "Utoljára frissítette",
       "matterColumnsHeading": "Ügyadatok",
       "similarDocuments": {
