@@ -728,9 +728,6 @@
     "duplicatingRow": "Sor másolása…",
     "duplicatingWorkspace": "Ügy másolása folyamatban",
     "duplicatingWorkspaceDescription": "Sok fájlt tartalmazó ügynél ez több percig is tarthat. Közben tovább dolgozhat.",
-    "emptyAgenda": {
-      "description": "Tartsa együtt az ügy feladatait és határidőit, hogy semmi ne maradjon ki."
-    },
     "emptyArchivedMatters": "Nincsenek archivált ügyek",
     "emptyDocuments": {
       "description": "Tegye ide az ügy dokumentumait, hogy együtt kereshessen bennük, összevethesse és átnézhesse őket.",

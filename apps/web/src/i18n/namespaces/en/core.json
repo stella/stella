@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Example",
       "scenes": {
-        "agenda": {
-          "appeal": "File the appeal",
-          "clear": "Nothing left this week",
-          "draft": "Send the draft to the client",
-          "hearing": "Hearing at the regional court"
-        },
         "clauses": {
           "before": "The supplier delivers the goods within 30 days of the order.",
           "courts": {

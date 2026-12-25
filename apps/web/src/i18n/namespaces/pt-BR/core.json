@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Exemplo",
       "scenes": {
-        "agenda": {
-          "appeal": "Interpor a apelação",
-          "clear": "Nada mais para esta semana",
-          "draft": "Enviar a minuta ao cliente",
-          "hearing": "Audiência no fórum"
-        },
         "clauses": {
           "before": "O fornecedor entregará os produtos em até 30 dias após o pedido.",
           "courts": {

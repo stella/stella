@@ -728,9 +728,6 @@
     "duplicatingRow": "Rida dubleeritakse…",
     "duplicatingWorkspace": "Toimiku dubleerimine",
     "duplicatingWorkspaceDescription": "Paljude failidega toimiku puhul võib see võtta mitu minutit. Võid samal ajal edasi töötada.",
-    "emptyAgenda": {
-      "description": "Hoidke selle toimiku ülesanded ja tähtajad koos, et midagi ei ununeks."
-    },
     "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
     "emptyDocuments": {
       "description": "Pange selle toimiku dokumendid siia, et neis koos otsida, neid võrrelda ja üle vaadata.",

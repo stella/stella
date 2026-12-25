@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Exemple",
       "scenes": {
-        "agenda": {
-          "appeal": "Interjeter appel",
-          "clear": "Plus rien pour cette semaine",
-          "draft": "Envoyer le projet au client",
-          "hearing": "Audience à la cour d’appel"
-        },
         "clauses": {
           "before": "Le fournisseur livre les marchandises dans les 30 jours suivant la commande.",
           "courts": {

@@ -728,9 +728,6 @@
     "duplicatingRow": "Powielanie wiersza…",
     "duplicatingWorkspace": "Duplikowanie sprawy",
     "duplicatingWorkspaceDescription": "W przypadku sprawy z wieloma plikami może to potrwać kilka minut. Możesz pracować dalej.",
-    "emptyAgenda": {
-      "description": "Trzymaj zadania i terminy tej sprawy razem, aby nic nie umknęło."
-    },
     "emptyArchivedMatters": "Brak zarchiwizowanych spraw",
     "emptyDocuments": {
       "description": "Umieść tu dokumenty tej sprawy, aby je razem przeszukiwać, porównywać i sprawdzać.",

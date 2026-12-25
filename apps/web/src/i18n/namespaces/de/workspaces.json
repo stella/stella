@@ -728,9 +728,6 @@
     "duplicatingRow": "Zeile wird dupliziert…",
     "duplicatingWorkspace": "Akte wird dupliziert",
     "duplicatingWorkspaceDescription": "Bei einer Akte mit vielen Dateien kann das einige Minuten dauern. Sie können weiterarbeiten.",
-    "emptyAgenda": {
-      "description": "Behalten Sie Aufgaben und Fristen dieser Akte zusammen, damit nichts untergeht."
-    },
     "emptyArchivedMatters": "Keine archivierten Akten",
     "emptyDocuments": {
       "description": "Legen Sie die Dokumente dieser Akte hier ab, um sie gemeinsam zu durchsuchen, zu vergleichen und zu prüfen.",

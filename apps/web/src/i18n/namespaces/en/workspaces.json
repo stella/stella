@@ -728,9 +728,6 @@
     "duplicatingRow": "Duplicating the row…",
     "duplicatingWorkspace": "Duplicating matter",
     "duplicatingWorkspaceDescription": "This can take several minutes for a matter with many files. You can keep working.",
-    "emptyAgenda": {
-      "description": "Keep this matter's tasks and deadlines together, so that nothing is missed."
-    },
     "emptyArchivedMatters": "No archived matters",
     "emptyDocuments": {
       "description": "Put this matter's documents here to search, compare and review them together.",

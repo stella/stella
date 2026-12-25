@@ -728,9 +728,6 @@
     "duplicatingRow": "Duplicazione della riga…",
     "duplicatingWorkspace": "Duplicazione della pratica in corso",
     "duplicatingWorkspaceDescription": "Per una pratica con molti file possono volerci alcuni minuti. Puoi continuare a lavorare.",
-    "emptyAgenda": {
-      "description": "Tieni insieme le attività e le scadenze di questa pratica, così non sfugge nulla."
-    },
     "emptyArchivedMatters": "Nessuna pratica archiviata",
     "emptyDocuments": {
       "description": "Metti qui i documenti di questa pratica per cercare al loro interno, confrontarli ed esaminarli insieme.",

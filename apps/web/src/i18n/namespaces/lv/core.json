@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Piemērs",
       "scenes": {
-        "agenda": {
-          "appeal": "Iesniegt apelācijas sūdzību",
-          "clear": "Šīs nedēļas darbi ir paveikti",
-          "draft": "Nosūtīt projektu klientam",
-          "hearing": "Sēde apgabaltiesā"
-        },
         "clauses": {
           "before": "Piegādātājs piegādā preci 30 dienu laikā no pasūtījuma.",
           "courts": {

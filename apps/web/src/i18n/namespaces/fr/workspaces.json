@@ -728,9 +728,6 @@
     "duplicatingRow": "Duplication de la ligne…",
     "duplicatingWorkspace": "Duplication du dossier",
     "duplicatingWorkspaceDescription": "Cela peut prendre plusieurs minutes pour un dossier contenant de nombreux fichiers. Vous pouvez continuer à travailler.",
-    "emptyAgenda": {
-      "description": "Gardez ensemble les tâches et les échéances de ce dossier, pour ne rien oublier."
-    },
     "emptyArchivedMatters": "Aucun dossier archivé",
     "emptyDocuments": {
       "description": "Déposez ici les documents de ce dossier pour y faire des recherches, les comparer et les examiner ensemble.",

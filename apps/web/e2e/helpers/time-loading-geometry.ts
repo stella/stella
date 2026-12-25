@@ -393,15 +393,18 @@ export const measureLoadingGeometry = async ({
       }
       return { viewport: VIEWPORT, evidence };
     } finally {
-      await setLocale(original.user.locale);
-      if (contact !== null) {
-        await apiDelete(account.request, `/contacts/${contact.id}`);
-      }
-      if (skill !== null) {
-        await apiDelete(account.request, `/skills/${skill.id}`);
-      }
-      if (clause !== null) {
-        await apiDelete(account.request, `/clauses/${clause.id}`);
+      try {
+        await setLocale(original.user.locale);
+      } finally {
+        if (contact !== null) {
+          await apiDelete(account.request, `/contacts/${contact.id}`);
+        }
+        if (skill !== null) {
+          await apiDelete(account.request, `/skills/${skill.id}`);
+        }
+        if (clause !== null) {
+          await apiDelete(account.request, `/clauses/${clause.id}`);
+        }
       }
     }
   } finally {

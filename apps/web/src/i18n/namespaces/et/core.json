@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Näide",
       "scenes": {
-        "agenda": {
-          "appeal": "Apellatsiooni esitamine",
-          "clear": "Selle nädala töö on tehtud",
-          "draft": "Mustandi saatmine kliendile",
-          "hearing": "Kohtuistung maakohtus"
-        },
         "clauses": {
           "before": "Tarnija tarnib kauba 30 päeva jooksul alates tellimusest.",
           "courts": {

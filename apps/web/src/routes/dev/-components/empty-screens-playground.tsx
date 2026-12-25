@@ -7,7 +7,6 @@ import { PlusIcon } from "@stll/ui/icons";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { EmptyScreen } from "@/components/empty-screen";
 import {
-  AgendaPreview,
   ClausesPreview,
   ContactsPreview,
   DocumentsPreview,
@@ -43,11 +42,6 @@ const SCREENS = [
     description: "flows.emptyDescription",
     label: "flows.createFlow",
     scene: <WorkflowsPreview />,
-  },
-  {
-    description: "workspaces.emptyAgenda.description",
-    label: "tasks.newTask",
-    scene: <AgendaPreview />,
   },
   {
     description: "contacts.emptyDescription",

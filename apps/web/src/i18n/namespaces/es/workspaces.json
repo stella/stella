@@ -728,9 +728,6 @@
     "duplicatingRow": "Duplicando la fila…",
     "duplicatingWorkspace": "Duplicando asunto",
     "duplicatingWorkspaceDescription": "Puede tardar varios minutos si el asunto tiene muchos archivos. Puedes seguir trabajando.",
-    "emptyAgenda": {
-      "description": "Las tareas y los plazos de este asunto, juntos para que no se escape nada."
-    },
     "emptyArchivedMatters": "No hay asuntos archivados",
     "emptyDocuments": {
       "description": "Los documentos de este asunto, juntos aquí para buscar en ellos, compararlos y revisarlos.",

@@ -728,9 +728,6 @@
     "duplicatingRow": "Rinda tiek dublēta…",
     "duplicatingWorkspace": "Dublē lietu",
     "duplicatingWorkspaceDescription": "Lietai ar daudziem failiem tas var aizņemt vairākas minūtes. Varat turpināt darbu.",
-    "emptyAgenda": {
-      "description": "Glabājiet šīs lietas uzdevumus un termiņus kopā, lai nekas netiktu palaists garām."
-    },
     "emptyArchivedMatters": "Nav arhivētu lietu",
     "emptyDocuments": {
       "description": "Ievietojiet šeit šīs lietas dokumentus, lai tajos kopā meklētu, tos salīdzinātu un pārskatītu.",

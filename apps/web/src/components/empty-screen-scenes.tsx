@@ -1,6 +1,5 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
-import { flushSync } from "react-dom";
 
 import { useTranslations } from "use-intl";
 
@@ -101,10 +100,6 @@ const useSampleFormat = () => {
       }),
     number: (value: number) =>
       format.number(value, { minimumFractionDigits: 1 }),
-    weekday: (isoDate: string) =>
-      format.dateTime(day(isoDate), { timeZone: "UTC", weekday: "short" }),
-    dayOfMonth: (isoDate: string) =>
-      format.dateTime(day(isoDate), { day: "numeric", timeZone: "UTC" }),
   };
 };
 
@@ -621,14 +616,20 @@ export const WorkflowsPreview = () => {
             <StepMark done={approved} />
             <SetupSurface className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-3 py-3 ps-4 pe-3">
-                <Swap
-                  chosen={state}
-                  className="text-base font-medium"
-                  versions={[
-                    { content: t("workflows.yourTurn"), id: "waiting" },
-                    { content: t("workflows.saved"), id: "approved" },
-                  ]}
-                />
+                <span aria-hidden="true">
+                  <Swap
+                    chosen={state}
+                    className="text-base font-medium"
+                    versions={[
+                      { content: t("workflows.yourTurn"), id: "waiting" },
+                      { content: t("workflows.saved"), id: "approved" },
+                    ]}
+                  />
+                </span>
+                {/* The focus stays on the button, so the answer is spoken. */}
+                <span className="sr-only" role="status">
+                  {approved ? t("workflows.saved") : t("workflows.yourTurn")}
+                </span>
                 <Button
                   onClick={() => setState(approved ? "waiting" : "approved")}
                   size="sm"
@@ -643,133 +644,6 @@ export const WorkflowsPreview = () => {
           </li>
         </ol>
       </div>
-    </Stage>
-  );
-};
-
-const SAMPLE_WEEK = [
-  { day: "2026-02-09" },
-  { day: "2026-02-10" },
-  { day: "2026-02-11" },
-  { day: "2026-02-12" },
-  { day: "2026-02-13" },
-] as const;
-const SAMPLE_TASKS = [
-  { day: "2026-02-10", id: "draft", matter: "Harbour" },
-  { day: "2026-02-12", id: "appeal", matter: MATTER },
-  { day: "2026-02-13", id: "hearing", matter: "Vltava" },
-] as const;
-type TaskId = (typeof SAMPLE_TASKS)[number]["id"];
-
-/** The week of every matter, and what comes next in it. Ticking it off
- *  brings the one after it. */
-export const AgendaPreview = () => {
-  const t = useSceneText();
-  const words = useTranslations();
-  const { dayOfMonth, weekday } = useSampleFormat();
-  const [done, setDone] = useState<readonly TaskId[]>([]);
-  const next = SAMPLE_TASKS.find(({ id }) => !done.includes(id));
-  const cardRef = useRef<HTMLDivElement>(null);
-  /** The control pressed goes out of reach with its answer, so the focus goes
-   *  on to the one that takes its place. */
-  const answer = (answered: readonly TaskId[]) => {
-    flushSync(() => setDone(answered));
-    cardRef.current
-      ?.querySelector<HTMLElement>(
-        '[data-slot="swap-version"]:not([inert]) :is(button, [role="checkbox"])',
-      )
-      ?.focus();
-  };
-  return (
-    <Stage answer={done.length} name="agenda">
-      <div className="absolute inset-x-4 top-12 grid grid-cols-5 gap-2 sm:inset-x-12 sm:gap-3">
-        {SAMPLE_WEEK.map(({ day }) => {
-          const task = SAMPLE_TASKS.find((entry) => entry.day === day);
-          const isNext = next?.day === day;
-          return (
-            <div
-              className={cn(
-                "relative transition-[translate] duration-300 ease-out motion-reduce:transition-none",
-                isNext && "translate-y-2",
-              )}
-              key={day}
-            >
-              <SetupSurface className="h-32">
-                <div className="flex flex-col items-center gap-1 pt-3">
-                  <span className="text-muted-foreground text-xs">
-                    {weekday(day)}
-                  </span>
-                  <span className="text-2xl font-light tabular-nums">
-                    {dayOfMonth(day)}
-                  </span>
-                  {task === undefined ? null : (
-                    <SetupFocus
-                      className="mt-1"
-                      focus={done.includes(task.id) ? "gone" : "shown"}
-                    >
-                      <MatterIcon
-                        className="size-6"
-                        matter={{
-                          color: null,
-                          id: task.matter,
-                          name: task.matter,
-                        }}
-                      />
-                    </SetupFocus>
-                  )}
-                </div>
-              </SetupSurface>
-              <PickedOutline picked={isNext} />
-            </div>
-          );
-        })}
-      </div>
-      <SetupSurface className="absolute inset-x-6 bottom-10 mx-auto max-w-md">
-        <div ref={cardRef}>
-          <Swap
-            chosen={next?.id ?? "clear"}
-            versions={[
-              ...SAMPLE_TASKS.map(({ id, matter }) => ({
-                content: (
-                  <span className="flex items-center gap-4 p-5">
-                    <Checkbox
-                      aria-label={t(`agenda.${id}`)}
-                      checked={done.includes(id)}
-                      onCheckedChange={() => answer([...done, id])}
-                    />
-                    <span className="flex min-w-0 flex-col">
-                      <PictureText className="text-xl font-light tracking-tight">
-                        {t(`agenda.${id}`)}
-                      </PictureText>
-                      <PictureText className="text-muted-foreground text-sm">
-                        {matter}
-                      </PictureText>
-                    </span>
-                  </span>
-                ),
-                id,
-              })),
-              {
-                content: (
-                  <span className="flex items-center justify-between gap-4 p-5">
-                    <span className="text-xl font-light tracking-tight">
-                      {t("agenda.clear")}
-                    </span>
-                    <Button
-                      onClick={() => answer([])}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {words("guides.action.replay")}
-                    </Button>
-                  </span>
-                ),
-                id: "clear" as const,
-              },
-            ]}
-          />
-        </div>
-      </SetupSurface>
     </Stage>
   );
 };

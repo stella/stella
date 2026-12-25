@@ -728,9 +728,6 @@
     "duplicatingRow": "Duplicando a linha…",
     "duplicatingWorkspace": "Duplicando caso",
     "duplicatingWorkspaceDescription": "Isso pode levar vários minutos em um caso com muitos arquivos. Você pode continuar trabalhando.",
-    "emptyAgenda": {
-      "description": "Mantenha juntos as tarefas e os prazos deste caso, para que nada passe despercebido."
-    },
     "emptyArchivedMatters": "Nenhum caso arquivado",
     "emptyDocuments": {
       "description": "Coloque aqui os documentos deste caso para pesquisar neles, compará-los e revisá-los juntos.",

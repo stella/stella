@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Esempio",
       "scenes": {
-        "agenda": {
-          "appeal": "Depositare l’appello",
-          "clear": "Per questa settimana è tutto",
-          "draft": "Inviare la bozza al cliente",
-          "hearing": "Udienza in tribunale"
-        },
         "clauses": {
           "before": "Il fornitore consegna la merce entro 30 giorni dall’ordine.",
           "courts": {

@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Ukážka",
       "scenes": {
-        "agenda": {
-          "appeal": "Podať odvolanie",
-          "clear": "Na tento týždeň máte hotovo",
-          "draft": "Odoslať návrh klientovi",
-          "hearing": "Pojednávanie na krajskom súde"
-        },
         "clauses": {
           "before": "Dodávateľ dodá tovar do 30 dní od objednávky.",
           "courts": {

@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Ejemplo",
       "scenes": {
-        "agenda": {
-          "appeal": "Interponer la apelación",
-          "clear": "Nada más para esta semana",
-          "draft": "Enviar el borrador al cliente",
-          "hearing": "Vista en la Audiencia Provincial"
-        },
         "clauses": {
           "before": "El proveedor entregará la mercancía en un plazo de 30 días desde el pedido.",
           "courts": {

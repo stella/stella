@@ -728,9 +728,6 @@
     "duplicatingRow": "جارٍ إنشاء نسخة من الصف…",
     "duplicatingWorkspace": "جارٍ تكرار الملف القانوني",
     "duplicatingWorkspaceDescription": "قد يستغرق ذلك عدة دقائق إذا كان الملف القانوني يحتوي على ملفات كثيرة. يمكنك متابعة العمل.",
-    "emptyAgenda": {
-      "description": "اجمع مهام هذا الملف ومواعيده النهائية معًا حتى لا يفوتك شيء."
-    },
     "emptyArchivedMatters": "لا توجد ملفات قانونية مؤرشفة",
     "emptyDocuments": {
       "description": "ضع مستندات هذا الملف هنا للبحث فيها ومقارنتها ومراجعتها معًا.",

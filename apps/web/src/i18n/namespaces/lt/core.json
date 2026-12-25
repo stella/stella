@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Pavyzdys",
       "scenes": {
-        "agenda": {
-          "appeal": "Pateikti apeliacinį skundą",
-          "clear": "Šios savaitės darbai atlikti",
-          "draft": "Nusiųsti projektą klientui",
-          "hearing": "Posėdis apygardos teisme"
-        },
         "clauses": {
           "before": "Tiekėjas pristato prekes per 30 dienų nuo užsakymo.",
           "courts": {

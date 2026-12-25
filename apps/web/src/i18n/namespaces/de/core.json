@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Beispiel",
       "scenes": {
-        "agenda": {
-          "appeal": "Berufung einlegen",
-          "clear": "Für diese Woche ist alles erledigt",
-          "draft": "Entwurf an den Mandanten senden",
-          "hearing": "Verhandlung am Landgericht"
-        },
         "clauses": {
           "before": "Der Lieferant liefert die Ware innerhalb von 30 Tagen nach der Bestellung.",
           "courts": {

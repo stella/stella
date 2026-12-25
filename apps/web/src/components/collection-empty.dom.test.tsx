@@ -19,7 +19,7 @@ const { CollectionEmpty } = await import("./collection-empty");
 const { toSearchQuery } = await import("./collection-empty.logic");
 const { detached } = await import("@/lib/detached");
 const { EmptyScreen } = await import("./empty-screen");
-const { AgendaPreview, ContactsPreview, InvoicesPreview } =
+const { ContactsPreview, InvoicesPreview } =
   await import("./empty-screen-scenes");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -202,25 +202,6 @@ const renderScene = (scene: ReactNode) =>
       </FormattingProvider>
     </IntlProvider>,
   );
-
-test("ticking off the example's week keeps the keyboard on the next answer", () => {
-  const { container } = renderScene(<AgendaPreview />);
-  const presses: string[] = [];
-  const control = container.querySelector<HTMLElement>(
-    '[data-slot="checkbox"]',
-  );
-  control?.focus();
-  // Three tasks, then the way back to the first.
-  for (let press = 0; press < 4; press += 1) {
-    const { activeElement } = document;
-    const focused = activeElement instanceof HTMLElement ? activeElement : null;
-    presses.push(focused?.dataset["slot"] ?? "nowhere");
-    expect(focused?.closest("[inert]") ?? null).toBeNull();
-    fireEvent.click(focused ?? document.body);
-  }
-  expect(presses).toEqual(["checkbox", "checkbox", "checkbox", "button"]);
-  expect(document.activeElement === control).toBe(true);
-});
 
 test("an entry left off the example invoice is left out for a screen reader too", () => {
   const { container } = renderScene(<InvoicesPreview />);

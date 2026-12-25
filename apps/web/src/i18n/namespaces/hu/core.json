@@ -214,12 +214,6 @@
     "emptyScreen": {
       "example": "Példa",
       "scenes": {
-        "agenda": {
-          "appeal": "Fellebbezés benyújtása",
-          "clear": "Erre a hétre minden kész",
-          "draft": "Tervezet elküldése az ügyfélnek",
-          "hearing": "Tárgyalás a törvényszéken"
-        },
         "clauses": {
           "before": "A szállító a megrendeléstől számított 30 napon belül leszállítja az árut.",
           "courts": {

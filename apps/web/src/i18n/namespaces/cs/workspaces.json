@@ -728,9 +728,6 @@
     "duplicatingRow": "Vytváří se kopie řádku…",
     "duplicatingWorkspace": "Duplikování spisu",
     "duplicatingWorkspaceDescription": "U spisu s mnoha soubory to může trvat několik minut. Mezitím můžete dál pracovat.",
-    "emptyAgenda": {
-      "description": "Mějte úkoly a lhůty tohoto spisu pohromadě, ať se na nic nezapomene."
-    },
     "emptyArchivedMatters": "Žádné archivované spisy",
     "emptyDocuments": {
       "description": "Vložte sem dokumenty tohoto spisu a prohledávejte, porovnávejte a kontrolujte je společně.",
