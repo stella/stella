@@ -1,4 +1,3 @@
-import { Queue } from "bullmq";
 import { spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
@@ -22,6 +21,7 @@ import {
 import type { rlsActors } from "@/api/tests/helpers/rls-actors";
 import { withTemplateModel } from "@/api/tests/helpers/template-model";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { workflowQueueJobs } from "@/api/tests/helpers/workflow-queue-jobs";
 
 type Actors = Awaited<ReturnType<typeof rlsActors>>;
 type RunStateStore = ReturnType<
@@ -157,12 +157,11 @@ export const withExtraction = async (
     runStateStore,
     "getRootWorkflowRunStateStore",
   ).mockReturnValue(store);
-  const queue = spyOn(Queue.prototype, "addBulk").mockImplementation(
-    async (jobs) => {
-      queued.push(...jobs.map((job) => v.parse(queuedDocument, job.data)));
-      return await Promise.resolve([]);
-    },
-  );
+  workflowQueueJobs.install();
+  workflowQueueJobs.takeWith(async (jobs) => {
+    await Promise.resolve();
+    queued.push(...jobs.map((job) => v.parse(queuedDocument, job.data)));
+  });
   await initAgentAuthTestDb();
   try {
     await withTemplateModel({}, async () => {
@@ -207,7 +206,7 @@ export const withExtraction = async (
     });
   } finally {
     await releaseAgentAuthTestDb();
-    queue.mockRestore();
+    workflowQueueJobs.restore();
     states.mockRestore();
   }
 };
