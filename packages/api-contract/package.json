@@ -106,6 +106,7 @@
     "./browser-control": "./src/browser-control.ts",
     "./public-site": "./src/public-site.ts",
     "./browser-downloads": "./src/browser-downloads.ts",
+    "./local-run-documents": "./src/local-run-documents.ts",
     "./browser-site-grants": "./src/browser-site-grants.ts",
     "./browser-site-notes": "./src/browser-site-notes.ts",
     "./browser-step-gate": "./src/browser-step-gate.ts",
