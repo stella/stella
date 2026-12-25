@@ -12,8 +12,8 @@ const COMMAND_TIMEOUT_MS = 20;
 const RUN_KEY = coordinationKey({ scope: "workflow-run", slot: "workspace" });
 
 /**
- * Clears a workspace's state on a peer that speaks just enough RESP, takes the
- * peer away for two more clears, brings it back, and reports which clears the
+ * Gives up a workspace's claim on a peer that speaks just enough RESP, takes
+ * the peer away for two more, brings it back, and reports which releases the
  * peer was asked for. While away it drops connections but keeps listening, so
  * no other process can be given its port.
  */
@@ -64,7 +64,7 @@ const RECONNECT_SCENARIO = `
           const command = socket.data === "" ? null : takeCommand(socket.data);
           if (command === null) return;
           socket.data = command.rest;
-          if (command.args[0] !== "DEL") {
+          if (command.args[0] !== "EVAL") {
             socket.write("+OK\\r\\n");
             continue;
           }
@@ -84,17 +84,19 @@ const RECONNECT_SCENARIO = `
     "@/api/lib/workflow/root-run-state-store"
   );
   const store = getRootWorkflowRunStateStore();
-  const clear = async (workspaceId) =>
-    await store.clear(workspaceId).then(() => "sent", () => "refused");
+  const release = async (workspaceId) =>
+    await store
+      .releaseClaim({ requestId: "run", workspaceId })
+      .then(() => "sent", () => "refused");
 
-  if ((await clear(before)) !== "sent") throw new Error("never connected");
+  if ((await release(before)) !== "sent") throw new Error("never connected");
   isUp = false;
   for (const socket of connections) socket.terminate();
-  const whileDown = [await clear(firstDown), await clear(secondDown)];
+  const whileDown = [await release(firstDown), await release(secondDown)];
 
   isUp = true;
   await waitFor(
-    async () => ((await clear(after)) === "sent" ? true : undefined),
+    async () => ((await release(after)) === "sent" ? true : undefined),
     { description: "the client reconnects" },
   );
   console.log(JSON.stringify({ whileDown, received }));
@@ -107,8 +109,8 @@ const RECONNECT_SCENARIO = `
  * that outlived the caller it was bounded for must not be applied. Bounding
  * the wait alone does not do that — the connect keeps climbing after the
  * rejection, and a `tryClaim` sent then would hold a workspace for a request
- * that has already failed, a `clear` sent then would delete the state of
- * whichever run claimed it next.
+ * that has already failed, and a release sent then would change the lock after
+ * its caller was told it had not.
  */
 describe("the root run-state command path", () => {
   test("does not send a command whose connection arrived after the deadline", async () => {
@@ -187,7 +189,7 @@ describe("the root run-state command path", () => {
     expect({ exitCode, stderr }).toMatchObject({ exitCode: 0 });
     expect(JSON.parse(stdout)).toEqual({
       whileDown: ["refused", "refused"],
-      // The two in between would each have dropped another run's claim.
+      // The two in between were refused, so they must not arrive late.
       received: ["before", "after"],
     });
   });
