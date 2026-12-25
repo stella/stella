@@ -112,7 +112,9 @@ const openPage = async ({ hasEditor = false }: OpenPageOptions = {}) => {
       }),
     ),
     endPageHoldOnNavigation(router),
-    subscribeToPageHold(({ type }) => changes.push(type)),
+    subscribeToPageHold(({ type }) => {
+      changes.push(type);
+    }),
   ];
   claimPage({ userId: MEMBER_SESSION.user.id, organizationId: "org_1" });
   await router.load();
