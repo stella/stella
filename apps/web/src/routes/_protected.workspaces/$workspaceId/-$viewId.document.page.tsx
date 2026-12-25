@@ -51,6 +51,10 @@ import {
   getEntityFileDownloadRenditions,
   getPrimaryDownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
+import {
+  FullViewDocumentLifecycle,
+  InspectorFileOpenLifecycle,
+} from "@/components/inspector/full-view-document-tab";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -179,47 +183,6 @@ const INSPECTOR_FACET_BY_PANE = {
   margin: "playbook",
 } as const satisfies Record<DocumentPane, FileFacet | undefined>;
 
-type InspectorFileOpenLifecycleProps = {
-  entityId: string;
-  fieldId: string;
-  fileLabel: string;
-  mimeType: string;
-  pdfFileId: string | null;
-  propertyId: string;
-  workspaceId: string;
-  /** Which facet the tab should open on; the tab's own default otherwise. */
-  facet?: FileFacet | undefined;
-};
-
-const InspectorFileOpenLifecycle = ({
-  entityId,
-  facet,
-  fieldId,
-  fileLabel,
-  mimeType,
-  pdfFileId,
-  propertyId,
-  workspaceId,
-}: InspectorFileOpenLifecycleProps) => {
-  const openFileForEntity = useInspectorTabsStore((s) => s.openFileForEntity);
-  useMountEffect(() => {
-    openFileForEntity({
-      id: fieldId,
-      entityId,
-      label: fileLabel,
-      fileName: fileLabel,
-      workspaceId,
-      mimeType,
-      pdfFileId,
-      propertyId,
-      metadataLane: "expanded",
-      ...(facet === undefined ? {} : { facet }),
-    });
-  });
-
-  return null;
-};
-
 /** Scrolls the PDF viewer to the cited page when the route's
  *  `justification`/`justificationPage` search params change. The peek
  *  flow used to drive scroll directly via PeekJustification, but the
@@ -297,14 +260,17 @@ function DocumentRoute({
   });
 
   return (
-    <RouteComponentInner
-      editorPdfSignFlow={editorPdfSignFlow}
-      entityId={entityId}
-      initialFieldId={initialFieldId}
-      key={initialFieldId}
-      viewId={viewId}
-      workspaceId={workspaceId}
-    />
+    <>
+      <FullViewDocumentLifecycle entityId={entityId} key={entityId} />
+      <RouteComponentInner
+        editorPdfSignFlow={editorPdfSignFlow}
+        entityId={entityId}
+        initialFieldId={initialFieldId}
+        key={initialFieldId}
+        viewId={viewId}
+        workspaceId={workspaceId}
+      />
+    </>
   );
 }
 
