@@ -445,26 +445,21 @@ const PlaybookReview = ({
   // Retrying a failed run starts a new one from the same pinned basis and the
   // same confirmed positions: the run row is immutable, so a retry is a new run
   // rather than a resumed one.
-  const [retriedBasis, setRetriedBasis] = useState<RestoredReviewBasis | null>(
-    null,
-  );
-  const retryRun = async (basis: RestoredReviewBasis) => {
-    setRetriedBasis(basis);
-    reportStartFailure(
-      await startRun({
-        workspaceId,
-        entityId,
-        fileFieldId,
-        playbookId: basis.playbookId,
-        references: basis.references,
-        perspective: basis.perspective,
-        positions: basis.positions,
-        skipped: basis.skipped,
-        unexpectedErrorMessage: t("common.unexpectedError"),
-      }),
-      "PlaybookFacet:retry-review",
-    );
+  const repeatRun = async (args: Parameters<typeof startRun>[0]) => {
+    reportStartFailure(await startRun(args), "PlaybookFacet:retry-review");
   };
+  const retryRun = async (basis: RestoredReviewBasis) =>
+    await repeatRun({
+      workspaceId,
+      entityId,
+      fileFieldId,
+      playbookId: basis.playbookId,
+      references: basis.references,
+      perspective: basis.perspective,
+      positions: basis.positions,
+      skipped: basis.skipped,
+      unexpectedErrorMessage: t("common.unexpectedError"),
+    });
 
   /**
    * Jump to a clause of the reviewed document.
@@ -761,13 +756,15 @@ const PlaybookReview = ({
         message={session.error ?? t("common.unexpectedError")}
         onChangeBasis={() => resetSession(entityId, fileFieldId)}
         onRetry={() => {
+          if (session.requestedRun !== null) {
+            detached(
+              repeatRun(session.requestedRun),
+              "playbook-facet.retry-review",
+            );
+            return;
+          }
           if (session.setup === null) {
-            // Only a repeat of an earlier run starts without a setup.
-            if (retriedBasis === null) {
-              resetSession(entityId, fileFieldId);
-              return;
-            }
-            detached(retryRun(retriedBasis), "playbook-facet.retry-review");
+            resetSession(entityId, fileFieldId);
             return;
           }
           detached(

@@ -718,10 +718,6 @@ export const ReviewStart = ({
       notifyUserProblem("expected", t("inspector.review.targetAsReference"));
       return;
     }
-    // Chosen without a playbook: one proposed later does not join in.
-    if (playbookId === null) {
-      setChoice({ type: "none" });
-    }
     setReferences((current) =>
       current.some(({ fileFieldId }) => fileFieldId === reference.fileFieldId)
         ? current
@@ -756,7 +752,12 @@ export const ReviewStart = ({
           <div className="p-4">
             <ReviewHead title={t("inspector.review.start.chooseTitle")} />
             <StandardChoices
-              onPickDocument={() => setPickerOpen(true)}
+              onPickDocument={() => {
+                // Only the documents: a playbook proposed while they are
+                // being picked does not join in.
+                choosePlaybook({ type: "none" });
+                setPickerOpen(true);
+              }}
               onPickPlaybook={(id) => choosePlaybook({ type: "chosen", id })}
               playbooks={playbooks}
             />
