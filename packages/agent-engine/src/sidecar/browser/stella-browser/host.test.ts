@@ -667,6 +667,17 @@ describe("the stella browser host", () => {
     });
   });
 
+  test("a browser that goes right after a page loaded fails its open", async () => {
+    const { send } = start();
+    // Not `redirected`: nobody knows where the page went.
+    expect(
+      await send({
+        action: "open",
+        url: "https://research.example.com/gone-after-load",
+      }),
+    ).toMatchObject({ code: BROWSER_CONTROL_ERROR_CODE.navigationFailed });
+  });
+
   test("a browser whose pipe ends but that ignores SIGTERM is killed", async () => {
     const { lines, send } = start();
     expect(

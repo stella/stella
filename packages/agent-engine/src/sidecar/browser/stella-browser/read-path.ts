@@ -628,8 +628,10 @@ const navigate = async (
     },
   );
   // A browser that is gone fires no load event: the wait ends with it.
+  const gone = Promise.withResolvers<"gone">();
   const stopWatching = client.onDisconnect(() => {
     loaded.resolve("gone");
+    gone.resolve("gone");
   });
   const timer = setTimeout(() => {
     loaded.resolve("timed-out");
@@ -660,8 +662,15 @@ const navigate = async (
         return { type: load === "gone" ? "failed" : "timed-out" };
       }
     }
-    await Bun.sleep(PAGE_SETTLE_MS);
-    return { type: "loaded" };
+    // It may also go after the load, while the page settles.
+    const settled = await Promise.race([
+      Bun.sleep(PAGE_SETTLE_MS),
+      gone.promise,
+    ]);
+    if (settled !== "gone") {
+      return { type: "loaded" };
+    }
+    return signal.aborted ? { type: "stopped" } : { type: "failed" };
   })();
   clearTimeout(timer);
   signal.removeEventListener("abort", onAbort);
