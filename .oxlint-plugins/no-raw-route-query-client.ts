@@ -12,7 +12,6 @@ const RAW_QUERY_CLIENT_RECEIVERS = new Set(["qc", "queryClient"]);
 const TANSTACK_QUERY_MODULE = "@tanstack/react-query";
 const ROUTE_QUERY_HELPERS_MODULE = "@/lib/react-query";
 const GENERIC_ROUTE_QUERY_HELPERS = new Map([
-  ["ensureCriticalQueryData", "ensureRouteQueryData"],
   ["prefetchNonCriticalQuery", "prefetchRouteQuery"],
 ]);
 const QUERY_SUBSCRIPTION_HOOKS = new Set([

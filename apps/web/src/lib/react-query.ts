@@ -160,34 +160,6 @@ const withCriticalQueryTimeout = async <TData>(
   }
 };
 
-export const ensureCriticalQueryData = async <
-  TQueryFnData,
-  TError = Error,
-  TData = TQueryFnData,
-  TQueryKey extends QueryKey = QueryKey,
->(
-  queryClient: QueryClient,
-  options: QueryExecuteOptions<
-    TQueryFnData,
-    TError,
-    TData,
-    TQueryFnData,
-    TQueryKey
-  >,
-  config: EnsureCriticalQueryDataConfig = {},
-): Promise<TData> =>
-  await withCriticalQueryTimeout(
-    queryClient,
-    options.queryKey,
-    async () =>
-      await withQueryReadObserver(
-        new QueryObserver(queryClient, { ...options, enabled: false }),
-        async () =>
-          await queryClient.query({ ...options, staleTime: "static" }),
-      ),
-    config,
-  );
-
 export const prefetchNonCriticalQuery = async <
   TQueryFnData,
   TError = Error,
