@@ -7,6 +7,10 @@ import {
 import type { QueryFunctionContext } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
 
+import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { sessionOptions } from "@/lib/auth-query-options";
+import { detached } from "@/lib/detached";
 import {
   createRealtimeRefreshScheduler,
   LIVE_REFRESH_INTERVAL_MS,
@@ -41,8 +45,13 @@ const createClock = () => {
   return {
     now: () => time,
     schedule: (callback: () => void, delayMs: number) => {
-      timers.push({ at: time + delayMs, callback });
+      const timer = { at: time + delayMs, callback };
+      timers.push(timer);
+      return () => {
+        timers = timers.filter((other) => other !== timer);
+      };
     },
+    armed: () => timers.length,
     advance: (ms: number) => {
       time += ms;
       const due = timers.filter(({ at }) => at <= time);
@@ -79,6 +88,7 @@ const createHarness = () => {
     clock,
     scheduler: createRealtimeRefreshScheduler(client, clock),
     aborts: () => aborts,
+    leave: unsubscribe,
     close: () => {
       unsubscribe();
       client.clear();
@@ -131,26 +141,195 @@ test("two hundred events over twenty seconds refresh once per interval, the last
   harness.requests[0]?.resolve(0);
   await settle();
   const eventGapMs = 100;
-  for (let event = 1; event <= 200; event += 1) {
+  const eventsPerInterval = LIVE_REFRESH_INTERVAL_MS / eventGapMs;
+  const eventCount = 200;
+  let answered = 1;
+  let seen = 0;
+  for (let event = 1; event <= eventCount; event += 1) {
     harness.scheduler.refresh(QUERY_KEY);
-    harness.requests.at(-1)?.resolve(event);
+    for (; answered < harness.requests.length; answered += 1) {
+      seen = event;
+      harness.requests[answered]?.resolve(event);
+    }
     await settle();
     harness.clock.advance(eventGapMs);
+    for (; answered < harness.requests.length; answered += 1) {
+      seen = event;
+      harness.requests[answered]?.resolve(event);
+    }
+    await settle();
   }
-  const before = harness.requests.length;
-  expect(before - 1).toBeLessThanOrEqual(
-    (200 * eventGapMs) / LIVE_REFRESH_INTERVAL_MS + 1,
-  );
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  for (; answered < harness.requests.length; answered += 1) {
+    seen = eventCount;
+    harness.requests[answered]?.resolve(eventCount);
+  }
+  await settle();
+  // The first event at once, then one refresh an interval.
+  const refreshes = harness.requests.length - 1;
+  expect(refreshes).toBeGreaterThanOrEqual(eventCount / eventsPerInterval);
+  expect(refreshes).toBeLessThanOrEqual(eventCount / eventsPerInterval + 1);
+  expect(seen).toBe(eventCount);
+  expect(harness.client.getQueryData<number>(QUERY_KEY)).toBe(eventCount);
+  expect(harness.clock.armed()).toBe(0);
+  harness.close();
+});
 
-  harness.requests.at(-1)?.resolve(200);
+/** Reads once live and leaves a second refresh waiting for the interval. */
+const createWaitingHarness = async () => {
+  const harness = createHarness();
+  harness.requests[0]?.resolve(1);
   await settle();
   harness.scheduler.refresh(QUERY_KEY);
+  harness.requests[1]?.resolve(2);
+  await settle();
+  harness.scheduler.refresh(QUERY_KEY);
+  expect(harness.requests).toHaveLength(2);
+  expect(harness.clock.armed()).toBe(1);
+  return harness;
+};
+
+test("a read held back after a running fetch is stale at once", async () => {
+  const harness = createHarness();
+  harness.requests[0]?.resolve(1);
+  await settle();
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.requests[1]?.resolve(2);
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  expect(harness.client.getQueryState(QUERY_KEY)?.isInvalidated).toBe(true);
   harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
-  expect(harness.requests).toHaveLength(before + 1);
-  harness.requests.at(-1)?.resolve(201);
+  expect(harness.requests).toHaveLength(3);
+  harness.requests[2]?.resolve(3);
+  await settle();
+  harness.close();
+});
+
+test("an exact and a prefix event for one read share its interval", async () => {
+  const harness = createHarness();
+  harness.requests[0]?.resolve(1);
+  await settle();
+  harness.scheduler.refresh(QUERY_KEY, undefined, { match: "exact" });
+  harness.requests[1]?.resolve(2);
+  await settle();
+  harness.scheduler.refresh(QUERY_KEY.slice(0, 1));
+  harness.scheduler.refresh(QUERY_KEY, undefined, { match: "exact" });
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  expect(harness.requests).toHaveLength(3);
+  harness.requests[2]?.resolve(3);
   await settle();
   harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
-  expect(harness.requests).toHaveLength(before + 1);
+  expect(harness.requests).toHaveLength(3);
+  harness.close();
+});
+
+test("a query that is gone takes its waiting refresh and timer along", async () => {
+  const harness = await createWaitingHarness();
+  harness.close();
+  expect(harness.clock.armed()).toBe(0);
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  expect(harness.requests).toHaveLength(2);
+});
+
+test("a screen that closed while its refresh waits requests nothing and stays stale", async () => {
+  const harness = await createWaitingHarness();
+  harness.leave();
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  expect(harness.client.getQueryState(QUERY_KEY)?.isInvalidated).toBe(true);
+  harness.close();
+});
+
+const OTHER_ORGANIZATION_SESSION = {
+  ...MEMBER_SESSION,
+  session: {
+    ...MEMBER_SESSION.session,
+    activeOrganizationId: "other-organization",
+  },
+} satisfies typeof MEMBER_SESSION;
+
+for (const { name, sessions } of [
+  { name: "another organization", sessions: [OTHER_ORGANIZATION_SESSION] },
+  {
+    name: "another organization and back",
+    sessions: [OTHER_ORGANIZATION_SESSION, MEMBER_SESSION],
+  },
+]) {
+  test(`switching to ${name} drops a waiting refresh and its timer`, async () => {
+    const harness = createHarness();
+    harness.client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const owner = captureSessionQueryOwner(harness.client);
+    expect(owner).toBeDefined();
+    harness.requests[0]?.resolve(1);
+    await settle();
+    harness.scheduler.refresh(QUERY_KEY, undefined, { owner });
+    harness.requests[1]?.resolve(2);
+    await settle();
+    harness.scheduler.refresh(QUERY_KEY, undefined, { owner });
+    expect(harness.clock.armed()).toBe(1);
+
+    for (const session of sessions) {
+      harness.client.setQueryData(sessionOptions.queryKey, session);
+    }
+    expect(harness.clock.armed()).toBe(0);
+    harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+    await settle();
+    expect(harness.requests).toHaveLength(2);
+    harness.close();
+  });
+}
+
+test("a person's own save replaces the waiting refresh and starts the interval anew", async () => {
+  const harness = await createWaitingHarness();
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS / 2);
+  detached(
+    harness.client.invalidateQueries({ queryKey: QUERY_KEY }),
+    "test.own-save",
+  );
+  expect(harness.requests).toHaveLength(3);
+  expect(harness.clock.armed()).toBe(0);
+  harness.requests[2]?.resolve(3);
+  await settle();
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS / 2);
+  expect(harness.requests).toHaveLength(3);
+
+  harness.scheduler.refresh(QUERY_KEY);
+  expect(harness.requests).toHaveLength(3);
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS / 2);
+  expect(harness.requests).toHaveLength(4);
+  harness.requests[3]?.resolve(4);
+  await settle();
+  harness.close();
+});
+
+test("an immediate invalidation replaces the waiting refresh", async () => {
+  const harness = await createWaitingHarness();
+  const read = harness.scheduler.invalidateImmediately(QUERY_KEY);
+  expect(harness.requests).toHaveLength(3);
+  harness.requests[2]?.resolve(3);
+  await read;
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  expect(harness.requests).toHaveLength(3);
+  expect(harness.clock.armed()).toBe(0);
+  harness.close();
+});
+
+test("a read that replaces the waiting refresh and fails leaves it waiting", async () => {
+  const harness = await createWaitingHarness();
+  detached(
+    harness.client.invalidateQueries({ queryKey: QUERY_KEY }),
+    "test.own-save",
+  );
+  harness.requests[2]?.reject(new Error("fixture failure"));
+  await settle();
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  expect(harness.requests).toHaveLength(4);
+  harness.requests[3]?.resolve(4);
+  await settle();
   harness.close();
 });
 
@@ -179,6 +358,7 @@ test("an idle query refreshes immediately once", async () => {
 });
 
 const createPagedNotificationsHarness = () => {
+  const clock = createClock();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -226,7 +406,8 @@ const createPagedNotificationsHarness = () => {
     options,
     prepare,
     requests,
-    scheduler: createRealtimeRefreshScheduler(client),
+    clock,
+    scheduler: createRealtimeRefreshScheduler(client, clock),
   };
 };
 
@@ -293,5 +474,25 @@ test("other queries' cache events leave a retained refresh unread until its own 
   } finally {
     lookups.mockRestore();
   }
+  harness.close();
+});
+
+test("loading one more page does not stand in for a waiting refresh", async () => {
+  const harness = createPagedNotificationsHarness();
+  harness.scheduler.refresh(harness.options.queryKey);
+  for (const page of [0, 1, 2]) {
+    harness.requests[page]?.request.resolve(`refreshed page ${page + 1}`);
+    await settle();
+  }
+  harness.scheduler.refresh(harness.options.queryKey);
+  expect(harness.requests).toHaveLength(3);
+  const nextPage = harness.observer.fetchNextPage();
+  harness.requests[3]?.request.resolve("page 4");
+  await nextPage;
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  expect(harness.requests.map(({ pageParam }) => pageParam)).toEqual([
+    0, 1, 2, 3, 0,
+  ]);
   harness.close();
 });
