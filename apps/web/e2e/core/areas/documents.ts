@@ -32,6 +32,11 @@ const tags = {
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
   playbookLibrary: "@core-playbook-library",
+  clauseRestore: "@core-clause-restore",
+  clauseLibrary: "@core-clause-library",
+  templateNew: "@core-template-new",
+  templateParts: "@core-template-parts",
+  houseTemplates: "@core-house-templates",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -61,6 +66,15 @@ export const documentsArea = {
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
     [tags.scanToText]: { queues: ["document-processing"] },
     [tags.playbookLibrary]: { screens: ["/knowledge/playbooks"] },
+    [tags.clauseRestore]: {
+      screens: ["/knowledge/clauses", "/knowledge/templates"],
+    },
+    [tags.houseTemplates]: {
+      screens: [
+        "/knowledge/templates/catalogue",
+        "/knowledge/templates/catalogue/$packId/$templateId",
+      ],
+    },
   },
   required: {
     // The reply to the first start is lost on purpose; the repeated one counts.
@@ -215,6 +229,67 @@ export const documentsArea = {
       "download",
       "download",
     ],
+    // The first restore request is cut on purpose; the repeated one counts.
+    [tags.clauseRestore]: [
+      "restore-clause",
+      "clause",
+      "navigation",
+      "sync-outdated-clauses",
+      "navigation",
+      "template-clauses",
+      "download",
+    ],
+    [tags.clauseLibrary]: [
+      "create-clause-category",
+      "create-clause",
+      "clause",
+      "create-clause-variant",
+      "clause",
+      "navigation",
+      "delete-clause-category",
+      "navigation",
+      "clause-categories",
+      "clause",
+    ],
+    [tags.templateNew]: [
+      "create-blank-template",
+      "save-template",
+      "template",
+      "download",
+      "create-template-category",
+      "update-template",
+      "navigation",
+      "template-categories",
+      "templates",
+      "download",
+    ],
+    // The reply to the first change of the clause slot is lost on purpose.
+    [tags.templateParts]: [
+      "suggest-template-field",
+      "create-template-recipe",
+      "save-template",
+      "rename-clause-slot",
+      "navigation",
+      "template",
+      "template-clauses",
+      "summarize-template-version",
+      "download",
+      "navigation",
+      "template-recipes",
+    ],
+    // The reply to the first copy from the catalogue is lost on purpose.
+    [tags.houseTemplates]: [
+      "create-edited-style-set",
+      "change-style-set",
+      "navigation",
+      "style-set-settings",
+      "create-styled-template",
+      "template",
+      "download",
+      "install-pack-template",
+      "navigation",
+      "templates",
+    ],
   },
   writes: {
     // The form body names the document; the reply names the stored version.
@@ -262,6 +337,114 @@ export const documentsArea = {
       pattern:
         /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/playbooks\/auto-run$/u,
       domain: "playbooks",
+    },
+    "create-edited-style-set": {
+      pattern: /^PUT \/v1\/style-sets\/editor$/u,
+      domain: "style-sets",
+      creates: {
+        target: "styleSetId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/style-sets/editor", "put">,
+        ),
+      },
+    },
+    "change-style-set": {
+      pattern: /^POST \/v1\/style-sets\/(?<styleSetId>[^/]+)\/editor$/u,
+      domain: "style-sets",
+    },
+    "create-styled-template": {
+      pattern: /^PUT \/v1\/templates\/style-set$/u,
+      domain: "templates",
+      creates: {
+        target: "templateId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/templates/style-set", "put">,
+        ),
+      },
+    },
+    "install-pack-template": {
+      pattern: /^POST \/v1\/template-packs\/[^/]+\/install$/u,
+      domain: "template-packs",
+    },
+    "suggest-template-field": {
+      pattern: /^POST \/v1\/templates\/suggest-fields$/u,
+      domain: "templates",
+    },
+    "create-template-recipe": {
+      pattern: /^PUT \/v1\/template-recipes$/u,
+      domain: "template-recipes",
+      creates: {
+        target: "templateRecipeId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/template-recipes", "put">,
+        ),
+      },
+    },
+    "rename-clause-slot": {
+      pattern: /^PATCH \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/[^/]+$/u,
+      domain: "templates",
+    },
+    "summarize-template-version": {
+      pattern:
+        /^POST \/v1\/templates\/(?<templateId>[^/]+)\/versions\/[^/]+\/summarize$/u,
+      domain: "templates",
+    },
+    "restore-clause": {
+      pattern:
+        /^POST \/v1\/clauses\/(?<clauseId>[^/]+)\/versions\/[^/]+\/restore$/u,
+      domain: "clauses",
+    },
+    "sync-outdated-clauses": {
+      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/sync$/u,
+      domain: "templates",
+    },
+    "create-clause": {
+      pattern: /^PUT \/v1\/clauses$/u,
+      domain: "clauses",
+      creates: {
+        target: "clauseId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/clauses", "put">),
+      },
+    },
+    "create-clause-category": {
+      pattern: /^PUT \/v1\/clause-categories$/u,
+      domain: "clauses",
+      creates: {
+        target: "clauseCategoryId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/clause-categories", "put">,
+        ),
+      },
+    },
+    "delete-clause-category": {
+      pattern: /^DELETE \/v1\/clause-categories\/(?<clauseCategoryId>[^/]+)$/u,
+      domain: "clauses",
+    },
+    "create-clause-variant": {
+      pattern: /^PUT \/v1\/clauses\/(?<clauseId>[^/]+)\/variants$/u,
+      domain: "clauses",
+    },
+    "create-blank-template": {
+      pattern: /^PUT \/v1\/templates\/blank$/u,
+      domain: "templates",
+      creates: {
+        target: "templateId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/templates/blank", "put">),
+      },
+    },
+    "create-template-category": {
+      pattern: /^PUT \/v1\/template-categories$/u,
+      domain: "templates",
+      creates: {
+        target: "templateCategoryId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/template-categories", "put">,
+        ),
+      },
+    },
+    "update-template": {
+      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)$/u,
+      domain: "templates",
     },
     propose: {
       pattern:
@@ -365,6 +548,13 @@ export const documentsArea = {
   reads: {
     playbooks: { pattern: /^GET \/v1\/playbooks$/u },
     playbook: { pattern: /^GET \/v1\/playbooks\/(?<playbookId>[^/]+)$/u },
+    "clause-categories": { pattern: /^GET \/v1\/clause-categories$/u },
+    templates: { pattern: /^GET \/v1\/templates$/u },
+    "template-recipes": { pattern: /^GET \/v1\/template-recipes$/u },
+    "style-set-settings": {
+      pattern: /^GET \/v1\/style-sets\/(?<styleSetId>[^/]+)\/editor$/u,
+    },
+    "template-categories": { pattern: /^GET \/v1\/template-categories$/u },
     translation: {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,
