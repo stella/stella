@@ -17,6 +17,7 @@ const tags = {
   stylesApplied: "@core-styles-applied",
   matterParties: "@core-matter-parties",
   factList: "@core-fact-list",
+  listBuild: "@core-list-build",
   workHandover: "@core-work-handover",
 } as const;
 
@@ -150,6 +151,21 @@ export const mattersArea = {
       "navigation",
       "list-items",
     ],
+    // The replies to the first category and the first source are lost on
+    // purpose; the repeated ones count.
+    [tags.listBuild]: [
+      "create-list",
+      "add-list-section",
+      "add-list-column",
+      "create-task",
+      "add-item-source",
+      "accept-item-source",
+      "review-item",
+      "navigation",
+      "list",
+      "list-items",
+      "item-sources",
+    ],
     // The reply to the first request is lost on purpose; the repeated one
     // counts.
     [tags.matterParties]: [
@@ -172,6 +188,7 @@ export const mattersArea = {
     [tags.matterReport]: { queues: ["report-exports"] },
     [tags.firmSetup]: { screens: ["/settings/organization/billing"] },
     [tags.factList]: { queues: ["legal-list-generation-runs"] },
+    [tags.listBuild]: { screens: ["/workspaces/$workspaceId/lists"] },
     [tags.stylesApplied]: { screens: ["/knowledge/styles"] },
   },
   writes: {
@@ -220,6 +237,29 @@ export const mattersArea = {
     "update-fact-details": {
       pattern: /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)\/item-fact-details$/u,
       domain: "lists",
+    },
+    "add-list-section": {
+      pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/sections$/u,
+      domain: "lists",
+    },
+    "add-list-column": {
+      pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/columns$/u,
+      domain: "lists",
+    },
+    "add-item-source": {
+      pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/item-sources$/u,
+      domain: "lists",
+      body: v.object({ listId: identifier }),
+    },
+    "accept-item-source": {
+      pattern: /^PATCH \/v1\/lists\/(?<workspaceId>[^/]+)\/item-sources$/u,
+      domain: "lists",
+      body: v.object({ listId: identifier }),
+    },
+    "review-item": {
+      pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/item-reviews$/u,
+      domain: "lists",
+      body: v.object({ listId: identifier }),
     },
     "add-party": {
       pattern: /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/contacts$/u,
@@ -379,6 +419,13 @@ export const mattersArea = {
         query.get("openOnly") === "false",
     },
     lists: { pattern: /^GET \/v1\/lists\/(?<workspaceId>[^/]+)$/u },
+    list: {
+      pattern: /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)$/u,
+    },
+    "item-sources": {
+      pattern:
+        /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)\/items\/(?<taskId>[^/]+)\/sources$/u,
+    },
     "list-items": {
       pattern:
         /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)\/items$/u,
