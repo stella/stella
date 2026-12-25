@@ -136,7 +136,7 @@ export const createPrepareTemplate = (
       });
 
       const scanned = yield* Result.await(scanTemplateUpload(file));
-      const deadlineMs = yield* budget.remaining();
+      yield* budget.remaining();
       // Where the field suggestions were written, when the model answered.
       const suggested: { ranOn: AIRanOn | null } = { ranOn: null };
 
@@ -152,7 +152,9 @@ export const createPrepareTemplate = (
               suggest: async (documentText) => {
                 const outcome = await suggestTemplateFieldsOrEmpty({
                   completion: completionDeps(safeDb),
-                  deadlineMs,
+                  // What reading the document left. Without any, the call
+                  // ends as a late model does: without suggestions.
+                  deadlineMs: budget.remaining().unwrapOr(1),
                   admission: configuredModelAdmission({ modelAdmission }),
                   documentText,
                   orgAIConfig,

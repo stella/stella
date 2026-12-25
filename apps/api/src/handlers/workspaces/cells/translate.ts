@@ -25,7 +25,10 @@ import {
   FIELD_VALUE_WRITE_PERMISSIONS,
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
-import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  createRequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
 import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
 import {
   decodePaginationCursor,
@@ -292,8 +295,8 @@ const cellsTranslate = createSafeHandler(
         context,
       });
 
-    const translated = yield* Result.await(
-      Result.tryPromise({
+    const translated = yield* (
+      await Result.tryPromise({
         try: async () => await translateCells(cells, translate),
         catch: (cause) =>
           new HandlerError({
@@ -302,8 +305,8 @@ const cellsTranslate = createSafeHandler(
             message: "Could not translate the answers. Please try again.",
             cause,
           }),
-      }),
-    );
+      })
+    ).mapError(budget.explain);
 
     let written = 0;
     let unchanged = 0;
@@ -321,19 +324,32 @@ const cellsTranslate = createSafeHandler(
       // before it stay written and are reported.
       // Each answer is its own writeFieldValue transaction (entity and cell
       // locks, override, audit); a request holds at most BATCH_SIZE of them.
-      const result = await Result.gen(() =>
-        writeFieldValue({
-          safeDb,
-          authority: memberRole,
-          workspaceId,
-          userId: user.id,
-          recordAuditEvent,
-          entityId: cell.entityId,
-          propertyId: cell.propertyId,
-          content: { version: 1, type: "text", value: text },
-          expectedFieldId: cell.fieldId,
-        }),
+      const result = await budget.store(
+        async () =>
+          await Result.gen(() =>
+            writeFieldValue({
+              safeDb,
+              authority: memberRole,
+              workspaceId,
+              userId: user.id,
+              recordAuditEvent,
+              entityId: cell.entityId,
+              propertyId: cell.propertyId,
+              content: { version: 1, type: "text", value: text },
+              expectedFieldId: cell.fieldId,
+            }),
+          ),
       );
+      if (
+        Result.isError(result) &&
+        result.error instanceof RequestOutOfTimeError
+      ) {
+        // The cells not reached count as failed beside those written.
+        if (written === 0) {
+          return Result.err(result.error);
+        }
+        break;
+      }
       if (Result.isOk(result)) {
         written += 1;
         changedEntityIds.add(cell.entityId);

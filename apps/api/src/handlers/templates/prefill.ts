@@ -361,19 +361,22 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
         Result.tryPromise(async () => await getActiveWorkspaceIds()),
       );
       const contentRows = yield* Result.await(
-        safeDb(async (tx) => {
-          const permittedWorkspaceIds = (
-            await authorizedWorkspaceIds(tx, {
-              organizationId,
-              workspaceIds,
-            })
-          ).unwrap("The scoped workspace authorization read must succeed");
-          return await loadCurrentExtractedContents(tx, {
-            entityIds,
-            organizationId,
-            workspaceIds: permittedWorkspaceIds,
-          });
-        }),
+        budget.read(
+          async () =>
+            await safeDb(async (tx) => {
+              const permittedWorkspaceIds = (
+                await authorizedWorkspaceIds(tx, {
+                  organizationId,
+                  workspaceIds,
+                })
+              ).unwrap("The scoped workspace authorization read must succeed");
+              return await loadCurrentExtractedContents(tx, {
+                entityIds,
+                organizationId,
+                workspaceIds: permittedWorkspaceIds,
+              });
+            }),
+        ),
       );
 
       pushEach(

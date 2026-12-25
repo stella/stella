@@ -6,8 +6,10 @@ import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
+  type CallExpression,
   type ExportNamedDeclaration,
   type ImportDeclaration,
+  isFunctionLike,
   isTypeSyntax,
   type Node,
   type ParsedSource,
@@ -672,4 +674,86 @@ export const createRequestWaitCensus = ({
       };
     },
   };
+};
+
+const DATABASE_NAMES: ReadonlySet<string> = new Set(["safeDb", "scopedDb"]);
+const ENQUEUE_NAME = /^enqueue[A-Z]/u;
+/** The budget's own steps for work on the database or a queue. */
+const BUDGET_STEPS: ReadonlySet<string> = new Set(["store", "read", "finish"]);
+/** Prepares what a model call records of itself; it stores nothing yet. */
+const MODEL_CALL_DEPENDENCIES = "completionDeps";
+
+const isDatabase = (node: Node): boolean =>
+  node.type === "Identifier" && DATABASE_NAMES.has(node.name);
+
+/** A call that opens the database, is handed it, or queues a job. */
+const reachesStorage = ({ arguments: given, callee }: CallExpression) =>
+  calleeName(callee) !== MODEL_CALL_DEPENDENCIES &&
+  (isDatabase(callee) ||
+    ENQUEUE_NAME.test(calleeName(callee) ?? "") ||
+    given.some(
+      (argument) =>
+        isDatabase(argument) ||
+        (argument.type === "ObjectExpression" &&
+          argument.properties.some(
+            (property) =>
+              property.type === "Property" && isDatabase(property.value),
+          )),
+    ));
+
+const isBudgetStep = (node: Node, budget: string): boolean =>
+  node.type === "CallExpression" &&
+  node.callee.type === "MemberExpression" &&
+  node.callee.object.type === "Identifier" &&
+  node.callee.object.name === budget &&
+  node.callee.property.type === "Identifier" &&
+  BUDGET_STEPS.has(node.callee.property.name);
+
+/**
+ * The lines on which a function that shares one request budget reaches the
+ * database or a queue after its first wait, outside the budget's own steps:
+ * the caller may have been told to try again by then. A call that is handed
+ * the budget is one of the waits.
+ */
+export const lateStoresIn = (source: ParsedSource): readonly number[] => {
+  const lines = new Set<number>();
+  walk(source.program, (declarator, above) => {
+    if (
+      declarator.type !== "VariableDeclarator" ||
+      declarator.id.type !== "Identifier" ||
+      declarator.init?.type !== "CallExpression" ||
+      calleeName(declarator.init.callee) !== BUDGET_FACTORY
+    ) {
+      return;
+    }
+    const budget = declarator.id.name;
+    const owner = above.findLast(isFunctionLike);
+    if (owner === undefined) {
+      return;
+    }
+    const uses: number[] = [];
+    let firstUse = Number.POSITIVE_INFINITY;
+    walk(owner, (node) => {
+      if (
+        node.type === "Identifier" &&
+        node.name === budget &&
+        node.start > declarator.end
+      ) {
+        uses.push(node.start);
+        firstUse = Math.min(firstUse, node.start);
+      }
+    });
+    walk(owner, (node, ancestors) => {
+      if (
+        node.type === "CallExpression" &&
+        node.start > firstUse &&
+        reachesStorage(node) &&
+        !uses.some((use) => use > node.start && use < node.end) &&
+        !ancestors.some((ancestor) => isBudgetStep(ancestor, budget))
+      ) {
+        lines.add(source.locate(node.start).line);
+      }
+    });
+  });
+  return [...lines];
 };

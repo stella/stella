@@ -66,7 +66,28 @@ describe("a request's time budget", () => {
     const { budget, caller } = manualBudget();
     caller.abort();
     expect(budget.signal.aborted).toBe(true);
+    expect(budget.remaining().isErr()).toBe(true);
   });
+
+  for (const { spentMs, runs } of [
+    { spentMs: 0, runs: { store: true, read: true, finish: true } },
+    { spentMs: 50_001, runs: { store: false, read: true, finish: true } },
+    { spentMs: WORK_MS, runs: { store: false, read: false, finish: true } },
+  ]) {
+    test(`after ${String(spentMs)} ms it starts only the steps there is time for`, async () => {
+      const { advance, budget } = manualBudget();
+      advance(spentMs);
+      const started = { store: false, read: false, finish: false };
+      for (const step of ["store", "read", "finish"] as const) {
+        const answer = await budget[step](async () => {
+          started[step] = true;
+          return await Promise.resolve(Result.ok(step));
+        });
+        expect(answer.isOk()).toBe(runs[step]);
+      }
+      expect(started).toEqual(runs);
+    });
+  }
 
   test("a step that broke because the time was up says so", () => {
     const { advance, budget } = manualBudget();

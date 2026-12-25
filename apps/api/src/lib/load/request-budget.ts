@@ -19,6 +19,11 @@ export class RequestOutOfTimeError extends HandlerError<503> {
   }
 }
 
+/** Kept for a step that stores or queues, so its answer still arrives. */
+const STORE_RESERVE_MS = 5000;
+
+type Step<T, E> = () => Promise<Result<T, E>>;
+
 type RequestClock = {
   now: () => number;
   /** A signal that aborts once this many milliseconds have passed. */
@@ -41,10 +46,29 @@ type RequestBudgetOptions = {
 export type RequestBudget = {
   /** Aborts when the time is up or the caller has gone. */
   readonly signal: AbortSignal;
-  /** The whole milliseconds left, refused when fewer than `neededMs` are. */
+  /**
+   * The whole milliseconds left, refused when fewer than `neededMs` are or
+   * the caller has gone.
+   */
   readonly remaining: (
     neededMs?: number,
   ) => Result<number, RequestOutOfTimeError>;
+  /**
+   * Runs a step that stores or queues the request's work. Refused before it
+   * starts when the caller could be told to try again before it is done.
+   */
+  readonly store: <T, E>(
+    step: Step<T, E>,
+  ) => Promise<Result<T, E | RequestOutOfTimeError>>;
+  /** Runs a read between two waits, while there is time for it. */
+  readonly read: <T, E>(
+    step: Step<T, E>,
+  ) => Promise<Result<T, E | RequestOutOfTimeError>>;
+  /**
+   * Runs a step whatever the time: it gives back what the request claimed,
+   * or records what the request has already done.
+   */
+  readonly finish: <T, E>(step: Step<T, E>) => Promise<Result<T, E>>;
   /**
    * What the request answers with after a failure: a step that broke because
    * its time ran out says so. A refusal of the input keeps its own words, as
@@ -65,15 +89,26 @@ export const createRequestBudget = ({
 }: RequestBudgetOptions): RequestBudget => {
   const endsAt = clock.now() + workMs;
   const expiry = clock.expiry(workMs);
+  const ended = AbortSignal.any([signal, expiry]);
   const remaining: RequestBudget["remaining"] = (neededMs = 1) => {
-    const left = expiry.aborted ? 0 : Math.floor(endsAt - clock.now());
+    const left = ended.aborted ? 0 : Math.floor(endsAt - clock.now());
     return left >= neededMs
       ? Result.ok(left)
       : Result.err(new RequestOutOfTimeError());
   };
+  const within = async <T, E>(
+    neededMs: number,
+    step: Step<T, E>,
+  ): Promise<Result<T, E | RequestOutOfTimeError>> => {
+    const left = remaining(neededMs);
+    return Result.isError(left) ? Result.err(left.error) : await step();
+  };
   return {
-    signal: AbortSignal.any([signal, expiry]),
+    signal: ended,
     remaining,
+    store: async (step) => await within(STORE_RESERVE_MS, step),
+    read: async (step) => await within(1, step),
+    finish: async (step) => await step(),
     explain: (error) => {
       if (
         error.status < HTTP_SERVER_ERROR_MIN ||

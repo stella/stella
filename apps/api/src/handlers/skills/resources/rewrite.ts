@@ -36,6 +36,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import {
@@ -53,6 +54,22 @@ import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;
 const REWRITE_MAX_OUTPUT_TOKENS = 8192;
+
+/** The files of the skill a preview handed to the model. */
+const previewReadEvent = ({
+  skillId,
+  path,
+  readPaths,
+}: {
+  skillId: SafeId<"agentSkill">;
+  path: string;
+  readPaths: ReadonlySet<string>;
+}) => ({
+  action: AUDIT_ACTION.ACCESS,
+  resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+  resourceId: skillId,
+  metadata: { path, operation: "preview", readPaths: [...readPaths] },
+});
 
 const rewriteSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -294,19 +311,13 @@ export const createRewriteSkillResource = (
           copyVersion,
           generate,
         });
+        const { skillId } = params;
+        const event = previewReadEvent({ skillId, path: body.path, readPaths });
         yield* Result.await(
-          safeDb(async (tx) => {
-            await recordAuditEvent(tx, {
-              action: AUDIT_ACTION.ACCESS,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              metadata: {
-                path: body.path,
-                operation: "preview",
-                readPaths: [...readPaths],
-              },
-            });
-          }),
+          budget.finish(
+            async () =>
+              await safeDb(async (tx) => await recordAuditEvent(tx, event)),
+          ),
         );
         const proposed = yield* review;
         const changes = yield* validateSkillPreview(snapshot, proposed);

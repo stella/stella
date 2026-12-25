@@ -305,6 +305,11 @@ const extractProcuracao = createSafeRootHandler(
 
       const text = textResult.value;
       if (text === null || text.trim() === "") {
+        // A read the budget cut short also comes back without text.
+        const left = budget.remaining();
+        if (Result.isError(left)) {
+          return left;
+        }
         return Result.err(
           new HandlerError({
             status: 422,
@@ -375,16 +380,45 @@ const extractProcuracao = createSafeRootHandler(
       return Result.ok({ ...generated.value, truncated });
     })();
 
+    const releaseUpload = async () =>
+      await budget.finish(
+        async () =>
+          await safeDb(async (tx) => {
+            // audit: skip — releasing ephemeral upload-processing coordination
+            await tx
+              .update(contactExtractionUploads)
+              .set({
+                status: "pending",
+                claimToken: null,
+                processingStartedAt: null,
+              })
+              .where(
+                and(
+                  eq(contactExtractionUploads.id, upload.id),
+                  eq(contactExtractionUploads.organizationId, organizationId),
+                  eq(contactExtractionUploads.userId, user.id),
+                  eq(contactExtractionUploads.status, "processing"),
+                  eq(contactExtractionUploads.claimToken, claimToken),
+                ),
+              );
+          }),
+      );
     if (Result.isError(extractionResult)) {
-      yield* Result.await(
-        safeDb(async (tx) => {
-          // audit: skip — releasing ephemeral upload-processing coordination
-          await tx
+      yield* Result.await(releaseUpload());
+      return Result.err(budget.explain(extractionResult.error));
+    }
+
+    const finalizing = await budget.store(
+      async () =>
+        await safeDb(async (tx) => {
+          // audit: skip — terminal upload bookkeeping, not a domain mutation
+          const [row] = await tx
             .update(contactExtractionUploads)
             .set({
-              status: "pending",
+              status: "used",
               claimToken: null,
               processingStartedAt: null,
+              usedAt: new Date(),
             })
             .where(
               and(
@@ -394,36 +428,16 @@ const extractProcuracao = createSafeRootHandler(
                 eq(contactExtractionUploads.status, "processing"),
                 eq(contactExtractionUploads.claimToken, claimToken),
               ),
-            );
+            )
+            .returning({ id: contactExtractionUploads.id });
+          return row ?? null;
         }),
-      );
-      return Result.err(budget.explain(extractionResult.error));
-    }
-
-    const finalized = yield* Result.await(
-      safeDb(async (tx) => {
-        // audit: skip — terminal upload bookkeeping, not a domain mutation
-        const [row] = await tx
-          .update(contactExtractionUploads)
-          .set({
-            status: "used",
-            claimToken: null,
-            processingStartedAt: null,
-            usedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(contactExtractionUploads.id, upload.id),
-              eq(contactExtractionUploads.organizationId, organizationId),
-              eq(contactExtractionUploads.userId, user.id),
-              eq(contactExtractionUploads.status, "processing"),
-              eq(contactExtractionUploads.claimToken, claimToken),
-            ),
-          )
-          .returning({ id: contactExtractionUploads.id });
-        return row ?? null;
-      }),
     );
+    if (Result.isError(finalizing)) {
+      yield* Result.await(releaseUpload());
+      return finalizing;
+    }
+    const finalized = finalizing.value;
     if (!finalized) {
       return Result.err(
         new HandlerError({

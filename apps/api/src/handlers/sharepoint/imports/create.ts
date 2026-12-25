@@ -216,18 +216,19 @@ const importSharepointFiles = createSafeHandler(
     }
     const workspace = await getWorkspaceAccess(workspaceId);
 
-    const results = yield* Result.await(
-      withSharepointGraph({
+    const results = yield* (
+      await withSharepointGraph({
         capability: "files.read",
         organizationId,
         userId: user.id,
         safeDb,
         recordAuditEvent,
-        signal: request.signal,
+        signal: budget.signal,
         call: async (graphAccess) =>
           await Result.gen(async function* () {
             const imported: SharepointImportResult[] = [];
             for (const ref of refs) {
+              // A caller who has gone reads no answer: the rest is not begun.
               if (Result.isError(budget.remaining(FILE_START_RESERVE_MS))) {
                 imported.push({ ...ref, status: "deferred" });
                 continue;
@@ -290,7 +291,9 @@ const importSharepointFiles = createSafeHandler(
             }
             return Result.ok(imported);
           }),
-      }),
+      })
+    ).mapError((error) =>
+      HandlerError.is(error) ? budget.explain(error) : error,
     );
 
     return Result.ok({ results });

@@ -20,6 +20,7 @@ import {
 import {
   createRequestWaitCensus,
   isRouteTable,
+  lateStoresIn,
   type RequestWait,
 } from "./request-wait-census.ts";
 
@@ -197,6 +198,23 @@ test("a handler takes every wait beyond the default from its request budget", ()
   ).toEqual([]);
 });
 
+test("a handler stores and queues only through the budget its waits came from", () => {
+  const late = [...new Bun.Glob("handlers/**/*.ts").scanSync(API_ROOT)]
+    .filter((file) => !file.endsWith(".test.ts"))
+    .flatMap((file) => {
+      const text = readFileSync(path.join(API_ROOT, file), "utf-8");
+      return text.includes("createRequestBudget(")
+        ? lateStoresIn(parseSource(file, text)).map(
+            (line) => `${file}:${String(line)}`,
+          )
+        : [];
+    });
+  expect(
+    late,
+    "after the first wait, run it through budget.store, budget.read or budget.finish",
+  ).toEqual([]);
+});
+
 test("no further handler holds a request longer than the network edge", () => {
   const longer = new Set(
     handlers.flatMap(({ handler, declaredMs = 0, longest }) =>
@@ -345,6 +363,35 @@ describe("what the census finds", () => {
     expect(
       waitsIn("if (Date.now() - stored.at > LIMIT_MS) { refresh(); }"),
     ).toEqual([]);
+  });
+
+  describe("work on the database after a wait", () => {
+    const lateIn = (body: string) =>
+      lateStoresIn(
+        parseSource(
+          "a.ts",
+          `const run = async ({ safeDb }) => {\nconst budget = createRequestBudget({ workMs });\nawait safeDb(load);\nawait read({ signal: budget.signal, safeDb });\n${body}\n};`,
+        ),
+      );
+    const LATE = [5];
+
+    for (const store of [
+      "await safeDb(save);",
+      "await saveAll(safeDb, rows);",
+      "await saveAll({ safeDb, rows });",
+      "await enqueueRun(id);",
+    ]) {
+      test(`${store} is late on its own and in time through the budget`, () => {
+        expect(lateIn(store)).toEqual(LATE);
+        const step = store.replace("await ", "").replace(";", "");
+        expect(
+          lateIn(`await budget.store(async () => await ${step});`),
+        ).toEqual([]);
+        expect(
+          lateIn(`await budget.finish(async () => await ${step});`),
+        ).toEqual([]);
+      });
+    }
   });
 
   test("a request budget, apart from the waits a handler states itself", () => {

@@ -197,22 +197,27 @@ const createDocumentAnnotation = createSafeHandler(
       body.kind === "highlight"
         ? { ...shared, kind: "highlight", color: body.color, style: body.style }
         : { ...shared, kind: "comment", body: body.body };
-    return yield* createReaderAnnotationHandler({
-      body: request,
-      organizationId,
-      placement: {
-        type: "matter-document",
-        entityId,
-        fieldId,
-        workspaceId,
-        pdfOffsetVersion,
-        pageTextSha256ByAnchorId: placed.pageTextSha256ByAnchorId,
-      },
-      recordAuditEvent,
-      replayIdentity: "spans",
-      safeDb,
-      userId: user.id,
-    });
+    return await budget.store(
+      async () =>
+        await Result.gen(() =>
+          createReaderAnnotationHandler({
+            body: request,
+            organizationId,
+            placement: {
+              type: "matter-document",
+              entityId,
+              fieldId,
+              workspaceId,
+              pdfOffsetVersion,
+              pageTextSha256ByAnchorId: placed.pageTextSha256ByAnchorId,
+            },
+            recordAuditEvent,
+            replayIdentity: "spans",
+            safeDb,
+            userId: user.id,
+          }),
+        ),
+    );
   },
 );
 

@@ -33,21 +33,21 @@ import { displayedPdfFileId } from "@/api/lib/files/read-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { readAllVisibleMatterDocumentMarks } from "@/api/lib/legal-search/reader-annotations/matter-document-list";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { openS3ObjectStreamWithSignal } from "@/api/lib/s3";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
-import { withTimeout } from "@/api/lib/with-timeout";
 
-/** Past this the stored file is handed over without marks, in time for the caller. */
-const MARKED_DOWNLOAD_READ_TIMEOUT_MS = 25 * 1000;
 const MARKED_DOWNLOAD_FAILURE = failureSink({
   event: "files.marked_download.failed",
   expected: [],
 });
 
 type MarkedDownloadOptions = {
+  /** The time for making the marked copy; the stored file streams on after it. */
+  budget: RequestBudget;
   fieldId: SafeId<"field">;
   mode: MarkedPdfExportMode;
   organizationId: SafeId<"organization">;
@@ -60,6 +60,7 @@ type MarkedDownloadOptions = {
 };
 
 export const readMarkedDownload = async function* ({
+  budget,
   fieldId,
   mode,
   organizationId,
@@ -131,19 +132,12 @@ export const readMarkedDownload = async function* ({
           const stored = yield* Result.await(
             Result.tryPromise(
               async () =>
-                await withTimeout(
-                  async (signal) =>
-                    await readStoredFile({
-                      key,
-                      mimeType: content.mimeType,
-                      maxBytes: FILE_SIZE_LIMIT_BYTES.document,
-                      signal: AbortSignal.any([signal, requestSignal]),
-                    }),
-                  {
-                    label: "Marked download storage read",
-                    timeoutMs: MARKED_DOWNLOAD_READ_TIMEOUT_MS,
-                  },
-                ),
+                await readStoredFile({
+                  key,
+                  mimeType: content.mimeType,
+                  maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+                  signal: budget.signal,
+                }),
             ),
           );
           const copy = yield* Result.await(
@@ -162,6 +156,9 @@ export const readMarkedDownload = async function* ({
     )
   ).andThen((result) => result);
   if (marked.isErr()) {
+    // A copy that ran out of time is refused: the file without its marks
+    // would look like the copy the person asked for.
+    yield* budget.remaining();
     observeFailure(marked.error, {
       sink: MARKED_DOWNLOAD_FAILURE,
       ctx: { mode },

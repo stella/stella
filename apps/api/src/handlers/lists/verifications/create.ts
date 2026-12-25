@@ -422,111 +422,118 @@ const createVerification = createSafeHandler(
         modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
       },
     );
-    const authorization = yield* Result.await(
-      authorizeHandlerRunSize({
-        metering: {
-          actionType: "doc_review",
-          modelTask: VERIFICATION_MODEL_TASK,
-        },
-        estimatedUnits: estimateVerificationUnits(
-          model.modelId,
-          runScope.inputBytes,
-        ),
-        confirmedUnits: body.confirmedUnits,
-        organizationId,
-        orgAIConfig,
-        workspaceId,
-        userId: user.id,
-        safeDb,
-        recordAuditEvent,
-        listId,
-        entityId,
-        fileFieldId,
-        version,
-        file,
-        evidence: evidence.evidence,
-        scope: runScope.scope,
-      }),
-    );
-    return await authorization.execute(
-      async ({ proof }) =>
+    return await budget.store(
+      async () =>
         await Result.gen(async function* () {
-          const checked = proof.input.value;
-          const runId = createSafeId<"legalListVerificationRun">();
-          const inserted = await startVerificationRun({
-            safeDb: checked.safeDb,
-            run: {
-              id: runId,
-              organizationId: checked.organizationId,
-              workspaceId: checked.workspaceId,
-              entityId: checked.entityId,
-              fileFieldId: checked.fileFieldId,
-              entityVersionId: checked.version.id,
-              contentSha256: checked.file.sha256Hex,
-              evidence: checked.evidence,
-              scope: checked.scope,
-              requestedBy: checked.userId,
-            },
-            recordAuditEvent: async (tx) =>
-              await checked.recordAuditEvent(tx, {
-                action: AUDIT_ACTION.EXECUTE,
-                resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
-                resourceId: runId,
-                metadata: {
-                  listId: checked.listId,
-                  entityId: checked.entityId,
-                  fileFieldId: checked.fileFieldId,
-                  factCount: checked.evidence.facts.length,
-                  scope: scopeAuditLabel(checked.scope),
-                },
-              }),
-          });
-          const created = yield* inserted.mapError((error) =>
-            ModelRunCapError.is(error) ? modelRunCapRefusal(error) : error,
-          );
-          if (!created) {
-            return Result.err(
-              new HandlerError({
-                status: 409,
-                message: "This document is already being verified.",
-              }),
-            );
-          }
-
-          const enqueued = await Result.tryPromise({
-            try: async () =>
-              await enqueueListVerificationRun({
-                runId,
-                workspaceId: checked.workspaceId,
-                organizationId: checked.organizationId,
-                userId: checked.userId,
-              }),
-            catch: (cause) => cause,
-          });
-          if (Result.isError(enqueued)) {
-            // A never-enqueued run must not hold the document's active slot.
-            const failed = yield* Result.await(
-              checked.safeDb(
-                async (tx) =>
-                  await failUnqueuedVerificationRun(tx, {
-                    id: runId,
-                    workspaceId: checked.workspaceId,
-                    organizationId: checked.organizationId,
-                  }),
+          const authorization = yield* Result.await(
+            authorizeHandlerRunSize({
+              metering: {
+                actionType: "doc_review",
+                modelTask: VERIFICATION_MODEL_TASK,
+              },
+              estimatedUnits: estimateVerificationUnits(
+                model.modelId,
+                runScope.inputBytes,
               ),
-            );
-            if (failed) {
-              return Result.err(
-                new HandlerError({
-                  status: 500,
-                  message: "The verification could not be started.",
-                  cause: enqueued.error,
-                }),
-              );
-            }
-          }
+              confirmedUnits: body.confirmedUnits,
+              organizationId,
+              orgAIConfig,
+              workspaceId,
+              userId: user.id,
+              safeDb,
+              recordAuditEvent,
+              listId,
+              entityId,
+              fileFieldId,
+              version,
+              file,
+              evidence: evidence.evidence,
+              scope: runScope.scope,
+            }),
+          );
+          return await authorization.execute(
+            async ({ proof }) =>
+              await Result.gen(async function* () {
+                const checked = proof.input.value;
+                const runId = createSafeId<"legalListVerificationRun">();
+                const inserted = await startVerificationRun({
+                  safeDb: checked.safeDb,
+                  run: {
+                    id: runId,
+                    organizationId: checked.organizationId,
+                    workspaceId: checked.workspaceId,
+                    entityId: checked.entityId,
+                    fileFieldId: checked.fileFieldId,
+                    entityVersionId: checked.version.id,
+                    contentSha256: checked.file.sha256Hex,
+                    evidence: checked.evidence,
+                    scope: checked.scope,
+                    requestedBy: checked.userId,
+                  },
+                  recordAuditEvent: async (tx) =>
+                    await checked.recordAuditEvent(tx, {
+                      action: AUDIT_ACTION.EXECUTE,
+                      resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
+                      resourceId: runId,
+                      metadata: {
+                        listId: checked.listId,
+                        entityId: checked.entityId,
+                        fileFieldId: checked.fileFieldId,
+                        factCount: checked.evidence.facts.length,
+                        scope: scopeAuditLabel(checked.scope),
+                      },
+                    }),
+                });
+                const created = yield* inserted.mapError((error) =>
+                  ModelRunCapError.is(error)
+                    ? modelRunCapRefusal(error)
+                    : error,
+                );
+                if (!created) {
+                  return Result.err(
+                    new HandlerError({
+                      status: 409,
+                      message: "This document is already being verified.",
+                    }),
+                  );
+                }
 
-          return Result.ok({ runId, status: "queued" as const });
+                const enqueued = await Result.tryPromise({
+                  try: async () =>
+                    await enqueueListVerificationRun({
+                      runId,
+                      workspaceId: checked.workspaceId,
+                      organizationId: checked.organizationId,
+                      userId: checked.userId,
+                    }),
+                  catch: (cause) => cause,
+                });
+                if (Result.isError(enqueued)) {
+                  // A never-enqueued run must not hold the document's active slot.
+                  const failed = yield* Result.await(
+                    checked.safeDb(
+                      async (tx) =>
+                        await failUnqueuedVerificationRun(tx, {
+                          id: runId,
+                          workspaceId: checked.workspaceId,
+                          organizationId: checked.organizationId,
+                        }),
+                    ),
+                  );
+                  if (failed) {
+                    return Result.err(
+                      new HandlerError({
+                        status: 500,
+                        message: "The verification could not be started.",
+                        cause: enqueued.error,
+                      }),
+                    );
+                  }
+                }
+
+                return Result.ok({ runId, status: "queued" as const });
+              }),
+          );
         }),
     );
   },

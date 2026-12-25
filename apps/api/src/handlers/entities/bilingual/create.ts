@@ -13,6 +13,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { TimeoutError } from "@stll/concurrency/with-timeout";
 
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -34,7 +35,10 @@ import { createBilingualDocxFromScanned } from "@/api/lib/file-scan/document-par
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  createRequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -44,7 +48,6 @@ import { withTimeout } from "@/api/lib/with-timeout";
 
 const CONVERSION_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 /** What storing the finished document may still take. */
-const STORE_RESERVE_MS = 5000;
 
 /** IETF-style language tag; doubles as the cloned style suffix in folio. */
 const LANGUAGE_TAG_PATTERN = "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$";
@@ -162,6 +165,10 @@ export const createBilingualEntityHandler = (
 
       if (conversion.isErr()) {
         yield* budget.remaining();
+        // The timer can fire just before the budget's own end.
+        if (TimeoutError.is(conversion.error)) {
+          return Result.err(new RequestOutOfTimeError());
+        }
         captureError(
           conversion.error,
           handlerErrorContext(
@@ -233,23 +240,27 @@ export const createBilingualEntityHandler = (
         );
       }
 
-      // Nothing is stored yet; storing starts only with the time to finish it.
-      yield* budget.remaining(STORE_RESERVE_MS);
-      const created = await dependencies.createEntityFromBuffer({
-        authority: CALLER_AUTHORIZED,
-        scopedDb,
-        organizationId: session.activeOrganizationId,
-        workspaceId,
-        userId: user.id,
-        recordAuditEvent,
-        buffer,
-        fileName,
-        mimeType: DOCX_MIME_TYPE,
-        encryption: serverBuiltFileEncryption(),
-        scanWarnings:
-          dependencies.getScanWarnings(scanResult.value) ?? undefined,
-      });
+      const created = await budget.store(
+        async () =>
+          await dependencies.createEntityFromBuffer({
+            authority: CALLER_AUTHORIZED,
+            scopedDb,
+            organizationId: session.activeOrganizationId,
+            workspaceId,
+            userId: user.id,
+            recordAuditEvent,
+            buffer,
+            fileName,
+            mimeType: DOCX_MIME_TYPE,
+            encryption: serverBuiltFileEncryption(),
+            scanWarnings:
+              dependencies.getScanWarnings(scanResult.value) ?? undefined,
+          }),
+      );
       if (Result.isError(created)) {
+        if (created.error instanceof RequestOutOfTimeError) {
+          return Result.err(created.error);
+        }
         return Result.err(
           DocumentWriteRefusedError.is(created.error)
             ? documentWriteRefusalHandlerError(created.error)
