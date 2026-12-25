@@ -18,6 +18,7 @@ const tags = {
   draftInvoiceEdit: "@core-draft-invoice-edit",
   timeTimer: "@core-time-timer",
   timeCosts: "@core-time-costs",
+  usageCounted: "@core-usage-counted",
 } as const;
 
 const reportedMatters = v.object({
@@ -46,8 +47,17 @@ export const moneyArea = {
     [tags.timeCosts]: {
       screens: ["/workspaces/$workspaceId/expenses", "/time/report"],
     },
+    [tags.usageCounted]: { screens: ["/settings/organization/usage"] },
   },
   required: {
+    [tags.usageCounted]: [
+      "usage",
+      "send",
+      "navigation",
+      "usage",
+      "navigation",
+      "usage",
+    ],
     [tags.timeApproval]: [
       "log-time",
       "time-entry",
@@ -485,5 +495,6 @@ export const moneyArea = {
       pattern: /^GET \/v1\/rates\/(?<workspaceId>[^/]+)\/arrangement$/u,
     },
     "number-series": { pattern: /^GET \/v1\/number-series$/u },
+    usage: { pattern: /^GET \/v1\/usage\/entitlement$/u },
   },
 } as const satisfies WorkflowArea<typeof tags>;
