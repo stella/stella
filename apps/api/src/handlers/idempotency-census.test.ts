@@ -1195,10 +1195,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "stream",
   },
-  "POST /v1/saved-searches": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/saved-searches": { type: "replay" },
   "POST /v1/saved-time-narratives": {
     type: "replay",
   },
