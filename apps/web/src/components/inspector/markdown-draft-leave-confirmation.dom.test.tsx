@@ -1,9 +1,12 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { FileTab } from "@/components/inspector/inspector-store-types";
+import type { SessionChangeKind } from "@/hooks/open-work";
 import englishMessages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
@@ -20,10 +23,20 @@ const {
 } = await import("@/components/inspector/inspector-tabs-store");
 const { reconcileSharedInspectorTabs } =
   await import("@/components/inspector/inspector-tabs-slice");
-const { dropMarkdownDraft, keepMarkdownDraft, hasMarkdownDraft } =
-  await import("@/components/inspector/markdown-drafts");
+const {
+  dropMarkdownDraft,
+  hasMarkdownDraft,
+  keepMarkdownDraft,
+  markdownDraft,
+} = await import("@/components/inspector/markdown-drafts");
 const { MarkdownDraftLeaveConfirmation } =
   await import("./markdown-draft-leave-confirmation");
+
+const { leaveOpenWork, settleBeforeSessionChange } =
+  await import("@/hooks/settle-open-work");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
+const { duringPageWork } = await import("@/lib/account/page-work");
+const { OpenWorkQuestion } = await import("@/routes/-open-work-question");
 
 const STAY = englishMessages.common.goBackToEditing;
 const LEAVE = englishMessages.common.confirm;
@@ -44,12 +57,14 @@ const fileTab = (id: string) =>
 const store = () => useInspectorTabsStore.getState();
 const openTabs = () => store().tabs.map(({ id }) => id);
 
-const mount = async () => {
+const mount = async (
+  component: () => ReactNode = MarkdownDraftLeaveConfirmation,
+) => {
   for (const id of ["first", "second", "clean"]) {
     store().openFile(fileTab(id));
   }
   const router = createRouter({
-    routeTree: createRootRoute({ component: MarkdownDraftLeaveConfirmation }),
+    routeTree: createRootRoute({ component }),
     history: createBrowserHistory(),
   });
   await router.load();
@@ -63,9 +78,11 @@ const mount = async () => {
 const leavesPageUnasked = () =>
   window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   useInspectorTabsStore.setState({ tabs: [], activeId: null });
+  // A page that ended with its session would leave the next test's text out.
+  await leaveOpenWork(async () => await Promise.resolve());
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -123,6 +140,89 @@ test("leaving the page asks while unsaved text is open and not after its tab wen
   );
   expect(leavesPageUnasked()).toBe(true);
 });
+
+const PageWithInspector = () => (
+  <>
+    <MarkdownDraftLeaveConfirmation />
+    <OpenWorkQuestion />
+  </>
+);
+
+test.each<[string, SessionChangeKind, string, () => ReactNode]>([
+  ["another organization", "organization", "with", PageWithInspector],
+  ["another organization", "organization", "without", OpenWorkQuestion],
+  ["a sign-out", "sign-out", "with", PageWithInspector],
+  ["a sign-out", "sign-out", "without", OpenWorkQuestion],
+])(
+  "%s (%s) asks once about unsaved text on a page %s the inspector",
+  async (_name, kind, _page, component) => {
+    const view = await mount(component);
+    act(() => {
+      keepMarkdownDraft("first", "Typed");
+      keepMarkdownDraft("second", "Typed too");
+    });
+    expect(isTypedTextHeld()).toBe(true);
+    const change = mock(async () => {
+      // The browser does not ask a second time.
+      expect(leavesPageUnasked()).toBe(true);
+      return await Promise.resolve("changed");
+    });
+
+    const stayed = settleBeforeSessionChange(change, kind);
+    await view.findByText(QUESTION);
+    expect(view.getAllByRole("button", { name: LEAVE })).toHaveLength(1);
+    fireEvent.click(view.getByRole("button", { name: STAY }));
+    expect(await stayed).toEqual({ type: "stayed" });
+    expect(change).not.toHaveBeenCalled();
+    expect(markdownDraft("first")).toBe("Typed");
+    expect(markdownDraft("second")).toBe("Typed too");
+    expect(leavesPageUnasked()).toBe(false);
+    await waitFor(() => expect(view.queryByText(QUESTION) === null).toBe(true));
+
+    const left = settleBeforeSessionChange(change, kind);
+    fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+    expect(await left).toEqual({ type: "ran", result: "changed" });
+    expect(change).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each([
+  ["succeeds", true],
+  ["fails", false],
+])(
+  "a session change waits for the text being saved, and asks when that %s only if text is left",
+  async (_result, isStored) => {
+    const view = await mount(OpenWorkQuestion);
+    act(() => keepMarkdownDraft("first", "Typed"));
+    const answer = Promise.withResolvers<boolean>();
+    const saving = duringPageWork(
+      "write",
+      async () => {
+        const stored = await answer.promise;
+        if (stored) {
+          dropMarkdownDraft("first");
+        }
+        return stored;
+      },
+      { isDone: (stored) => stored },
+    );
+    const change = mock(async () => await Promise.resolve("changed"));
+    const outcome = settleBeforeSessionChange(change);
+    expect(change).not.toHaveBeenCalled();
+    await act(async () => {
+      answer.resolve(isStored);
+      await saving;
+    });
+    if (!isStored) {
+      fireEvent.click(await view.findByRole("button", { name: STAY }));
+      expect(await outcome).toEqual({ type: "stayed" });
+      expect(markdownDraft("first")).toBe("Typed");
+      return;
+    }
+    expect(await outcome).toEqual({ type: "ran", result: "changed" });
+    expect(isTypedTextHeld()).toBe(false);
+  },
+);
 
 test("the question closes a tab whose file was renamed while it was open", async () => {
   const view = await mount();

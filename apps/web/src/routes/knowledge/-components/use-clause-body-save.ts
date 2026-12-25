@@ -3,15 +3,11 @@ import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 
-import {
-  useDebouncedCallback,
-  useExternalSyncEffect,
-  useLatestCallback,
-} from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
+import { useTimedSave } from "@/hooks/use-timed-save";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 
 import {
@@ -330,9 +326,10 @@ export const useClauseBodySave = ({
       (saved) => saved && bodyKey(live.current.body) === bodyKey(captured),
     );
   });
-  const debouncedSave = useDebouncedCallback(() => {
-    detached(flush(), "clause-detail.autosave");
-  }, 1200);
+  const debouncedSave = useTimedSave({
+    save: flush,
+    waitMs: 1200,
+  });
   const change = (next: ClauseParagraph[]) => {
     if (bodyKey(next) === bodyKey(live.current.body)) {
       return;
