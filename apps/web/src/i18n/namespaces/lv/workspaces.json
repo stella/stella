@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Nav atbilstošu dalībnieku"
     },
     "lists": {
-      "alreadyVerified": "Šis vienums jau ir pārbaudīts.",
-      "selectColumnToAdd": "Atlasiet kolonnu, ko pievienot."
+      "addColumn": "Pievienot kolonnu",
+      "addDate": "Pievienot datumu",
+      "addDocument": "Pievienot dokumentu",
+      "addEntry": "Pievienot ierakstu",
+      "addSection": "Pievienot sadaļu",
+      "archived": "Saraksts arhivēts",
+      "changeFailed": "Sarakstu neizdevās mainīt",
+      "checked": "Pārbaudīja",
+      "dates": {
+        "due": "Termiņš {date}",
+        "happened": "Datums: {date}",
+        "saveFailed": "Datumu neizdevās saglabāt"
+      },
+      "emptySection": "Šeit vēl nav ierakstu",
+      "entries": "{count, plural, zero {# ierakstu} one {# ieraksts} other {# ieraksti}}",
+      "entriesChecked": "Pārbaudīti {checked, number} no {count, number}",
+      "fillIn": "Aizpildīt no dokumentiem",
+      "markChecked": "Atzīmēt kā pārbaudītu",
+      "newList": "Jauns saraksts",
+      "otherEntries": "Citi ieraksti",
+      "proofAndHistory": "Pierādījumi un vēsture",
+      "section": "Izvēlieties sadaļu",
+      "selectColumnToAdd": "Atlasiet kolonnu, ko pievienot.",
+      "start": {
+        "description": "Katrs ieraksts var norādīt uz lappusi, kas to pierāda.",
+        "facts": {
+          "description": "stella var tos atrast jūsu dokumentos",
+          "name": "Lietas fakti",
+          "title": "Fakti un to pierādījumi"
+        },
+        "open": {
+          "description": "Tukšs saraksts jebkādiem ierakstiem",
+          "title": "Kaut kas cits"
+        },
+        "questions": {
+          "description": "Kas vēl jānoskaidro",
+          "title": "Atklātie jautājumi"
+        },
+        "requirements": {
+          "description": "Padziļinātai izpētei vai darījuma noslēgšanai",
+          "name": "Prasības",
+          "title": "Pārbaudāmās prasības"
+        },
+        "timeline": {
+          "description": "Lieta laika skalā",
+          "name": "Laika skala",
+          "title": "Kas notika un kad"
+        },
+        "title": "Kam vēlaties sekot līdzi?"
+      }
     },
     "matterInfo": "Lietas informācija",
     "mattersCount": "{count, plural, zero {# lietu} one {# lieta} other {# lietas}}",

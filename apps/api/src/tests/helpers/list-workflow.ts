@@ -31,6 +31,7 @@ const seedLists = async (
     name: "Diligence",
     createdBy: actorUserId,
     description: "Purchaser review",
+    purpose: null,
     status: "active" as const,
   };
   const others = Array.from(
@@ -79,6 +80,7 @@ const seedLists = async (
             createdBy: legalLists.createdBy,
             name: legalLists.name,
             description: legalLists.description,
+            purpose: legalLists.purpose,
             status: legalLists.status,
           })
           .from(legalLists)

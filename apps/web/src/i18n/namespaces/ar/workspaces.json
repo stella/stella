@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "لا يوجد أعضاء مطابقون"
     },
     "lists": {
-      "alreadyVerified": "تم التحقق من هذا العنصر بالفعل.",
-      "selectColumnToAdd": "اختر عمودًا لإضافته."
+      "addColumn": "إضافة عمود",
+      "addDate": "إضافة تاريخ",
+      "addDocument": "إضافة المستند",
+      "addEntry": "إضافة عنصر",
+      "addSection": "إضافة قسم",
+      "archived": "تمت أرشفة القائمة",
+      "changeFailed": "تعذر تغيير القائمة",
+      "checked": "تم التحقق بواسطة",
+      "dates": {
+        "due": "موعد الاستحقاق {date}",
+        "happened": "التاريخ: {date}",
+        "saveFailed": "تعذر حفظ التاريخ"
+      },
+      "emptySection": "لا توجد عناصر هنا بعد",
+      "entries": "{count, plural, zero {# عنصر} one {عنصر واحد} two {عنصران} few {# عناصر} many {# عنصرًا} other {# عنصر}}",
+      "entriesChecked": "تم التحقق من {checked, number} من أصل {count, number}",
+      "fillIn": "التعبئة من المستندات",
+      "markChecked": "وضع علامة تم التحقق",
+      "newList": "قائمة جديدة",
+      "otherEntries": "عناصر أخرى",
+      "proofAndHistory": "الأدلة والسجل",
+      "section": "اختر قسمًا",
+      "selectColumnToAdd": "اختر عمودًا لإضافته.",
+      "start": {
+        "description": "يمكن لكل عنصر أن يشير إلى الصفحة التي تثبته.",
+        "facts": {
+          "description": "يمكن لـ stella العثور عليها في مستنداتك",
+          "name": "وقائع القضية",
+          "title": "الوقائع وأدلتها"
+        },
+        "open": {
+          "description": "قائمة فارغة لأي نوع من العناصر",
+          "title": "شيء آخر"
+        },
+        "questions": {
+          "description": "ما لا تزال بحاجة إلى معرفته",
+          "title": "أسئلة مفتوحة"
+        },
+        "requirements": {
+          "description": "للعناية الواجبة أو إتمام الصفقة",
+          "name": "المتطلبات",
+          "title": "متطلبات للتحقق منها"
+        },
+        "timeline": {
+          "description": "القضية كجدول زمني",
+          "name": "الجدول الزمني",
+          "title": "ماذا حدث ومتى"
+        },
+        "title": "ما الذي تريد متابعته؟"
+      }
     },
     "matterInfo": "معلومات الملف القانوني",
     "mattersCount": "{count, plural, zero {لا ملفات قانونية} one {ملف قانوني واحد} two {ملفان قانونيان} few {# ملفات قانونية} many {# ملفًا قانونيًا} other {# ملف قانوني}}",

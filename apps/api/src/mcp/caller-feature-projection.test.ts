@@ -86,6 +86,7 @@ const contextFor = (granted: boolean, capability: string) => {
           {
             id: itemId,
             name: "Fact item",
+            itemType: "fact",
             position: "a",
             factDetails,
             firstSource: null,
@@ -98,6 +99,7 @@ const contextFor = (granted: boolean, capability: string) => {
       innerJoin: () => builder,
       leftJoin: () => builder,
       leftJoinLateral: () => builder,
+      groupBy: () => builder,
       orderBy: () => builder,
       // oxlint-disable-next-line typescript/promise-function-async -- the builder double must return the Promise itself with its subquery .as(); async would wrap it
       limit: () =>
@@ -109,7 +111,10 @@ const contextFor = (granted: boolean, capability: string) => {
   };
   const database = createScopedDbMock({
     select: (selection: Record<string, unknown>) =>
-      query("propertyId" in selection ? [] : rows),
+      query(
+        // No columns bound to the list, and no source behind the fact's tier.
+        "propertyId" in selection || "sourceKind" in selection ? [] : rows,
+      ),
     query: {
       legalLists: { findFirst: async () => ({ id: listId }) },
       legalListItems: { findFirst: async () => ({ entityId: itemId }) },

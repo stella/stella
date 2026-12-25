@@ -46,6 +46,7 @@ import {
   Clock3Icon,
   EllipsisVerticalIcon,
   FileTextIcon,
+  ListChecksIcon,
   MessageSquareIcon,
   NewChatIcon,
   PinIcon,
@@ -69,11 +70,11 @@ import { appSidebarSurfaceProps } from "@/components/app-sidebar-surface";
 import type { AppSidebarSurface } from "@/components/app-sidebar-surface";
 import {
   chatActivityByWorkspace,
-  getMatterBillingLinks,
-  MATTER_BILLING_LINK_KINDS,
+  getMatterPageLinks,
+  MATTER_PAGE_LINK_KINDS,
   matterActivityIsKnownEmpty,
   matterActivityItemVisible,
-  type MatterBillingLink,
+  type MatterPageLink,
   resolveAutomaticExpandedMatterId,
   resolveEntityActivityDestination,
   resolveMatterNavigationTarget,
@@ -168,6 +169,8 @@ import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launc
 import { publicToolsCataloguePath } from "@/lib/knowledge/public-tools-path";
 import { localISODate } from "@/lib/local-iso-date";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
+import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
 import { usePinnedStore } from "@/lib/pinned-store";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
@@ -275,9 +278,11 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const timeChromeVisible = useTimeChromeVisible();
   const canReadTimeEntries = usePermissions({ timeEntry: ["read"] });
   const canReadInvoices = usePermissions({ billing: ["read"] });
-  const matterBillingLinks = getMatterBillingLinks({
+  const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
+  const matterPageLinks = getMatterPageLinks({
     canReadInvoices,
     canReadTimeEntries,
+    legalListsEnabled,
     timeBillingPreviewEnabled,
   });
   const primaryNavItems = getWorkspacePrimaryNavItems({
@@ -831,7 +836,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
                 onReorder={reorderPinned}
-                billingLinks={matterBillingLinks}
+                pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
@@ -848,7 +853,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onDeleted={handleMatterDeleted}
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
-                billingLinks={matterBillingLinks}
+                pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
@@ -1047,7 +1052,7 @@ type MatterItemProps = {
   isActive: boolean;
   isPinned?: boolean;
   isExpanded: boolean;
-  billingLinks: MatterBillingLink[];
+  pageLinks: MatterPageLink[];
   onExpandedChange: () => void;
   onTogglePin: (id: string) => void;
   /** Navigate-away (or other cleanup) after the matter is deleted; the
@@ -1154,7 +1159,7 @@ export const MatterItem = ({
   workspace: ws,
   isActive,
   isExpanded,
-  billingLinks,
+  pageLinks,
   isPinned: _isPinnedProp,
   onTogglePin,
   onDeleted,
@@ -1247,7 +1252,7 @@ export const MatterItem = ({
     })),
     status: activityStatus,
   });
-  const hasExpandableContent = !activityIsKnownEmpty || billingLinks.length > 0;
+  const hasExpandableContent = !activityIsKnownEmpty || pageLinks.length > 0;
 
   const canDrag = isPinned && !!onReorder;
   const isCollapsed = state === "collapsed" && !isMobile;
@@ -1621,11 +1626,28 @@ export const MatterItem = ({
         )}
         {isExpanded ? (
           <div id={`matter-activity-${ws.id}`}>
-            {billingLinks.length > 0 && (
+            {pageLinks.length > 0 && (
               <SidebarMenuSub>
-                {billingLinks.map(({ kind }) => {
+                {pageLinks.map(({ kind }) => {
                   switch (kind) {
-                    case MATTER_BILLING_LINK_KINDS.timesheets:
+                    case MATTER_PAGE_LINK_KINDS.lists:
+                      return (
+                        <SidebarMenuSubItem key={kind}>
+                          <MatterActivityRow>
+                            <Link
+                              activeProps={{ "data-active": true }}
+                              params={{ workspaceId: ws.id }}
+                              to="/workspaces/$workspaceId/lists"
+                            >
+                              <ListChecksIcon className="text-muted-foreground size-3.5 shrink-0" />
+                              <TruncatedText>
+                                {t("folio.listsGroup")}
+                              </TruncatedText>
+                            </Link>
+                          </MatterActivityRow>
+                        </SidebarMenuSubItem>
+                      );
+                    case MATTER_PAGE_LINK_KINDS.timesheets:
                       return (
                         <SidebarMenuSubItem key={kind}>
                           <MatterActivityRow>
@@ -1642,7 +1664,7 @@ export const MatterItem = ({
                           </MatterActivityRow>
                         </SidebarMenuSubItem>
                       );
-                    case MATTER_BILLING_LINK_KINDS.invoices:
+                    case MATTER_PAGE_LINK_KINDS.invoices:
                       return (
                         <SidebarMenuSubItem key={kind}>
                           <MatterActivityRow>
@@ -1661,7 +1683,7 @@ export const MatterItem = ({
                       );
                     default:
                       kind satisfies never;
-                      return panic("Unsupported matter billing link kind");
+                      return panic("Unsupported matter page link kind");
                   }
                 })}
               </SidebarMenuSub>

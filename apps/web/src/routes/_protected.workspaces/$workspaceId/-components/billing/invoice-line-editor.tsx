@@ -265,6 +265,7 @@ export const InvoiceLineEditor = ({
   return (
     <div className="border-b p-4 last:border-0">
       <Form
+        aria-label={line.description}
         onSubmit={(event) => {
           event.preventDefault();
           detached(form.handleSubmit(), "invoice-lines.save-override");

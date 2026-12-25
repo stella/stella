@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Brak pasujących członków"
     },
     "lists": {
-      "alreadyVerified": "Ten element został już zweryfikowany.",
-      "selectColumnToAdd": "Wybierz kolumnę do dodania."
+      "addColumn": "Dodaj kolumnę",
+      "addDate": "Dodaj datę",
+      "addDocument": "Dodaj dokument",
+      "addEntry": "Dodaj pozycję",
+      "addSection": "Dodaj sekcję",
+      "archived": "Lista zarchiwizowana",
+      "changeFailed": "Nie udało się zmienić listy",
+      "checked": "Sprawdzone przez",
+      "dates": {
+        "due": "Termin {date}",
+        "happened": "Data: {date}",
+        "saveFailed": "Nie udało się zapisać daty"
+      },
+      "emptySection": "Nie ma tu jeszcze żadnych wpisów",
+      "entries": "{count, plural, one {# pozycja} few {# pozycje} many {# pozycji} other {# pozycji}}",
+      "entriesChecked": "Sprawdzono {checked, number} z {count, number}",
+      "fillIn": "Uzupełnij z dokumentów",
+      "markChecked": "Oznacz jako sprawdzone",
+      "newList": "Nowa lista",
+      "otherEntries": "Pozostałe pozycje",
+      "proofAndHistory": "Dowody i historia",
+      "section": "Wybierz sekcję",
+      "selectColumnToAdd": "Wybierz kolumnę do dodania.",
+      "start": {
+        "description": "Każda pozycja może wskazywać stronę, która ją potwierdza.",
+        "facts": {
+          "description": "stella może znaleźć je w Twoich dokumentach",
+          "name": "Fakty sprawy",
+          "title": "Fakty i ich dowody"
+        },
+        "open": {
+          "description": "Pusta lista na dowolne pozycje",
+          "title": "Coś innego"
+        },
+        "questions": {
+          "description": "Co trzeba jeszcze ustalić",
+          "title": "Otwarte pytania"
+        },
+        "requirements": {
+          "description": "Do due diligence lub zamknięcia transakcji",
+          "name": "Wymagania",
+          "title": "Wymagania do sprawdzenia"
+        },
+        "timeline": {
+          "description": "Sprawa na osi czasu",
+          "name": "Oś czasu",
+          "title": "Co się wydarzyło i kiedy"
+        },
+        "title": "Co chcesz śledzić?"
+      }
     },
     "matterInfo": "Informacje o sprawie",
     "mattersCount": "{count, plural, one {# sprawa} few {# sprawy} many {# spraw} other {# sprawy}}",
