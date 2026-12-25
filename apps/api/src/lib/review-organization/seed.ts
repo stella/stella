@@ -25,6 +25,7 @@ import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { createTextPdf } from "@/api/lib/files/text-pdf";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
+import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { inOrder } from "@/api/lib/review-organization/in-order";
 import {
   SAMPLE_CLAUSES,
@@ -138,6 +139,7 @@ const seedContacts = async (
           seedError(`contact ${body.displayName}`, created.error),
         );
       }
+      announceContactSetChanged(actor.organizationId);
       counts.contacts.created += 1;
       return Result.ok(undefined);
     },

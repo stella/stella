@@ -6,7 +6,7 @@ import { withBillingRead } from "@stll/permissions";
 
 import { resultTx } from "@/api/db/safe-db";
 import { invoices } from "@/api/db/schema";
-import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { invoiceWorkRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
@@ -53,7 +53,7 @@ const createClientInvoice = createSafeRootHandler(
       reason: "billing_admin",
       consumesServices: false,
     },
-    realtime: invoiceRealtimeUpdates,
+    realtime: invoiceWorkRealtimeUpdates,
     params: v.object({ clientId: resourceIdSchema("contact") }),
     body: clientInvoiceBody,
     aggregateMutation: {

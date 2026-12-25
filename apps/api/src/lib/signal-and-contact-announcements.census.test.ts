@@ -4,13 +4,13 @@ import path from "node:path";
 /**
  * Whoever writes `signals` or `contacts` tells the organization's open tabs
  * that the set changed (`announceSignalSetChanged`,
- * `announceContactSetChanged`), or they keep showing rows that were deleted or
- * changed. A writer either announces itself, is announced by the handler that
- * commits its transaction, or is exempt for a stated reason. A new writer
- * fails here until it picks one.
+ * `announceContactSetChanged`, or the `realtime` declaration of a handler), or
+ * they keep showing rows that were deleted or changed. A writer either
+ * announces itself, is announced by the handler that commits its transaction,
+ * or is exempt for a stated reason. A new writer fails here until it picks one.
  *
- * It reads each file for a direct Drizzle write and for a call of the
- * announcement, so it does not see:
+ * It reads each file for a direct Drizzle write and for the announcement, so
+ * it does not see:
  * - a second write in a file that already announces one;
  * - a table imported under another name or passed on as a value;
  * - raw SQL;
@@ -31,8 +31,18 @@ type AnnouncedSet = {
 const ANNOUNCED_SETS: Record<string, AnnouncedSet> = {
   contacts: {
     writes: /\.(?:insert|update|delete)\(\s*contacts\s*\)/u,
-    announces: /\bannounceContactSetChanged\(/u,
+    announces:
+      /\bannounceContact(?:SetChanged|Deletion)\(|\brealtime: (?:contact(?:Delete)?RealtimeUpdates\b|organizationResourceSetUpdates\([^)]*\bRESOURCE_TYPE\.CONTACT\b)/u,
     announcedByCallers: {
+      "handlers/contacts/create.ts": [
+        "handlers/contacts/create.ts",
+        "lib/review-organization/seed.ts",
+      ],
+      "handlers/contacts/delete.ts": [
+        "handlers/contacts/delete.ts",
+        "lib/review-organization/reset.ts",
+      ],
+      "handlers/contacts/update.ts": ["handlers/contacts/update.ts"],
       "lib/imports/upsert-by-external-id.ts": ["handlers/contacts/import.ts"],
       "lib/member-assignment-offboarding.ts": [
         "lib/auth/organization-member-removal.ts",
@@ -88,6 +98,21 @@ describe.each(Object.entries(ANNOUNCED_SETS))(
         }
       }
       expect(unannounced).toEqual([]);
+    });
+
+    test("a shared contact writer names every file that calls it", async () => {
+      for (const [file, callers] of Object.entries(announcedByCallers)) {
+        if (!callers.includes(file)) {
+          continue;
+        }
+        const writer = `import \\{[^}]*Handler\\b[^}]*\\} from "@/api/${file.slice(0, -".ts".length)}"`;
+        const importers = await writersOf(new RegExp(writer, "u"));
+        // The tools announce through `WRITE_TOOL_REALTIME`, which
+        // `mcp-coverage-guard` holds equal to the routes' declarations.
+        expect(
+          importers.filter((importer) => !importer.startsWith("mcp/")),
+        ).toEqual(callers.filter((caller) => caller !== file));
+      }
     });
 
     test("the census names only files that still write the table", async () => {

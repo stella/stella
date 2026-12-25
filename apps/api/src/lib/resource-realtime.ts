@@ -60,8 +60,10 @@ export const broadcastWorkspaceResourceSetUpdated = (
 
 /**
  * Tell every open tab of the organization that its address book changed, so
- * contact lists and pages refresh without a reload. Call after the write
- * commits; a static census holds every contact writer to it.
+ * contact lists and pages refresh without a reload. For a contact write outside
+ * a handler or tool that declares it (`contactRealtimeUpdates`); call it after
+ * the write commits. A static census holds every contact writer to one of the
+ * two.
  */
 export const announceContactSetChanged = (
   organizationId: SafeId<"organization">,
@@ -70,6 +72,25 @@ export const announceContactSetChanged = (
     organizationId,
     RESOURCE_TYPE.CONTACT,
   );
+};
+
+/** What deleting a contact takes along: the skills bound to a client go with it. */
+export const CONTACT_DELETION_RESOURCE_TYPES = [
+  RESOURCE_TYPE.CONTACT,
+  RESOURCE_TYPE.AGENT_SKILL,
+  RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+  RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+  RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+  RESOURCE_TYPE.AGENT_SKILL_REVISION,
+] as const satisfies readonly ResourceType[];
+
+/** `announceContactSetChanged` for a deletion. */
+export const announceContactDeletion = (
+  organizationId: SafeId<"organization">,
+): void => {
+  for (const resourceType of CONTACT_DELETION_RESOURCE_TYPES) {
+    broadcastOrganizationResourceSetUpdated(organizationId, resourceType);
+  }
 };
 
 /**

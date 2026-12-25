@@ -1,5 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
+import createClientInvoice from "@/api/handlers/client-invoices/create";
+import bulkDeleteContacts from "@/api/handlers/contacts/bulk/delete";
+import deleteContact from "@/api/handlers/contacts/delete";
+import createInvoice from "@/api/handlers/invoices/create";
+import deleteInvoice from "@/api/handlers/invoices/delete";
+import addInvoiceEntries from "@/api/handlers/invoices/entries/add";
+import removeInvoiceEntries from "@/api/handlers/invoices/entries/remove";
+import createInvoiceLine from "@/api/handlers/invoices/lines/create";
+import deleteInvoiceLine from "@/api/handlers/invoices/lines/delete";
+import transitionInvoice from "@/api/handlers/invoices/transition";
 import { parseCatalog } from "@/api/mcp/capability-tools";
 import { CAPABILITY_DISPATCH } from "@/api/mcp/generated/capability-dispatch";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
@@ -177,5 +189,47 @@ describe("realtime declarations on capability handlers", () => {
         : [`${entry.id}: unknown scope`];
     });
     expect(invalid).toEqual([]);
+  });
+});
+
+describe("writes that change more than the resource they are named after", () => {
+  test.each([
+    ["creating an invoice", createInvoice],
+    ["creating a client's invoices", createClientInvoice],
+    ["deleting an invoice", deleteInvoice],
+    ["moving an invoice to another status", transitionInvoice],
+    ["adding entries to an invoice", addInvoiceEntries],
+    ["removing entries from an invoice", removeInvoiceEntries],
+    ["deleting an invoice line", deleteInvoiceLine],
+  ])(
+    "%s announces the time entries and expenses it bills",
+    (_name, { config }) => {
+      expect(config.realtime.resourceTypes).toEqual([
+        RESOURCE_TYPE.INVOICE,
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.EXPENSE,
+      ]);
+    },
+  );
+
+  test("adding an invoice line announces the expense it bills", () => {
+    expect(createInvoiceLine.config.realtime.resourceTypes).toEqual([
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.EXPENSE,
+    ]);
+  });
+
+  test.each([
+    ["deleting a contact", deleteContact],
+    ["deleting several contacts", bulkDeleteContacts],
+  ])("%s announces the skills bound to it", (_name, { config }) => {
+    expect(config.realtime.resourceTypes).toEqual([
+      RESOURCE_TYPE.CONTACT,
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ]);
   });
 });

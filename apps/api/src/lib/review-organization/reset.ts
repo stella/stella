@@ -46,6 +46,7 @@ import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { recordOrganizationStorageTeardown } from "@/api/lib/organization-storage-teardown";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { announceContactDeletion } from "@/api/lib/resource-realtime";
 import type { ReviewOrganizationConfig } from "@/api/lib/review-organization/config";
 import { inOrder } from "@/api/lib/review-organization/in-order";
 import {
@@ -544,22 +545,22 @@ const deleteContacts = async (scope: ResetScope) => {
         LIMITS.contactsCount,
       ),
   );
-  return await deleteEach(
-    scope,
-    "contacts",
-    rows,
-    async (contact) =>
-      await Result.gen(() =>
-        deleteContactHandler({
-          safeDb: scope.safeDb,
-          organizationId,
-          contactId: contact.id,
-          recordAuditEvent: scope.recorderFor(null),
-          flushWorkspaceSearchRepairs:
-            scope.dependencies.flushWorkspaceSearchRepairs,
-        }),
-      ),
-  );
+  return await deleteEach(scope, "contacts", rows, async (contact) => {
+    const deleted = await Result.gen(() =>
+      deleteContactHandler({
+        safeDb: scope.safeDb,
+        organizationId,
+        contactId: contact.id,
+        recordAuditEvent: scope.recorderFor(null),
+        flushWorkspaceSearchRepairs:
+          scope.dependencies.flushWorkspaceSearchRepairs,
+      }),
+    );
+    if (Result.isOk(deleted)) {
+      announceContactDeletion(organizationId);
+    }
+    return deleted;
+  });
 };
 
 const deleteClauses = async (scope: ResetScope) => {
