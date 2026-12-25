@@ -34,6 +34,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { createFileKey } from "@/api/lib/files/utils";
+import { LIMITS } from "@/api/lib/limits";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
@@ -159,8 +160,10 @@ const insertFile = async (
 };
 
 const savedSchema = v.object({
+  fileId: v.string(),
   entityId: v.string(),
   workspaceId: v.string(),
+  workspaceName: v.string(),
 });
 const listSchema = v.object({
   type: v.picklist(["complete", "partial"]),
@@ -328,7 +331,7 @@ describe("saving a chat's file to a matter", () => {
 
     expect(
       await save({ threadId, fileId: copy.id, workspaceId: sharedMatter }),
-    ).toEqual(saved);
+    ).toEqual({ ...saved, fileId: copy.id });
     expect(new Set((await list(threadId)).map(({ fileId }) => fileId))).toEqual(
       new Set<string>([file.id, copy.id]),
     );
@@ -380,8 +383,96 @@ describe("saving a chat's file to a matter", () => {
     }
     expect(await list(threadId)).toHaveLength(1);
 
-    expect(await save(request)).toEqual(saved);
+    expect(await save(request)).toEqual({ ...saved, fileId: copy.id });
     expect(await list(threadId)).toHaveLength(2);
+  });
+
+  test("a file already saved answers without its stored bytes", async () => {
+    const threadId = await insertChat();
+    const file = await insertFile(threadId);
+    const request = { threadId, fileId: file.id, workspaceId: sharedMatter };
+    const saved = await save(request);
+    store.objects.delete(`${envBase.S3_BUCKET}/${file.s3Key}`);
+
+    expect(await save(request)).toEqual(saved);
+  });
+
+  test("a full matter answers with the document it holds, and refuses a new one", async () => {
+    const matter = await insertMatter("Full lease", [owner.userId]);
+    const threadId = await insertChat();
+    const file = await insertFile(threadId);
+    const copy = await insertFile(threadId, { bytes: file.bytes });
+    const other = await insertFile(threadId);
+    const saved = await save({
+      threadId,
+      fileId: file.id,
+      workspaceId: matter,
+    });
+    await db.execute(
+      sql`INSERT INTO entities (id, workspace_id, name) SELECT gen_random_uuid(), ${matter}, 'Filler' FROM generate_series(1, ${LIMITS.entitiesCount})`,
+    );
+
+    expect(
+      await save({ threadId, fileId: copy.id, workspaceId: matter }),
+    ).toEqual({ ...saved, fileId: copy.id });
+    const refused = await post({
+      threadId,
+      fileId: other.id,
+      workspaceId: matter,
+    });
+    const text = await refused.text();
+    expect(JSON.parse(text)).toMatchObject({ code: "entity_limit_reached" });
+    expect(new Set((await list(threadId)).map(({ fileId }) => fileId))).toEqual(
+      new Set<string>([file.id, copy.id]),
+    );
+  });
+
+  test("the last save comes first, also of a file saved there before and past the list's end", async () => {
+    const threadId = await insertChat();
+    const file = await insertFile(threadId);
+    const request = { threadId, fileId: file.id };
+    const first = await save({ ...request, workspaceId: ownersMatter });
+    const second = await save({ ...request, workspaceId: sharedMatter });
+    expect(await list(threadId)).toEqual([second, first]);
+
+    expect(await save({ ...request, workspaceId: ownersMatter })).toEqual(
+      first,
+    );
+    expect(await list(threadId)).toEqual([first, second]);
+
+    // More files saved since than one answer lists.
+    const newer = Array.from({ length: 200 }, () => ({
+      id: createSafeId<"userFile">(),
+    }));
+    await db.insert(userFiles).values(
+      newer.map(({ id }) => ({
+        id,
+        threadId,
+        userId: toSafeId<"user">(owner.userId),
+        fileName: "newer.txt",
+        mimeType: "text/plain",
+        sizeBytes: 1,
+        sha256Hex: "a".repeat(64),
+        s3Key: createUserFileKey({
+          fileId: id,
+          mimeType: "text/plain",
+          organizationId,
+        }),
+      })),
+    );
+    await db.insert(chatFileDocuments).values(
+      newer.map(({ id }) => ({
+        userFileId: id,
+        workspaceId: sharedMatter,
+        entityId: toSafeId<"entity">(second.entityId),
+      })),
+    );
+    expect(
+      (await list(threadId)).some(({ fileId }) => fileId === file.id),
+    ).toBe(false);
+
+    await save({ ...request, workspaceId: ownersMatter });
+    expect((await list(threadId)).at(0)).toEqual(first);
   });
 
   test("an anonymized chat saves the bytes its download gives", async () => {

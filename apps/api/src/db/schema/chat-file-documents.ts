@@ -30,7 +30,8 @@ export const chatFileDocuments = p.pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     /** The document that holds it there. */
     entityId: safeUuid<"entity">("entity_id").notNull(),
-    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    /** The last time someone saved the file there, also when it already was. */
+    savedAt: timestamptz("saved_at").notNull().defaultNow(),
   },
   (table) => [
     p.primaryKey({

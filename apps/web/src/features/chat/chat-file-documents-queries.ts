@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -46,9 +47,50 @@ export const chatFileDocumentsOptions = ({
 const CHAT_FILE_SAVE_TIMEOUT_MS = 60_000;
 
 const CHAT_FILE_SAVE_RESPONSE_SCHEMA = v.object({
-  entityId: v.string(),
-  workspaceId: v.string(),
+  fileId: v.pipe(v.string(), v.transform(toSafeId<"userFile">)),
+  entityId: v.pipe(v.string(), v.transform(toSafeId<"entity">)),
+  workspaceId: v.pipe(v.string(), v.transform(toSafeId<"workspace">)),
+  workspaceName: v.string(),
 });
+
+type SavedChatFile = v.InferOutput<typeof CHAT_FILE_SAVE_RESPONSE_SCHEMA>;
+
+type RememberSavedChatFileOptions = {
+  chat: ChatFileDocumentsKey;
+  queryClient: QueryClient;
+  saved: SavedChatFile;
+};
+
+/**
+ * Puts a finished save first in the chat's list, where the server lists it
+ * too, so the card shows it whether or not the list can be read again.
+ */
+export const rememberSavedChatFile = async ({
+  chat,
+  queryClient,
+  saved,
+}: RememberSavedChatFileOptions) => {
+  const options = chatFileDocumentsOptions(chat);
+  // A read already on its way may answer from before the save.
+  await queryClient.cancelQueries({
+    queryKey: options.queryKey,
+    exact: true,
+  });
+  queryClient.setQueryData(options.queryKey, (current) =>
+    current === undefined
+      ? { type: "partial" as const, documents: [saved] }
+      : {
+          type: current.type,
+          documents: [
+            saved,
+            ...current.documents.filter(
+              ({ fileId, workspaceId }) =>
+                fileId !== saved.fileId || workspaceId !== saved.workspaceId,
+            ),
+          ],
+        },
+  );
+};
 
 type SaveChatFileInput = {
   fileId: string;

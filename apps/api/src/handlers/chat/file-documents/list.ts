@@ -38,9 +38,9 @@ const config = {
 } satisfies HandlerConfig;
 
 /**
- * Where a chat's files were saved, newest first: only documents in matters
+ * Where a chat's files were saved, the last save first: only documents in matters
  * the reader can open. `partial` says older ones were left out; saving such a
- * file again answers with the document it already has.
+ * file again answers with the document it already has, and puts it first.
  */
 const listChatFileDocuments = createSafeRootHandler(
   config,
@@ -83,7 +83,7 @@ const listChatFileDocuments = createSafeRootHandler(
                 ),
               )
               .orderBy(
-                desc(chatFileDocuments.createdAt),
+                desc(chatFileDocuments.savedAt),
                 desc(chatFileDocuments.userFileId),
                 desc(chatFileDocuments.workspaceId),
               ),

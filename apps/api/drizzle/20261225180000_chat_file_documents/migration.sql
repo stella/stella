@@ -7,7 +7,7 @@ CREATE TABLE "chat_file_documents" (
   "user_file_id" uuid NOT NULL,
   "workspace_id" uuid NOT NULL,
   "entity_id" uuid NOT NULL,
-  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "saved_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "chat_file_documents_pk" PRIMARY KEY ("user_file_id","workspace_id")
 );--> statement-breakpoint
 CREATE INDEX "chat_file_documents_entity_idx" ON "chat_file_documents" ("entity_id","workspace_id");--> statement-breakpoint

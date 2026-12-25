@@ -12,5 +12,5 @@ Where a chat's file was saved: at most one document per file and matter, so a re
 chat_file_documents.user_file_id  safeUuid         fk,not null       chat-file-documents.ts:24  The chat's file, as the chat delivered or received it.
 chat_file_documents.workspace_id  safeWorkspaceId  fk,not null       chat-file-documents.ts:28  The matter it was saved to.
 chat_file_documents.entity_id     safeUuid         fk,not null       chat-file-documents.ts:32  The document that holds it there.
-chat_file_documents.created_at    timestamptz      default,not null  chat-file-documents.ts:33
+chat_file_documents.saved_at      timestamptz      default,not null  chat-file-documents.ts:34  The last time someone saved the file there, also when it already was.
 ```
