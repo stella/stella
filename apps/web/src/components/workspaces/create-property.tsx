@@ -210,7 +210,7 @@ export const CreateProperty = ({
       ? editingProperty.items?.tool.type
       : undefined,
   );
-  const { capabilities } = useActionCapabilities(action.capability);
+  const { capabilities } = useActionCapabilities(action);
   // Both mutations are lifted out of the dialog body so an in-flight
   // request survives a close/reopen cycle. Whichever one applies is
   // chosen inside the body based on edit mode.
@@ -516,7 +516,10 @@ const PropertyComposerBody = ({
   const editingTool = editingProperty?.tool;
   const isManualEdit = editingTool?.type === "manual-input";
   const showAiSections = !isManualEdit;
-  const { capabilities } = useActionCapabilities("ai");
+  const { capabilities } = useActionCapabilities({
+    capability: "ai",
+    actionKind: "workflow.start",
+  });
   const { initialContentType, editingCurrency } =
     composerContentOf(editingProperty);
   // An existing money column keeps its chip for everyone; offering money for
@@ -1015,7 +1018,11 @@ const PropertyComposerBody = ({
           {t("common.cancel")}
         </DialogClose>
         <CapabilityAction
-          action={{ capability: showAiSections ? "ai" : null }}
+          action={
+            showAiSections
+              ? { capability: "ai", actionKind: "workflow.start" }
+              : { capability: null }
+          }
           surface="control"
         >
           {(capabilityProps) => (
@@ -1186,7 +1193,7 @@ const ComposerCard = ({
       />
 
       <TypeChipsRow
-        capability="ai"
+        action={{ capability: "ai", actionKind: "workflow.start" }}
         chipDefs={chipDefs}
         contentType={contentType}
         onContentTypeChange={onContentTypeChange}
@@ -1269,7 +1276,7 @@ const ManualTypeRow = ({
   return (
     <div className={cn(COMPOSER_CARD_CLASS, "gap-2")}>
       <TypeChipsRow
-        capability={null}
+        action={{ capability: null }}
         chipDefs={chipDefs}
         contentType={contentType}
         onContentTypeChange={onContentTypeChange}

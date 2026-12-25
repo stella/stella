@@ -100,7 +100,10 @@ const AutoRewriteWhenAiAvailable = ({
 }: {
   onAutoRefine: () => void;
 }) => {
-  const { capabilities } = useActionCapabilities("ai");
+  const { capabilities } = useActionCapabilities({
+    capability: "ai",
+    actionKind: "case-law.search-refine",
+  });
   return capabilities.ai.type === "available" ? (
     <RunOnce run={onAutoRefine} />
   ) : null;

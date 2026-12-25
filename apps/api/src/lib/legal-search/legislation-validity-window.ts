@@ -358,6 +358,17 @@ export const legislationVersionRow = (
   language: table.language,
 });
 
+/** `legislationVersionRow` for a row bound to an alias in hand-written SQL. */
+export const legislationVersionRowAt = (
+  tableAlias: string,
+): LegislationVersionRow => ({
+  ...legislationVersionRefAt(tableAlias),
+  id: sql.raw(`${tableAlias}.id`),
+  sourceId: sql.raw(`${tableAlias}.source_id`),
+  eli: sql.raw(`${tableAlias}.eli`),
+  language: sql.raw(`${tableAlias}.language`),
+});
+
 const newerRef = legislationVersionRefAt("newer");
 
 /**
@@ -389,6 +400,14 @@ export const isVersionOfWorkAt = (
 const INVALID_WINDOW_SQL = sql.raw(`'invalid-window'`);
 
 /**
+ * Whether the version's publisher window is inconsistent. It names no gap by
+ * itself: a later version may answer, which `isInconsistentWindowGapAt` asks.
+ */
+export const hasInconsistentWindow = (
+  ref: Pick<LegislationVersionRef, "disposition">,
+): SQL => sql`(${ref.disposition} = ${INVALID_WINDOW_SQL})`;
+
+/**
  * Whether this version is why a point-in-time read at `asOf` has no answer:
  * its publisher window is inconsistent, and it is the latest version of its
  * own `(source, eli, language)` that opened by then.
@@ -412,7 +431,7 @@ export const isInconsistentWindowGapAt = (
 ): SQL => {
   const later = legislationVersionRefAt("gap_later");
   return sql`(
-  ${row.disposition} = ${INVALID_WINDOW_SQL}
+  ${hasInconsistentWindow(row)}
   AND ${applicableKind(row)}
   AND ${openedBy(row, asOf)}
   AND NOT EXISTS (

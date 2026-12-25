@@ -471,7 +471,10 @@ export const PropertyPopover = ({
                   });
                   return (
                     <CapabilityAction
-                      action={{ capability: "ai" }}
+                      action={{
+                        capability: "ai",
+                        actionKind: "workflow.start",
+                      }}
                       surface="control"
                       key={action}
                     >

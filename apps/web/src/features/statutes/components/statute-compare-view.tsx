@@ -6,6 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
@@ -92,10 +93,8 @@ import type { StatuteMasthead as StatuteMastheadData } from "@/features/statutes
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { provisionInVersionOptions } from "@/lib/statutes/provision-preview";
-import {
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 const READER_STYLE = {
   fontFamily: "var(--reader-body-font)",
@@ -639,7 +638,7 @@ const CompareVersionPicker = ({
   shown,
 }: CompareVersionPickerProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   const comparable = frame.versions.filter(
     (version) => version.id === shown.id || version.versionValidFrom !== null,
   );
@@ -668,11 +667,9 @@ const CompareVersionPicker = ({
       </SelectTrigger>
       <SelectPopup>
         {comparable.map((version) => {
-          const range = formatValidityRange({
-            format,
-            openEnded: t("statutes.openEnded"),
+          const range = validityRange({
             validFrom: version.versionValidFrom,
-            validTo: version.versionValidTo,
+            end: legislationWindowEnd(version),
           });
           const ineligibleLabel = ineligibleExpressionLabelKey(version);
           return (

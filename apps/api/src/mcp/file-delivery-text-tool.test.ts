@@ -1,11 +1,5 @@
 import { Result } from "better-result";
-import {
-  expect,
-  mock,
-  onTestFinished,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { expect, mock, setDefaultTimeout, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -20,7 +14,6 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 setDefaultTimeout(30_000);
 
 test("read_file_delivery_text answers a load refusal as retryable and reads the same call later", async () => {
-  onTestFinished(() => resetWorkAdmissionForTesting());
   const bytes = await minimalDocx("<w:p><w:r><w:t>Terms</w:t></w:r></w:p>");
   const readFile = mock(async () => {
     await Promise.resolve();
@@ -55,7 +48,7 @@ test("read_file_delivery_text answers a load refusal as retryable and reads the 
     },
   });
 
-  resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+  resetWorkAdmissionForTesting();
   expect(await handleReadFileDeliveryText(call, readFile)).toMatchObject({
     status: "success",
     data: { text: { status: "available", content: "Terms", nextCursor: null } },

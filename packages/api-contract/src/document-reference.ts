@@ -31,6 +31,9 @@ const VERIFICATION_CODE_RE = new RegExp(VERIFICATION_CODE_PATTERN, "u");
 export const isVerificationCode = (value: string): boolean =>
   VERIFICATION_CODE_RE.test(value);
 
+/** Characters a reference frozen onto a document version may have. */
+export const DOCUMENT_REFERENCE_MAX_LENGTH = 128;
+
 /** The document version resolved from a frozen verification code. */
 export type DocumentReferenceMatch = {
   entityId: string;

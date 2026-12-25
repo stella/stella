@@ -1279,7 +1279,10 @@ export const SearchDialog = ({
   // "Ask about these results" chat (POST /search/summary/chat) both
   // require chat:create; hide the AI summary control for roles that
   // lack it instead of surfacing a 403 on click.
-  const { capabilities } = useActionCapabilities("ai");
+  const { ai: askCapability } = useActionCapabilities({
+    capability: "ai",
+    actionKind: "chat.send",
+  }).capabilities;
   const canSummarizeSearch = usePermissions({ chat: ["create"] });
   const showSearchSummary = canShowSearchSummary({
     canSummarizeSearch,
@@ -1288,7 +1291,7 @@ export const SearchDialog = ({
 
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const canAskAI = canSummarizeSearch && capabilities.ai.type === "available";
+  const canAskAI = canSummarizeSearch && askCapability.type === "available";
 
   const { resolvedActions, executeAction, uploadRequest, closeUpload } =
     useCommandActions(open);
@@ -1442,11 +1445,7 @@ export const SearchDialog = ({
 
   const handleSummarizeResults = () => {
     const trimmedQuery = matterSearchQuery.trim();
-    if (
-      capabilities.ai.type !== "available" ||
-      !trimmedQuery ||
-      summarizeSearchMutation.isPending
-    ) {
+    if (!trimmedQuery || summarizeSearchMutation.isPending) {
       return;
     }
 
@@ -1487,7 +1486,7 @@ export const SearchDialog = ({
     const trimmedQuery = matterSearchQuery.trim();
     const summaryData = summarizeSearchMutation.data;
     if (
-      capabilities.ai.type !== "available" ||
+      askCapability.type !== "available" ||
       !summarizeSearchMutation.isSuccess ||
       summaryData === undefined ||
       !trimmedQuery ||
@@ -2704,7 +2703,10 @@ const SearchDialogFooter = ({
           <SearchFooterHint translationKey="search.hintOpen" />
         )}
         {canAskAI && mode === "browse" && scope !== "registries" && (
-          <CapabilityAction action={{ capability: "ai" }} surface="control">
+          <CapabilityAction
+            action={{ capability: "ai", actionKind: "chat.send" }}
+            surface="control"
+          >
             {(capabilityProps) => (
               <Button
                 aria-busy={isAskingAI || undefined}

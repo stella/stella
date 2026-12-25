@@ -20,6 +20,7 @@ import {
   composeDocumentStructure,
   DOCUMENT_STRUCTURE_VERSION,
   fileReading,
+  isExtractedTextCut,
 } from "@/api/lib/document-understanding/layers";
 import { ocrResultStructure } from "@/api/lib/document-understanding/ocr-structure";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
@@ -201,7 +202,10 @@ export const executeStructureRun = async ({
       structure: ocrResultStructure({
         payload,
         text,
-        truncated: text.length >= LIMITS.extractedContentMaxChars,
+        truncated: isExtractedTextCut({
+          charCount: text.length,
+          maxChars: LIMITS.extractedContentMaxChars,
+        }),
       }),
       target,
     });
