@@ -275,7 +275,8 @@ const UNDECIDED_TONE = {
 
 const UNDECIDED_ANSWER = {
   "below-floor": { kind: "notSettled" },
-  "no-backend": { kind: "notSettled" },
+  // Nobody was asked before the document is generated.
+  "no-backend": { kind: "onGenerate" },
   failed: { kind: "notSettled" },
   refusal: { kind: "notSettled" },
 } as const satisfies Record<UndecidedReason, ConditionChipAnswer>;

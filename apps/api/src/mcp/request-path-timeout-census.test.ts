@@ -446,20 +446,12 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Downloads the template file the host shared.",
   },
   {
-    site: "apps/api/src/lib/templates/member-condition-preview.ts#CLOUD_PREVIEW_TIMEOUT_MS",
+    site: "apps/api/src/lib/templates/member-condition-preview.ts#PREVIEW_TIMEOUT_MS",
     path: "request",
     tools: ["preview_template_conditions"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "Asks a cloud model to evaluate the template's conditions.",
-  },
-  {
-    site: "apps/api/src/lib/templates/member-condition-preview.ts#COMPUTER_PREVIEW_TIMEOUT_MS",
-    path: "request",
-    tools: ["preview_template_conditions"],
-    bound: "own",
-    onExpiry: "fails-fast",
-    why: "Asks the member's computer to evaluate the template's conditions.",
   },
   {
     site: "apps/api/src/mcp/server-core.ts#mcpToolLatencyBudgetMs(metricToolName)",

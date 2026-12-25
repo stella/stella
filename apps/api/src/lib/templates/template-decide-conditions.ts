@@ -215,6 +215,43 @@ const planTemplateConditions = (
   return { type: "model", conditions, supplied, questions };
 };
 
+/** The member's own answers, with every other condition undecided. */
+const leftOpen = (
+  {
+    conditions,
+    supplied,
+  }: Pick<
+    Extract<TemplateConditionPlan, { type: "model" }>,
+    "conditions" | "supplied"
+  >,
+  reason: DecisionUndecidedReason,
+): TemplateConditionDecisions => ({
+  conditions: conditions.map(({ path, label }) => {
+    const value = supplied.get(path);
+    return {
+      path,
+      label,
+      decision:
+        value === undefined
+          ? { state: "undecided", reason }
+          : { state: "decided", decidedBy: "user", value },
+    };
+  }),
+  model: null,
+});
+
+/** What a preview answers that asks no model: the fill decides the open ones. */
+export const openTemplateConditions = ({
+  fields,
+  values,
+}: Pick<
+  DecideTemplateConditionsOptions,
+  "fields" | "values"
+>): TemplateConditionDecisions => {
+  const plan = planTemplateConditions(fields, values);
+  return plan.type === "complete" ? plan.value : leftOpen(plan, "no-backend");
+};
+
 /**
  * Every AI-decided condition of one manifest, in one call: they share a state
  * (the values), which is how the provider prices a batch and what keeps the
@@ -247,20 +284,7 @@ export const decideTemplateConditions = async ({
   const skills = await prepareConditionSkills(linkedPrompts, skillContext);
   if (Result.isError(skills)) {
     observeFailure(skills.error, { sink: SKILL_CATALOG_LOAD_SINK });
-    return Result.ok({
-      conditions: conditions.map(({ path, label }) => {
-        const value = supplied.get(path);
-        return {
-          path,
-          label,
-          decision:
-            value === undefined
-              ? { state: "undecided", reason: "failed" }
-              : { state: "decided", decidedBy: "user", value },
-        };
-      }),
-      model: null,
-    });
+    return Result.ok(leftOpen(plan, "failed"));
   }
 
   const question = {

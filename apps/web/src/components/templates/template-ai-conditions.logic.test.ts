@@ -341,19 +341,23 @@ describe("describeConditionChip", () => {
     });
   });
 
-  test("a pending preview differs from a terminal undecided answer", () => {
-    expect(
-      describeConditionChip({ kind: "model", decision: null }).answer,
-    ).toEqual({ kind: "onGenerate" });
+  test("a condition nobody was asked about reads as one the document decides", () => {
+    const onGenerate = {
+      tone: "neutral",
+      answer: { kind: "onGenerate" },
+    } as const;
+    expect(describeConditionChip({ kind: "model", decision: null })).toEqual(
+      onGenerate,
+    );
     expect(
       describeConditionChip({
         kind: "model",
         decision: { state: "undecided", reason: "no-backend" },
-      }).answer,
-    ).toEqual({ kind: "notSettled" });
+      }),
+    ).toEqual(onGenerate);
   });
 
-  test("every terminal undecided reason reports no settled answer", () => {
+  test("every undecided reason reports no settled answer", () => {
     const expected = {
       "below-floor": {
         reason: "below-floor",
@@ -363,7 +367,7 @@ describe("describeConditionChip", () => {
       "no-backend": {
         reason: "no-backend",
         tone: "neutral",
-        answer: { kind: "notSettled" },
+        answer: { kind: "onGenerate" },
       },
       failed: {
         reason: "failed",

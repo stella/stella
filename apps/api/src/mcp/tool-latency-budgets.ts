@@ -125,7 +125,7 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
   preview_template_conditions: {
     budgetMs: 15_000,
     reason:
-      "Asks a model to evaluate the template's conditions, bounded at ten seconds in the cloud and fourteen on the member's computer.",
+      "Asks a model to evaluate the template's conditions, bounded at ten seconds.",
   },
   read_content_across_matters: {
     budgetMs: 35_000,

@@ -44,6 +44,7 @@ import type { AiOccurrenceAdapter } from "@/api/lib/docx/adapt-ai-fields";
 import {
   CONDITION_DECISION_ID,
   CONDITION_QUESTION,
+  conditionPlace,
   conditionState,
 } from "@/api/lib/docx/ai-condition-question";
 import {
@@ -709,7 +710,7 @@ export const buildAiConditionDecider = ({
                 place,
               }) => {
                 const side = await computerSide();
-                const onComputer = side.type === "computer";
+                const onComputer = conditionPlace(side) === "computer";
                 const decision = await decide({
                   ...question,
                   // The decision model is a cloud service as well: it is asked

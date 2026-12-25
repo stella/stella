@@ -6,6 +6,7 @@ import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { actionComputerSide } from "@/api/lib/ai-execution/action-place";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import {
   type MemberCallsDeps,
@@ -18,7 +19,10 @@ import {
   ownedActionMetering,
 } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { CONDITION_DECISION_ID } from "@/api/lib/docx/ai-condition-question";
+import {
+  CONDITION_DECISION_ID,
+  conditionPlace,
+} from "@/api/lib/docx/ai-condition-question";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createModelActionAdmitter,
@@ -26,17 +30,12 @@ import {
 } from "@/api/lib/rate-limit/model-action-admission";
 import {
   decideTemplateConditions,
+  openTemplateConditions,
   type TemplateConditionDecisions,
 } from "@/api/lib/templates/template-decide-conditions";
 
-/** The form asks between keystrokes; a slower cloud answer is stale by then. */
-const CLOUD_PREVIEW_TIMEOUT_MS = 10_000;
-/**
- * A coding agent takes longer than a cloud model. The person sees the answer
- * late rather than never; their next change cancels the question. Shorter
- * than the budget of the `preview_template_conditions` tool, which waits too.
- */
-const COMPUTER_PREVIEW_TIMEOUT_MS = 14_000;
+/** The form asks between keystrokes; a slower answer is stale by then. */
+const PREVIEW_TIMEOUT_MS = 10_000;
 
 export type MemberConditionPreviewSeams = {
   authorizeUsage?: typeof authorizeHandlerUsage | undefined;
@@ -60,7 +59,11 @@ type MemberConditionPreviewOptions = MemberConditionPreviewSeams & {
 /**
  * Decide a template's AI conditions before it is filled, for the form and for
  * agents alike: usage and admission of one `templates.fill` action, then every
- * open condition in one call, in the cloud or on the member's computer.
+ * open condition in one call.
+ *
+ * Only where the fill would ask the cloud too. A condition the member's
+ * computer decides stays open until then: a preview from another model could
+ * say the opposite of the document, and would send the entered values there.
  */
 export const previewMemberConditions = async ({
   abortSignal,
@@ -95,6 +98,14 @@ export const previewMemberConditions = async ({
   if (refusal !== null && orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {
     return Result.err(refusal);
   }
+  const side = await actionComputerSide(completionDeps(safeDb), {
+    actionKind: "templates.fill",
+    organizationId,
+    userId,
+  });
+  if (conditionPlace(side) !== "cloud") {
+    return Result.ok(openTemplateConditions({ fields, values }));
+  }
   const authorization = await authorizeUsage({
     metering: ownedActionMetering({
       metering: { actionType: "chat", modelTask: "classify" },
@@ -127,38 +138,23 @@ export const previewMemberConditions = async ({
         userId,
         workspaceId: null,
       };
-      // The wait for a place on the computer comes out of the same seconds.
       const previewSignal = AbortSignal.any([
         abortSignal,
         signal,
-        AbortSignal.timeout(COMPUTER_PREVIEW_TIMEOUT_MS),
+        AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
       ]);
       return await calls.run({
         signal: previewSignal,
-        call: async ({ cloudAnswers, deps, place }) => {
-          const limit = cloudAnswers
-            ? {
-                timeoutMs: CLOUD_PREVIEW_TIMEOUT_MS,
-                abortSignal: AbortSignal.any([
-                  previewSignal,
-                  AbortSignal.timeout(CLOUD_PREVIEW_TIMEOUT_MS),
-                ]),
-              }
-            : {
-                timeoutMs: COMPUTER_PREVIEW_TIMEOUT_MS,
-                abortSignal: previewSignal,
-              };
-          if (cloudAnswers) {
-            // The cloud answers within the seconds a computer would only
-            // begin in, so a preview does not spend them there first.
-            deps.session.stop({ type: "timed_out" });
-          }
+        call: async ({ deps, place }) => {
+          // A computer that got ready since is the fill's, not the preview's.
+          deps.session.stop({ type: "timed_out" });
           return await decideConditions({
             fields,
             values,
             orgAIConfig,
             skillContext: { organizationId, userId, safeDb },
-            ...limit,
+            timeoutMs: PREVIEW_TIMEOUT_MS,
+            abortSignal: previewSignal,
             generation: {
               // A deployment with a decision model alone asks it still.
               completion:
