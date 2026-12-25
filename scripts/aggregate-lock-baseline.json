@@ -927,12 +927,6 @@
     "reason": "builder-for in apps/api/src/handlers/entities/versions/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/entities/versions/restore.ts",
-    "fingerprint": "0523b6e02ec871b0aa5c976ec8eaeef9bfe01382bb7de76164019127df3613bc",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/versions/restore.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/entity-views/create.ts",
     "fingerprint": "12fc18f5a3142a5021788f2ff46e7d34221864eb5e1f35caea3e44702fe79834",
     "count": 1,

@@ -51,6 +51,8 @@ const OTHER_OPERATION_WRITERS = new Set([
   "apps/api/src/handlers/entities/copy-utils.ts",
   // Stores the document's name on its own file, for a rename or a version.
   "apps/api/src/lib/entities/document-file-name.ts",
+  // Copies a matter's cell locks beside the cells it inserts through the batch.
+  "apps/api/src/handlers/workspaces/duplicate.ts",
   // Extraction runs and derived files, which honour the manual-edit lock.
   "apps/api/src/lib/workflow-queue.ts",
   "apps/api/src/lib/workflow/orphan-cells.ts",

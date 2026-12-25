@@ -28,7 +28,7 @@ use std::{
   fs,
   num::NonZeroU32,
   path::{Path, PathBuf},
-  sync::{Mutex, MutexGuard, PoisonError},
+  sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use serde::{Deserialize, Serialize};
@@ -943,9 +943,16 @@ pub(crate) enum Change {
 }
 
 struct SharedState {
-  journal: Option<(String, Journal)>,
+  open: Option<OpenJournal>,
   /// Where newly journaled messages go to be sent while a socket is up.
   live: Option<mpsc::UnboundedSender<DesktopMessage>>,
+}
+
+/// One account's journal and what is reported beside it. Opening another
+/// account's drops all of it at once.
+struct OpenJournal {
+  namespace: String,
+  journal: Journal,
   /// What each finished run's kept harness process runs in the background,
   /// as the holder last reported; only counts above 0.
   background: BTreeMap<String, u32>,
@@ -965,10 +972,8 @@ pub(crate) struct SharedJournal(Mutex<SharedState>);
 impl Default for SharedJournal {
   fn default() -> Self {
     Self(Mutex::new(SharedState {
-      journal: None,
+      open: None,
       live: None,
-      background: BTreeMap::new(),
-      session_losses: VecDeque::new(),
     }))
   }
 }
@@ -982,13 +987,18 @@ impl SharedJournal {
   pub(crate) fn holds_namespace(&self, namespace: &str) -> bool {
     self
       .state()
-      .journal
+      .open
       .as_ref()
-      .is_some_and(|(current, _)| current == namespace)
+      .is_some_and(|open| open.namespace == namespace)
   }
 
   pub(crate) fn replace(&self, namespace: String, journal: Journal) {
-    self.state().journal = Some((namespace, journal));
+    self.state().open = Some(OpenJournal {
+      namespace,
+      journal,
+      background: BTreeMap::new(),
+      session_losses: VecDeque::new(),
+    });
   }
 
   /// The channel newly journaled messages are sent on, until replaced.
@@ -996,29 +1006,13 @@ impl SharedJournal {
     self.state().live = Some(live);
   }
 
-  /// What a run's kept harness process runs in the background now: held
-  /// for the next socket and sent to the current one, if one is up.
-  pub(crate) fn report_background(&self, run_id: String, count: u32) {
-    let mut state = self.state();
-    if count == 0 {
-      state.background.remove(&run_id);
-    } else {
-      state.background.insert(run_id.clone(), count);
-    }
-    if let Some(live) = state.live.as_ref() {
-      let _sent = live.send(DesktopMessage::RunBackground(RunBackground {
-        run_id,
-        count,
-      }));
-    }
-  }
-
   /// Every count above 0, for a socket that just connected.
   pub(crate) fn background_reports(&self) -> Vec<DesktopMessage> {
     self
       .state()
-      .background
+      .open
       .iter()
+      .flat_map(|open| &open.background)
       .map(|(run_id, &count)| {
         DesktopMessage::RunBackground(RunBackground {
           run_id: run_id.clone(),
@@ -1028,91 +1022,67 @@ impl SharedJournal {
       .collect()
   }
 
-  /// A finished run's kept harness process could not save its session:
-  /// held for every later socket, while the app runs, and sent to the
-  /// current one, if one is up.
-  pub(crate) fn report_session_lost(&self, lost: RunSessionLost) {
-    let mut state = self.state();
-    state
-      .session_losses
-      .retain(|held| held.run_id != lost.run_id);
-    state.session_losses.push_back(lost.clone());
-    if state.session_losses.len() > MAX_HELD_SESSION_LOSSES {
-      state.session_losses.pop_front();
-    }
-    if let Some(live) = state.live.as_ref() {
-      let _sent = live.send(DesktopMessage::RunSessionLost(lost));
-    }
-  }
-
   /// Every lost session held, oldest first, for a socket that just
   /// connected; sent after the runs it resends, so a run's finish arrives
   /// first.
   pub(crate) fn session_loss_reports(&self) -> Vec<DesktopMessage> {
     self
       .state()
-      .session_losses
+      .open
       .iter()
+      .flat_map(|open| &open.session_losses)
       .cloned()
       .map(DesktopMessage::RunSessionLost)
       .collect()
   }
 
-  /// Send a message that is not journaled (it belongs to no run) to the
-  /// socket, if one is up; without one it is dropped.
-  pub(crate) fn send_unsequenced(&self, message: DesktopMessage) {
-    if let Some(live) = self.state().live.as_ref() {
-      let _sent = live.send(message);
-    }
-  }
-
   pub(crate) fn get(&self, run_id: &str) -> Option<RunRecord> {
     self
       .state()
-      .journal
+      .open
       .as_ref()
-      .and_then(|(_, journal)| journal.get(run_id).cloned())
+      .and_then(|open| open.journal.get(run_id).cloned())
   }
 
   /// Whether a run this desktop accepted has not finished yet.
   pub(crate) fn has_running_run(&self) -> bool {
     self
       .state()
-      .journal
+      .open
       .as_ref()
-      .is_some_and(|(_, journal)| journal.records().any(RunRecord::is_running))
+      .is_some_and(|open| open.journal.records().any(RunRecord::is_running))
   }
 
   /// How many agents work on this computer now: the runs that have not
   /// finished, and the finished ones whose background work goes on.
   pub(crate) fn at_work(&self) -> usize {
-    let state = self.state();
-    state
-      .journal
-      .iter()
-      .flat_map(|(_, journal)| journal.records())
-      .filter(|record| record.is_running())
-      .map(RunRecord::run_id)
-      .chain(state.background.keys().map(String::as_str))
-      .collect::<BTreeSet<_>>()
-      .len()
+    self.state().open.as_ref().map_or(0, |open| {
+      open
+        .journal
+        .records()
+        .filter(|record| record.is_running())
+        .map(RunRecord::run_id)
+        .chain(open.background.keys().map(String::as_str))
+        .collect::<BTreeSet<_>>()
+        .len()
+    })
   }
 
   /// Whether the API still holds a run this desktop accepted.
   pub(crate) fn has_held_run(&self) -> bool {
     self
       .state()
-      .journal
+      .open
       .as_ref()
-      .is_some_and(|(_, journal)| journal.records().any(RunRecord::is_held))
+      .is_some_and(|open| open.journal.records().any(RunRecord::is_held))
   }
 
   pub(crate) fn records(&self) -> Vec<RunRecord> {
     self
       .state()
-      .journal
+      .open
       .as_ref()
-      .map(|(_, journal)| journal.records().cloned().collect())
+      .map(|open| open.journal.records().cloned().collect())
       .unwrap_or_default()
   }
 
@@ -1123,15 +1093,15 @@ impl SharedJournal {
     decision: Decision,
     now_ms: i64,
   ) -> Result<(), String> {
-    match self.state().journal.as_mut() {
-      Some((_, journal)) => journal.insert(run_id, decision, now_ms),
+    match self.state().open.as_mut() {
+      Some(open) => open.journal.insert(run_id, decision, now_ms),
       None => Err(format!("{RECORD_LABEL} is not open")),
     }
   }
 
   pub(crate) fn remove(&self, run_id: &str) -> Result<(), String> {
-    match self.state().journal.as_mut() {
-      Some((_, journal)) => journal.remove(run_id),
+    match self.state().open.as_mut() {
+      Some(open) => open.journal.remove(run_id),
       None => Ok(()),
     }
   }
@@ -1143,8 +1113,8 @@ impl SharedJournal {
     run_id: &str,
     change: impl FnOnce(&mut RunRecord) -> (Change, R),
   ) -> Result<Option<R>, String> {
-    match self.state().journal.as_mut() {
-      Some((_, journal)) => journal.update(run_id, change),
+    match self.state().open.as_mut() {
+      Some(open) => open.journal.update(run_id, change),
       None => Ok(None),
     }
   }
@@ -1178,10 +1148,10 @@ impl SharedJournal {
   ) -> Result<Recorded, EmitError> {
     let count = outputs.len();
     let mut state = self.state();
-    let Some((_, journal)) = state.journal.as_mut() else {
+    let Some(open) = state.open.as_mut() else {
       return Ok(Recorded::closed(count));
     };
-    let Some(appended) = journal.record_outputs(run_id, outputs)? else {
+    let Some(appended) = open.journal.record_outputs(run_id, outputs)? else {
       return Ok(Recorded::closed(count));
     };
     if let Some(live) = state.live.as_ref() {
@@ -1195,6 +1165,77 @@ impl SharedJournal {
     Ok(Recorded {
       outcomes: appended.outcomes,
     })
+  }
+}
+
+/// What one account's agents report beside their journaled outputs. This is the
+/// only way to such a report, so one that comes after another account's
+/// journal was opened goes nowhere.
+#[derive(Clone)]
+pub(crate) struct AccountReports {
+  namespace: String,
+  journal: Arc<SharedJournal>,
+}
+
+impl AccountReports {
+  pub(crate) fn new(namespace: String, journal: Arc<SharedJournal>) -> Self {
+    Self { namespace, journal }
+  }
+
+  /// Hold a report with `hold` while this account's journal is the open one,
+  /// and send it to its socket, if one is up.
+  fn report(&self, message: DesktopMessage, hold: impl FnOnce(&mut OpenJournal)) {
+    let mut state = self.journal.state();
+    let SharedState { open, live } = &mut *state;
+    let Some(open) = open
+      .as_mut()
+      .filter(|open| open.namespace == self.namespace)
+    else {
+      return;
+    };
+    hold(open);
+    if let Some(live) = live {
+      let _sent = live.send(message);
+    }
+    // Held to here: no other journal is opened in between.
+    drop(state);
+  }
+
+  /// What a run's kept harness process runs in the background now: held
+  /// for the next socket and sent to the current one, if one is up.
+  pub(crate) fn background(&self, run_id: String, count: u32) {
+    let message = DesktopMessage::RunBackground(RunBackground {
+      run_id: run_id.clone(),
+      count,
+    });
+    self.report(message, |open| {
+      if count == 0 {
+        open.background.remove(&run_id);
+      } else {
+        open.background.insert(run_id, count);
+      }
+    });
+  }
+
+  /// A finished run's kept harness process could not save its session:
+  /// held for every later socket, while this journal is open, and sent to the
+  /// current one, if one is up.
+  pub(crate) fn session_lost(&self, lost: RunSessionLost) {
+    self.report(DesktopMessage::RunSessionLost(lost.clone()), |open| {
+      open
+        .session_losses
+        .retain(|held| held.run_id != lost.run_id);
+      open.session_losses.push_back(lost);
+      if open.session_losses.len() > MAX_HELD_SESSION_LOSSES {
+        open.session_losses.pop_front();
+      }
+    });
+  }
+
+  /// Send a message that is not journaled (it belongs to no run) to the
+  /// socket, if one is up; without one it is dropped.
+  pub(crate) fn send_unsequenced(&self, message: DesktopMessage) {
+    self.report(message, |_open| {});
   }
 }
 
