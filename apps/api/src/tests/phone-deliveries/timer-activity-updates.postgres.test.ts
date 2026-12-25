@@ -1,4 +1,5 @@
 import { deepStrictEqual } from "node:assert";
+import * as v from "valibot";
 
 import { timerActivityDevices } from "@/api/db/schema";
 import startTimer from "@/api/handlers/time-timers/start";
@@ -6,6 +7,20 @@ import { initTimerActivityWorker } from "@/api/lib/push/timer-activity-worker";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPhoneDelivery } from "@/api/tests/helpers/phone-delivery";
 import { withTimerWorkflow } from "@/api/tests/helpers/timer-workflow";
+
+const shownSchema = v.object({
+  title: v.string(),
+  detail: v.string(),
+  running: v.boolean(),
+});
+const receivedSchema = v.object({
+  aps: v.object({
+    event: v.string(),
+    "content-state": v.object({
+      props: v.pipe(v.string(), v.parseJson(), shownSchema),
+    }),
+  }),
+});
 
 testPhoneDelivery(
   "timer-activity-updates",
@@ -37,10 +52,7 @@ testPhoneDelivery(
         );
 
         const { body, headers, origin, path } = await sentTo(startToken);
-        const { aps } = JSON.parse(body);
-        const { title, detail, running } = JSON.parse(
-          aps["content-state"].props,
-        );
+        const { aps } = v.parse(receivedSchema, JSON.parse(body));
         deepStrictEqual(
           {
             origin,
@@ -48,7 +60,7 @@ testPhoneDelivery(
             topic: headers["apns-topic"],
             pushType: headers["apns-push-type"],
             event: aps.event,
-            shown: { title, detail, running },
+            shown: aps["content-state"].props,
           },
           {
             origin: "https://api.push.apple.com",
