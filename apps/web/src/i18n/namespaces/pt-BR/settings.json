@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Exportar registro de atividades",
     "auditArchiveRequestNew": "Exportar o registro de atividades novamente",
     "auditArchiveWorking": "Preparando o arquivo do registro de atividades…",
-    "billingProfiles": "Perfis de faturamento",
     "deleteDescription": "Exclua permanentemente esta organização e seus dados. Esta ação não pode ser desfeita.",
     "deleteOrganization": "Excluir organização",
     "deleteRefusedSubscription": "Esta organização tem uma assinatura que é renovada. Cancele-a primeiro em Plano e uso e depois exclua a organização.",
@@ -39,6 +38,7 @@
     "organizationId": "ID da organização",
     "organizationLeft": "Você saiu da organização.",
     "planAndUsage": "Plano e uso",
+    "timeAndBilling": "Tempo e faturamento",
     "toolsDescription": "Ative ou desative as ferramentas integradas para todas as pessoas desta organização."
   },
   "appearance": {
@@ -1257,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Defina o arredondamento do tempo, os limites de edição e os bloqueios mensais.",
-        "editWindow": "Prazo de edição (dias)",
-        "editWindowHelp": "Zero permite edições apenas na data do trabalho.",
+        "editWindow": "Dias em que ainda é possível alterar um registro",
+        "editWindowHelp": "Contados a partir do dia do trabalho. Com 0, somente no mesmo dia.",
         "invalidEditWindow": "Insira um número inteiro de dias, igual ou maior que zero.",
         "invalidLockedMonth": "Escolha um mês já encerrado.",
         "invalidMinimumUnit": "Escolha uma unidade de tempo que divida 60 minutos sem resto.",
-        "lockedThrough": "Bloqueado até",
-        "lockedThroughHelp": "As entradas deste mês e dos meses anteriores não podem ser editadas.",
-        "minimumUnit": "Unidade mínima de tempo",
-        "minimumUnitHelp": "O tempo é faturado em múltiplos deste número de minutos.",
-        "narrativeRequired": "Exigir uma narrativa",
-        "title": "Política de registro de tempo"
+        "lockedThrough": "Fechar todos os meses até (inclusive)",
+        "lockedThroughHelp": "Ninguém pode alterar o tempo registrado em um mês fechado.",
+        "minimumUnit": "Arredondar o tempo para cima até",
+        "minimumUnitHelp": "Cada registro é faturado em múltiplos desta duração.",
+        "narrativeRequired": "Exigir uma descrição",
+        "narrativeRequiredHelp": "É preciso informar o que foi feito antes de salvar um registro.",
+        "title": "Registro de tempo"
       },
       "timeZone": {
         "description": "Meses bloqueados, datas de fatura e trabalho com prazo seguem o dia do calendário neste fuso horário. Enquanto nenhum for escolhido, ele segue a jurisdição principal: Europe/Prague para a Tchéquia e a Eslováquia, UTC nos demais casos.",

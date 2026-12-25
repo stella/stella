@@ -4,7 +4,15 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { SettingsRow, SettingsSection } from "@stll/ui/settings";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { ChevronRightIcon } from "@stll/ui/icons";
+import {
+  ListItem,
+  ListItemContent,
+  ListItemDescription,
+  ListItemTitle,
+} from "@stll/ui/list";
+import { SettingsSection } from "@stll/ui/settings";
 
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
@@ -78,20 +86,17 @@ const RateCardSectionBody = ({
   return (
     <SettingsSection
       description={t("billing.rates.rateCardSectionDescription")}
-      title={t("billing.rates.rateCard")}
+      title={t("billing.rates.rates")}
     >
       {canManageRateCards && (
         <TeamRateCardsRow onManage={() => setOpen("rate-cards")} />
       )}
       {canManageTeamCodes && (
-        <SettingsRow
+        <EditorRow
           description={t("billing.codes.teamCodesDescription")}
+          onOpen={() => setOpen("team-codes")}
           title={t("billing.codes.teamCodes")}
-        >
-          <Button onClick={() => setOpen("team-codes")} variant="outline">
-            {t("billing.codes.manageCodes")}
-          </Button>
-        </SettingsRow>
+        />
       )}
       <Suspense fallback={null}>
         <OpenRateCardEditor onOpenChange={close} open={open} owner={team} />
@@ -131,13 +136,34 @@ const OpenRateCardEditor = ({
 const TeamRateCardsRow = ({ onManage }: { onManage: () => void }) => {
   const t = useTranslations();
   return (
-    <SettingsRow
+    <EditorRow
       description={t("billing.rates.onlyDefaultCardApplies")}
+      onOpen={onManage}
       title={t("billing.rates.rateCards")}
-    >
-      <Button onClick={onManage} variant="outline">
-        {t("billing.rates.manageRateCards")}
-      </Button>
-    </SettingsRow>
+    />
   );
 };
+
+/** A row that opens its editor: the whole row is the button. */
+const EditorRow = ({
+  description,
+  onOpen,
+  title,
+}: {
+  description: string;
+  onOpen: () => void;
+  title: string;
+}) => (
+  <ListItem onClick={onOpen} render={<Button variant="plain" />}>
+    <ListItemContent>
+      <ListItemTitle>{title}</ListItemTitle>
+      <ListItemDescription variant="paragraph">
+        {description}
+      </ListItemDescription>
+    </ListItemContent>
+    <DirectionalIcon
+      className="text-muted-foreground size-4 shrink-0"
+      icon={ChevronRightIcon}
+    />
+  </ListItem>
+);

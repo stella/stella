@@ -59,9 +59,7 @@ describe("settingsNavSections", () => {
         [
           "/settings/organization/matter-numbering",
           "/settings/organization/document-types",
-          "/settings/organization/time-policy",
           "/settings/organization/number-series",
-          "/settings/organization/vat-rates",
           "/settings/organization/billing",
         ],
       ],
@@ -99,9 +97,7 @@ describe("settingsNavSections", () => {
     for (const hidden of [
       "/settings/account/memory",
       "/settings/account/beta",
-      "/settings/organization/time-policy",
       "/settings/organization/number-series",
-      "/settings/organization/vat-rates",
       "/settings/organization/billing",
       "/settings/organization/usage",
     ]) {
