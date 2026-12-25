@@ -29,7 +29,7 @@ import {
   readEditionFiles,
   recordLibraryRevision,
 } from "@/api/lib/library/revision-files";
-import { libraryRevisionBeingRead } from "@/api/lib/library/revision-reading";
+import { isLibraryEditionBeingRead } from "@/api/lib/library/revision-reading";
 import {
   readMarkdownBooks,
   readStatedLawBeforeSaving,
@@ -67,19 +67,6 @@ type EditionScope = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
-};
-
-const isBeingRead = async ({
-  tx,
-  organizationId,
-  editionId,
-}: EditionScope): Promise<boolean> => {
-  const [running] = await tx
-    .select({ id: libraryRevisions.id })
-    .from(libraryRevisions)
-    .where(libraryRevisionBeingRead({ editionId, organizationId }))
-    .limit(1);
-  return running !== undefined;
 };
 
 /** Units of its files a revision is without; null where it has no text. */
@@ -195,7 +182,9 @@ const readLibraryEditionAgain = createSafeRootHandler(
       safeDb(async (tx) => {
         const scope = { tx, organizationId, editionId };
         await lockLibraryEdition(tx, { organizationId, editionId });
-        if (await isBeingRead(scope)) {
+        if (
+          await isLibraryEditionBeingRead(tx, { organizationId, editionId })
+        ) {
           return null;
         }
         await recordLibraryRevision({

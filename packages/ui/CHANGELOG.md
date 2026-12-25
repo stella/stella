@@ -1,5 +1,27 @@
 # @stll/ui
 
+## 0.133.0
+
+### Minor Changes
+
+- [#12558](https://github.com/stella/stella/pull/12558) [`b728cda`](https://github.com/stella/stella/commit/b728cda9eca159faac531da7bacf432f875b551e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A settings section's name stands a size above its rows, and its description takes a line of its own under the name and the action.
+
+- [#12405](https://github.com/stella/stella/pull/12405) [`b70ab46`](https://github.com/stella/stella/commit/b70ab461a098e8cdca6ef85093c6485b7e826243) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `useClockReading` in `@stll/ui/effects` returns what a function makes of the current time, such as a calendar day, and redraws only when that answer changes. `useNow` also updates when the window regains focus.
+
+- [#12553](https://github.com/stella/stella/pull/12553) [`c788f1b`](https://github.com/stella/stella/commit/c788f1bba538c53128be78cff46f1e7b3728ce57) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SetupDocument` can end with its marked clause: `clauseAfter` is optional.
+
+- [#12576](https://github.com/stella/stella/pull/12576) [`6daf8e9`](https://github.com/stella/stella/commit/6daf8e9fb8d14a52c57557a892f52333c139958e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `LandingLayout` keeps one or two columns to the width of the box above them; three still take the full width. `LandingEmpty` is a plain line without a dashed frame.
+
+- [#12524](https://github.com/stella/stella/pull/12524) [`99f78e6`](https://github.com/stella/stella/commit/99f78e6ae8044ab9aee9e268e63524c18a2a75bd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ReviewDecisionActions` takes an `acceptDisabledReason`: accepting is off and says why, while the way out stays open.
+
+- [#12522](https://github.com/stella/stella/pull/12522) [`35da9a2`](https://github.com/stella/stella/commit/35da9a27d673f0ba0778ca38b96bc224222f4ff8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `FindInTableIcon`, a lens over lines of text, for finding a word in the table on screen.
+
+- [#12488](https://github.com/stella/stella/pull/12488) [`568aa35`](https://github.com/stella/stella/commit/568aa350fbc1d762699d53407a1fc5ed21fbbe91) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep every sidebar entry in place between the icon rail and the open sidebar: rows keep their height, group labels keep their room, and labels and badges fade in once there is space. `NotificationBellTrigger` and `NotificationPanel` take a `placement`: an icon in a `toolbar`, or a named row in the `sidebar`.
+
+### Patch Changes
+
+- [#12508](https://github.com/stella/stella/pull/12508) [`d8410d6`](https://github.com/stella/stella/commit/d8410d6416de2ddf3c4f34fc4f701c294fc43550) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/theme.css` ships with every stylesheet it imports, at the path it imports it from.
+
 ## 0.132.0
 
 ### Minor Changes

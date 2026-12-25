@@ -2088,7 +2088,9 @@ describe("the law audience reaches no matter data", () => {
             "fetch",
           )({ args: { id: `decision:${DECISION_ID}` }, context }),
       });
-      expect(payload.text).toBe(texts.join("\n\n[Other edition]\n\n"));
+      expect(payload.text).toBe(
+        texts.join("\n\n[Further text of this decision from the source]\n\n"),
+      );
     });
   });
 

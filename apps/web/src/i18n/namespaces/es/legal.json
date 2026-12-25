@@ -276,7 +276,7 @@
       "expandProvisions": "Ampliar disposiciones",
       "headMatter": "Información del caso",
       "imagePlaceholder": "[Imagen]",
-      "otherEdition": "Otra edición",
+      "otherEdition": "Texto adicional de esta decisión procedente de la fuente",
       "searchAdaptation": "El texto se adaptó para facilitar la búsqueda.",
       "sourceAttribution": "Los datos de origen están disponibles libremente en <link>{source}</link>."
     },

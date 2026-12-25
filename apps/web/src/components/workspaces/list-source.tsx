@@ -10,6 +10,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { openSourceFile } from "@/components/workspaces/list-source.logic";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -24,13 +25,18 @@ type SourceLocatorLabelProps = {
   locator: LegalListSourceLocator;
   /** Null when the caller does not know it; the label then says "Document". */
   documentName?: string | null;
+  /** How the document's name is drawn inside the label. */
+  renderName?: (name: ReactNode) => ReactNode;
 };
+
+const plainName = (name: ReactNode): ReactNode => <BidiText>{name}</BidiText>;
 
 // Annotated, not inferred: React 19's `ReactNode` admits a promise, so
 // `t.rich`'s inferred return reads as a maybe-async function.
 export const SourceLocatorLabel = ({
   locator,
   documentName = null,
+  renderName = plainName,
 }: SourceLocatorLabelProps): ReactNode => {
   const t = useTranslations();
   const format = useFormatter();
@@ -38,16 +44,16 @@ export const SourceLocatorLabel = ({
   switch (locator.type) {
     case "pdf-page": {
       return t.rich("common.documentPage", {
-        bdi: (chunks) => <BidiText>{chunks}</BidiText>,
+        bdi: renderName,
         document: name,
         page: format.number(locator.pageNumber),
       });
     }
     case "docx-block": {
-      return <BidiText>{documentName ?? locator.blockId}</BidiText>;
+      return renderName(documentName ?? locator.blockId);
     }
     case "document": {
-      return <BidiText>{name}</BidiText>;
+      return renderName(name);
     }
     default: {
       locator satisfies never;
@@ -55,6 +61,21 @@ export const SourceLocatorLabel = ({
     }
   }
 };
+
+const shortenedName = (name: ReactNode): ReactNode => (
+  <TruncatedText className="min-w-0" render={<BidiText as="span" />}>
+    {name}
+  </TruncatedText>
+);
+
+/** The label on one line: a long file name gives way, the page never does. */
+export const SourceLocatorLine = (
+  props: Omit<SourceLocatorLabelProps, "renderName">,
+) => (
+  <span className="flex min-w-0 whitespace-pre">
+    <SourceLocatorLabel {...props} renderName={shortenedName} />
+  </span>
+);
 
 /** The page a locator opens its document at, if it names one. */
 export const sourceLocatorPage = (

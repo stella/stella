@@ -54,34 +54,37 @@ export const resolveAutomaticExpandedMatterId = ({
 }): string | null =>
   activeMatterIsVisible && activeWorkspaceId ? activeWorkspaceId : null;
 
-export const MATTER_BILLING_LINK_KINDS = {
+/** The pages a matter has beside its views, in the order the sidebar shows. */
+export const MATTER_PAGE_LINK_KINDS = {
+  lists: "lists",
   timesheets: "timesheets",
   invoices: "invoices",
 } as const;
 
-export type MatterBillingLink = {
-  kind: (typeof MATTER_BILLING_LINK_KINDS)[keyof typeof MATTER_BILLING_LINK_KINDS];
+export type MatterPageLink = {
+  kind: (typeof MATTER_PAGE_LINK_KINDS)[keyof typeof MATTER_PAGE_LINK_KINDS];
 };
 
-export const getMatterBillingLinks = ({
+export const getMatterPageLinks = ({
   canReadInvoices,
   canReadTimeEntries,
+  legalListsEnabled,
   timeBillingPreviewEnabled,
 }: {
   canReadInvoices: boolean;
   canReadTimeEntries: boolean;
+  legalListsEnabled: boolean;
   timeBillingPreviewEnabled: boolean;
-}): MatterBillingLink[] => {
-  if (!timeBillingPreviewEnabled) {
-    return [];
+}): MatterPageLink[] => {
+  const links: MatterPageLink[] = [];
+  if (legalListsEnabled) {
+    links.push({ kind: MATTER_PAGE_LINK_KINDS.lists });
   }
-
-  const links: MatterBillingLink[] = [];
-  if (canReadTimeEntries) {
-    links.push({ kind: MATTER_BILLING_LINK_KINDS.timesheets });
+  if (timeBillingPreviewEnabled && canReadTimeEntries) {
+    links.push({ kind: MATTER_PAGE_LINK_KINDS.timesheets });
   }
-  if (canReadInvoices) {
-    links.push({ kind: MATTER_BILLING_LINK_KINDS.invoices });
+  if (timeBillingPreviewEnabled && canReadInvoices) {
+    links.push({ kind: MATTER_PAGE_LINK_KINDS.invoices });
   }
   return links;
 };

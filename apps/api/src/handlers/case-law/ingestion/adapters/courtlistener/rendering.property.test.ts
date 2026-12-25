@@ -16,6 +16,7 @@ import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { documentParts } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
+import { decisionEditions } from "@/api/mcp/case-law-decision-outline";
 import { METADATA_TEXT_DISPOSITIONS } from "@/api/tests/helpers/case-law-metadata-text-census";
 
 import {
@@ -415,4 +416,41 @@ test("every source block survives edition selection independently of row order",
       }
     }),
   );
+});
+
+test("a dissent filed as 010combined beside a lead stands whole in the model text", () => {
+  const dissentFirst =
+    "Justice Alden, dissenting. The record does not support summary disposition on the limitations defense.";
+  const dissentSecond =
+    "I would reverse the order and remand for findings on the notice date.";
+  const record = courtListenerRecord({
+    opinions: [
+      lead,
+      opinionRow({
+        id: "25",
+        type: "010combined",
+        author_str: "Alden",
+        xml_harvard: "",
+        html_with_citations: `<p>${dissentFirst}</p><p>${dissentSecond}</p>`,
+      }),
+    ],
+  });
+  const mapped = mapCourtListenerRecord(record);
+  expect(mapped.isOk()).toBe(true);
+  if (mapped.isErr()) {
+    return;
+  }
+  const ast = mapped.value.documentAst;
+  if (!hasPreparedUsableAst(ast)) {
+    panic("Missing document");
+  }
+  expect(ast.furtherEditions).toHaveLength(1);
+  expect(ast.furtherEditions?.[0]?.sourceRowId).toBe("25");
+  const joined = decisionEditions(ast);
+  expect(joined).not.toBeNull();
+  expect(joined?.text).toContain(sentence);
+  expect(joined?.text).toContain(
+    "\n\n[Further text of this decision from the source]\n\n",
+  );
+  expect(joined?.text).toContain(`${dissentFirst}\n\n${dissentSecond}`);
 });

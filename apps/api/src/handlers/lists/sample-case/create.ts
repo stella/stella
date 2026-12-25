@@ -15,6 +15,7 @@ import {
   LIST_ITEM_TYPE,
   TASK_STATUS,
 } from "@stll/api-contract/entity-options";
+import type { ListPurpose } from "@stll/api-contract/list-purposes";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
@@ -79,6 +80,7 @@ import { SAMPLE_FACTS } from "./sample-case.data";
 import sampleDocumentPath from "./whitfield-witness-statement.docx" with { type: "file" };
 
 const SAMPLE_LIST_NAME = "Whitfield sample facts";
+const SAMPLE_LIST_PURPOSE = "facts" satisfies ListPurpose;
 const SAMPLE_COMPETING_LOAD_REFUSED = failureSink({
   event: "lists.sample_case.competing_load_refused",
   expected: [],
@@ -386,6 +388,7 @@ const insertSample = async ({
     id: listId,
     workspaceId,
     name: SAMPLE_LIST_NAME,
+    purpose: SAMPLE_LIST_PURPOSE,
     createdBy: userId,
     sampleCase: {
       documentEntityId: document.entityId,
@@ -449,6 +452,7 @@ const insertSample = async ({
       resourceId: listId,
       metadata: {
         operation: "sample_case_loaded",
+        purpose: SAMPLE_LIST_PURPOSE,
         documentEntityId: document.entityId,
       },
     },

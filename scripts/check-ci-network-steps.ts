@@ -1202,8 +1202,8 @@ export const artifactDownloadBudgetMs = (
   script: string,
   segment: string,
 ): number => {
-  const attempt =
-    /\battempt_seconds=\$\{ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS:-(\d+)\}/u.exec(
+  const bounds =
+    /\bbounds_setting=\$\{ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS:-(\d+(?: \d+)*)\}/u.exec(
       script,
     )?.[1];
   const pauses =
@@ -1211,16 +1211,24 @@ export const artifactDownloadBudgetMs = (
       script,
     )?.[1];
   const grace = /\btimeout --kill-after=(\d+)\s/u.exec(script)?.[1];
-  if (attempt === undefined || pauses === undefined || grace === undefined) {
+  if (bounds === undefined || pauses === undefined || grace === undefined) {
     return panic(
-      `${ARTIFACT_SCRIPT}: its attempt bound, retry pauses or kill grace changed shape; update artifactDownloadBudgetMs to read them`,
+      `${ARTIFACT_SCRIPT}: its attempt bounds, retry pauses or kill grace changed shape; update artifactDownloadBudgetMs to read them`,
     );
   }
   const waits = pauses.trim().split(/\s+/u).filter(Boolean).map(Number);
-  const listing = /(?:^|\s)--pattern(?=[\s=]|$)/u.test(segment) ? 1 : 0;
-  const calls = listing + waits.length + 1;
-  const waited = waits.reduce((total, seconds) => total + seconds, 0);
-  return (calls * (Number(attempt) + Number(grace)) + waited) * 1000;
+  const attempts = bounds.split(" ").map(Number);
+  const boundOf = (index: number) =>
+    attempts[Math.min(index, attempts.length - 1)] ?? 0;
+  const calls = Array.from({ length: waits.length + 1 }, (_, index) =>
+    boundOf(index),
+  );
+  // The listing runs under the first attempt's bound.
+  if (/(?:^|\s)--pattern(?=[\s=]|$)/u.test(segment)) {
+    calls.push(boundOf(0));
+  }
+  const total = [...waits, ...calls.map((bound) => bound + Number(grace))];
+  return total.reduce((sum, seconds) => sum + seconds, 0) * 1000;
 };
 
 const escaped = (text: string): string =>

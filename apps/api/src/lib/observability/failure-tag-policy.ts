@@ -11,6 +11,8 @@ import type { FailureTag } from "@/api/lib/observability/failure-tags.gen";
  */
 export const TAGGED_FAILURE_REASON = {
   DoctorError: "tagged_failure",
+  DatabasePasswordError: "pg_auth_failed",
+  DatabaseSecretError: "tagged_failure",
   InstallChannelError: "tagged_failure",
   NativeUpdateError: "tagged_failure",
   AnalysisInputVersionChangedError: "conflict",

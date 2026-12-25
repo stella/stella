@@ -94,6 +94,7 @@ export const seedLegalLists = async (
         workspaceId,
         name: "Synthetic evidence chronology",
         description: "Fictional sample facts for source review.",
+        purpose: "timeline",
         createdBy: userId,
       })
       .onConflictDoNothing();

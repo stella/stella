@@ -122,7 +122,8 @@ type ScenarioOptions = {
   responses: string[];
   args: string[];
   existing?: Record<string, string>;
-  boundSeconds?: number;
+  // One bound for every attempt, or the list of their bounds.
+  boundSeconds?: number | string;
   // The waits between attempts; one more attempt than waits.
   pausesSeconds?: string;
   prepare?: (paths: { root: string; destination: string }) => Promise<void>;
@@ -304,12 +305,42 @@ test("every stalled attempt fails with one error naming the artifact, each outco
     ]
       .map(
         (attempt) =>
-          `attempt ${String(attempt)} timed out after ${String(RETRY_BOUND_SECONDS)} s (no stderr output)`,
+          `attempt ${String(attempt)} timed out after ${String(RETRY_BOUND_SECONDS)} s with 0 KiB received (no stderr output)`,
       )
       .join("; ")}`,
   );
   expect(existsSync(result.destination)).toBe(false);
 });
+
+test("a slow transfer completes under the longer bound of a later attempt", async () => {
+  // The archive arrives in TMPDIR, as gh does it; 1 MiB is there at the bound.
+  const slow = `head -c 1048576 /dev/zero > "$TMPDIR/gh-artifact.zip"
+sleep 1.5
+rm "$TMPDIR/gh-artifact.zip"
+${write({ "index.html": "slow" })}`;
+  const result = await runScenario({
+    responses: [slow, slow],
+    args: ["--name", "e2e-web-build"],
+    boundSeconds: `${String(RETRY_BOUND_SECONDS)} 30`,
+  });
+  expect(result.exitCode).toBe(0);
+  expect(result.calls).toHaveLength(2);
+  expect(result.files).toEqual({ "index.html": "slow" });
+  expect(result.stderr).toContain("timed out after 1 s with 1024 KiB received");
+});
+
+test.each(["", " ", "0", "60 x", "60 -1"])(
+  "bounds %p are refused or fall back to the defaults",
+  async (boundSeconds) => {
+    const result = await runScenario({
+      responses: [write({ "index.html": "first" })],
+      args: ["--name", "e2e-web-build"],
+      boundSeconds,
+    });
+    // An empty setting means the defaults.
+    expect(result.exitCode).toBe(boundSeconds === "" ? 0 : 2);
+  },
+);
 
 test("the attempts follow the configured waits: none configured means one attempt", async () => {
   const result = await runScenario({

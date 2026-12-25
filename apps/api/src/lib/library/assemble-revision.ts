@@ -10,6 +10,7 @@ import {
   librarySections,
   type LibraryTocNode,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import {
   AUDIT_ACTION,
@@ -31,6 +32,7 @@ import {
   markRevisionParseFailed,
   type ProcessedLibraryRevision,
   publishParsedLibraryRevision,
+  type RevisionParseFailure,
   startLibraryRevisionParse,
   startLibraryRevisionPart,
 } from "@/api/lib/library/process-revision";
@@ -42,6 +44,11 @@ import type { LawReaders } from "./stated-law-before-saving";
 export class LibraryRevisionSupersededError extends TaggedError(
   "LibraryRevisionSupersededError",
 )<{ message: string }> {}
+
+export const supersededLibraryRevision = () =>
+  new LibraryRevisionSupersededError({
+    message: "Another file was added to this edition at the same time.",
+  });
 
 export type MultiPartRevisionInput = {
   sourceFileId: SafeId<"librarySourceFile">;
@@ -63,98 +70,104 @@ type AssembledSection = {
   shard: IngestedLibrarySection;
 };
 
-const commitAssembledRevision = async ({
-  safeDb,
+/** The text of a revision, read from its files. */
+export type AssembledLibraryBook = {
+  sections: readonly AssembledSection[];
+  processorVersion: number;
+  parseStatus: "incomplete" | "ready";
+  completenessManifest: LibraryCompletenessManifest;
+  toc: LibraryTocNode[];
+};
+
+type ReplacedRevision = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+  replacesRevisionId: SafeId<"libraryRevision"> | null;
+};
+
+/**
+ * Whether another revision became the edition's text since `replacesRevisionId`
+ * was read. It may hold a file the new one was built without. Holds the edition
+ * until the transaction ends.
+ */
+export const isLibraryRevisionSuperseded = async ({
+  tx,
   organizationId,
   editionId,
-  revisionId,
   replacesRevisionId,
-  assembledSections,
-  maxProcessorVersion,
-  parseStatus,
-  completenessManifest,
-  combinedToc,
-  recordAuditEvent,
-}: {
-  safeDb: SafeDb;
+}: ReplacedRevision): Promise<boolean> => {
+  const edition = await lockLibraryEdition(tx, { organizationId, editionId });
+  return (edition?.activeRevisionId ?? null) !== replacesRevisionId;
+};
+
+type WriteAssembledBookOptions = {
+  tx: Transaction;
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
-  replacesRevisionId: SafeId<"libraryRevision"> | null;
-  assembledSections: readonly AssembledSection[];
-  maxProcessorVersion: number;
-  parseStatus: "incomplete" | "ready";
-  completenessManifest: LibraryCompletenessManifest;
-  combinedToc: LibraryTocNode[];
+  book: AssembledLibraryBook;
   recordAuditEvent: AuditRecorder;
-}) =>
-  await safeDb(async (tx) => {
-    if (parseStatus === "ready") {
-      const edition = await lockLibraryEdition(tx, {
+};
+
+/** Stores the text of a recorded revision and publishes it when it is ready. */
+export const writeAssembledBook = async ({
+  tx,
+  organizationId,
+  editionId,
+  revisionId,
+  book: { sections, processorVersion, parseStatus, completenessManifest, toc },
+  recordAuditEvent,
+}: WriteAssembledBookOptions): Promise<void> => {
+  const CHUNK = 100;
+  for (let i = 0; i < sections.length; i += CHUNK) {
+    const batch = sections.slice(i, i + CHUNK);
+    await tx.insert(librarySections).values(
+      batch.map((item) => ({
+        id: item.id,
         organizationId,
         editionId,
-      });
-      // The other revision may hold a file this one was built without.
-      if ((edition?.activeRevisionId ?? null) !== replacesRevisionId) {
-        return "superseded" as const;
-      }
-    }
-    const CHUNK = 100;
-    for (let i = 0; i < assembledSections.length; i += CHUNK) {
-      const batch = assembledSections.slice(i, i + CHUNK);
-      await tx.insert(librarySections).values(
-        batch.map((item) => ({
-          id: item.id,
-          organizationId,
-          editionId,
-          revisionId,
-          sectionIndex: item.sectionIndex,
-          slug: item.slug,
-          title: item.shard.title,
-          headingLevel: item.shard.headingLevel,
-          parentSectionId: item.parentSectionId,
-          blocks: item.shard.blocks,
-          notes: item.shard.notes,
-          pageProvenance: arrayOrEmpty(item.shard.pageProvenance),
-          plainText: item.shard.plainText,
-          searchVector: sql`to_tsvector('simple', ${item.shard.plainText})`,
-          sourceFileId: item.sourceFileId,
-          logicalPartId: item.logicalPartId,
-        })),
-      );
-    }
+        revisionId,
+        sectionIndex: item.sectionIndex,
+        slug: item.slug,
+        title: item.shard.title,
+        headingLevel: item.shard.headingLevel,
+        parentSectionId: item.parentSectionId,
+        blocks: item.shard.blocks,
+        notes: item.shard.notes,
+        pageProvenance: arrayOrEmpty(item.shard.pageProvenance),
+        plainText: item.shard.plainText,
+        searchVector: sql`to_tsvector('simple', ${item.shard.plainText})`,
+        sourceFileId: item.sourceFileId,
+        logicalPartId: item.logicalPartId,
+      })),
+    );
+  }
 
-    await publishParsedLibraryRevision({
-      tx,
-      organizationId,
-      editionId,
-      revisionId,
-      processorVersion: maxProcessorVersion,
-      parseStatus,
-      completenessManifest,
-      toc: combinedToc,
-      recordAuditEvent,
-    });
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
-      resourceId: editionId,
-      changes: {
-        sectionsPersisted: {
-          old: null,
-          new: { revisionId, count: assembledSections.length },
-        },
-      },
-    });
-    return "published" as const;
+  await publishParsedLibraryRevision({
+    tx,
+    organizationId,
+    editionId,
+    revisionId,
+    processorVersion,
+    parseStatus,
+    completenessManifest,
+    toc,
+    recordAuditEvent,
   });
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
+    resourceId: editionId,
+    changes: {
+      sectionsPersisted: {
+        old: null,
+        new: { revisionId, count: sections.length },
+      },
+    },
+  });
+};
 
-/**
- * Assemble a single library revision from 1..N ordered source files (e.g.
- * multi-volume PDFs or 100 chapter DOCXs). Parses each unique file once per
- * batch (keyed by SHA-256), namespaces slugs deterministically, builds a
- * hierarchical TOC, commits atomically, and triggers citation extraction.
- */
 type PartTocOptions = {
   part: MultiPartRevisionInput;
   firstPartSection: AssembledSection;
@@ -177,95 +190,39 @@ const tocNodeOfPart = ({
 
 type ReadPart = { ingested: IngestedLibraryBook; processorVersion: number };
 
-type ReadPartOptions = {
-  safeDb: SafeDb;
-  organizationId: SafeId<"organization">;
-  revisionId: SafeId<"libraryRevision">;
-  part: MultiPartRevisionInput;
+/** A file that could not be read, and what its revision records of that. */
+export type UnreadableLibraryPart = RevisionParseFailure & {
+  type: "unreadable";
+  error: IngestBookError;
+};
+
+type AssembleLibraryBookOptions<TStartError> = {
+  parts: readonly MultiPartRevisionInput[];
   processingMode: DocumentProcessingMode;
-};
-
-/** Reads one file of a revision, which fails with it. */
-const readPart = async ({
-  safeDb,
-  organizationId,
-  revisionId,
-  part,
-  processingMode,
-}: ReadPartOptions): Promise<
-  Result<ReadPart, IngestBookError | SafeDbError>
-> => {
-  const started = await startLibraryRevisionPart({
-    safeDb,
-    organizationId,
-    revisionId,
-  });
-  if (Result.isError(started)) {
-    return started;
-  }
-  const { result, processorVersion, errorCode } = await ingestLibrarySourceFile(
-    part.file,
-    processingMode,
-  );
-  if (Result.isError(result)) {
-    await markRevisionParseFailed({
-      safeDb,
-      organizationId,
-      revisionId,
-      errorCode,
-      errorMessage: `${part.partLabel}: ${result.error.message}`,
-    });
-    return result;
-  }
-  return Result.ok({ ingested: result.value, processorVersion });
-};
-
-export const assembleMultiPartLibraryRevision = async ({
-  safeDb,
-  organizationId,
-  editionId,
-  revisionId,
-  replacesRevisionId,
-  unitsMissingBefore = null,
-  parts,
-  processingMode,
-  lawReaders,
-  caseLawExtractor,
-  recordAuditEvent,
-}: {
-  safeDb: SafeDb;
-  organizationId: SafeId<"organization">;
-  editionId: SafeId<"libraryEdition">;
-  revisionId: SafeId<"libraryRevision">;
-  /** The active revision whose files `parts` was built from. */
-  replacesRevisionId: SafeId<"libraryRevision"> | null;
   /**
    * For the same files read again: how many of their units the text people read
    * is without. A reading that is without more, as when text recognition is off
    * now, is not published in its place.
    */
   unitsMissingBefore?: number | null;
-  parts: readonly MultiPartRevisionInput[];
-  processingMode: DocumentProcessingMode;
-  /** What was read of the law before the revision was stored. */
-  lawReaders: LawReaders;
-  caseLawExtractor?: LibraryCaseLawCitationExtractor;
-  recordAuditEvent: AuditRecorder;
-}): Promise<
-  Result<
-    ProcessedLibraryRevision,
-    IngestBookError | LibraryRevisionSupersededError | SafeDbError
-  >
-> => {
-  const started = await startLibraryRevisionParse({
-    safeDb,
-    organizationId,
-    revisionId,
-  });
-  if (Result.isError(started)) {
-    return started;
-  }
+  /** Called before each file is read. */
+  startPart?: () => Promise<Result<void, TStartError>>;
+};
 
+/**
+ * Reads one book from 1..N ordered source files (e.g. multi-volume PDFs or 100
+ * chapter DOCXs) and stores nothing. Parses each unique file once per batch
+ * (keyed by SHA-256), namespaces slugs deterministically and builds a
+ * hierarchical TOC.
+ */
+export const assembleLibraryBook = async <TStartError = never>({
+  parts,
+  processingMode,
+  unitsMissingBefore = null,
+  startPart,
+}: AssembleLibraryBookOptions<TStartError>): Promise<
+  Result<AssembledLibraryBook, TStartError | UnreadableLibraryPart>
+> => {
   const orderedParts = parts.toSorted((a, b) => a.ordinal - b.ordinal);
   const parseCache = new Map<string, ReadPart>();
 
@@ -287,18 +244,24 @@ export const assembleMultiPartLibraryRevision = async ({
   for (const part of orderedParts) {
     let cached = parseCache.get(part.sha256Hex);
     if (!cached) {
-      // db-await-in-loop: each file says when its own reading begins, which may be long after the one before it
-      const read = await readPart({
-        safeDb,
-        organizationId,
-        revisionId,
-        part,
-        processingMode,
-      });
-      if (Result.isError(read)) {
-        return read;
+      // Each file says when its own reading begins, which may be long after the one before it
+      const started = await startPart?.();
+      if (started !== undefined && Result.isError(started)) {
+        return started;
       }
-      cached = read.value;
+      const read = await ingestLibrarySourceFile(part.file, processingMode);
+      if (Result.isError(read.result)) {
+        return Result.err({
+          type: "unreadable",
+          error: read.result.error,
+          errorCode: read.errorCode,
+          errorMessage: `${part.partLabel}: ${read.result.error.message}`,
+        });
+      }
+      cached = {
+        ingested: read.result.value,
+        processorVersion: read.processorVersion,
+      };
       parseCache.set(part.sha256Hex, cached);
     }
 
@@ -368,20 +331,126 @@ export const assembleMultiPartLibraryRevision = async ({
   const losesUnits =
     unitsMissingBefore !== null &&
     totalExpectedUnits - totalExtractedUnits > unitsMissingBefore;
-  const parseStatus = anyTruncated || losesUnits ? "incomplete" : "ready";
+  return Result.ok({
+    sections: assembledSections,
+    processorVersion: maxProcessorVersion,
+    parseStatus: anyTruncated || losesUnits ? "incomplete" : "ready",
+    completenessManifest,
+    toc: combinedToc,
+  });
+};
 
-  const committed = await commitAssembledRevision({
+type StoreBookCitationsOptions = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+  revisionId: SafeId<"libraryRevision">;
+  book: AssembledLibraryBook;
+  /** What was read of the law before the revision was stored. */
+  lawReaders: LawReaders;
+  caseLawExtractor?: LibraryCaseLawCitationExtractor;
+  recordAuditEvent: AuditRecorder;
+};
+
+/** Reads the citations of a stored book, and says what became of the book. */
+export const storeBookCitations = async ({
+  book: { sections, parseStatus, completenessManifest },
+  revisionId,
+  lawReaders,
+  caseLawExtractor,
+  ...scope
+}: StoreBookCitationsOptions): Promise<ProcessedLibraryRevision> => ({
+  revisionId,
+  parseStatus,
+  sectionCount: completenessManifest.sectionCount,
+  blockCount: completenessManifest.blockCount,
+  citations: await extractAndPersistCitations({
+    ...scope,
+    revisionId,
+    sections: sections.map((item) => ({
+      id: item.id,
+      sectionIndex: item.sectionIndex,
+      slug: item.slug,
+      title: item.shard.title,
+      blocks: item.shard.blocks,
+      notes: item.shard.notes,
+      stated: item.shard.stated,
+    })),
+    ...lawReaders,
+    ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
+  }),
+});
+
+type AssembleRevisionOptions = Omit<StoreBookCitationsOptions, "book"> &
+  Pick<
+    AssembleLibraryBookOptions<never>,
+    "parts" | "processingMode" | "unitsMissingBefore"
+  > & {
+    /** The active revision whose files `parts` was built from. */
+    replacesRevisionId: SafeId<"libraryRevision"> | null;
+  };
+
+/**
+ * Reads the files of a recorded revision, which is shown as being read
+ * meanwhile, publishes its text and reads its citations.
+ */
+export const assembleMultiPartLibraryRevision = async ({
+  replacesRevisionId,
+  unitsMissingBefore = null,
+  parts,
+  processingMode,
+  ...storing
+}: AssembleRevisionOptions): Promise<
+  Result<
+    ProcessedLibraryRevision,
+    IngestBookError | LibraryRevisionSupersededError | SafeDbError
+  >
+> => {
+  const { safeDb, organizationId, editionId, revisionId, recordAuditEvent } =
+    storing;
+  const started = await startLibraryRevisionParse({
     safeDb,
     organizationId,
-    editionId,
     revisionId,
-    replacesRevisionId,
-    assembledSections,
-    maxProcessorVersion,
-    parseStatus,
-    completenessManifest,
-    combinedToc,
-    recordAuditEvent,
+  });
+  if (Result.isError(started)) {
+    return started;
+  }
+  const assembled = await assembleLibraryBook({
+    parts,
+    processingMode,
+    unitsMissingBefore,
+    startPart: async () =>
+      (
+        await startLibraryRevisionPart({ safeDb, organizationId, revisionId })
+      ).mapError((error) => ({ type: "not-started" as const, error })),
+  });
+  if (Result.isError(assembled)) {
+    const failure = assembled.error;
+    if (failure.type === "unreadable") {
+      const { errorCode, errorMessage } = failure;
+      await markRevisionParseFailed({
+        safeDb,
+        organizationId,
+        revisionId,
+        errorCode,
+        errorMessage,
+      });
+    }
+    return Result.err(failure.error);
+  }
+  const book = assembled.value;
+
+  const committed = await safeDb(async (tx) => {
+    const scope = { tx, organizationId, editionId };
+    if (
+      book.parseStatus === "ready" &&
+      (await isLibraryRevisionSuperseded({ ...scope, replacesRevisionId }))
+    ) {
+      return "superseded" as const;
+    }
+    await writeAssembledBook({ ...scope, revisionId, book, recordAuditEvent });
+    return "published" as const;
   });
 
   if (Result.isError(committed)) {
@@ -395,9 +464,7 @@ export const assembleMultiPartLibraryRevision = async ({
     return committed;
   }
   if (committed.value === "superseded") {
-    const superseded = new LibraryRevisionSupersededError({
-      message: "Another file was added to this edition at the same time.",
-    });
+    const superseded = supersededLibraryRevision();
     await markRevisionParseFailed({
       safeDb,
       organizationId,
@@ -408,30 +475,5 @@ export const assembleMultiPartLibraryRevision = async ({
     return Result.err(superseded);
   }
 
-  const citations = await extractAndPersistCitations({
-    safeDb,
-    organizationId,
-    editionId,
-    revisionId,
-    sections: assembledSections.map((item) => ({
-      id: item.id,
-      sectionIndex: item.sectionIndex,
-      slug: item.slug,
-      title: item.shard.title,
-      blocks: item.shard.blocks,
-      notes: item.shard.notes,
-      stated: item.shard.stated,
-    })),
-    ...lawReaders,
-    ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
-    recordAuditEvent,
-  });
-
-  return Result.ok({
-    revisionId,
-    parseStatus,
-    sectionCount: completenessManifest.sectionCount,
-    blockCount: completenessManifest.blockCount,
-    citations,
-  });
+  return Result.ok(await storeBookCitations({ ...storing, book }));
 };

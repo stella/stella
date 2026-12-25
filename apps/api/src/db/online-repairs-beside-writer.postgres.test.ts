@@ -1560,6 +1560,12 @@ const SEEDS = {
     "sanctions_contact_screenings_incomplete_edition_check",
     `INSERT INTO sanctions_contact_screenings (organization_id, contact_id, source_id, edition_id, status, contact_fingerprint, checked_at) VALUES ('org', '${ID}', 'source', '${ID_2}', 'incomplete', 'contact', now())`,
   ),
+  // A list made before purposes were recorded holds none.
+  legal_lists_purpose_check: noRowSeed(
+    "legal_lists",
+    "legal_lists_purpose_check",
+    `INSERT INTO legal_lists (id, workspace_id, name) VALUES ('${ID}', '${WORKSPACE_ID}', 'Chronology')`,
+  ),
   legal_list_verification_runs_error_code_check: noRowSeed(
     "legal_list_verification_runs",
     "legal_list_verification_runs_error_code_check",
