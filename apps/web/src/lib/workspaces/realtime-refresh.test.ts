@@ -5,7 +5,7 @@ import {
   QueryClient,
   QueryObserver,
 } from "@tanstack/react-query";
-import type { QueryFunctionContext } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
 
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
@@ -997,3 +997,279 @@ test.each([
     harness.close();
   },
 );
+
+const PAGED_KEY = ["realtime-refresh-test-paged"] as const;
+/** What the page after the first holds; no save touches it. */
+const SECOND_PAGE = 0;
+const BEFORE_SAVE = 1;
+const AFTER_SAVE = 2;
+
+type ReadKind = "whole" | "one more page";
+type ReadEnd = "lands" | "is cancelled" | "fails";
+/**
+ * Where a save stands. `answered`: the server answered, and the steps of the
+ * component that saved are still running.
+ */
+type SaveStep = "not sent" | "pending" | "answered" | "ended";
+const SAVE_STEPS: SaveStep[] = ["not sent", "pending", "answered", "ended"];
+type ReadCourse = {
+  kind: ReadKind;
+  begins: SaveStep;
+  finishes: SaveStep;
+  end: ReadEnd;
+};
+type SaveCourse = {
+  isStored: boolean;
+  /** A live event names the list while the save is pending. */
+  isAnnounced: boolean;
+  read: ReadCourse | undefined;
+};
+
+const READ_KINDS: ReadKind[] = ["whole", "one more page"];
+const READ_ENDS: ReadEnd[] = ["lands", "is cancelled", "fails"];
+const READ_COURSES: ReadCourse[] = READ_KINDS.flatMap((kind) =>
+  SAVE_STEPS.slice(0, -1).flatMap((begins) =>
+    SAVE_STEPS.slice(Math.max(1, SAVE_STEPS.indexOf(begins))).flatMap(
+      (finishes) => READ_ENDS.map((end) => ({ kind, begins, finishes, end })),
+    ),
+  ),
+);
+const SAVE_COURSES: SaveCourse[] = [true, false].flatMap((isStored) =>
+  [true, false].flatMap((isAnnounced) =>
+    [undefined, ...READ_COURSES].map((read) => ({
+      isStored,
+      isAnnounced,
+      read,
+    })),
+  ),
+);
+
+/**
+ * Whether the list must be read once more after the save: it may show
+ * something the server does not have.
+ */
+const needsAnotherRead = ({
+  isStored,
+  isAnnounced,
+  read,
+}: SaveCourse): boolean => {
+  if (read === undefined) {
+    return isAnnounced || !isStored;
+  }
+  if (read.kind === "whole" && read.begins === "answered") {
+    // It answers with the outcome, unless it never does.
+    return (isAnnounced || !isStored) && read.end !== "lands";
+  }
+  if (isAnnounced || !isStored) {
+    return true;
+  }
+  // A page read that began with the save's value keeps it.
+  const isHarmless =
+    read.kind === "one more page" && read.begins !== "not sent";
+  // One still under way when the save ends may land later.
+  const mayLand = read.end === "lands" || read.finishes === "ended";
+  return !isHarmless && mayLand;
+};
+
+/** A list of two pages whose first holds what a save changes. */
+const createPagedHarness = async () => {
+  const clock = createClock();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const server = { value: BEFORE_SAVE, reads: 0, isHeld: false };
+  let held: ReturnType<typeof deferred<undefined>>[] = [];
+  // The records are instrumentation, not part of the query's identity.
+  const queryFn = async ({
+    pageParam,
+  }: QueryFunctionContext<QueryKey, number>) => {
+    // The server answers with what it had when the request came.
+    const answer = pageParam === 0 ? server.value : SECOND_PAGE;
+    if (pageParam === 0) {
+      server.reads += 1;
+    }
+    if (server.isHeld) {
+      const request = deferred<undefined>();
+      held.push(request);
+      await request.promise;
+    }
+    return answer;
+  };
+  const options = infiniteQueryOptions({
+    queryKey: PAGED_KEY,
+    queryFn,
+    initialPageParam: 0,
+    getNextPageParam: (_last, pages) => pages.length,
+  });
+  const observer = new InfiniteQueryObserver(client, options);
+  const unsubscribe = observer.subscribe(() => undefined);
+  await settle();
+  await observer.fetchNextPage();
+  const scheduler = createRealtimeRefreshScheduler(client, clock);
+  const release = async (error?: Error) => {
+    server.isHeld = false;
+    for (const request of held) {
+      if (error === undefined) {
+        request.resolve(undefined);
+      } else {
+        request.reject(error);
+      }
+    }
+    held = [];
+    await settle();
+  };
+  return {
+    client,
+    server,
+    write: (value: number) => {
+      client.setQueryData(options.queryKey, (data) =>
+        data === undefined
+          ? data
+          : { ...data, pages: [value, ...data.pages.slice(1)] },
+      );
+    },
+    announce: () => {
+      scheduler.refresh(PAGED_KEY);
+    },
+    begin: async (kind: ReadKind) => {
+      server.isHeld = true;
+      detached(
+        kind === "whole" ? observer.refetch() : observer.fetchNextPage(),
+        "realtime-refresh.test",
+      );
+      await settle();
+      server.isHeld = false;
+    },
+    finish: async (end: ReadEnd) => {
+      if (end === "is cancelled") {
+        await client.cancelQueries({ queryKey: PAGED_KEY });
+      }
+      await release(end === "fails" ? new TypeError("no answer") : undefined);
+    },
+    rest: async () => {
+      clock.advance(LIVE_REFRESH_INTERVAL_MS);
+      await settle();
+    },
+    shown: () => client.getQueryData(options.queryKey)?.pages.slice(0, 2),
+    close: () => {
+      unsubscribe();
+      client.clear();
+    },
+  };
+};
+type PagedHarness = Awaited<ReturnType<typeof createPagedHarness>>;
+
+/** Walks a save through its steps, with something done at each of them. */
+const walkSave = async (
+  harness: PagedHarness,
+  isStored: boolean,
+  atStep: (step: SaveStep) => Promise<void>,
+) => {
+  const answer = deferred<undefined>();
+  const steps = deferred<undefined>();
+  await atStep("not sent");
+  const saving = Promise.allSettled([
+    new MutationObserver(harness.client, {
+      meta: { showsAhead: [{ queryKey: PAGED_KEY }] },
+      onMutate: () => {
+        harness.write(AFTER_SAVE);
+      },
+      mutationFn: async () => await answer.promise,
+      onError: () => {
+        harness.write(BEFORE_SAVE);
+      },
+      onSettled: async () => {
+        await steps.promise;
+      },
+    }).mutate(),
+  ]);
+  await settle();
+  await atStep("pending");
+  if (isStored) {
+    harness.server.value = AFTER_SAVE;
+    answer.resolve(undefined);
+  } else {
+    answer.reject(new TypeError("refused"));
+  }
+  await settle();
+  await atStep("answered");
+  steps.resolve(undefined);
+  await saving;
+  await settle();
+  await atStep("ended");
+};
+
+test("a list shows what the server has after a save, whatever read of it was under way", async () => {
+  const outcomes = [];
+  for (const course of SAVE_COURSES) {
+    const { isStored, isAnnounced, read } = course;
+    // oxlint-disable-next-line no-await-in-loop -- each course has its own client; one after the other keeps the steps in order
+    const harness = await createPagedHarness();
+    const before = harness.server.reads;
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await walkSave(harness, isStored, async (step) => {
+      if (isAnnounced && step === "pending") {
+        harness.announce();
+      }
+      if (read?.begins === step) {
+        await harness.begin(read.kind);
+      }
+      if (read?.finishes === step) {
+        await harness.finish(read.end);
+      }
+    });
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await harness.rest();
+    const own = read?.kind === "whole" ? 1 : 0;
+    outcomes.push({
+      course,
+      shown: harness.shown(),
+      reads: harness.server.reads - before - own,
+    });
+    harness.close();
+  }
+  expect(outcomes).toEqual(
+    SAVE_COURSES.map((course) => ({
+      course,
+      shown: [course.isStored ? AFTER_SAVE : BEFORE_SAVE, SECOND_PAGE],
+      reads: needsAnotherRead(course) ? 1 : 0,
+    })),
+  );
+});
+
+test.each(
+  [true, false].flatMap((isStored) =>
+    READ_KINDS.map((kind) => ({ isStored, kind })),
+  ),
+)(
+  "a component that reads its list after the answer replaces a read of $kind under way (stored: $isStored)",
+  async ({ isStored, kind }) => {
+    const harness = await createPagedHarness();
+    await walkSave(harness, isStored, async (step) => {
+      if (step === "pending") {
+        await harness.begin(kind);
+      }
+      if (step === "answered") {
+        const before = harness.server.reads;
+        await harness.client.invalidateQueries({ queryKey: PAGED_KEY });
+        expect(harness.server.reads - before).toBe(1);
+      }
+    });
+    const before = harness.server.reads;
+    await harness.rest();
+    expect(harness.server.reads).toBe(before);
+    expect(harness.shown()).toEqual([
+      isStored ? AFTER_SAVE : BEFORE_SAVE,
+      SECOND_PAGE,
+    ]);
+    harness.close();
+  },
+);
+
+test("the callbacks of a mutation cache are replaced once", () => {
+  const client = new QueryClient();
+  createRealtimeRefreshScheduler(client);
+  const { config } = client.getMutationCache();
+  createRealtimeRefreshScheduler(client);
+  expect(client.getMutationCache().config).toBe(config);
+});
