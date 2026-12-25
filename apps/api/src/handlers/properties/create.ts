@@ -19,7 +19,6 @@ import {
 } from "@/api/lib/properties/create-schema";
 import { propertyKindsForTool } from "@/api/lib/properties/property-kinds";
 import { CREATE_PROPERTY_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/table-analysis-access";
-import { startNewColumnsAfterCommit } from "@/api/lib/workflow/new-column-starts";
 
 const config = {
   effect: "write",
@@ -49,14 +48,7 @@ const config = {
 
 const createProperty = createSafeHandler(
   config,
-  async function* ({
-    safeDb,
-    session,
-    user,
-    workspaceId,
-    body,
-    recordAuditEvent,
-  }) {
+  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
     const built = buildPropertyParts(body);
     if ("status" in built) {
       return Result.err(
@@ -201,13 +193,6 @@ const createProperty = createSafeHandler(
       }),
     );
 
-    startNewColumnsAfterCommit({
-      organizationId: session.activeOrganizationId,
-      workspaceId,
-      userId: user.id,
-      propertyIds: tool.type === "ai-model" ? [txResult.id] : [],
-      recordAuditEvent,
-    });
     return Result.ok({ id: txResult.id });
   },
 );
