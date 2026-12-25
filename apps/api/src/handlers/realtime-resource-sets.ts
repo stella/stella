@@ -180,6 +180,14 @@ export const invoiceWorkRealtimeUpdates = organizationResourceSetUpdates([
   RESOURCE_TYPE.EXPENSE,
 ]);
 
+/** An invoice that takes a number from its series, or gives it back. */
+export const invoiceNumberRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.INVOICE,
+  RESOURCE_TYPE.TIME_ENTRY,
+  RESOURCE_TYPE.EXPENSE,
+  RESOURCE_TYPE.NUMBER_SERIES,
+]);
+
 /** An invoice line that bills an expense. */
 export const invoiceExpenseRealtimeUpdates = organizationResourceSetUpdates([
   RESOURCE_TYPE.INVOICE,

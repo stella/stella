@@ -1,14 +1,16 @@
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { fetchOrgSsoSettings } from "@/features/sso/sso-api";
+import {
+  ssoSettingsKeys,
+  ssoSettingsOptions,
+} from "@/features/sso/sso-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   AutoConnectSection,
   useAutoConnectSettingsQuery,
@@ -17,10 +19,7 @@ import { SsoActive } from "@/routes/_protected.settings/organization/-components
 import { SsoOverview } from "@/routes/_protected.settings/organization/-components/sso/sso-overview";
 import { SsoProviderPicker } from "@/routes/_protected.settings/organization/-components/sso/sso-provider-picker";
 import { SsoSetupWizard } from "@/routes/_protected.settings/organization/-components/sso/sso-setup-wizard";
-import {
-  SSO_SETTINGS_QUERY_KEY,
-  SsoOrganizationLine,
-} from "@/routes/_protected.settings/organization/-components/sso/sso-shared";
+import { SsoOrganizationLine } from "@/routes/_protected.settings/organization/-components/sso/sso-shared";
 
 import {
   OrganizationSsoPageShell,
@@ -40,27 +39,20 @@ export const OrganizationSsoPage = () => {
     select: ({ connection, setup, step }) => ({ connection, setup, step }),
   });
 
-  const settingsQuery = useQuery(
-    resourceQueryOptions(
-      queryOptions({
-        queryKey: SSO_SETTINGS_QUERY_KEY,
-        queryFn: async ({ signal }) => await fetchOrgSsoSettings(signal),
-      }),
-      { type: "independent" },
-    ),
-  );
-
-  // Started beside the SSO settings read rather than once they arrive, so
-  // the auto-connect section costs no extra network round.
-  const autoConnectQuery = useAutoConnectSettingsQuery();
-
-  const invalidate = async () => {
-    await queryClient.invalidateQueries({ queryKey: SSO_SETTINGS_QUERY_KEY });
-  };
-
   // The setup and the settings act on the active organization, so the page
   // names it from the member's organization list the app shell already reads.
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+
+  const settingsQuery = useQuery(ssoSettingsOptions(activeOrganizationId));
+
+  // Started beside the SSO settings read rather than once they arrive, so
+  // the auto-connect section costs no extra network round.
+  const autoConnectQuery = useAutoConnectSettingsQuery(activeOrganizationId);
+
+  const invalidate = async () => {
+    await queryClient.invalidateQueries({ queryKey: ssoSettingsKeys.all() });
+  };
+
   const organizationView = queryView(
     useQuery({
       ...organizationListOptions(userId),

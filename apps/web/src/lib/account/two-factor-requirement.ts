@@ -36,5 +36,13 @@ export const twoFactorRequirementOptions = ({
       // The signed-in frame waits on it before rendering: fail fast.
       retry: BOOT_QUERY_RETRY,
     }),
-    { resources: [RESOURCE_TYPE.USER], scope: { type: "user", userId } },
+    {
+      resources: [RESOURCE_TYPE.USER],
+      scope: { type: "user", userId },
+      // The organization's policy decides what it asks of the account.
+      organizationReads: {
+        organizationId,
+        resources: [RESOURCE_TYPE.ORGANIZATION],
+      },
+    },
   );

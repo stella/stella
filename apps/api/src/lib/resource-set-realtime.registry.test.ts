@@ -196,8 +196,6 @@ describe("writes that change more than the resource they are named after", () =>
   test.each([
     ["creating an invoice", createInvoice],
     ["creating a client's invoices", createClientInvoice],
-    ["deleting an invoice", deleteInvoice],
-    ["moving an invoice to another status", transitionInvoice],
     ["adding entries to an invoice", addInvoiceEntries],
     ["removing entries from an invoice", removeInvoiceEntries],
     ["deleting an invoice line", deleteInvoiceLine],
@@ -211,6 +209,18 @@ describe("writes that change more than the resource they are named after", () =>
       ]);
     },
   );
+
+  test.each([
+    ["deleting an invoice", deleteInvoice],
+    ["moving an invoice to another status", transitionInvoice],
+  ])("%s also announces the series its number is from", (_name, { config }) => {
+    expect(config.realtime.resourceTypes).toEqual([
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.EXPENSE,
+      RESOURCE_TYPE.NUMBER_SERIES,
+    ]);
+  });
 
   test("adding an invoice line announces the expense it bills", () => {
     expect(createInvoiceLine.config.realtime.resourceTypes).toEqual([

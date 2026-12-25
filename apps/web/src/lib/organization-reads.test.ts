@@ -6,6 +6,7 @@ import { RESOURCE_TYPE, type ResourceType } from "@stll/api-contract";
 import { waitFor } from "@stll/test-kit";
 
 import { readerAnnotationsOptions } from "@/components/legal-reader/annotations/reader-annotations-query";
+import { autoConnectSettingsOptions } from "@/features/auto-connect/auto-connect-queries";
 import { readerAnswersOptions } from "@/features/case-law/components/case-viewer/reader-answers-query";
 import {
   questionAnswersOptions,
@@ -20,10 +21,13 @@ import {
   decisionChatThreadOptions,
   templateChatThreadOptions,
 } from "@/features/chat/queries";
+import { ssoSettingsOptions } from "@/features/sso/sso-queries";
+import { twoFactorSettingsOptions } from "@/features/two-factor/two-factor-policy-queries";
 import { accountDataExportLatestOptions } from "@/lib/account/account-data-export-queries";
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { pendingDeletionTasksOptions } from "@/lib/account/queries";
+import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import {
@@ -64,6 +68,26 @@ type Read = { queryKey: QueryKey; meta?: ResourceQueryMeta };
 
 /** What a person reads, and the change after which it is read again. */
 const READS = [
+  [
+    "the SSO settings",
+    ssoSettingsOptions(organizationId),
+    [RESOURCE_TYPE.ORGANIZATION],
+  ],
+  [
+    "the auto-connect settings",
+    autoConnectSettingsOptions(organizationId),
+    [RESOURCE_TYPE.ORGANIZATION],
+  ],
+  [
+    "the two-factor policy",
+    twoFactorSettingsOptions(organizationId),
+    [RESOURCE_TYPE.ORGANIZATION],
+  ],
+  [
+    "whether an account must set up two-factor",
+    twoFactorRequirementOptions(caller),
+    [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
+  ],
   ["the plan's usage", usageLaneOptions(caller), [RESOURCE_TYPE.ORGANIZATION]],
   [
     "the organization's access",

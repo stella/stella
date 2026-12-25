@@ -14,10 +14,8 @@ import {
 } from "@stll/ui/dialog";
 import { stellaToast } from "@stll/ui/toast";
 
-import {
-  resetOrgMemberTwoFactor,
-  TWO_FACTOR_SETTINGS_QUERY_KEY,
-} from "@/features/two-factor/two-factor-policy-api";
+import { resetOrgMemberTwoFactor } from "@/features/two-factor/two-factor-policy-api";
+import { twoFactorSettingsKeys } from "@/features/two-factor/two-factor-policy-queries";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -83,7 +81,7 @@ export const ResetMemberTwoFactorDialog = ({
         type: "success",
       });
       await queryClient.invalidateQueries({
-        queryKey: TWO_FACTOR_SETTINGS_QUERY_KEY,
+        queryKey: twoFactorSettingsKeys.all(),
       });
     },
     onError: (error) => {
