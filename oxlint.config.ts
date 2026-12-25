@@ -5018,6 +5018,8 @@ const config = {
         "apps/web/src/components/legal-reader/**",
         "apps/web/src/features/case-law/**",
         "apps/web/src/features/statutes/**",
+        "packages/decision-reader/**",
+        "packages/markdown-editor/**",
       ],
       rules: {
         "heading-owner/heading-owner": "error",

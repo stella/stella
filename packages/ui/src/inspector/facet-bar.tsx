@@ -114,7 +114,7 @@ export const InspectorFacetBar = <F extends string>({
       {/* The measured row sits inside the bar's padding, so its own box is
           the room the chips and the overflow trigger share. */}
       <div
-        className="relative flex h-full min-w-0 flex-1 items-center gap-0.5"
+        className="relative flex h-full min-w-0 flex-1 items-center gap-1"
         data-slot="inspector-facet-row"
         ref={containerRef}
       >
@@ -125,7 +125,8 @@ export const InspectorFacetBar = <F extends string>({
           className={cn(
             TABS_LIST_BASE_CLASS,
             TABS_LIST_DEFAULT_CLASS,
-            "-mx-0.5 max-w-none shrink-0",
+            // Below the width of one tab every facet is in the menu.
+            "-mx-0.5 max-w-none shrink-0 empty:hidden",
           )}
           role="tablist"
         >
@@ -175,7 +176,7 @@ export const InspectorFacetBar = <F extends string>({
           only to measure natural widths; never visible or interactive. */}
         <div
           aria-hidden="true"
-          className="pointer-events-none invisible absolute flex w-max items-center gap-0.5"
+          className="pointer-events-none invisible absolute flex w-max items-center gap-1"
           ref={measureRef}
         >
           {facets.map((value) => (

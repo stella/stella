@@ -26,7 +26,7 @@ const RULE_NAME = "heading-owner";
 
 const HEADING_NAMES = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 const TYPE_UTILITY =
-  /^(?:text-(?:3xs|2xs|xs|sm|base|lg|\d?xl|\[[\d.]+(?:px|rem|em)\])|font-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)|uppercase)$/u;
+  /^(?:text-(?:3xs|2xs|xs|sm|base|lg|\d?xl|\[[\d.]+(?:px|rem|em)\])(?:\/\S+)?|font-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)|uppercase)$/u;
 const CLASS_STRING = /["'`](?<classes>[^"'`]*)["'`]/gu;
 
 export default {

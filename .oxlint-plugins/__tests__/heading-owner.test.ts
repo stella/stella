@@ -11,6 +11,7 @@ test("rejects a heading that sets its own size or weight", async () => {
   expect(await lint('<h1 className="mb-2 text-xl">{title}</h1>')).toEqual([1]);
   expect(await lint('<h3 className="font-semibold">{title}</h3>')).toEqual([1]);
   expect(await lint('<h2 className="sm:text-2xl">{title}</h2>')).toEqual([1]);
+  expect(await lint('<h2 className="text-xl/tight">{title}</h2>')).toEqual([1]);
 });
 
 test("rejects one that sets it through a class helper", async () => {
