@@ -9,7 +9,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
 const { captureDesktopAccountLink } = await import("@/lib/desktop-bridge");
 const { stashDesktopAccountLink } =
-  await import("@/lib/desktop-account-link-stash");
+  await import("@/lib/account/desktop-account-link-stash");
 const { browserStateStorage } = await import("@/lib/account/browser-storage");
 const tabStorage = browserStateStorage("session");
 

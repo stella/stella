@@ -14,6 +14,9 @@ type SignOutOf =
   /** A page the server no longer answers: the session is over already. */
   | "ended-session";
 
+// The compiler skips a hook that holds an `import()` of its own.
+const loadSessionChange = async () =>
+  await import("@/lib/account/session-change");
 const loadOpenWorkOwner = async () => await import("@/hooks/settle-open-work");
 
 type SignOutOptions = { loadOwner?: typeof loadOpenWorkOwner };
@@ -29,7 +32,7 @@ const useSignOutOf = (
   const queryClient = useQueryClient();
 
   const signOut = async (left: SettledWork) => {
-    const { signOutAndRelease } = await import("@/lib/account/session-change");
+    const { signOutAndRelease } = await loadSessionChange();
     const result = await signOutAndRelease(left);
 
     if (result.error) {

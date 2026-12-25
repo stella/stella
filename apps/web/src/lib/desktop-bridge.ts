@@ -30,13 +30,13 @@ import {
   watchDesktopEditHandoff,
 } from "@/features/desktop/desktop-edit-handoff";
 import { browserStateStorage } from "@/lib/account/browser-storage";
-import { api } from "@/lib/api";
-import { getFreshLinkedAccount } from "@/lib/auth-session";
 import {
   DESKTOP_ACCOUNT_LINK_HASH,
   DESKTOP_ACCOUNT_LINK_STORAGE_KEY,
   removeDesktopAccountLinkHash,
-} from "@/lib/desktop-account-link-stash";
+} from "@/lib/account/desktop-account-link-stash";
+import { api } from "@/lib/api";
+import { getFreshLinkedAccount } from "@/lib/auth-session";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { toSafeId } from "@/lib/safe-id";
