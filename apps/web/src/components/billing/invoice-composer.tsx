@@ -318,8 +318,9 @@ type SaveProgress = "saving" | SaveOutcome;
 const FIRST_SERVER_ERROR_STATUS = 500;
 
 /**
- * A gateway can answer for a server that goes on saving, and a repeated request
- * can find its first attempt still being answered.
+ * A gateway can answer for a server that goes on saving, a repeated request can
+ * find its first attempt still being answered, and an answer that cannot be
+ * read (a protocol failure without a refusal's status) can confirm a save.
  */
 const saveOutcomeOf = (error: unknown): SaveOutcome => {
   if (error === null) {
@@ -328,6 +329,7 @@ const saveOutcomeOf = (error: unknown): SaveOutcome => {
   return isUnconfirmedWriteError(error) ||
     (APIError.is(error) &&
       (error.status >= FIRST_SERVER_ERROR_STATUS ||
+        (error.transportKind === "protocol" && error.status === 0) ||
         error.code === IDEMPOTENCY_IN_PROGRESS_CODE))
     ? "unconfirmed"
     : "refused";

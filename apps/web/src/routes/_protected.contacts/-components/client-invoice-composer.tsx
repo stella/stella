@@ -243,7 +243,7 @@ const ClientInvoiceSelection = ({
             id="client-invoice-period-start"
             value={periodStart}
             onChange={(day) => {
-              if (!saving) {
+              if (!saving && day !== periodStart) {
                 release();
                 setPeriodStart(day);
               }
@@ -260,7 +260,7 @@ const ClientInvoiceSelection = ({
             id="client-invoice-period-end"
             value={periodEnd}
             onChange={(day) => {
-              if (!saving) {
+              if (!saving && day !== periodEnd) {
                 release();
                 setPeriodEnd(day);
               }
@@ -276,7 +276,7 @@ const ClientInvoiceSelection = ({
               disabled={saving}
               onValueChange={(value) => {
                 const next = currencies.find((option) => option === value);
-                if (next !== undefined && !saving) {
+                if (next !== undefined && next !== currency && !saving) {
                   release();
                   choose(next);
                 }
