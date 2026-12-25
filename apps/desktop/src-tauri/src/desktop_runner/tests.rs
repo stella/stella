@@ -41,6 +41,7 @@ use super::harness::{
   NoHarnessReports, NotForwarded, RunOutput, RunSink, UnavailableHarnessHost,
 };
 use super::journal::{AccountReports, Journal, JournalBacking, SharedJournal};
+use super::lifecycle_tests::go_by;
 use super::state::RunnerState;
 use crate::device_proof::DeviceKey;
 use crate::runner_protocol::{
@@ -1468,7 +1469,7 @@ async fn stopping_closes_the_socket_normally_and_reports_off() {
 async fn a_conversation_that_hangs_ends_with_the_runner_and_not_before() {
   let (stop, stopped) = watch::channel(false);
   let hanging = tokio::spawn(until_stopped(stopped, std::future::pending()));
-  tokio::time::sleep(Duration::from_secs(3600)).await; // kit-allow: the clock is paused
+  go_by(Duration::from_secs(3600)).await;
   assert!(!hanging.is_finished());
   stop.send_replace(true);
   assert_eq!(hanging.await.unwrap(), Ended::Stopped);
