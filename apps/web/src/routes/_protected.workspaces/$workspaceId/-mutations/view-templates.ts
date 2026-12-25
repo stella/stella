@@ -5,7 +5,7 @@ import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { apiFieldIssueMessage, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { toSafeId } from "@/lib/safe-id";
@@ -53,7 +53,13 @@ export const useCreateViewTemplate = () => {
         fingerprintKey: "useCreateViewTemplate:failure",
         scope: { type: "handler", handlerId: "useCreateViewTemplate:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      // A refused name is said under the name's field.
+      if (apiFieldIssueMessage(error, "name") === undefined) {
+        notifyUserError(
+          error,
+          getCoreTranslator()("errors.failedToSaveTemplate"),
+        );
+      }
     },
   });
 };
@@ -97,7 +103,10 @@ export const useDeleteViewTemplate = () => {
         fingerprintKey: "useDeleteViewTemplate:failure",
         scope: { type: "handler", handlerId: "useDeleteViewTemplate:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(
+        error,
+        getCoreTranslator()("errors.failedToDeleteTemplate"),
+      );
     },
   });
 };
