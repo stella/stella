@@ -61,7 +61,7 @@ const queuedFilesCleanupFailed = failureSink({
   expected: [],
 });
 
-export type StoredQueuedSend = {
+type StoredQueuedSend = {
   item: ChatQueueItem;
   hold: ChatQueueHold | null;
 };
@@ -300,7 +300,7 @@ export const settleQueuedSend = async ({
   const created = Result.isOk(outcome) && outcome.value.created;
   // Files stored for a message that was not queued now (already queued,
   // already sent, refused) belong to nothing. After a write that failed they
-  // may: the deletion keeps what a queued message names.
+  // may: the deletion keeps what the queue or the stored message names.
   if (!created) {
     const cleaned = await deleteUploadedChatFiles({
       files: uploadedFiles,

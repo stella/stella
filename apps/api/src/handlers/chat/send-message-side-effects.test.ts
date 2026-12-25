@@ -175,11 +175,18 @@ describe("send-message side-effect rollback", () => {
         },
       },
       select: () => createSelectQueryMock([]),
+      selectDistinctOn: () => createSelectQueryMock([]),
     });
     const uploadedFile: UploadedChatFile = {
       id: toSafeId<"userFile">("00000000-0000-0000-0000-000000000004"),
       s3Key: testFileKey("chat/thread/attachment.txt"),
       thumbnailS3Key: null,
+      storedFor: {
+        type: "message",
+        messageId: toSafeId<"chatMessage">(
+          "00000000-0000-0000-0000-000000000005",
+        ),
+      },
     };
     fake.put(bucket, uploadedFile.s3Key, "attachment body");
 

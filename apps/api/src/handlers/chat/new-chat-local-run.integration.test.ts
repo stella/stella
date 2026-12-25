@@ -43,6 +43,7 @@ import {
   chatThreads,
   chatTurns,
   entities,
+  entityDeletionCleanupRequests,
   entityVersions,
   featureEnrolments,
   fields,
@@ -1168,6 +1169,50 @@ describe("a direct send bound for an offline computer", () => {
       .from(chatQueuedMessages)
       .where(eq(chatQueuedMessages.threadId, threadId));
 
+  /** What the queue's sender does once the computer is back. */
+  const sendFromQueue = async (threadId: SafeId<"chatThread">) => {
+    const [queued] = await queuedIn(threadId);
+    const id = queued?.id ?? panic("No message was queued");
+    const send = parseQueuedChatSend(queued?.request);
+    await testDb.transaction(async (tx) => {
+      await releaseChatQueueOnTx({ threadId, tx: testTransaction(tx) });
+    });
+    const base = firstSend(threadId, CODEX);
+    const runId = `run-${id}`;
+    const placement = (
+      await turnRunTarget({
+        readApprovalCeiling: async () =>
+          await Promise.resolve(Result.ok(CODEX.approvals)),
+        send,
+        thread: CODEX,
+      })
+    ).unwrap();
+    return await sendMessage.handler(
+      asTestRaw<SendMessageCtx>({
+        ...base,
+        body: {
+          threadId,
+          runId,
+          state: {},
+          messages: [{ id, role: "user" }],
+          tools: [],
+          context: [],
+          forwardedProps: { ...send, threadId, runId },
+        },
+        session: {
+          activeOrganizationId: ids.orgA,
+          serverStartedTurn: {
+            type: "queue",
+            queuedMessageId: id,
+            revision: 0,
+            placement,
+            onPlaceChanged: () => undefined,
+          },
+        },
+      }),
+    );
+  };
+
   /** The send with a file attached, as the composer uploads it. */
   const withUploadedLease = (request: SendMessageCtx): SendMessageCtx => {
     const message = {
@@ -1379,6 +1424,90 @@ describe("a direct send bound for an offline computer", () => {
     }
   });
 
+  test("keeps a sent message's file when the send that queued it lost its answer, and deletes the file of a repeat", async () => {
+    const s3 = startFakeS3();
+    const connected = nextPickedDesktop;
+    try {
+      await withComputerOffline(async () => {
+        const threadId = newThreadId();
+        let accepted: unknown;
+        // The transaction that queues the message commits, the queue sends it,
+        // and only then does the send hear that its write failed.
+        const losingSafeDb = interceptSafeDb(
+          safeDb,
+          (run) => async (fn, retry) => {
+            const answer = await run(fn, retry);
+            if (
+              accepted !== undefined ||
+              (await queuedIn(threadId)).length === 0
+            ) {
+              return answer;
+            }
+            nextPickedDesktop = connected;
+            accepted = await sendFromQueue(threadId);
+            nextPickedDesktop = { type: "no_computer" };
+            return Result.err(
+              new DatabaseError({
+                message: "Database query failed",
+                cause: new TypeError("connection lost"),
+                code: "08006",
+              }),
+            );
+          },
+        );
+        const request = withUploadedLease(firstSend(threadId, CODEX));
+
+        const result = await sendMessage.handler({
+          ...request,
+          safeDb: losingSafeDb,
+        });
+
+        expect(accepted).toBeInstanceOf(Response);
+        expect(result).not.toBeInstanceOf(Response);
+        expect(await queuedIn(threadId)).toEqual([]);
+        const files = async () =>
+          await testDb
+            .select({ id: userFiles.id, s3Key: userFiles.s3Key })
+            .from(userFiles)
+            .where(eq(userFiles.threadId, threadId));
+        const kept = await files();
+        expect(kept).toHaveLength(1);
+        const [message] = await testDb
+          .select({ content: chatMessages.content })
+          .from(chatMessages)
+          .where(
+            and(
+              eq(chatMessages.threadId, threadId),
+              eq(chatMessages.role, "user"),
+            ),
+          );
+        const file = kept.at(0) ?? panic("The message's file is gone");
+        expect(JSON.stringify(message?.content)).toContain(
+          toUserFileUrl(file.id),
+        );
+        const cleanupKeys = async () =>
+          (
+            await testDb
+              .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+              .from(entityDeletionCleanupRequests)
+          ).flatMap(({ s3Keys }) => s3Keys);
+        expect(await cleanupKeys()).not.toContain(file.s3Key);
+
+        // Sent again, it is refused: the new copy of the file is deleted, the
+        // sent message's stays.
+        const before = (await cleanupKeys()).length;
+        const repeat = await sendMessage.handler(request);
+        expect(repeat).not.toBeInstanceOf(Response);
+        expect(await files()).toEqual(kept);
+        const after = await cleanupKeys();
+        expect(after.length).toBeGreaterThan(before);
+        expect(after).not.toContain(file.s3Key);
+      });
+    } finally {
+      s3.stop();
+    }
+  });
+
   test("sends the message with its file and matters once the computer connects", async () => {
     const s3 = startFakeS3();
     try {
@@ -1393,47 +1522,12 @@ describe("a direct send bound for an offline computer", () => {
       });
       const [queued] = await queuedIn(threadId);
       const id = queued?.id ?? panic("No message was queued");
-      const send = parseQueuedChatSend(queued?.request);
-      expect(send.contextMatterIds).toEqual([ids.wsA1, ids.wsA2]);
+      expect(parseQueuedChatSend(queued?.request).contextMatterIds).toEqual([
+        ids.wsA1,
+        ids.wsA2,
+      ]);
 
-      // What the queue's sender does once the computer is back.
-      await testDb.transaction(async (tx) => {
-        await releaseChatQueueOnTx({ threadId, tx: testTransaction(tx) });
-      });
-      const base = firstSend(threadId, CODEX);
-      const runId = `run-${id}`;
-      const placement = (
-        await turnRunTarget({
-          readApprovalCeiling: async () =>
-            await Promise.resolve(Result.ok(CODEX.approvals)),
-          send,
-          thread: CODEX,
-        })
-      ).unwrap();
-      const result = await sendMessage.handler(
-        asTestRaw<SendMessageCtx>({
-          ...base,
-          body: {
-            threadId,
-            runId,
-            state: {},
-            messages: [{ id, role: "user" }],
-            tools: [],
-            context: [],
-            forwardedProps: { ...send, threadId, runId },
-          },
-          session: {
-            activeOrganizationId: ids.orgA,
-            serverStartedTurn: {
-              type: "queue",
-              queuedMessageId: id,
-              revision: 0,
-              placement,
-              onPlaceChanged: () => undefined,
-            },
-          },
-        }),
-      );
+      const result = await sendFromQueue(threadId);
 
       expect(result).toBeInstanceOf(Response);
       expect(await queuedIn(threadId)).toEqual([]);

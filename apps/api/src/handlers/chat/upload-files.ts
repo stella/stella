@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -23,6 +23,9 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  chatLocalRunStepContents,
+  chatMessageRewrites,
+  chatMessages,
   chatQueuedMessages,
   chatThreads,
   entityDeletionCleanupRequests,
@@ -42,6 +45,7 @@ import {
   isChatAttachmentPart,
 } from "@/api/handlers/chat/chat-message-parts";
 import { ChatError } from "@/api/handlers/chat/errors";
+import { extractMessageUserFileIds } from "@/api/handlers/chat/messages/files-zip.logic";
 import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -142,6 +146,10 @@ export type UploadedChatFile = {
   id: SafeId<"userFile">;
   s3Key: FileKey;
   thumbnailS3Key: string | null;
+  /** What the upload was for, and so what may name the file. */
+  storedFor:
+    | { type: "message"; messageId: SafeId<"chatMessage"> }
+    | { type: "run-step" };
 };
 
 type UploadedChatMessage = {
@@ -222,6 +230,7 @@ export const uploadMessageFiles = async ({
       id: uploadedFile.value.id,
       s3Key: uploadedFile.value.s3Key,
       thumbnailS3Key: uploadedFile.value.thumbnailS3Key,
+      storedFor: { type: "message", messageId: message.id },
     });
     parts.push({
       ...createChatAttachmentPart({
@@ -242,6 +251,104 @@ export const uploadMessageFiles = async ({
   });
 };
 
+type ReadNamedFileIdsOptions = {
+  files: readonly UploadedChatFile[];
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+};
+
+/**
+ * The ids of `files` something in the thread names. A write whose answer was
+ * lost may have been stored, and its message accepted from the queue since,
+ * so every owner is read, under the thread lock: the queue, the message each
+ * file was uploaded for (and what its newest rewrite replaced), and the steps
+ * of runs. Messages are read by id, never the thread's whole history.
+ */
+const readNamedFileIdsOnTx = async ({
+  files,
+  threadId,
+  tx,
+}: ReadNamedFileIdsOptions): Promise<ReadonlySet<string>> => {
+  const queued = await readBounded(
+    tx
+      .select({ uploadedFileIds: chatQueuedMessages.uploadedFileIds })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId)),
+    CHAT_QUEUE_LIMIT,
+  );
+  if (queued.type === "overflow") {
+    return panic("A chat thread holds more queued messages than its limit");
+  }
+  const named = new Set<string>(
+    queued.rows.flatMap(({ uploadedFileIds }) => uploadedFileIds),
+  );
+  const messageIds = new Set<SafeId<"chatMessage">>();
+  const stepFileIds: SafeId<"userFile">[] = [];
+  for (const { id, storedFor } of files) {
+    switch (storedFor.type) {
+      case "message":
+        messageIds.add(storedFor.messageId);
+        break;
+      case "run-step":
+        stepFileIds.push(id);
+        break;
+      default:
+        storedFor satisfies never;
+        return panic("Unhandled uploaded chat file owner");
+    }
+  }
+  if (messageIds.size > 0) {
+    const ids = [...messageIds];
+    const stored = await tx
+      .select({ content: chatMessages.content })
+      .from(chatMessages)
+      .where(
+        and(eq(chatMessages.threadId, threadId), inArray(chatMessages.id, ids)),
+      )
+      .limit(ids.length);
+    const rewritten = await tx
+      .selectDistinctOn([chatMessageRewrites.messageId], {
+        content: chatMessageRewrites.content,
+      })
+      .from(chatMessageRewrites)
+      .where(
+        and(
+          eq(chatMessageRewrites.threadId, threadId),
+          inArray(chatMessageRewrites.messageId, ids),
+        ),
+      )
+      .orderBy(
+        chatMessageRewrites.messageId,
+        desc(chatMessageRewrites.createdAt),
+      )
+      .limit(ids.length);
+    for (const { content } of [...stored, ...rewritten]) {
+      for (const id of extractMessageUserFileIds(content.data)) {
+        named.add(id);
+      }
+    }
+  }
+  if (stepFileIds.length > 0) {
+    const steps = await tx
+      .select({ userFileId: chatLocalRunStepContents.userFileId })
+      .from(chatLocalRunStepContents)
+      .where(
+        and(
+          eq(chatLocalRunStepContents.threadId, threadId),
+          inArray(chatLocalRunStepContents.userFileId, stepFileIds),
+        ),
+      )
+      .limit(stepFileIds.length);
+    for (const { userFileId } of steps) {
+      if (userFileId !== null) {
+        named.add(userFileId);
+      }
+    }
+  }
+  return named;
+};
+
+/** Delete those of `files` nothing in the thread names. */
 export const deleteUploadedChatFiles = async ({
   files,
   recordAuditEvent,
@@ -273,8 +380,8 @@ export const deleteUploadedChatFiles = async ({
     if (!thread) {
       return Result.ok({ requestIds: [] });
     }
-    // A write whose answer was lost holds this lock until it commits, and a
-    // message it queued keeps its files.
+    // A write whose answer was lost holds this lock until it commits, so
+    // what it stored is read after it.
     await lockChatThreadWithLegalHoldFence({
       organizationId: thread.organizationId,
       threadId,
@@ -288,19 +395,7 @@ export const deleteUploadedChatFiles = async ({
     if (hold.isErr()) {
       return Result.err(hold.error);
     }
-    const queued = await readBounded(
-      tx
-        .select({ uploadedFileIds: chatQueuedMessages.uploadedFileIds })
-        .from(chatQueuedMessages)
-        .where(eq(chatQueuedMessages.threadId, threadId)),
-      CHAT_QUEUE_LIMIT,
-    );
-    if (queued.type === "overflow") {
-      return panic("A chat thread holds more queued messages than its limit");
-    }
-    const kept = new Set(
-      queued.rows.flatMap(({ uploadedFileIds }) => uploadedFileIds),
-    );
+    const kept = await readNamedFileIdsOnTx({ files, threadId, tx });
     const unused = files.filter(({ id }) => !kept.has(id));
     if (unused.length === 0) {
       return Result.ok({ requestIds: [] });
