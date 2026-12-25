@@ -195,10 +195,11 @@ const holdNextSend = () => {
 };
 
 for (const reload of [
-  { name: "is read again", answers: true },
-  { name: "cannot be read again", answers: false },
+  { name: "is read again", answers: true, shown: undefined },
+  // The screen has no other copy of the message until the next read.
+  { name: "cannot be read again", answers: false, shown: "Run later" },
 ]) {
-  test(`a send the server queued shows no answer, failed or streaming, when the thread ${reload.name}`, async () => {
+  test(`a send the server queued shows no answer, and its message until the thread has it, when the thread ${reload.name}`, async () => {
     holdNextSend();
     const statuses: (string | undefined)[] = [];
     const refused: unknown[] = [];
@@ -221,7 +222,13 @@ for (const reload of [
 
     expect(statuses).toHaveLength(1);
     expect(statuses).not.toContain("failed");
-    expect(turn().live).toBeNull();
+    const { live } = turn();
+    if (reload.shown === undefined) {
+      expect(live).toBeNull();
+    } else {
+      expect(live?.question?.text).toBe(reload.shown);
+      expect(live?.answer).toMatchObject({ parts: [], status: "finished" });
+    }
     expect(turn().busy).toBe(false);
     expect(turn().sendError).toBeUndefined();
     expect(refused).toEqual([]);

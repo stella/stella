@@ -855,11 +855,10 @@ function turnStreams({
       return;
     }
     // The message waits in the thread's queue: no turn started, so there is
-    // no answer to rejoin or to call failed.
+    // no answer to rejoin or to call failed. It stays on screen, answerless,
+    // until the thread was read with it.
     if (Result.isOk(read) && read.value.queued) {
-      turn.close();
-      await onSettled();
-      turn.clear(opened);
+      await finish(opened, "finished");
       return;
     }
     // A broken stream still names the last event it delivered, so the
