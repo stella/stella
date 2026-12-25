@@ -15,7 +15,10 @@ import type {
 } from "@stll/api-contract/chat-connector";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
-import { CHAT_LOCAL_RUN_STEER_SOURCE } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_LOCAL_RUN_STEER_SOURCE,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
@@ -508,9 +511,11 @@ const EMPTY_CHAT_QUEUE: ChatQueue = { hold: null, items: [] };
 
 const actsOnEveryTurn = () => true;
 
-/** Whether a turn may start from the thread its member saw, or why not:
- *  `asked` is a second ask while the first one still waits. */
-type SendPermission = "open" | "asked" | "refused" | "moved_on";
+/** Whether a turn may start from the thread its member saw, and where it then
+ *  runs, or why not: `asked` is a second ask while the first one still waits. */
+type SendPermission =
+  | { type: "open"; runTarget: ChatRunTarget }
+  | { type: "asked" | "refused" | "moved_on" };
 
 /** The thread's last message as shown. An accepted edit of an answer keeps
  *  its id and raises its revision; one that has just ended here carries no
@@ -1739,29 +1744,30 @@ export const useChatSession = ({
   const isAskingToSendRef = useRef(false);
   const askToSend = useLatestCallback(async (): Promise<SendPermission> => {
     if (isAskingToSendRef.current) {
-      return "asked";
+      return { type: "asked" };
     }
     const seen = latestMessage(liveChat());
     const wasRunning = turnRuns();
     isAskingToSendRef.current = true;
-    const available = await sendGate.ensureAvailable().finally(() => {
+    const runTarget = await sendGate.ensureAvailable().finally(() => {
       isAskingToSendRef.current = false;
     });
-    if (!available) {
-      return "refused";
+    if (runTarget === null) {
+      return { type: "refused" };
     }
     const latest = latestMessage(liveChat());
     const hasMovedOn =
       latest.id !== seen.id ||
       latest.revision !== seen.revision ||
       (turnRuns() && !wasRunning);
-    return hasMovedOn ? "moved_on" : "open";
+    return hasMovedOn ? { type: "moved_on" } : { type: "open", runTarget };
   });
 
   // A turn paused on its budget runs its next step only on the user's word:
   // Continue sends that word as their next message, which opens a new budget.
   const continuePausedTurn = useCallback(async () => {
-    if ((await askToSend()) !== "open") {
+    const permission = await askToSend();
+    if (permission.type !== "open") {
       return;
     }
     await sendMessage(
@@ -1770,12 +1776,14 @@ export const useChatSession = ({
         id: toSafeId<"chatMessage">(createUuid()),
       },
       THREAD_MESSAGE,
+      { body: { runTarget: permission.runTarget } },
     );
   }, [askToSend, sendMessage, t]);
 
   const resendLatestMessage = useCallback(
     async ({ messageId, sendMode }: ResendLatestMessageOptions = {}) => {
-      if ((await askToSend()) !== "open") {
+      const permission = await askToSend();
+      if (permission.type !== "open") {
         return;
       }
       // Reload regenerates the latest answer of the runtime it runs on, so a
@@ -1794,9 +1802,12 @@ export const useChatSession = ({
         return;
       }
 
-      await runtime.reload(
-        sendMode === undefined ? undefined : { body: { sendMode } },
-      );
+      await runtime.reload({
+        body: {
+          runTarget: permission.runTarget,
+          ...(sendMode === undefined ? {} : { sendMode }),
+        },
+      });
     },
     [askToSend, liveChat],
   );
@@ -2000,7 +2011,7 @@ export const useChatSession = ({
       output: AskUserOutput,
     ): Promise<ChatAnswerDelivery> => {
       const permission = await askToSend();
-      switch (permission) {
+      switch (permission.type) {
         case "open":
           break;
         case "asked":
@@ -2018,6 +2029,7 @@ export const useChatSession = ({
       const { delivery, error: refused } = await answerAskUserAgain({
         chat: liveChat(),
         output,
+        runTarget: permission.runTarget,
         sendMode: getSendMode?.(),
         toolCallId,
       });
@@ -2150,7 +2162,7 @@ export const useChatSession = ({
       edit: UserMessageEdit,
     ): Promise<UserMessageEditOutcome> => {
       const permission = await askToSend();
-      switch (permission) {
+      switch (permission.type) {
         case "open":
           break;
         case "asked":
@@ -2186,6 +2198,7 @@ export const useChatSession = ({
           await showStoredChatThread(sender, rewoundFrom);
           return userMessageEditFailure(acceptance.error);
         },
+        runTarget: permission.runTarget,
         sendMode: getSendMode?.(),
         target: { type: "user-message", messageId },
       });

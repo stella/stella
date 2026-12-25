@@ -2,6 +2,7 @@ import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -676,6 +677,7 @@ describe("every kind of send carries only the message it posts", () => {
     const { delivery } = await answerAskUserAgain({
       chat: page.runtime,
       output,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       toolCallId: ASK_CALL_ID,
     });

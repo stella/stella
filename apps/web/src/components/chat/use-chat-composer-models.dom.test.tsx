@@ -123,7 +123,12 @@ const serve = ({
     await waitFor(() => expect(held.length).toBeGreaterThan(0));
     held.shift()?.resolve(undefined);
   };
-  return { choices, patched, patches, releaseNext };
+  /** Lose the oldest held write's connection once it has arrived. */
+  const loseNext = async () => {
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    held.shift()?.reject(new TypeError("Failed to fetch"));
+  };
+  return { choices, loseNext, patched, patches, releaseNext };
 };
 
 /** What a thread stores about its turns, as the composer reads it. */
@@ -305,6 +310,34 @@ test("a send right after choosing the computer carries it, once the choice is st
   await server.releaseNext();
 
   expect(await sent).toEqual(CODEX);
+});
+
+test("a send after a lost write shows the place the server holds, and goes there only once it was shown", async () => {
+  const server = serve();
+  const { queryKey, result } = await renderReadyComposer();
+  const readsAs = (read: Promise<StoredChoice>) => {
+    storedReads.set(queryKey[2], read);
+  };
+  // The read that follows the lost write fails too.
+  const unread = Promise.reject(new TypeError("Failed to fetch"));
+  // swallow-ok: the query that reads it reports the failure
+  unread.catch(() => undefined);
+  readsAs(unread);
+  act(() => {
+    result.current.models.selectModel({
+      model: CLOUD_MODEL,
+      reasoningEffort: null,
+    });
+  });
+  const lost = result.current.awaitRunTarget(canRunAnywhere);
+  await server.loseNext();
+  expect(await lost).toBeNull();
+  expect(result.current.runTarget).toEqual(IN_CLOUD);
+
+  readsAs(Promise.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX }));
+  expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
+  await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
+  expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
 });
 
 test("a model chosen just before the computer is kept by the write that follows", async () => {

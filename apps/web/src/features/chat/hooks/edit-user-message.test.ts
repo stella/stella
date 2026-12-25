@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
@@ -422,6 +423,7 @@ describe("a turn that failed before its stream, once the server had stored what 
           }),
           options,
         ),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       target: { messageId: SECOND, type: "user-message" },
     });
@@ -438,6 +440,7 @@ describe("a turn that failed before its stream, once the server had stored what 
     const answered = await answerAskUserAgain({
       chat: page.runtime,
       output,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       toolCallId: ASK,
     });

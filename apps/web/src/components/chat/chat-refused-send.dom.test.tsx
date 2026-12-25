@@ -440,6 +440,61 @@ test("a turn the session starts from what the thread holds waits for the send ga
   );
 });
 
+const STARTED_BY_SESSION: {
+  start: (
+    session: ReturnType<
+      Awaited<ReturnType<typeof openChatThreadDomPage>>["session"]
+    >,
+  ) => Promise<unknown>;
+  turn: string;
+}[] = [
+  {
+    start: async (session) => await session.resendLatestMessage(),
+    turn: "an answer again",
+  },
+  {
+    start: async (session) => await session.continuePausedTurn(),
+    turn: "a paused turn's next step",
+  },
+  {
+    start: async (session) =>
+      await session.editUserMessage(FIRST_ID, {
+        attachments: [],
+        html: "Edited",
+      }),
+    turn: "an edited message",
+  },
+];
+test.each(STARTED_BY_SESSION)(
+  "$turn runs where the send gate waited for",
+  async ({ start }) => {
+    const server = serve([
+      stored(FIRST_ID, "user", "First question"),
+      stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+    ]);
+    const runTarget: ChatRunTarget = {
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    };
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      sendGate: {
+        ...OPEN_CHAT_SEND_GATE,
+        ensureAvailable: async () => await Promise.resolve(runTarget),
+      },
+      threadId: THREAD_ID,
+    });
+    await act(async () => {
+      await start(live.session());
+    });
+    await waitFor(() => expect(server.posted).toHaveLength(1));
+    expect(forwardedPropsOf(server.posted.at(0))).toMatchObject({ runTarget });
+  },
+);
+
 type Session = Pick<
   ReturnType<Awaited<ReturnType<typeof openChatThreadDomPage>>["session"]>,
   "continuePausedTurn" | "resendLatestMessage"

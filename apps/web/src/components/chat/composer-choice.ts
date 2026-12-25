@@ -1,7 +1,10 @@
 import { Result, TaggedError } from "better-result";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
-import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  type ChatRunTarget,
+  sameChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 
 import { detached } from "@/lib/detached";
 
@@ -12,10 +15,20 @@ export type ComposerChoice = {
   runTarget: ChatRunTarget;
 };
 
-/** A pick queued behind a write that failed, which reset the choice. */
+/** The choice made or shown gave way to another one the server stores. */
 export class ComposerChoiceSuperseded extends TaggedError(
   "ComposerChoiceSuperseded",
 )<{ message: string }> {}
+
+const isSameChoice = (
+  left: ComposerChoice | null,
+  right: ComposerChoice | null,
+): boolean =>
+  left === null || right === null
+    ? left === right
+    : left.model === right.model &&
+      left.reasoningEffort === right.reasoningEffort &&
+      sameChatRunTarget(left.runTarget, right.runTarget);
 
 type ComposerChoiceDeps<E> = {
   /** Stores one whole choice on the server. */
@@ -26,7 +39,10 @@ type ComposerChoiceDeps<E> = {
   refetch: () => Promise<Result<void, E>>;
   /** A write failed, after the stored choice was read again, or a send
    *  found that it still cannot be. */
-  failed: (error: E) => void;
+  failed: (error: E | ComposerChoiceSuperseded) => void;
+  /** The stored choice as shown while nothing is picked; `null` before its
+   *  first read. */
+  shown: () => ComposerChoice | null;
 };
 
 /**
@@ -38,7 +54,8 @@ type ComposerChoiceDeps<E> = {
  * A failed write drops the picks queued behind it, reads the stored choice
  * from the server again and shows that, so the composer never shows a
  * choice the server does not hold. The sends waiting for that write are
- * refused with it; a later one goes, as soon as the stored choice is read.
+ * refused with it; a later one goes, as soon as the stored choice is read and
+ * is the one its member saw.
  */
 export const createComposerChoice = <E>(deps: ComposerChoiceDeps<E>) => {
   /** The member's newest pick not yet stored; `null` shows the stored one. */
@@ -132,18 +149,29 @@ export const createComposerChoice = <E>(deps: ComposerChoiceDeps<E>) => {
     },
     /**
      * Resolves once every pick so far was stored or failed, and the stored
-     * choice is known: one that could not be read is read again here.
+     * choice is known: one that could not be read is read again here, and
+     * refuses the send when it is another one than was shown.
      */
     settled: async (): Promise<Result<void, E | ComposerChoiceSuperseded>> => {
       const settled = (await tail) ?? Result.ok(undefined);
       if (Result.isError(settled) || !isUnread) {
         return settled;
       }
+      const seen = deps.shown();
       const read = await readStored();
       if (Result.isError(read)) {
         deps.failed(read.error);
+        return read;
       }
-      return read;
+      // A pick made meanwhile is the member's own, and is waited for.
+      if (desired !== null || isSameChoice(seen, deps.shown())) {
+        return read;
+      }
+      const superseded = new ComposerChoiceSuperseded({
+        message: "The stored choice is another one than was shown",
+      });
+      deps.failed(superseded);
+      return Result.err(superseded);
     },
   };
 };

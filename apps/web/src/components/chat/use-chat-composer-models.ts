@@ -329,11 +329,37 @@ const targetOf = (
 ): ChatRunTarget =>
   owner.desired()?.runTarget ?? storedTargetOf(options, stored);
 
+type StoredChoiceShownOptions = {
+  queryClient: QueryClient;
+  queryKey: DataTag<QueryKey, StoredChatModels, Error>;
+  runOn: ComposerRunOn;
+  start: ThreadStart;
+  threadRef: ChatThreadRef;
+};
+
+/** The stored choice as the composer shows it; `null` before its first read. */
+const storedChoiceShown = ({
+  queryClient,
+  queryKey,
+  runOn,
+  start,
+  threadRef,
+}: StoredChoiceShownOptions): ComposerChoice | null => {
+  const read = queryClient.getQueryData(queryKey);
+  return read === undefined
+    ? null
+    : choiceOf(read, {
+        start: startAsRead({ read, runOn, start }),
+        anonymized: getChatSendMode(threadRef) === CHAT_SEND_MODE.anonymized,
+      });
+};
+
 type CreateThreadChoiceOptions = Pick<
   UseChatComposerModelsOptions,
   "queryKey" | "threadRef"
 > & {
-  failed: (error: ModelPersistError) => void;
+  runOn: ComposerRunOn;
+  failed: (error: ModelPersistError | ComposerChoiceSuperseded) => void;
   queryClient: QueryClient;
 };
 
@@ -342,6 +368,7 @@ const createThreadChoice = ({
   failed,
   queryClient,
   queryKey,
+  runOn,
   threadRef,
 }: CreateThreadChoiceOptions): ThreadChoice => {
   const created: ThreadChoice = {
@@ -372,6 +399,8 @@ const createThreadChoice = ({
             }),
         }),
       failed,
+      shown: () =>
+        storedChoiceShown({ ...created, queryClient, runOn, threadRef }),
     }),
     queryKey,
     start: { type: "undecided" },
@@ -536,9 +565,11 @@ export const useChatComposerModels = ({
   const queryClient = useQueryClient();
   const threadId = toSafeId<"chatThread">(threadRef.threadId);
   const stored = storedView.type === "items" ? storedView.items : undefined;
-  const failed = useLatestCallback((error: ModelPersistError) => {
-    notifyUserError(error, t("common.somethingWentWrong"));
-  });
+  const failed = useLatestCallback(
+    (error: ModelPersistError | ComposerChoiceSuperseded) => {
+      notifyUserError(error, t("common.somethingWentWrong"));
+    },
+  );
   // One owner per thread: a draft rotated by `/new` starts from its own.
   // Created once per thread and kept, as the cache of a pure lookup.
   const [threads] = useState(() => new Map<string, ThreadChoice>());
@@ -549,6 +580,7 @@ export const useChatComposerModels = ({
         failed,
         queryClient,
         queryKey,
+        runOn,
         threadRef,
       });
       threads.set(threadId, created);
