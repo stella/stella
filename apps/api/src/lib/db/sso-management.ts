@@ -41,8 +41,6 @@ import {
   organizationSsoPolicy,
   ssoProvider,
 } from "@/api/db/auth-schema";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -50,6 +48,11 @@ import {
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@/api/lib/db/audit-recording";
+import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   encodeNewSsoOidcConfig,
