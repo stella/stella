@@ -219,13 +219,14 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
   signal,
 }) => {
   const reads: RemoteItemRead[] = [];
+  const isAborted = () => signal.aborted;
   for (const { linkId, ...item } of items) {
-    if (signal.aborted) {
+    if (isAborted()) {
       return Result.ok({ reads, end: { type: REMOTE_READ_END.aborted } });
     }
     const read = await readRemoteItem({ graphAccess, item, signal });
     // A read cut off with its run says nothing about the file.
-    if (signal.aborted) {
+    if (isAborted()) {
       return Result.ok({ reads, end: { type: REMOTE_READ_END.aborted } });
     }
     switch (read.type) {

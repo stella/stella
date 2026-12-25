@@ -102,7 +102,14 @@ export const checkKeptLink = async ({
     await authorizeBufferWrite(writer.authority, tx);
     // First: it holds the link to the member and generation this check read.
     if (
-      !(await recordLastCheck({ tx, link, workspaceId, userId, lastCheck }))
+      !(await recordLastCheck({
+        tx,
+        link,
+        workspaceId,
+        userId,
+        lastCheck,
+        recordAuditEvent,
+      }))
     ) {
       return null;
     }

@@ -168,6 +168,7 @@ const syncSharepointLink = createSafeHandler(
             workspaceId,
             userId: user.id,
             lastCheck: SHAREPOINT_LINK_LAST_CHECK.missed,
+            recordAuditEvent,
           }),
       );
       // The caller hears why the check missed, not that this was not kept.

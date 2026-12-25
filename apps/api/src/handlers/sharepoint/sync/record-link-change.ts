@@ -14,8 +14,12 @@ import {
 
 import { sharepointFileLinks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import {
+  linkLastCheckAuditEvent,
+  linkStatusAuditEvent,
+} from "@/api/handlers/sharepoint/file-links";
+import {
+  lastCheckOf,
   LINK_CHANGE,
   type LinkChange,
   type ObservedLink,
@@ -191,18 +195,24 @@ export const recordLinkChange = async ({
 type RecordLastCheckOptions = {
   tx: Transaction;
   /** The link as the check read it. */
-  link: { id: SafeId<"sharepointFileLink">; generation: number };
+  link: {
+    id: SafeId<"sharepointFileLink">;
+    entityId: SafeId<"entity">;
+    generation: number;
+  };
   workspaceId: SafeId<"workspace">;
   /** The member the link is checked for, who asked for this check. */
   userId: SafeId<"user">;
   lastCheck: SharepointLinkLastCheck;
+  recordAuditEvent: AuditRecorder;
 };
 
 /**
- * Records whether a check a member asked for read the file. One that missed
- * counts as a miss without moving the background check's schedule. Returns
- * false when the link moved on or has another keeper since the check read it;
- * the newer record stands.
+ * Records whether a check a member asked for read the file, audited when the
+ * link did not say so already. One that missed counts as a miss without
+ * moving the background check's schedule. The write holds the link until
+ * the transaction ends. Returns false when the link moved on or has another
+ * keeper since the check read it; the newer record stands.
  */
 export const recordLastCheck = async ({
   tx,
@@ -210,9 +220,9 @@ export const recordLastCheck = async ({
   workspaceId,
   userId,
   lastCheck,
+  recordAuditEvent,
 }: RecordLastCheckOptions): Promise<boolean> => {
-  // audit: skip - says whether the last check read the file; what it found is audited
-  const recorded = await tx
+  const [recorded] = await tx
     .update(sharepointFileLinks)
     .set({
       checkFailures:
@@ -229,6 +239,25 @@ export const recordLastCheck = async ({
         eq(sharepointFileLinks.syncUserId, userId),
       ),
     )
-    .returning({ id: sharepointFileLinks.id });
-  return recorded.length > 0;
+    .returning({
+      failuresBefore: sql`old.check_failures`.mapWith(
+        sharepointFileLinks.checkFailures,
+      ),
+    });
+  if (recorded === undefined) {
+    return false;
+  }
+  if (lastCheckOf(recorded.failuresBefore) === lastCheck) {
+    return true;
+  }
+  await recordAuditEvent(
+    tx,
+    linkLastCheckAuditEvent({
+      workspaceId,
+      entityId: link.entityId,
+      linkId: link.id,
+      lastCheck,
+    }),
+  );
+  return true;
 };

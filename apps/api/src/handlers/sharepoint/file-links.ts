@@ -11,6 +11,7 @@ import {
   SHAREPOINT_FILE_LINK_STATUS,
   type SharepointFileLinkMode,
   type SharepointFileLinkStatus,
+  type SharepointLinkLastCheck,
 } from "@stll/api-contract/sharepoint";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -160,6 +161,31 @@ export const linkStatusAuditEvent = ({
     sharepointFileLinkId: linkId,
     from,
     to,
+  },
+});
+
+type LinkLastCheckAuditOptions = {
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  linkId: SafeId<"sharepointFileLink">;
+  lastCheck: SharepointLinkLastCheck;
+};
+
+/** The audit event for a link whose last check now ended another way. */
+export const linkLastCheckAuditEvent = ({
+  workspaceId,
+  entityId,
+  linkId,
+  lastCheck,
+}: LinkLastCheckAuditOptions) => ({
+  action: AUDIT_ACTION.UPDATE,
+  resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+  resourceId: entityId,
+  workspaceId,
+  metadata: {
+    operation: "sharepoint_link_last_check_changed",
+    sharepointFileLinkId: linkId,
+    lastCheck,
   },
 });
 

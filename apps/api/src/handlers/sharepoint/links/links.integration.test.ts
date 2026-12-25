@@ -971,14 +971,25 @@ describe("pulling a document's file on request", () => {
 
   test("the next check that reads the file ends the missed one", async () => {
     const entityId = await seedKeptDocument();
+    const recordedChecks = () =>
+      events
+        .filter(
+          ({ metadata }) =>
+            metadata?.["operation"] === "sharepoint_link_last_check_changed",
+        )
+        .map(({ metadata }) => metadata?.["lastCheck"]);
     graph.refuseAll({ status: 503 });
     await syncLink(entityId);
+    await syncLink(entityId);
+    // The second miss says nothing new.
+    expect(recordedChecks()).toEqual(["missed"]);
     graph.refuseAll(null);
 
     expect(await syncLink(entityId)).toMatchObject({ result: "in_sync" });
     expect(await getLink(entityId)).toMatchObject({
       link: { status: "in_sync", lastCheck: "read" },
     });
+    expect(recordedChecks()).toEqual(["missed", "read"]);
   });
 
   // Another check, push or member can get to the link while Microsoft answers.
