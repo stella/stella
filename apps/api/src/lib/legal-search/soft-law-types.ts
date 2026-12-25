@@ -409,12 +409,12 @@ export const SOFT_LAW_AUTHORITY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 export const SOFT_LAW_AUTHORITY_MAX_CHARS = 64;
 export type SoftLawStated<T> =
   { state: "stated"; value: T } | { state: "not_stated" };
-export type SoftLawEvidence = {
+type SoftLawEvidence = {
   url: string;
   quote: string;
   locator: string;
 };
-export type SoftLawExpression =
+type SoftLawExpression =
   | { type: "unspecified" }
   | {
       type: "identified";
@@ -447,7 +447,7 @@ export type SoftLawMetadata = {
     basis: (typeof SOFT_LAW_VALIDITY_BASES)[number];
   };
 };
-export type SoftLawRawProvenance = {
+type SoftLawRawProvenance = {
   url: string;
   retrievedAt: string;
   sha256: string;

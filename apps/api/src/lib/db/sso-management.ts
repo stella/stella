@@ -48,6 +48,11 @@ import {
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@/api/lib/db/audit-recording";
+import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   encodeNewSsoOidcConfig,
@@ -150,6 +155,7 @@ export class SsoManagementError extends TaggedError("sso_management_error")<{
   reason:
     | "invalid_config"
     | "provider_not_found"
+    | "provider_already_exists"
     | "last_provider_while_required"
     | "sso_provider_required"
     | "sso_members_not_signed_in"
@@ -505,8 +511,47 @@ export type CreateOrganizationSamlProviderParams = {
   cert: string;
   domains: readonly string[];
   urls: ProviderUrlBuilders;
+  recordAuditEvent: AuditRecorder;
 };
 
+/** The same refusal for other values and for another organization's ID. */
+const providerAlreadyExists = () =>
+  new SsoManagementError({
+    message: "A sign-in connection with this ID already exists",
+    reason: "provider_already_exists",
+  });
+
+type SamlConnectionValues = Pick<
+  typeof ssoProvider.$inferSelect,
+  | "providerId"
+  | "displayName"
+  | "organizationId"
+  | "issuer"
+  | "domain"
+  | "oidcConfig"
+  | "samlConfig"
+>;
+
+/**
+ * Whether a stored provider is the connection a repeated save asks for. The
+ * SAML configuration holds the sign-in address, certificate and entity IDs.
+ */
+const holdsSameSamlConnection = (
+  stored: SamlConnectionValues,
+  requested: SamlConnectionValues,
+): boolean =>
+  stored.providerId === requested.providerId &&
+  stored.displayName === requested.displayName &&
+  stored.organizationId === requested.organizationId &&
+  stored.issuer === requested.issuer &&
+  stored.domain === requested.domain &&
+  stored.oidcConfig === requested.oidcConfig &&
+  stored.samlConfig === requested.samlConfig;
+
+/**
+ * Stores a SAML connection. A repeat with the same values answers with the
+ * stored connection and records no second audit event.
+ */
 export const createOrganizationSamlProvider = async (
   db: SsoManagementDb,
   params: CreateOrganizationSamlProviderParams,
@@ -574,26 +619,6 @@ export const createOrganizationSamlProvider = async (
       mode: "update",
     });
 
-    const existingProviders = await readBounded(
-      tx
-        .select({ id: ssoProvider.id })
-        .from(ssoProvider)
-        .where(eq(ssoProvider.organizationId, params.organizationId))
-        .orderBy(asc(ssoProvider.id)),
-      MAX_SSO_PROVIDERS_PER_ORG,
-    );
-    if (
-      existingProviders.type === "overflow" ||
-      existingProviders.rows.length >= MAX_SSO_PROVIDERS_PER_ORG
-    ) {
-      return Result.err(
-        new SsoManagementError({
-          message: `An organization can configure at most ${MAX_SSO_PROVIDERS_PER_ORG} SSO providers`,
-          reason: "invalid_config",
-        }),
-      );
-    }
-
     const verifiedDomainRows = await tx
       .select({ domain: organizationSsoDomain.domain })
       .from(organizationSsoDomain)
@@ -616,30 +641,74 @@ export const createOrganizationSamlProvider = async (
       );
     }
 
-    // audit: skip - caller handler records organization settings audit event
-    const [inserted] = await tx
-      .insert(ssoProvider)
-      .values({
-        id: Bun.randomUUIDv7(),
-        providerId,
-        displayName: params.displayName.trim(),
-        organizationId: params.organizationId,
-        issuer: normalizedIssuer,
-        domain: normalizedDomains.join(","),
-        oidcConfig: null,
-        samlConfig: samlConfig.value,
-        userId: params.userId,
-      })
-      .returning();
+    const requested = {
+      providerId,
+      displayName: params.displayName.trim(),
+      organizationId: params.organizationId,
+      issuer: normalizedIssuer,
+      domain: normalizedDomains.join(","),
+      oidcConfig: null,
+      samlConfig: samlConfig.value,
+    };
+    const [stored] = await tx
+      .select()
+      .from(ssoProvider)
+      .where(eq(ssoProvider.providerId, providerId))
+      .limit(1);
+    if (stored !== undefined) {
+      return holdsSameSamlConnection(stored, requested)
+        ? Result.ok(toProviderSummary(stored, params.urls))
+        : Result.err(providerAlreadyExists());
+    }
 
-    if (inserted === undefined) {
+    const existingProviders = await readBounded(
+      tx
+        .select({ id: ssoProvider.id })
+        .from(ssoProvider)
+        .where(eq(ssoProvider.organizationId, params.organizationId))
+        .orderBy(asc(ssoProvider.id)),
+      MAX_SSO_PROVIDERS_PER_ORG,
+    );
+    if (
+      existingProviders.type === "overflow" ||
+      existingProviders.rows.length >= MAX_SSO_PROVIDERS_PER_ORG
+    ) {
       return Result.err(
         new SsoManagementError({
-          message: "Failed to persist SAML SSO provider",
+          message: `An organization can configure at most ${MAX_SSO_PROVIDERS_PER_ORG} SSO providers`,
           reason: "invalid_config",
         }),
       );
     }
+
+    const [inserted] = await tx
+      .insert(ssoProvider)
+      .values({
+        ...requested,
+        id: Bun.randomUUIDv7(),
+        userId: params.userId,
+      })
+      .onConflictDoNothing({ target: ssoProvider.providerId })
+      .returning();
+
+    // The organization's lock serialises its own saves, so only another
+    // organization can have taken the ID since the read above.
+    if (inserted === undefined) {
+      return Result.err(providerAlreadyExists());
+    }
+
+    await params.recordAuditEvent(tx, {
+      action: AUDIT_ACTION.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: inserted.id,
+      metadata: {
+        setting: "sso_provider",
+        providerId: inserted.providerId,
+        protocol: "saml",
+        issuer: inserted.issuer,
+        domains: normalizedDomains,
+      },
+    });
 
     return Result.ok(toProviderSummary(inserted, params.urls));
   });

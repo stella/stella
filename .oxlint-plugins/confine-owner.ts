@@ -33,7 +33,9 @@
 // a call of the named method on any receiver, including the optional-chained
 // form, a quoted name (`job["getState"]()`) and value-preserving TypeScript
 // wrappers, in files under one of its `within` prefixes; the method name alone
-// is too common to confine repository-wide. A method taken off its receiver
+// is too common to confine repository-wide. With `on: "organization"` it
+// matches only a receiver of that last name (`organization.setActive()`,
+// `client.organization.setActive()`). A method taken off its receiver
 // first (`const { getState } = job`) is unrecognized, as its name alone does
 // not tell whose method it is. A `function-call` row matches a direct
 // call of the named identifier in its scoped paths, including optional calls
@@ -129,6 +131,8 @@ type MemberCallEntry = {
   owner: string;
   paths: readonly string[];
   method: string;
+  // `null` matches the method on any receiver.
+  on: string | null;
   within: readonly string[];
 };
 
@@ -240,6 +244,11 @@ const importEnforcementOptions = (enforcement: object) => {
     within: stringsFrom(Reflect.get(enforcement, "within")),
     rollout: typeof rollout === "string" ? rollout : null,
   };
+};
+
+const memberCallReceiver = (enforcement: object): string | null => {
+  const on: unknown = Reflect.get(enforcement, "on");
+  return typeof on === "string" ? on : null;
 };
 
 /** The cache key of a rule configured without an options object. */
@@ -370,7 +379,14 @@ const configuredEntries = (context: {
       if (typeof method !== "string" || within.length === 0) {
         continue;
       }
-      memberCallEntries.push({ id, owner, paths, method, within });
+      memberCallEntries.push({
+        id,
+        owner,
+        paths,
+        method,
+        on: memberCallReceiver(enforcement),
+        within,
+      });
       continue;
     }
     if (kind === "function-call") {
@@ -584,11 +600,26 @@ const isMemberStep = (
   node.computed === false &&
   isIdentifier(node.property, segment);
 
-// `<something>.<method>` or `<something>["<method>"]`.
-const isMethodNamed = (node: unknown, method: string): boolean =>
-  isAstNode(node) &&
-  node.type === "MemberExpression" &&
-  memberPropertyName(node) === method;
+// `<something>.<method>` or `<something>["<method>"]`, where `on` names the
+// last segment of the receiver.
+const isMethodNamed = (
+  node: unknown,
+  { method, on }: Pick<MemberCallEntry, "method" | "on">,
+): boolean => {
+  if (
+    !isAstNode(node) ||
+    node.type !== "MemberExpression" ||
+    memberPropertyName(node) !== method
+  ) {
+    return false;
+  }
+  const receiver = unwrapExpression(node.object);
+  return (
+    on === null ||
+    isIdentifier(receiver, on) ||
+    memberPropertyName(receiver) === on
+  );
+};
 
 // Walk the member chain from its outermost property inwards: the node under
 // test must spell every listed segment, in order, over the global object.
@@ -1660,7 +1691,7 @@ export default {
             reportOwnedTableDelete(node);
             const callee = unwrapExpression(node.callee);
             for (const entry of activeMemberCalls) {
-              if (isMethodNamed(callee, entry.method)) {
+              if (isMethodNamed(callee, entry)) {
                 context.report({
                   node,
                   messageId: "unownedUse",

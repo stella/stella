@@ -1,12 +1,16 @@
 import type { JSONContent } from "@tiptap/react";
 import { create } from "zustand";
 
+import { ownEntry } from "@stll/api-contract/own-key";
 import { Temporal } from "@stll/time";
 
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import { toChatMentionNodeAttrs } from "@/components/chat-mention-node-attrs";
-import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
+import {
+  chatDraftDocPlainText,
+  chatDraftTextContent,
+} from "@/components/chat/chat-draft-text";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
@@ -20,6 +24,10 @@ export type ChatDraftState = {
 type ChatDraftStore = {
   clearDraft: (threadKey: string) => void;
   draftsByThreadKey: Record<string, ChatDraftState>;
+  /** What the app put into a composer by itself. */
+  filledTextByThreadKey: Record<string, string>;
+  /** Writes a draft the person has not typed; it replaces what was unsent. */
+  fillDraft: (threadKey: string, doc: JSONContent) => void;
   getDraft: (threadKey: string) => ChatDraftState | null;
   /** Adds text as its own paragraph, or fills the draft when it is empty,
    *  so it never runs into words already there. */
@@ -198,8 +206,10 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
     set((state) => {
       const { [threadKey]: _removed, ...draftsByThreadKey } =
         state.draftsByThreadKey;
+      const { [threadKey]: _filled, ...filledTextByThreadKey } =
+        state.filledTextByThreadKey;
 
-      return { draftsByThreadKey };
+      return { draftsByThreadKey, filledTextByThreadKey };
     }),
   appendParagraph: (threadKey, text) =>
     set((state) => {
@@ -218,6 +228,18 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
       };
     }),
   draftsByThreadKey: {},
+  filledTextByThreadKey: {},
+  fillDraft: (threadKey, doc) =>
+    set((state) => ({
+      draftsByThreadKey: {
+        ...state.draftsByThreadKey,
+        [threadKey]: createChatDraftState({ doc }),
+      },
+      filledTextByThreadKey: {
+        ...state.filledTextByThreadKey,
+        [threadKey]: chatDraftDocPlainText(doc),
+      },
+    })),
   getDraft: (threadKey) => get().draftsByThreadKey[threadKey] ?? null,
   insertInlineContent: (threadKey, content) =>
     set((state) => {
@@ -279,3 +301,14 @@ export const useHasUnsentChatDraft = (): boolean =>
       (draft) => !isDraftEmpty(draft),
     ),
   );
+
+/** Whether any unsent draft holds words of the person's own: not only chips,
+ *  files or what the app filled in. */
+export const hasTypedChatDraft = (): boolean => {
+  const { draftsByThreadKey, filledTextByThreadKey } =
+    useChatDraftStore.getState();
+  return Object.entries(draftsByThreadKey).some(([threadKey, { doc }]) => {
+    const text = chatDraftDocPlainText(doc);
+    return text !== "" && text !== ownEntry(filledTextByThreadKey, threadKey);
+  });
+};

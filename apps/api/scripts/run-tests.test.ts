@@ -18,21 +18,30 @@ import {
 
 import { encodePlanFileList } from "../../../scripts/plan-output-codec";
 import { API_TEST_FILES_ENCODED_ENV } from "./test-file-shards";
+import { API_TEST_PRELOADS } from "./test-preloads";
 
 const apiRoot = path.resolve(import.meta.dirname, "..");
 
-test("the API runner starts children only through its process owner", () => {
-  const source = readFileSync(
-    path.join(import.meta.dirname, "run-tests.ts"),
-    "utf-8",
-  );
-  expect(source).not.toMatch(/\bBun\.spawn(?:Sync)?\s*\(/u);
-  expect(source).toContain("processSupervisor.run");
-});
+/** The two kinds of child a run can be stopped in, and the file each blocks in. */
+const BLOCKED_CHILD = {
+  "snapshot builder": {
+    testFile: "src/blocked.db.test.ts",
+    blocksIn: "scripts/build-pglite-snapshot.ts",
+  },
+  "test batch": {
+    testFile: "src/blocked.test.ts",
+    blocksIn: "src/blocked.test.ts",
+  },
+} as const;
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+for (const { signal, child } of [
+  { signal: "SIGINT", child: "snapshot builder" },
+  { signal: "SIGTERM", child: "snapshot builder" },
+  { signal: "SIGTERM", child: "test batch" },
+] as const) {
+  const { testFile, blocksIn } = BLOCKED_CHILD[child];
   test.skipIf(process.platform === "win32")(
-    `runner ${signal} ends a blocked snapshot builder and its descendant`,
+    `runner ${signal} ends a blocked ${child} and its descendant`,
     async () => {
       const directory = mkdtempSync(
         path.join(tmpdir(), "api-snapshot-process-"),
@@ -64,12 +73,12 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
         );
       }
       writeFileSync(path.join(fixtureScripts, "run-tests.ts"), runnerSource);
+      const environment = path.join(directory, API_TEST_PRELOADS.environment);
+      mkdirSync(path.dirname(environment), { recursive: true });
+      writeFileSync(environment, "export {};\n");
+      writeFileSync(path.join(directory, testFile), "export {};\n");
       writeFileSync(
-        path.join(directory, "src/blocked.db.test.ts"),
-        "export {};\n",
-      );
-      writeFileSync(
-        path.join(fixtureScripts, "build-pglite-snapshot.ts"),
+        path.join(directory, blocksIn),
         `
         import { renameSync } from "node:fs";
         const descendant = Bun.spawn(["sh", "-c", 'trap "" INT TERM; sleep 300 & echo "$!"; wait'], {
@@ -81,6 +90,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
         await Bun.write(${JSON.stringify(`${marker}.partial`)}, String(process.pid) + " " + String(descendant.pid) + " " + leafPid + "\\n");
         renameSync(${JSON.stringify(`${marker}.partial`)}, ${JSON.stringify(marker)});
         setInterval(() => {}, 1000);
+        await new Promise(() => {});
       `,
       );
       const runner = Bun.spawn(
@@ -94,9 +104,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
             ...process.env,
             CI: "true",
             API_TEST_ARTIFACT_DIR: path.join(directory, "diagnostics"),
-            [API_TEST_FILES_ENCODED_ENV]: encodePlanFileList([
-              "src/blocked.db.test.ts",
-            ]),
+            [API_TEST_FILES_ENCODED_ENV]: encodePlanFileList([testFile]),
             API_TEST_SHARD: "",
             API_TEST_DURATIONS_FILE: "",
             API_TEST_DURATIONS_HASH: "",
@@ -107,10 +115,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
       const pids: number[] = [];
       try {
         const announced = await waitForFileContent({
-          description:
-            "snapshot builder announces itself, its descendant and the leaf",
+          description: `${child} announces itself, its descendant and the leaf`,
           path: marker,
-          // The builder publishes the marker whole (written aside, then
+          // The child publishes the marker whole (written aside, then
           // renamed) and ends it with a newline. Content without the newline
           // is not complete yet, whoever wrote it; complete content goes to
           // the assertions below, so a malformed announcement fails at once.
@@ -131,7 +138,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
         await runner.exited;
         for (const pid of pids) {
           await waitForExternalState({
-            description: `snapshot process ${pid} exits after ${signal}`,
+            description: `${child} process ${pid} exits after ${signal}`,
             read: () => {
               const status =
                 process.platform === "linux"

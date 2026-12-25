@@ -3,6 +3,11 @@ import { useState } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { LawHistoryCountry } from "@/features/law-search-history/law-search-history-query";
@@ -10,6 +15,7 @@ import arabicMessages from "@/i18n/langs/ar.json";
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { browserStateStorage } from "@/lib/account/browser-storage";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { LawRecentFilter } from "@/lib/law-search-history/law-search-history.logic";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -18,6 +24,7 @@ const { act, cleanup, fireEvent, render, screen, within, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { claimPage, setPageHost } = await import("@/lib/account/page-document");
 const { LawRecent, LawRecentList } = await import("./law-recent");
 
 const usage = {
@@ -557,7 +564,18 @@ test("signed-in recents import local data once and always display server data", 
   }
 });
 
-type HistoryRequest = { url: URL; method: string };
+type HistoryRequest = {
+  url: URL;
+  method: string;
+  /** The member the request names. */
+  member: { userId: string | null; organizationId: string | null };
+};
+/** Each member's page is a document of its own. */
+const openDocumentOf = (member: { userId: string; organizationId: string }) => {
+  setPageHost(testPageHost());
+  claimPage(member);
+};
+
 const mountServerHistory = async (
   respond: (request: HistoryRequest) => Response | Promise<Response>,
 ) => {
@@ -575,6 +593,10 @@ const mountServerHistory = async (
     },
   });
   client.setQueryData(sessionOptions.queryKey, signedSession);
+  openDocumentOf({
+    userId: "scoped-history-reader",
+    organizationId: "scoped-history-org-a",
+  });
   const requests: HistoryRequest[] = [];
   const transport = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
@@ -582,10 +604,18 @@ const mountServerHistory = async (
         input: Parameters<typeof fetch>[0],
         init?: Parameters<typeof fetch>[1],
       ) => {
+        const headers = new Headers(
+          init?.headers ??
+            (input instanceof Request ? input.headers : undefined),
+        );
         const request = {
           url: new URL(input instanceof Request ? input.url : String(input)),
           method:
             init?.method ?? (input instanceof Request ? input.method : "GET"),
+          member: {
+            userId: headers.get(PAGE_USER_HEADER),
+            organizationId: headers.get(PAGE_ORGANIZATION_HEADER),
+          },
         };
         requests.push(request);
         return respond(request);
@@ -633,6 +663,7 @@ const mountServerHistory = async (
       userId: string;
       organizationId: string;
     }) => {
+      openDocumentOf({ userId, organizationId });
       await act(async () => {
         client.setQueryData(
           sessionOptions.queryKey,
@@ -641,6 +672,7 @@ const mountServerHistory = async (
       });
     },
     setOrganization: async (organizationId: string) => {
+      openDocumentOf({ userId: signedSession.user.id, organizationId });
       await act(async () => {
         client.setQueryData(
           sessionOptions.queryKey,
@@ -655,6 +687,7 @@ const mountServerHistory = async (
       await act(async () => cleanup());
       client.clear();
       transport.mockRestore();
+      setPageHost(null);
     },
   };
 };
@@ -923,10 +956,7 @@ test("clear confirmation belongs to its opening organization and cannot survive 
       ).toHaveLength(1),
     );
     const deletion = fixture.requests.find(({ method }) => method === "DELETE");
-    expect(deletion?.url.searchParams.get("expectedOrganizationId")).toBe(
-      organizationB,
-    );
-    expect(deletion?.url.searchParams.get("expectedUserId")).toBe(userId);
+    expect(deletion?.member).toEqual({ userId, organizationId: organizationB });
     await waitFor(() =>
       expect(screen.getByText(messages.lawHome.noRecent)).toBeTruthy(),
     );
@@ -975,8 +1005,8 @@ for (const change of [
     }[] = [];
     const settled: { request: HistoryRequest; status: number }[] = [];
     let serverScope = originalScope;
-    const fixture = await mountServerHistory(async ({ url, method }) => {
-      if (!url.pathname.endsWith("/import")) {
+    const fixture = await mountServerHistory(async (request) => {
+      if (!request.url.pathname.endsWith("/import")) {
         return Response.json({
           items: [],
           nextCursor: null,
@@ -984,7 +1014,6 @@ for (const change of [
         });
       }
       const response = Promise.withResolvers<Response>();
-      const request = { url, method };
       pending.push({ request, response });
       return response.promise.then((result) => {
         settled.push({ request, status: result.status });
@@ -997,12 +1026,7 @@ for (const change of [
       if (!first) {
         throw new TypeError("Expected an originating import request");
       }
-      expect(first.request.url.searchParams.get("expectedUserId")).toBe(
-        originalScope.userId,
-      );
-      expect(first.request.url.searchParams.get("expectedOrganizationId")).toBe(
-        originalScope.organizationId,
-      );
+      expect(first.request.member).toEqual(originalScope);
       const activeScope = {
         userId: change.userId,
         organizationId: change.organizationId,
@@ -1010,17 +1034,12 @@ for (const change of [
       serverScope = activeScope;
       await fixture.setScope(activeScope);
       await waitFor(() => expect(pending.length).toBe(2));
-      const mismatch =
-        first.request.url.searchParams.get("expectedUserId") !==
-          activeScope.userId ||
-        first.request.url.searchParams.get("expectedOrganizationId") !==
-          activeScope.organizationId;
-      expect(mismatch).toBe(true);
+      expect(first.request.member).not.toEqual(activeScope);
       await act(async () => {
         first.response.resolve(
           Response.json(
-            { message: "Signed-in scope changed" },
-            { status: 409 },
+            { code: PAGE_MEMBER_CHANGED_CODE, message: "Refused" },
+            { status: 412 },
           ),
         );
       });
@@ -1028,7 +1047,7 @@ for (const change of [
         expect(
           settled.some(
             ({ request, status }) =>
-              request === first.request && status === 409,
+              request === first.request && status === 412,
           ),
         ).toBe(true),
       );
@@ -1042,8 +1061,8 @@ for (const change of [
         for (const request of pending) {
           request.response.resolve(
             Response.json(
-              { message: "Signed-in scope changed" },
-              { status: 409 },
+              { code: PAGE_MEMBER_CHANGED_CODE, message: "Refused" },
+              { status: 412 },
             ),
           );
         }

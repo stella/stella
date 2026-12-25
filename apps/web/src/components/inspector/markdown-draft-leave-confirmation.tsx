@@ -1,22 +1,16 @@
 import {
   endMarkdownDraftLeave,
   useMarkdownDraftLeave,
-  useMarkdownDraftTabIds,
 } from "@/components/inspector/markdown-drafts";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
-import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 
 /**
- * Asks before a closed tab or a left page drops unsaved Markdown text. Moving
- * inside the app keeps the tab and its text, so it goes on without a question.
+ * Asks before a closed tab drops unsaved Markdown text. Moving inside the app
+ * keeps the tab and its text, so it goes on without a question. The text asks
+ * by itself before the page goes (`markdown-drafts.ts`).
  */
 export const MarkdownDraftLeaveConfirmation = () => {
   const leave = useMarkdownDraftLeave();
-  useUnsavedWork({
-    surface: "markdown-file",
-    guard: "unload",
-    isDirty: useMarkdownDraftTabIds().length > 0,
-  });
   return (
     <UnsavedWorkDialog
       blocker={

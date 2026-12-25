@@ -14,7 +14,8 @@ import {
   readBodyWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
-import { sessionFetch } from "@/lib/account/session-fetch";
+import { duringPageWork } from "@/lib/account/page-work";
+import { sessionDownloadFetch } from "@/lib/account/session-fetch";
 import {
   browserApiBaseUrl,
   isBrowserApiUrl,
@@ -137,12 +138,22 @@ type StorageNetworkErrorOptions = {
 // network-shaped for the route boundary while recording the storage phase.
 export const fetchStorageArrayBuffer = async (
   presignedUrl: string,
+  options: FetchStorageArrayBufferOptions,
+): Promise<ArrayBuffer> => {
+  const read = async () => await readStorageArrayBuffer(presignedUrl, options);
+  return options.purpose === "download"
+    ? await duringPageWork("download", read)
+    : await read();
+};
+
+const readStorageArrayBuffer = async (
+  presignedUrl: string,
   {
     signal,
     purpose,
     deadlineMs = DOWNLOAD_TIMEOUT_MS,
   }: FetchStorageArrayBufferOptions,
-) => {
+): Promise<ArrayBuffer> => {
   let file;
   try {
     file = await fetchFileResponse(presignedUrl, deadlineMs, signal);
@@ -257,6 +268,15 @@ const readDeliveredFile = async (
  */
 export const fetchStoredFileByLink = async (
   routeUrl: string,
+): Promise<Result<Blob, unknown>> =>
+  await duringPageWork(
+    "download",
+    async () => await readStoredFileByLink(routeUrl),
+    { isDone: Result.isOk },
+  );
+
+const readStoredFileByLink = async (
+  routeUrl: string,
 ): Promise<Result<Blob, unknown>> => {
   const linkUrl = new URL(routeUrl);
   linkUrl.searchParams.set("delivery", LINK_DELIVERY.link);
@@ -286,8 +306,13 @@ export const fetchStoredFileByLink = async (
 export const fetchDeliveredFile = async (
   downloadUrl: string,
 ): Promise<Result<Blob, APIError | UnhandledException>> =>
-  await readDeliveredFile(
-    async () => await fetchFileResponse(downloadUrl, DOWNLOAD_TIMEOUT_MS),
+  await duringPageWork(
+    "download",
+    async () =>
+      await readDeliveredFile(
+        async () => await fetchFileResponse(downloadUrl, DOWNLOAD_TIMEOUT_MS),
+      ),
+    { isDone: Result.isOk },
   );
 
 type FetchAuthenticatedDownloadOptions = {
@@ -304,7 +329,16 @@ export type AuthenticatedDownloadResult = {
  * Fetch an authenticated same-origin/API binary download with bounded header
  * and idle-body deadlines.
  */
-export const fetchAuthenticatedDownload = async ({
+export const fetchAuthenticatedDownload = async (
+  options: FetchAuthenticatedDownloadOptions,
+): Promise<Result<AuthenticatedDownloadResult, unknown>> =>
+  await duringPageWork(
+    "download",
+    async () => await readAuthenticatedDownload(options),
+    { isDone: Result.isOk },
+  );
+
+const readAuthenticatedDownload = async ({
   url,
   jsonBody,
 }: FetchAuthenticatedDownloadOptions): Promise<
@@ -312,7 +346,7 @@ export const fetchAuthenticatedDownload = async ({
 > => {
   const responseResult = await Result.tryPromise(
     async () =>
-      await sessionFetch(url, {
+      await sessionDownloadFetch(url, {
         ...(jsonBody
           ? {
               method: "POST",
