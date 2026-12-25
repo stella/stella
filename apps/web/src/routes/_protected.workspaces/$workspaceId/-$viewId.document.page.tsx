@@ -100,6 +100,7 @@ import {
   DocumentPageFrame,
   DocumentToolbarRow,
 } from "./-$viewId.document.pending";
+import { DocumentPanelFacet } from "./-components/document/document-panel-facet";
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -323,6 +324,7 @@ function RouteComponentInner({
 }) {
   const [activeFieldId, setActiveFieldId] = useState(initialFieldId);
   const fieldId = activeFieldId;
+  const panel = routeApi.useSearch({ select: (s) => s.panel });
   const t = useTranslations();
   const canUpdateEntity = usePermissions({ entity: ["update"] });
   const canCreateEntity = usePermissions({ entity: ["create"] });
@@ -775,6 +777,7 @@ function RouteComponentInner({
               workspaceId={workspaceId}
             />
           )}
+          <DocumentPanelFacet fieldId={fieldId} panel={panel} />
           <Dialog
             onOpenChange={setDocxLatestVersionDialogOpen}
             open={docxLatestVersionDialogOpen}
