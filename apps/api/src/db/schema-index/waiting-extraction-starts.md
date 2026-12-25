@@ -14,10 +14,11 @@ waiting_extraction_starts.organization_id  safeOrganizationId  fk,not null      
 waiting_extraction_starts.workspace_id     safeWorkspaceId     fk,not null       waiting-extraction-starts.ts:35
 waiting_extraction_starts.requested_by     text                fk,not null       waiting-extraction-starts.ts:36
 waiting_extraction_starts.service_tier     text                not null          waiting-extraction-starts.ts:40
-waiting_extraction_starts.entity_ids       safeUuid            array,null        waiting-extraction-starts.ts:44  The documents asked for; null means every document of the matter.
+waiting_extraction_starts.entity_ids       safeUuid            array,null        waiting-extraction-starts.ts:44  The documents asked for, in the order to work on them; null means every document of the matter.
 waiting_extraction_starts.property_ids     safeUuid            array,null        waiting-extraction-starts.ts:46  The columns asked for; null means every column that needs work.
 waiting_extraction_starts.scope_hash       varchar             not null          waiting-extraction-starts.ts:48  SHA-256 of the sorted document and column ids, which are too long to index.
 waiting_extraction_starts.attempts         integer             default,not null  waiting-extraction-starts.ts:50  Tries used so far; one that met another run is not counted.
 waiting_extraction_starts.next_attempt_at  timestamptz         default,not null  waiting-extraction-starts.ts:52  When the start is next due; a taken one is due again once its lease ends.
-waiting_extraction_starts.created_at       timestamptz         default,not null  waiting-extraction-starts.ts:53
+waiting_extraction_starts.lease_id         uuid                null              waiting-extraction-starts.ts:54  Who holds the start for a try; only that holder may change or delete it.
+waiting_extraction_starts.created_at       timestamptz         default,not null  waiting-extraction-starts.ts:55
 ```

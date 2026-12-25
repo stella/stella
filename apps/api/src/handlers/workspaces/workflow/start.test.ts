@@ -7,6 +7,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { WORKFLOW_START_STATUSES } from "@/api/lib/workflow-queue";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -17,7 +18,15 @@ import { createWorkflowStart } from "./start";
 
 const startWorkflowMock = mock();
 
-const workflowStart = createWorkflowStart({ startWorkflow: startWorkflowMock });
+const mayChangeMatterMock = mock();
+
+const workflowStart = createWorkflowStart({
+  authorizeExtractionStart: async (options) =>
+    await authorizeExtractionStart(options, {
+      mayChangeMatter: mayChangeMatterMock,
+    }),
+  startWorkflow: startWorkflowMock,
+});
 
 type WorkflowStartCtx = Parameters<typeof workflowStart.handler>[0];
 
@@ -93,6 +102,8 @@ const startWorkspaceWorkflow = async (orgAIConfig: OrgAIConfig = pdfServed) =>
 
 describe("workflow start handler", () => {
   beforeEach(() => {
+    mayChangeMatterMock.mockReset();
+    mayChangeMatterMock.mockResolvedValue(true);
     startWorkflowMock.mockReset();
     startWorkflowMock.mockResolvedValue({ status: "started" });
   });
@@ -111,6 +122,7 @@ describe("workflow start handler", () => {
       propertyIds: [propertyId],
       serviceTier: "standard",
       extractionRunStore: requestExtractionRunStore,
+      recordAuditEvent: expect.any(Function),
     });
   });
 
@@ -121,6 +133,15 @@ describe("workflow start handler", () => {
       code: 403,
       response: { code: AI_FAILURE_CODES.role_not_configured },
     });
+    expect(startWorkflowMock).not.toHaveBeenCalled();
+  });
+
+  test("a person who may not change the matter starts nothing", async () => {
+    mayChangeMatterMock.mockResolvedValue(false);
+
+    const result = await startWorkspaceWorkflow();
+
+    expect(result).toMatchObject({ code: 403 });
     expect(startWorkflowMock).not.toHaveBeenCalled();
   });
 
@@ -148,7 +169,7 @@ describe("workflow start handler", () => {
     const rejected: WorkflowStartStatus[] = [];
     for (const { status, result } of outcomes) {
       if ("code" in result) {
-        expect(result.code).toBe(status === "refused" ? 409 : 500);
+        expect(result.code).toBe(status === "waiting-list-full" ? 409 : 500);
         rejected.push(status);
         continue;
       }
@@ -157,7 +178,7 @@ describe("workflow start handler", () => {
       expect(status).toBe(result.status);
     }
 
-    expect(rejected).toEqual(["failed", "refused"]);
+    expect(rejected).toEqual(["failed", "refused", "waiting-list-full"]);
     // Declared set equals exercised set: every status the queue can answer
     // went through the handler above.
     expect(outcomes.map(({ status }) => status)).toEqual([

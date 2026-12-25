@@ -40,7 +40,7 @@ export const waitingExtractionStarts = p.pgTable(
     serviceTier: p
       .text("service_tier", { enum: USAGE_SERVICE_TIERS })
       .notNull(),
-    /** The documents asked for; null means every document of the matter. */
+    /** The documents asked for, in the order to work on them; null means every document of the matter. */
     entityIds: safeUuid<"entity">("entity_ids").array(),
     /** The columns asked for; null means every column that needs work. */
     propertyIds: safeUuid<"property">("property_ids").array(),
@@ -50,6 +50,8 @@ export const waitingExtractionStarts = p.pgTable(
     attempts: p.integer().notNull().default(0),
     /** When the start is next due; a taken one is due again once its lease ends. */
     nextAttemptAt: timestamptz("next_attempt_at").notNull().defaultNow(),
+    /** Who holds the start for a try; only that holder may change or delete it. */
+    leaseId: p.uuid("lease_id"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [

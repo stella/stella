@@ -11,6 +11,7 @@ CREATE TABLE "waiting_extraction_starts" (
   "scope_hash" varchar(64) NOT NULL,
   "attempts" integer DEFAULT 0 NOT NULL,
   "next_attempt_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "lease_id" uuid,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "waiting_extraction_starts_service_tier_check" CHECK ("service_tier" IN ('standard', 'flex', 'batch')),
   CONSTRAINT "waiting_extraction_starts_scope_check" CHECK (("entity_ids" IS NULL OR cardinality("entity_ids") > 0) AND ("property_ids" IS NULL OR cardinality("property_ids") > 0)),
