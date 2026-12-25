@@ -46,6 +46,7 @@ const { Route } = await import("./new");
 const WORKSPACE_ID = toSafeId<"workspace">(
   "00000000-0000-4000-8000-000000000041",
 );
+const INVOICE_ID = toSafeId<"invoice">("00000000-0000-4000-8000-000000000042");
 const MEMBER = {
   id: "billing-member",
   activeOrganizationId: "organization-1",
@@ -116,6 +117,9 @@ let reads = 0;
 let readFails = false;
 /** Holds the reply to a read until the test lets it go. */
 let holdRead: Promise<null> | undefined;
+/** How the next saves are answered, in order; each bills all the work. */
+const saveReplies: ("lost" | "refused" | "saved")[] = [];
+const saves: { key: string | null; body: unknown }[] = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -127,6 +131,39 @@ globalThis.fetch = Object.assign(
       return readFails
         ? Response.json({ message: "Unavailable" }, { status: 500 })
         : Response.json(prefillOf(served));
+    }
+    if (
+      request.method === "PUT" &&
+      pathname.endsWith(`/invoices/${WORKSPACE_ID}`)
+    ) {
+      saves.push({
+        key: request.headers.get("Idempotency-Key"),
+        body: await request.json(),
+      });
+      served = 0;
+      const reply = saveReplies.shift();
+      switch (reply) {
+        case "lost":
+          throw new TypeError("Failed to fetch");
+        case "refused":
+          return Response.json({ message: "Already billed" }, { status: 400 });
+        case "saved":
+          return Response.json({ id: INVOICE_ID, totalAmount: 20_000 });
+        case undefined:
+          return panic("Unexpected save");
+        default:
+          reply satisfies never;
+      }
+    }
+    if (pathname.endsWith(`/invoices/${WORKSPACE_ID}/${INVOICE_ID}`)) {
+      return Response.json({
+        id: INVOICE_ID,
+        status: "draft",
+        invoiceNumber: null,
+        totalAmount: 20_000,
+        currency: "EUR",
+        dueDate: null,
+      });
     }
     if (
       pathname.includes("/time-entries/") ||
@@ -152,6 +189,8 @@ afterEach(async () => {
   reads = 0;
   readFails = false;
   holdRead = undefined;
+  saveReplies.length = 0;
+  saves.length = 0;
   onlineManager.setOnline(true);
 });
 afterAll(async () => {
@@ -391,4 +430,50 @@ test("a page whose read is cancelled offers a retry", async () => {
     );
   });
   await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
+});
+
+/** Presses one of the page's buttons and waits until its reads have landed. */
+const press = async (
+  client: InstanceType<typeof QueryClient>,
+  name: string,
+) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+  await waitFor(() => {
+    expect(client.isMutating()).toBe(0);
+    expect(client.isFetching()).toBe(0);
+  });
+};
+
+const openIssueStep = async () => {
+  const { client, openInvoice } = await openMatter();
+  await openInvoice();
+  await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
+  await press(client, messages.billing.invoiceComposer.continueToDetails);
+  await press(client, messages.billing.invoiceComposer.continueToIssue);
+  return client;
+};
+
+test("after a lost reply the chosen work stays and is sent again as the same request", async () => {
+  saveReplies.push("lost", "saved");
+  const client = await openIssueStep();
+  await press(client, messages.billing.invoiceComposer.saveDraft);
+  expect(saves).toHaveLength(1);
+  expect(reads).toBe(2);
+  await press(client, messages.billing.invoiceComposer.saveDraft);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  const [first] = saves;
+  expect(first?.key).toBeTruthy();
+  expect(saves).toEqual([first, first]);
+});
+
+test("a refused invoice shows the work that is left", async () => {
+  saveReplies.push("refused");
+  const client = await openIssueStep();
+  await press(client, messages.billing.invoiceComposer.saveDraft);
+  expect(saves).toHaveLength(1);
+  await screen.findByText(messages.billing.invoiceComposer.nothingToBill);
 });

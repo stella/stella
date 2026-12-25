@@ -66,7 +66,7 @@ const NewInvoice = ({
   const [earlierAnswers] = useState(() => (query.isStale ? answers : null));
   const { fetchStatus } = query;
   const opening = answers === earlierAnswers;
-  const { work, onSavingChange } = useWorkBeingSaved(query.data);
+  const { work, onSaveProgress } = useWorkBeingSaved({ query });
   const readProblem =
     query.isError || (opening && fetchStatus !== "fetching") ? (
       <PrefillReadProblem query={query} />
@@ -96,7 +96,7 @@ const NewInvoice = ({
         {!opening && (
           <InvoiceComposer
             grant={grant}
-            onSavingChange={onSavingChange}
+            onSaveProgress={onSaveProgress}
             prefill={work}
             pendingApprovalCount={pendingApprovalCount}
             workspaceId={workspaceId}
