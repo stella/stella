@@ -6,6 +6,7 @@ import type {
 } from "@tanstack/react-query";
 
 import { isObservedSessionQueryOwner } from "@/lib/account/auth-query-owner";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import {
@@ -33,6 +34,43 @@ type PendingRefresh = {
   queryKey: QueryKey;
   prepare: (() => void) | undefined;
   context: ResourceRefreshContext;
+};
+
+/**
+ * A query that belongs to a person or an organization is refreshed only by
+ * its own identity, for the owner who asked (`canInvalidateResourceQuery`).
+ * A key alone names it without that identity, so every such query the key
+ * covers becomes a refresh of its own; the key keeps the rest.
+ */
+const placeRefreshes = (
+  queryClient: QueryClient,
+  refresh: PendingRefresh,
+): PendingRefresh[] => {
+  const { queryKey, prepare, context } = refresh;
+  if (context.query !== undefined) {
+    return [refresh];
+  }
+  const owned = queryClient
+    .getQueryCache()
+    .findAll({ queryKey, exact: context.match === "exact" })
+    .filter(isIdentityOwnedResourceQuery);
+  if (owned.length > 0 && context.owner === undefined) {
+    getAnalytics().captureError(
+      new Error("A live refresh named owned queries without their owner"),
+      {
+        fingerprintKey: "realtime-refresh:owner-missing",
+        scope: { type: "handler", handlerId: "realtime-refresh" },
+      },
+    );
+  }
+  return [
+    refresh,
+    ...owned.map((query) => ({
+      queryKey: query.queryKey,
+      prepare,
+      context: { owner: context.owner, match: "exact" as const, query },
+    })),
+  ];
 };
 
 /** Single-flight refreshes retain the subscription and Query that queued them. */
@@ -184,29 +222,41 @@ export const createRealtimeRefreshScheduler = (
       }
     }
   });
+  const request = (refresh: PendingRefresh) => {
+    if (!isCurrent(refresh)) {
+      return;
+    }
+    if (awaitsAuthority(refresh)) {
+      // Retain before invalidate emits synchronous cache notifications.
+      retain(refresh);
+      detached(markStale(refresh), "realtime-refresh.mark-stale");
+      return;
+    }
+    if (isFetching(refresh)) {
+      retain(refresh);
+      return;
+    }
+    startRefresh(refresh);
+  };
   return {
     refresh: (queryKey, prepare, context = {}) => {
-      const refresh = { queryKey, prepare, context: { ...context } };
-      if (!isCurrent(refresh)) {
-        return;
+      for (const refresh of placeRefreshes(queryClient, {
+        queryKey,
+        prepare,
+        context: { ...context },
+      })) {
+        request(refresh);
       }
-      if (awaitsAuthority(refresh)) {
-        // Retain before invalidate emits synchronous cache notifications.
-        retain(refresh);
-        detached(markStale(refresh), "realtime-refresh.mark-stale");
-        return;
-      }
-      if (isFetching(refresh)) {
-        retain(refresh);
-        return;
-      }
-      startRefresh(refresh);
     },
-    invalidateImmediately: async (queryKey, context = {}) =>
-      await invalidate(
-        { queryKey, context: { ...context }, prepare: undefined },
-        true,
-      ),
+    invalidateImmediately: async (queryKey, context = {}) => {
+      await Promise.all(
+        placeRefreshes(queryClient, {
+          queryKey,
+          context: { ...context },
+          prepare: undefined,
+        }).map(async (refresh) => await invalidate(refresh, true)),
+      );
+    },
   };
 };
 
