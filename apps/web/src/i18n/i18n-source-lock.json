@@ -8552,7 +8552,6 @@
   "workspaces.generatingCitations": "Generating citations…",
   "workspaces.importOrganizer.action": "Organize files",
   "workspaces.importOrganizer.actionSelected": "Organize selected ({count, number})",
-  "workspaces.importOrganizer.aiUnavailable": "AI suggestions could not be generated. Check AI configuration and try again.",
   "workspaces.importOrganizer.apply": "Apply changes",
   "workspaces.importOrganizer.applying": "Reorganizing files…",
   "workspaces.importOrganizer.collapseFolder": "Collapse folder",

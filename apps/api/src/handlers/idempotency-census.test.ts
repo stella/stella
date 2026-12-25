@@ -30,6 +30,8 @@ const NON_REPLAY_REASONS = {
     "The operation owns external effects or durable worker handoff outside a response receipt.",
   credential:
     "The operation handles credentials or expiring authorization state that is not retained in receipts.",
+  "unstored-answer":
+    "The operation stores nothing and returns what a model wrote; a repeat asks the model again.",
   lifecycle:
     "The operation owns a multi-step lifecycle whose result is not represented by its create response.",
 } as const;
@@ -1294,37 +1296,22 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/comments": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/proposals": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills": { type: "replay" },
+  "POST /v1/skills/:skillId/comments": { type: "replay" },
+  "POST /v1/skills/:skillId/proposals": { type: "replay" },
   "POST /v1/skills/:skillId/proposals/:proposalId/review": {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills/:skillId/proposals/from-comments": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/proposals/suggest-improvements": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills/:skillId/proposals/from-comments": { type: "replay" },
+  "POST /v1/skills/:skillId/proposals/suggest-improvements": { type: "replay" },
   "POST /v1/skills/:skillId/publish": {
     type: "non-replay",
     reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources": {
     type: "non-replay",
-    reason: "authorization-in-handler",
+    reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources/archive": {
     type: "non-replay",
@@ -1350,17 +1337,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills/from-blueprint": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills/from-blueprint": { type: "replay" },
   "POST /v1/skills/from-chat": {
     type: "non-replay",
     reason: "read",
   },
   "POST /v1/skills/generate-draft": {
     type: "non-replay",
-    reason: "external-effect",
+    reason: "unstored-answer",
   },
   "POST /v1/skills/import-url": {
     type: "non-replay",
@@ -1370,14 +1354,8 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
-  "POST /v1/skills/save-draft": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/upload": {
-    type: "non-replay",
-    reason: "external-effect",
-  },
+  "POST /v1/skills/save-draft": { type: "replay" },
+  "POST /v1/skills/upload": { type: "replay" },
   "POST /v1/style-sets/:styleSetId": {
     type: "non-replay",
     reason: "lifecycle",

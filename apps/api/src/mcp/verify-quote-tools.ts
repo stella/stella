@@ -182,10 +182,7 @@ const handleVerifyQuote: TypedMcpToolHandler<
 > = async ({ args, context }) => {
   const parsed = v.safeParse(verifyQuoteArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(
-      parsed.issues,
-      "Call verify_quote with a decision_id from search_case_law or resolve_case_law_decision and text within the documented quote limits.",
-    );
+    return validationErrorResult(parsed.issues);
   }
   const { decision_id: decisionId, text: quote } = parsed.output;
   const read = await (

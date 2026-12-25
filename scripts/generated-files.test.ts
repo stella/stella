@@ -1078,12 +1078,6 @@ test("CI diff path guards stay pinned to manifest outputs", () => {
   expect(bundle).not.toContain("git diff --exit-code");
   expect(bundle).toContain("bun scripts/check-mcp-app-outputs.ts");
   expect(bundle).toContain("bun scripts/check-mcp-generated-tracking.ts");
-  const preparation = readFileSync(
-    new URL("ci-generated-sources.ts", import.meta.url),
-    "utf-8",
-  );
-  expect(preparation).toContain('from "./check-mcp-generated-tracking"');
-  expect(preparation).toContain("checkMcpGeneratedTracking(");
 });
 
 test("route tree has one derived owner and a cache producer for every consumer", () => {

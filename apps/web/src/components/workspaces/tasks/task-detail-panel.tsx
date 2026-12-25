@@ -417,7 +417,7 @@ const TaskDetailPanelContent = ({
 
   const handleRename = (
     value: string,
-    showError: (message: string) => void,
+    showError: (message: string) => boolean,
   ) => {
     // `mutateAsync`, not a per-call `onError`: that one is dropped when another
     // edit starts first, and the refused name would lose its reason.

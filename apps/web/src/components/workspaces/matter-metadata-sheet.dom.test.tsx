@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -10,6 +10,8 @@ const originalFetch = globalThis.fetch;
 const originalUrl = import.meta.env["VITE_API_URL"];
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const writes: unknown[] = [];
+let answer = Promise.withResolvers<null>();
+answer.resolve(null);
 // Only the seeded matters are read; every other request is refused.
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -19,6 +21,7 @@ globalThis.fetch = Object.assign(
       new URL(request.url).pathname === "/v1/workspaces/matter-one"
     ) {
       writes.push(await request.json());
+      await answer.promise;
       return Response.json({ message: "Unavailable" }, { status: 400 });
     }
     return Response.json({ message: "No session" }, { status: 401 });
@@ -33,6 +36,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -41,6 +45,7 @@ const { MatterMetadataPanel } = await import("./matter-metadata-sheet");
 
 afterEach(() => {
   cleanup();
+  mock.restore();
   writes.length = 0;
 });
 afterAll(async () => {
@@ -65,6 +70,7 @@ const matter = (name: string, reference: string) => ({
 });
 
 test("matter edits survive refused writes and failed reads until the user switches matters", async () => {
+  const notices = spyOn(stellaToast, "add").mockReturnValue("notice");
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -240,12 +246,21 @@ test("matter edits survive refused writes and failed reads until the user switch
   expect(reference.getAttribute("aria-invalid")).toBe("false");
   expect(reference.getAttribute("aria-describedby")).toBeNull();
 
+  // The fields said it; a refusal that comes once they are gone is a notice.
+  expect(notices).not.toHaveBeenCalled();
+  answer = Promise.withResolvers<null>();
+  fireEvent.blur(nameInput());
+  await waitFor(() => expect(writes).toHaveLength(3));
+
   // Another matter starts from its own saved name.
   fireEvent.click(view.getByTestId("show-matter-two"));
   await waitFor(() => {
     expect(nameValue()).toBe("Merger");
     expect(view.getByDisplayValue("M-2")).toBeDefined();
   });
+  answer.resolve(null);
+  await waitFor(() => expect(notices).toHaveBeenCalledTimes(1));
+  expect(nameInput().getAttribute("aria-invalid")).not.toBe("true");
   view.unmount();
   queryClient.clear();
 });

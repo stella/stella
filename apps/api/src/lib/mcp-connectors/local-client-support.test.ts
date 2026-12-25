@@ -78,6 +78,7 @@ describe("local client support", () => {
   });
 
   test("the desktop client sends its identity", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop client is Rust and cannot run here
     const source = await Bun.file(DESKTOP_IDENTITY_OWNER).text();
     expect(
       source,
@@ -130,6 +131,7 @@ describe("local client support", () => {
   });
 
   test("a desktop below the floor continues open edit sessions and opens none", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the declared paths; each one then runs through the real check
     const source = await Bun.file(DESKTOP_EDIT_ROUTES).text();
     const routes = [...source.matchAll(DESKTOP_EDIT_ROUTE_PATTERN)].flatMap(
       (match) => match.at(1) ?? [],
