@@ -58,7 +58,6 @@
   "screen:/tools/contribute": "chat",
   "screen:/verify/$code": "legal",
   "screen:/workspaces/$workspaceId/reports/$exportId": "matters",
-  "write:case-law.analysis": "legal",
   "write:case-law.matter-links": "legal",
   "write:case-law.matter-links.batch": "legal",
   "write:catalogue": "chat",

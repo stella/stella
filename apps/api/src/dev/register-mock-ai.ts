@@ -29,6 +29,7 @@ import {
   mockAiContinuousChunks,
 } from "@/api/dev/mock-ai-cancellation";
 import { mockDeadlines } from "@/api/dev/mock-ai-deadlines";
+import { mockDecisionAnalysis } from "@/api/dev/mock-ai-decision-analysis";
 import { answerDocumentFiling } from "@/api/dev/mock-ai-document-filing";
 import { answerMockTranslation } from "@/api/dev/mock-ai-document-translation";
 import {
@@ -1487,6 +1488,29 @@ const mockExtractedFacts = (messages: readonly ModelMessage[]) => {
     }));
 };
 
+/** Answers made from the words of the request; each knows its own schema. */
+const REQUEST_ANSWERS = [
+  // templates.suggest-fields and version summaries
+  mockTemplateAnswer,
+  // a new file's name and description, and the folders of a matter's files
+  answerDocumentFiling,
+  // case-law.analysis
+  mockDecisionAnalysis,
+] as const;
+
+const answerFromRequest = (
+  properties: Readonly<Record<string, unknown>>,
+  request: string,
+) => {
+  for (const answer of REQUEST_ANSWERS) {
+    const data = answer(properties, request);
+    if (data !== null) {
+      return data;
+    }
+  }
+  return null;
+};
+
 export const mockStructuredData = (
   outputSchema: unknown,
   messages: readonly ModelMessage[] = [],
@@ -1532,24 +1556,12 @@ export const mockStructuredData = (
     }
   }
 
-  // templates.suggest-fields and version summaries — answered from the
-  // request (apps/api/src/dev/mock-ai-templates.ts).
-  const templateAnswer = mockTemplateAnswer(
+  const requestAnswer = answerFromRequest(
     properties,
     getLatestUserText([...messages]),
   );
-  if (templateAnswer !== null) {
-    return templateAnswer;
-  }
-
-  // A new file's name and description, and the folders of a matter's files —
-  // answered from the request (apps/api/src/dev/mock-ai-document-filing.ts).
-  const filingAnswer = answerDocumentFiling(
-    properties,
-    getLatestUserText([...messages]),
-  );
-  if (filingAnswer !== null) {
-    return filingAnswer;
+  if (requestAnswer !== null) {
+    return requestAnswer;
   }
 
   // inbox.deadline-scout — answered from the request
