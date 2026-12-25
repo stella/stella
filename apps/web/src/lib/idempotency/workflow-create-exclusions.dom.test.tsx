@@ -8,6 +8,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
+import { isControlDisabled } from "@/testing/control-state";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { act, cleanup, fireEvent, render, renderHook, waitFor } =
@@ -318,11 +319,11 @@ test("the organizer creates folders before move rename and delete without a repl
   );
   await waitFor(() =>
     expect(
-      rendered
-        .getByRole("button", {
+      isControlDisabled(
+        rendered.getByRole("button", {
           name: messages.workspaces.importOrganizer.apply,
-        })
-        .hasAttribute("disabled"),
+        }),
+      ),
     ).toBe(false),
   );
   fireEvent.click(
