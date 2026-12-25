@@ -76,6 +76,23 @@ export const memberOf = (
   return undefined;
 };
 
+/** Calls that write to the table they are given, or only describe it. */
+export const NO_READ_CALLEES = new Set([
+  "insert",
+  "update",
+  "delete",
+  "into",
+  "getColumns",
+  "getTableColumns",
+  "getTableName",
+  "getTableConfig",
+  "getTableUniqueName",
+  "createSelectSchema",
+  "createInsertSchema",
+  "createUpdateSchema",
+  "is",
+]);
+
 const indexModule = (
   file: string,
   text: string,

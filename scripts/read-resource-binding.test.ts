@@ -8,11 +8,15 @@ import { readBindingProblems, routeKey } from "./read-resource-binding";
 import type { TableResource } from "./table-resources";
 
 const schema = {
+  functions: new Map([["matter_clients", "SELECT id FROM public.contacts"]]),
   names: new Map([
     ["entities", "entities"],
     ["contacts", "contacts"],
     ["fields", "fields"],
     ["auditLogs", "audit_logs"],
+    ["user", "user"],
+    ["member", "member"],
+    ["workspaceMembers", "workspace_members"],
   ]),
   relations: new Map([
     [
@@ -20,8 +24,10 @@ const schema = {
       new Map([
         ["fields", "fields"],
         ["client", "contacts"],
+        ["owner", "user"],
       ]),
     ],
+    ["workspaceMembers", new Map([["user", "user"]])],
   ]),
 };
 
@@ -35,6 +41,9 @@ export const entities = p.pgTable("entities", {});
 export const contacts = p.pgTable("contacts", {});
 export const fields = p.pgTable("fields", {});
 export const auditLogs = p.pgTable("audit_logs", {});
+export const user = p.pgTable("user", {});
+export const member = p.pgTable("member", {});
+export const workspaceMembers = p.pgTable("workspace_members", {});
 `,
   "apps/api/src/api-routes.ts": `
 import { PREFIX } from "@stll/api-contract";
@@ -50,16 +59,24 @@ export const mattersRoute = routes(
 `,
 };
 
+type WalkerNames = Partial<
+  Pick<
+    Parameters<typeof createHandlerTableReads>[0],
+    "passedThrough" | "peopleChecks"
+  >
+>;
+
 /** What the handler of `GET /v1/matters/:matterId` reads. */
 const readsOf = (
   files: Readonly<Record<string, string>>,
-  passedThrough: ReadonlySet<string> = new Set(),
+  { passedThrough = new Set(), peopleChecks = new Set() }: WalkerNames = {},
 ) => {
   const all = { ...BASE_FILES, ...files };
   const walker = createHandlerTableReads({
     source: (file) => all[file],
     schema,
     passedThrough,
+    peopleChecks,
   });
   const handler =
     walker.routeHandlers().at(0) ?? panic("The fixture serves no route");
@@ -68,6 +85,7 @@ const readsOf = (
     route: `${handler.method} ${handler.path}`,
     tables: [...tables.keys()].toSorted(),
     unreadable: unreadable.map(({ reason }) => reason),
+    undeclared: walker.undeclared(),
   };
 };
 
@@ -75,7 +93,7 @@ const LIST = "apps/api/src/matters/list.ts";
 const readsOfHandler = (body: string) =>
   readsOf({
     [LIST]: `
-import { auditLogs, contacts, entities, fields } from "@/api/db/schema";
+import { auditLogs, contacts, entities, fields, member, user, workspaceMembers } from "@/api/db/schema";
 const listMatter = createSafeHandler({}, async ({ tx, options }) => { ${body} });
 export default listMatter;
 `,
@@ -87,6 +105,7 @@ describe("the tables a handler reads", () => {
       route: "GET /v1/matters/:matterId",
       tables: [],
       unreadable: [],
+      undeclared: [],
     });
   });
 
@@ -173,6 +192,189 @@ export const readFields = (tx) => tx.select().from(fields);
     }
   });
 
+  test.each([
+    ["from", "sql`SELECT 1 FROM contacts`"],
+    ["join", "sql`SELECT 1 FROM entities e LEFT JOIN contacts c ON true`"],
+    ["update", `sql\`UPDATE contacts SET name = \${name}\``],
+    ["using", "sql`DELETE FROM fields USING contacts WHERE true`"],
+    ["a template part", `sql\`SELECT 1 FROM \${contacts}\``],
+    ["a raw part", `sql\`SELECT 1 FROM \${sql.raw("contacts")}\``],
+    ["an identifier", `sql\`SELECT 1 FROM \${sql.identifier("contacts")}\``],
+    ["a raw statement", 'sql.raw("SELECT 1 FROM contacts")'],
+    ["a raw template", `sql.raw(\`SELECT \${column} FROM contacts\`)`],
+    ["a tagged raw text", "sql.raw(String.raw`SELECT 1 FROM contacts`)"],
+    [
+      "a joined list",
+      `sql.raw(ids.map((id) => \`SELECT \${id} FROM contacts\`).join(" UNION "))`,
+    ],
+    ["a stored function", `sql\`SELECT 1 FROM matter_clients(\${id})\``],
+  ])("raw SQL that names a table through %s reads it", (_, statement) => {
+    const { tables, unreadable } = readsOfHandler(
+      `return tx.execute(${statement});`,
+    );
+    expect(tables).toContain("contacts");
+    expect(unreadable).toEqual([]);
+  });
+
+  test("a text handed to raw SQL is read where it is written", () => {
+    expect(
+      readsOfHandler(
+        `const where = (condition: string) => sql\`WHERE \${sql.raw(condition)}\`;
+        return where("id IN (SELECT id FROM contacts)");`,
+      ),
+    ).toMatchObject({ tables: ["contacts"], unreadable: [] });
+  });
+
+  test("a raw part that names no source is no unknown table", () => {
+    expect(
+      readsOfHandler(
+        `const cast = (type: string) => sql\`\${ids}::\${sql.raw(type)}[]\`; return cast(text);`,
+      ),
+    ).toMatchObject({ tables: [], unreadable: [] });
+  });
+
+  test("a source named by a parameter is each table its type lists", () => {
+    expect(
+      readsOfHandler(
+        `const count = (table: "contacts" | "fields") => sql\`SELECT 1 FROM \${sql.raw(table)}\`; return count(which);`,
+      ),
+    ).toMatchObject({ tables: ["contacts", "fields"], unreadable: [] });
+  });
+
+  test.each([
+    ["from", `sql\`SELECT 1 FROM \${sql.raw(table)}\``],
+    ["join", `sql\`SELECT 1 FROM fields JOIN \${sql.raw(table)} ON true\``],
+    ["update", `sql\`UPDATE \${sql.identifier(table)} SET a = 1\``],
+    ["a raw template", `sql.raw(\`SELECT 1 FROM \${table}\`)`],
+    [
+      "a raw template within another",
+      `sql\`SELECT 1 \${sql.raw(\`FROM \${table}\`)}\``,
+    ],
+    ["a raw statement", "sql.raw(statement)"],
+    ["an unknown function", `sql\`SELECT 1 FROM matter_notes(\${id})\``],
+  ])("raw SQL it cannot read through %s is reported", (_, statement) => {
+    expect(
+      readsOfHandler(`return tx.execute(${statement});`).unreadable,
+    ).toHaveLength(1);
+  });
+
+  test("prose is no SQL", () => {
+    expect(
+      readsOfHandler(`return \`The count dates from \${day}\`;`),
+    ).toMatchObject({ tables: [], unreadable: [] });
+  });
+
+  test.each([
+    [
+      "joined to what it lists",
+      ["entities"],
+      "tx.select({ name: user.name }).from(entities).leftJoin(user, eq(user.id, entities.ownerId))",
+    ],
+    [
+      "joined as members of the organization",
+      ["entities"],
+      `tx.select({ name: user.name }).from(entities)
+        .innerJoin(member, and(eq(member.userId, entities.ownerId), eq(member.organizationId, id)))
+        .innerJoin(user, eq(user.id, member.userId))`,
+    ],
+    [
+      "looked up by the ids it holds",
+      [],
+      "tx.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))",
+    ],
+    [
+      "a relation that selects a name",
+      ["entities"],
+      "tx.query.entities.findMany({ with: { owner: { columns: { id: true, name: true } } } })",
+    ],
+  ])("a person is only named when %s", (_, tables, query) => {
+    expect(readsOfHandler(`return ${query};`)).toMatchObject({
+      unreadable: [],
+      tables,
+    });
+  });
+
+  test.each([
+    [
+      "a list of members",
+      "member",
+      "tx.select({ id: member.userId }).from(member).where(eq(member.organizationId, id))",
+    ],
+    [
+      "a list of people by membership",
+      "user",
+      `tx.select({ name: user.name }).from(member).innerJoin(user, eq(user.id, member.userId))
+        .where(eq(member.organizationId, id))`,
+    ],
+    [
+      "the people of a matter",
+      "user",
+      "tx.select({ name: user.name }).from(workspaceMembers).innerJoin(user, eq(user.id, workspaceMembers.userId))",
+    ],
+    [
+      "the people of a matter by relation",
+      "user",
+      "tx.query.workspaceMembers.findMany({ with: { user: { columns: { id: true, name: true } } } })",
+    ],
+    [
+      "a role beside a name",
+      "member",
+      `tx.select({ role: member.role }).from(entities)
+        .innerJoin(member, eq(member.userId, entities.ownerId))`,
+    ],
+    [
+      "a role by id",
+      "member",
+      "tx.select({ role: member.role }).from(member).where(inArray(member.userId, ids))",
+    ],
+    [
+      "whole rows of a relation",
+      "user",
+      "tx.query.entities.findMany({ with: { owner: true } })",
+    ],
+    [
+      "one name read and one list",
+      "user",
+      `[tx.select({ name: user.name }).from(entities).leftJoin(user, eq(user.id, entities.ownerId)),
+        tx.select({ name: user.name }).from(user)]`,
+    ],
+  ])("%s is a read of people", (_, table, query) => {
+    expect(readsOfHandler(`return ${query};`).tables).toContain(table);
+  });
+
+  test("a named access check hides its people and nothing else", () => {
+    const files = {
+      [LIST]: `
+import { contacts, member } from "@/api/db/schema";
+const mayOpen = (tx) => tx.select({ role: member.role }).from(member).innerJoin(contacts, on);
+const listMatter = createSafeHandler({}, async ({ tx }) => mayOpen(tx));
+export default listMatter;
+`,
+    };
+    expect(readsOf(files).tables).toEqual(["contacts", "member"]);
+    expect(
+      readsOf(files, { peopleChecks: new Set([`${LIST}#mayOpen`]) }).tables,
+    ).toEqual(["contacts"]);
+  });
+
+  test("a stop names one declaration, and must exist", () => {
+    const files = {
+      [LIST]: `
+import { contacts, entities } from "@/api/db/schema";
+const TOOLS = [(tx) => tx.select().from(contacts)];
+const readMatter = (tx) => tx.select().from(entities);
+const listMatter = createSafeHandler({}, async ({ tx }) => [TOOLS.length, readMatter(tx)]);
+export default listMatter;
+`,
+    };
+    expect(readsOf(files).tables).toEqual(["contacts", "entities"]);
+    expect(
+      readsOf(files, {
+        passedThrough: new Set([`${LIST}#TOOLS`, `${LIST}#GONE`]),
+      }),
+    ).toMatchObject({ tables: ["entities"], undeclared: [`${LIST}#GONE`] });
+  });
+
   test("a module that only decides access is not followed", () => {
     const files = {
       [LIST]: `
@@ -186,7 +388,8 @@ export const mayOpen = (tx) => tx.select().from(contacts);
     };
     expect(readsOf(files).tables).toEqual(["contacts"]);
     expect(
-      readsOf(files, new Set(["apps/api/src/lib/access.ts"])).tables,
+      readsOf(files, { passedThrough: new Set(["apps/api/src/lib/access.ts"]) })
+        .tables,
     ).toEqual([]);
   });
 });

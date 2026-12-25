@@ -76,7 +76,40 @@ const PASSED_THROUGH: ReadonlySet<string> = new Set([
   "apps/api/src/lib/email/security-email-log.ts",
   "apps/api/src/lib/endpoints.ts",
   "apps/api/src/lib/synthetic-principal/session-authority.ts",
+  // The tools by name, scope and schema. Chat reads offer them and count
+  // their size; a tool reads when a turn runs it.
+  "apps/api/src/mcp/static-tool-definitions.ts#DEFAULT_MCP_TOOL_DEFINITIONS",
+  // The same tools for a chat turn, built from data they are given. A read
+  // builds them for their names and never runs one.
+  "apps/api/src/handlers/chat/tools/chat-tools.ts#buildChatTools",
+  // Every operation on a computer's runner in one object. A read asks it for
+  // the state of a run, which no resource type stands for.
+  "apps/api/src/lib/desktop-runner/runtime.ts#getDesktopRunnerControl",
+  // Who last changed a library item: the id, name and picture of a member,
+  // which the module joins under aliases of its own.
+  "apps/api/src/lib/library/last-editor.ts#editor",
+  "apps/api/src/lib/library/last-editor.ts#editorMember",
 ]);
+/** Read people to decide what somebody may see, or to name them, in a form
+ *  the check cannot tell from a list of people. Other tables they read count. */
+const PEOPLE_CHECKS: ReadonlySet<`${string}#${string}`> = new Set([
+  // Whether the caller, or the owner of a row, may still see it.
+  "apps/api/src/handlers/entities/recovery-drafts/eligible.ts#eligibleDrafts",
+  "apps/api/src/handlers/search-history/entries.ts#holdSearchHistoryOwnerAccess",
+  "apps/api/src/lib/auth/feature-access/context.ts#resolveFeatureAccessSnapshot",
+  "apps/api/src/lib/db/account-access-predicate.ts#accountAllowsAccess",
+  "apps/api/src/lib/db/member-authority.ts#readableMattersOfMember",
+  "apps/api/src/lib/selfhost-auth.ts#hasAnyAuthUsers",
+  // The name of who made, edits or sends what is shown.
+  "apps/api/src/handlers/chat/messages/revisions/list.ts#readRevisionRowsOnTx",
+  "apps/api/src/lib/billing/invoice-send-sender.ts#readInvoiceEmailSender",
+  "apps/api/src/lib/entities/query-entities.ts#organizationMemberIdsSubquery",
+  "apps/api/src/lib/entity-filters.ts#createdByNameSortExpr",
+]);
+/** Loaded on a developer's machine only, where nobody else saves. */
+const LOCAL_DEVELOPMENT_ROUTE = / \/dev\//u;
+const STORED_FUNCTION =
+  /\bcreate\s+(?:or\s+replace\s+)?function\s+(?:"?public"?\s*\.\s*)?"?(\w+)"?\s*\([^]*?\bas\s+(\$\w*\$)([^]*?)\2/giu;
 /** Hands on the `onMutate` and the `meta` of its caller, who declares them. */
 const MUTATION_FORWARDER =
   "apps/web/src/lib/idempotency/use-idempotent-mutation.ts";
@@ -3664,6 +3697,23 @@ export const readDeclarations = (
   });
 };
 
+/** The body each stored function was last given by a migration. */
+const storedFunctions = (): Map<string, string> => {
+  const migrations = path.join(ROOT, "apps/api/drizzle");
+  const files = [
+    ...new Bun.Glob("*/migration.sql").scanSync({ cwd: migrations }),
+  ].toSorted(compareCodeUnit);
+  return new Map(
+    files.flatMap((file) =>
+      [
+        ...readFileSync(path.join(migrations, file), "utf-8").matchAll(
+          STORED_FUNCTION,
+        ),
+      ].map(([, name = "", , body = ""]) => [name.toLowerCase(), body]),
+    ),
+  );
+};
+
 const schemaTables = async (): Promise<SchemaTables> => {
   await import("../apps/api/src/tests/setup-env");
   const modules: Record<string, unknown>[] = [
@@ -3683,6 +3733,7 @@ const schemaTables = async (): Promise<SchemaTables> => {
   }
   return {
     names,
+    functions: storedFunctions(),
     relations: new Map(
       Object.entries(databaseRelations).map(([table, { relations }]) => [
         table,
@@ -3717,7 +3768,12 @@ const readBindingFindings = async (
     },
     schema,
     passedThrough: PASSED_THROUGH,
+    peopleChecks: PEOPLE_CHECKS,
   });
+  const undeclared = walker.undeclared();
+  if (undeclared.length > 0) {
+    panic(`No API module declares ${undeclared.join(", ")} any more`);
+  }
   const handlers = new Map(
     walker
       .routeHandlers()
@@ -3725,7 +3781,12 @@ const readBindingFindings = async (
   );
   return declarations.flatMap((declaration) =>
     readBindingProblems({
-      declaration,
+      declaration: {
+        ...declaration,
+        routes: declaration.routes.filter(
+          (route) => !LOCAL_DEVELOPMENT_ROUTE.test(route),
+        ),
+      },
       handlers,
       readsOf: walker.readsOf,
       tables: TABLE_RESOURCES,

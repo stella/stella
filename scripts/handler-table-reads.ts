@@ -19,14 +19,17 @@ import {
   staticPropertyName,
   type TaggedTemplateExpression,
   templateElementText,
+  type TemplateLiteral,
   walk,
 } from "../packages/scripts/src/syntax-tree";
+import { attributedPeople, PERSON_COLUMNS } from "./attributed-people";
 import {
   API,
   ApiModules,
   calleeName,
   memberOf,
   type Module,
+  NO_READ_CALLEES,
   type RouteHandler,
   routeHandlers,
   type SourceText,
@@ -41,6 +44,8 @@ export type SchemaTables = {
   names: ReadonlyMap<string, string>;
   /** By export name of the table, then by relation, the related table. */
   relations: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** The body of each stored function, by its database name. */
+  functions: ReadonlyMap<string, string>;
 };
 
 export type TableRead = { table: string; file: string; line: number };
@@ -58,22 +63,6 @@ type Facts = {
   uses: Set<SymbolId>;
 };
 
-/** Calls that write to the table they are given, or only describe it. */
-const NO_READ_CALLEES = new Set([
-  "insert",
-  "update",
-  "delete",
-  "into",
-  "getColumns",
-  "getTableColumns",
-  "getTableName",
-  "getTableConfig",
-  "getTableUniqueName",
-  "createSelectSchema",
-  "createInsertSchema",
-  "createUpdateSchema",
-  "is",
-]);
 const QUERY_METHODS = new Set(["findFirst", "findMany"]);
 /** Set-returning built-ins, which read no table of their own. */
 const SQL_FUNCTIONS = new Set([
@@ -103,10 +92,72 @@ const SQL_FUNCTIONS = new Set([
   "values",
 ]);
 const SQL_SOURCE =
-  /\b(?:from|join)\s+(?:only\s+|lateral\s+)?(?:"?[a-z_]\w*"?\s*\.\s*)?"?([a-z_]\w*)"?\s*(\()?/giu;
+  /\b(?:from|join|update|using)\s+(?:only\s+|lateral\s+)?(?:"?[a-z_]\w*"?\s*\.\s*)?"?([a-z_]\w*)"?\s*(\()?/giu;
 /** `extract(epoch from …)`, `trim(both from …)`, `is distinct from …`. */
 const SQL_FROM_IN_EXPRESSION =
   /\b(?:extract|substring|trim|overlay|position)\s*\([^()]*$|\bdistinct\s+$/iu;
+
+/** A text that ends where a table, a view or a function is named next. */
+const SQL_SOURCE_NEXT =
+  /\b(?:from|join|update|using)\s+(?:only\s+|lateral\s+)?$/iu;
+/**
+ * A text outside the `sql` tag that is a statement or a part of one: what
+ * `sql.raw()` is handed was written somewhere, and is read there.
+ */
+const SQL_TEXT =
+  /\bselect\b[^]*\bfrom\b|\bjoin\b[^]*\bon\b|\bupdate\b[^]*\bset\b|^\s*from\s/iu;
+/** Where a value was put into a text; no name of SQL holds it. */
+const HOLE = "?";
+
+/** The texts a parameter may hold, when its type lists them. */
+const listedTexts = (type: Node | undefined): string[] | undefined => {
+  if (type?.type === "TSUnionType") {
+    const texts = type.types.map(listedTexts);
+    return texts.includes(undefined)
+      ? undefined
+      : texts.flatMap((each) => each ?? []);
+  }
+  return type?.type === "TSLiteralType" &&
+    type.literal.type === "Literal" &&
+    typeof type.literal.value === "string"
+    ? [type.literal.value]
+    : undefined;
+};
+
+/**
+ * The template a text is written as: itself, one tagged `String.raw`, or the
+ * one each item of a list is put into (`list.map((item) => `…`).join(", ")`).
+ */
+const writtenTemplate = (node: Node): TemplateLiteral | undefined => {
+  if (node.type === "TemplateLiteral") {
+    return node;
+  }
+  if (node.type === "TaggedTemplateExpression") {
+    return node.tag.type === "MemberExpression" &&
+      node.tag.object.type === "Identifier" &&
+      node.tag.object.name === "String" &&
+      calleeName(node.tag) === "raw"
+      ? node.quasi
+      : undefined;
+  }
+  if (
+    node.type !== "CallExpression" ||
+    calleeName(node.callee) !== "join" ||
+    node.callee.type !== "MemberExpression" ||
+    node.arguments.at(0)?.type !== "Literal"
+  ) {
+    return undefined;
+  }
+  const items = unwrap(node.callee.object);
+  const write =
+    items.type === "CallExpression" && calleeName(items.callee) === "map"
+      ? items.arguments.at(0)
+      : undefined;
+  return write?.type === "ArrowFunctionExpression" &&
+    write.body.type === "TemplateLiteral"
+    ? write.body
+    : undefined;
+};
 
 /** The argument of `sql.<method>(…)`. */
 const sqlCall =
@@ -130,6 +181,19 @@ type ReaderContext = {
   /** Export name of each table by its database name. */
   exportNames: ReadonlyMap<string, string>;
   passedThrough: ReadonlySet<string>;
+  peopleChecks: ReadonlySet<SymbolId>;
+};
+
+type InsertedTextOptions = {
+  expression: Node;
+  /** The text of the template up to it. */
+  before: string;
+  ancestors: readonly Node[];
+};
+
+type ReadsOptions = {
+  /** How a relational query says it reads people; others are looked at whole. */
+  people?: "attributed" | "listed";
 };
 
 /** What one declaration reads itself, and which others it refers to. */
@@ -139,6 +203,8 @@ class DeclarationReader {
   private readonly api: ApiModules;
   private readonly file: string;
   private readonly module: Module;
+  /** Reads of people by a relational query that lists them. */
+  private readonly listed = new Set<TableRead>();
 
   constructor(context: ReaderContext, file: string) {
     this.context = context;
@@ -149,7 +215,8 @@ class DeclarationReader {
       panic(`No source for the API module ${file}`);
   }
 
-  readonly read = (root: Node): Facts => {
+  /** Reads the declaration `id`, or a handler, which has no name to know. */
+  readonly read = (root: Node, id?: SymbolId): Facts => {
     walk(root, (node, ancestors) => {
       const parent = ancestors.at(-1);
       if (isTypeSyntax(node, parent)) {
@@ -157,14 +224,25 @@ class DeclarationReader {
       }
       if (node.type === "CallExpression") {
         this.readRelationalQuery(node);
-        this.readRawSql(node);
+        this.readRawSql(node, ancestors);
         this.readArguments(node);
       }
       if (
         node.type === "TaggedTemplateExpression" &&
         calleeName(node.tag) === "sql"
       ) {
-        this.readSqlTemplate(node);
+        this.readSqlTemplate(node, ancestors);
+      } else if (
+        node.type === "TemplateLiteral" &&
+        parent?.type !== "TaggedTemplateExpression"
+      ) {
+        const outline = node.quasis.map(templateElementText).join(HOLE);
+        if (SQL_TEXT.test(outline)) {
+          this.readSql(this.textWithHoles(node, ancestors), node);
+        }
+      }
+      if (node.type === "Literal" && typeof node.value === "string") {
+        this.readText(node.value, node);
       }
       if (node.type === "Identifier") {
         this.followName(node, parent);
@@ -174,7 +252,31 @@ class DeclarationReader {
       }
       return undefined;
     });
+    if (id !== undefined && this.context.peopleChecks.has(id)) {
+      this.facts.tables = this.facts.tables.filter(
+        ({ table }) => !PERSON_COLUMNS.has(table),
+      );
+    } else if (!this.file.startsWith(SCHEMA_DIRECTORY)) {
+      // The schema lists its tables; it queries none.
+      this.settlePeople(root);
+    }
     return this.facts;
+  };
+
+  /** Leaves out people a query only names, and adds what it reads unseen. */
+  private readonly settlePeople = (root: Node) => {
+    const { attributed, read } = attributedPeople({
+      root,
+      tableOf: this.tableOf,
+    });
+    this.facts.tables = this.facts.tables.filter(
+      (found) => !attributed.has(found.table) || this.listed.has(found),
+    );
+    for (const [table, node] of read) {
+      if (!this.facts.tables.some((found) => found.table === table)) {
+        this.reads(table, node);
+      }
+    }
   };
 
   private readonly tableOf = (name: string): string | undefined => {
@@ -187,42 +289,64 @@ class DeclarationReader {
   };
   private readonly lineOf = (node: Node) =>
     this.module.parsed.locate(node.start).line;
-  private readonly reads = (table: string, node: Node) => {
-    this.facts.tables.push({ table, file: this.file, line: this.lineOf(node) });
+  private readonly reads = (
+    table: string,
+    node: Node,
+    { people }: ReadsOptions = {},
+  ) => {
+    if (people === "attributed") {
+      return;
+    }
+    const read = { table, file: this.file, line: this.lineOf(node) };
+    this.facts.tables.push(read);
+    if (people === "listed") {
+      this.listed.add(read);
+    }
+  };
+  private readonly follow = (id: SymbolId) => {
+    const file = id.slice(0, id.indexOf("#"));
+    const { passedThrough } = this.context;
+    if (
+      file.startsWith(API) &&
+      !passedThrough.has(file) &&
+      !passedThrough.has(id)
+    ) {
+      this.facts.uses.add(id);
+    }
   };
   private readonly cannotRead = (reason: string, node: Node) => {
-    this.facts.unreadable.push({
-      reason,
-      file: this.file,
-      line: this.lineOf(node),
-    });
+    const { unreadable } = this.facts;
+    const line = this.lineOf(node);
+    // A raw template is met as a template and as what `sql.raw` is handed.
+    if (!unreadable.some((one) => one.reason === reason && one.line === line)) {
+      unreadable.push({ reason, file: this.file, line });
+    }
   };
   private readonly useModule = (target: string) => {
     for (const name of this.api.moduleOf(target)?.declarations.keys() ?? []) {
       const found = this.api.lookup(target, name);
-      if (found !== undefined && !this.context.passedThrough.has(found.file)) {
-        this.facts.uses.add(`${found.file}#${found.name}`);
+      if (found !== undefined) {
+        this.follow(`${found.file}#${found.name}`);
       }
     }
   };
   private readonly use = (name: string, member?: string) => {
     const found = this.api.lookup(this.file, name);
-    if (
-      found === undefined ||
-      !found.file.startsWith(API) ||
-      this.context.passedThrough.has(found.file) ||
-      this.tableOf(name) !== undefined
-    ) {
+    if (found === undefined || this.tableOf(name) !== undefined) {
       return;
     }
     const value = unwrap(found.node);
-    this.facts.uses.add(
+    const id: SymbolId = `${found.file}#${found.name}`;
+    if (
       member !== undefined &&
-        value.type === "ObjectExpression" &&
-        memberOf(value, member) !== undefined
-        ? `${found.file}#${found.name}.${member}`
-        : `${found.file}#${found.name}`,
-    );
+      value.type === "ObjectExpression" &&
+      memberOf(value, member) !== undefined &&
+      !this.context.passedThrough.has(id)
+    ) {
+      this.follow(`${id}.${member}`);
+    } else {
+      this.follow(id);
+    }
   };
 
   /** The tables `with` and relation filters load beside `table`. */
@@ -273,12 +397,43 @@ class DeclarationReader {
         );
         continue;
       }
-      this.reads(related, value.file === this.file ? property : node);
       const nested = unwrap(property.value);
+      this.reads(related, value.file === this.file ? property : node, {
+        // Members of a matter are people it lists.
+        people:
+          table !== "workspaceMembers" &&
+          this.selectsPersonOnly(related, nested, value.file)
+            ? "attributed"
+            : "listed",
+      });
       if (nested.type !== "Literal") {
         this.readRelations(related, nested, value.file);
       }
     }
+  };
+
+  /** Whether the options of a relational query select who a person is. */
+  private readonly selectsPersonOnly = (
+    table: string,
+    options: Node,
+    from: string,
+  ): boolean => {
+    const allowed = PERSON_COLUMNS.get(table);
+    const value = this.api.valueOf(from, options);
+    const columns =
+      value?.node.type === "ObjectExpression"
+        ? memberOf(value.node, "columns")
+        : undefined;
+    const listed = value && columns && this.api.valueOf(value.file, columns);
+    return (
+      allowed !== undefined &&
+      listed?.node.type === "ObjectExpression" &&
+      listed.node.properties.every(
+        (property) =>
+          property.type === "Property" &&
+          allowed.has(staticPropertyName(property) ?? ""),
+      )
+    );
   };
 
   private readonly readRelationalQuery = (node: CallExpression) => {
@@ -301,8 +456,20 @@ class DeclarationReader {
         if (table === undefined || !this.context.schema.names.has(table)) {
           this.cannotRead("a relational query on a computed table", node);
         } else {
-          this.reads(table, node);
           const options = node.arguments.at(0);
+          const where =
+            options?.type === "ObjectExpression"
+              ? memberOf(options, "where")
+              : undefined;
+          this.reads(table, node, {
+            people:
+              options !== undefined &&
+              where?.type === "ObjectExpression" &&
+              memberOf(where, "id") !== undefined &&
+              this.selectsPersonOnly(table, options, this.file)
+                ? "attributed"
+                : "listed",
+          });
           if (options !== undefined) {
             this.readRelations(table, options, this.file);
           }
@@ -311,14 +478,40 @@ class DeclarationReader {
     }
   };
 
-  private readonly readRawSql = (node: CallExpression) => {
+  private readonly readRawSql = (
+    node: CallExpression,
+    ancestors: readonly Node[],
+  ) => {
     const raw = rawSql(node);
-    const text = raw && this.api.textOf(this.file, raw, true);
-    if (raw !== undefined && text !== undefined) {
-      this.readSql(text, node);
-    } else if (raw !== undefined && unwrap(raw).type === "Identifier") {
-      this.cannotRead("raw SQL handed over by its caller", node);
+    if (raw === undefined) {
+      return;
     }
+    const text = this.api.textOf(this.file, raw);
+    const value = unwrap(raw);
+    const template = writtenTemplate(value);
+    if (text !== undefined) {
+      this.readSql(text, node);
+    } else if (template !== undefined) {
+      this.readSql(this.textWithHoles(template, ancestors), node);
+    } else if (!this.isInSql(ancestors) && !this.isNumber(value, ancestors)) {
+      // In a template, what stands before it says whether it names a table.
+      this.cannotRead("raw SQL it is handed", node);
+    }
+  };
+
+  /** `String(value)` of a parameter typed as a number. */
+  private readonly isNumber = (
+    node: Node,
+    ancestors: readonly Node[],
+  ): boolean => {
+    const value =
+      node.type === "CallExpression" && calleeName(node.callee) === "String"
+        ? node.arguments.at(0)
+        : undefined;
+    return (
+      value?.type === "Identifier" &&
+      this.parameterType(value.name, ancestors)?.type === "TSNumberKeyword"
+    );
   };
 
   private readonly readArguments = (node: CallExpression) => {
@@ -338,33 +531,106 @@ class DeclarationReader {
     }
   };
 
-  private readonly readSqlTemplate = (node: TaggedTemplateExpression) => {
-    const { quasis, expressions } = node.quasi;
+  /** The type of a parameter, where a function around the use names it. */
+  private readonly parameterType = (
+    name: string,
+    ancestors: readonly Node[],
+  ): Node | undefined => {
+    for (const scope of ancestors.toReversed()) {
+      if (
+        scope.type !== "ArrowFunctionExpression" &&
+        scope.type !== "FunctionExpression" &&
+        scope.type !== "FunctionDeclaration"
+      ) {
+        continue;
+      }
+      for (const parameter of scope.params) {
+        if (parameter.type === "Identifier" && parameter.name === name) {
+          return parameter.typeAnnotation?.typeAnnotation;
+        }
+      }
+    }
+    return undefined;
+  };
+
+  /**
+   * A template as one text for each a value in it may hold. What a source is
+   * named by must be known; any other value leaves a hole.
+   */
+  private readonly textWithHoles = (
+    { quasis, expressions }: TemplateLiteral,
+    ancestors: readonly Node[],
+  ): string => {
     let text = "";
     for (const [index, quasi] of quasis.entries()) {
       text += templateElementText(quasi);
       const expression = expressions[index];
-      if (expression === undefined) {
-        continue;
+      if (expression !== undefined) {
+        text += this.insertedText({ expression, before: text, ancestors });
       }
-      const value = unwrap(expression);
-      const table =
-        value.type === "Identifier" ? this.tableOf(value.name) : undefined;
-      const named = rawSql(value) ?? identifierSql(value);
-      const name = named && this.api.textOf(this.file, named);
-      if (
-        named !== undefined &&
-        name === undefined &&
-        /\b(?:from|join)\s*$/iu.test(text)
-      ) {
-        this.cannotRead("raw SQL that selects from a computed name", node);
-      }
-      text +=
-        table === undefined
-          ? ` ${name ?? "?"} `
-          : `"${this.context.schema.names.get(table) ?? table}"`;
     }
-    this.readSql(text, node);
+    return text;
+  };
+
+  private readonly insertedText = ({
+    expression,
+    before,
+    ancestors,
+  }: InsertedTextOptions): string => {
+    const value = unwrap(expression);
+    const table =
+      value.type === "Identifier" ? this.tableOf(value.name) : undefined;
+    if (table !== undefined) {
+      return `"${this.context.schema.names.get(table) ?? table}"`;
+    }
+    const raw = rawSql(value);
+    const named = raw ?? identifierSql(value) ?? value;
+    const text = this.api.textOf(this.file, named);
+    if (text !== undefined) {
+      return ` ${text} `;
+    }
+    if (!SQL_SOURCE_NEXT.test(before)) {
+      return ` ${HOLE} `;
+    }
+    const held = unwrap(named);
+    const texts =
+      held.type === "Identifier"
+        ? listedTexts(this.parameterType(held.name, ancestors))
+        : undefined;
+    if (texts === undefined) {
+      // A fragment built with `sql` is read where it is built.
+      const isTagged = ancestors.at(-1)?.type === "TaggedTemplateExpression";
+      if (raw !== undefined || named !== value || !isTagged) {
+        this.cannotRead(
+          "raw SQL that selects from a computed name",
+          expression,
+        );
+      }
+      return ` ${HOLE} `;
+    }
+    // Each of them is read; the statement goes on after the last.
+    return ` ${texts.join(" join ")} `;
+  };
+
+  private readonly isInSql = (ancestors: readonly Node[]): boolean =>
+    ancestors.some(
+      (ancestor) =>
+        ancestor.type === "TaggedTemplateExpression" &&
+        calleeName(ancestor.tag) === "sql",
+    );
+
+  private readonly readSqlTemplate = (
+    node: TaggedTemplateExpression,
+    ancestors: readonly Node[],
+  ) => {
+    this.readSql(this.textWithHoles(node.quasi, [...ancestors, node]), node);
+  };
+
+  /** A text that no `sql` tag marks: read when it is SQL. */
+  private readonly readText = (text: string, node: Node) => {
+    if (SQL_TEXT.test(text)) {
+      this.readSql(text, node);
+    }
   };
 
   private readonly followName = (
@@ -392,17 +658,12 @@ class DeclarationReader {
           : undefined;
       const namespace = this.module.imports.get(node.name);
       if (namespace?.name === "*") {
-        if (
-          member !== undefined &&
-          !this.context.passedThrough.has(namespace.file)
-        ) {
-          const found = this.api.lookup(namespace.file, member);
-          if (
-            found !== undefined &&
-            !this.context.passedThrough.has(found.file)
-          ) {
-            this.facts.uses.add(`${found.file}#${found.name}`);
-          }
+        const found =
+          member === undefined
+            ? undefined
+            : this.api.lookup(namespace.file, member);
+        if (found !== undefined) {
+          this.follow(`${found.file}#${found.name}`);
         }
       } else {
         this.use(node.name, member);
@@ -424,7 +685,7 @@ class DeclarationReader {
     const declarator = ancestors.findLast(
       (ancestor) => ancestor.type === "VariableDeclarator",
     );
-    if (target === undefined || this.context.passedThrough.has(target)) {
+    if (target === undefined) {
       return;
     }
     if (
@@ -441,11 +702,8 @@ class DeclarationReader {
             : undefined;
         const found =
           name === undefined ? undefined : this.api.lookup(target, name);
-        if (
-          found !== undefined &&
-          !this.context.passedThrough.has(found.file)
-        ) {
-          this.facts.uses.add(`${found.file}#${found.name}`);
+        if (found !== undefined) {
+          this.follow(`${found.file}#${found.name}`);
         }
       }
     } else {
@@ -453,7 +711,11 @@ class DeclarationReader {
     }
   };
 
-  private readonly readSql = (text: string, node: Node) => {
+  private readonly readSql = (
+    text: string,
+    node: Node,
+    inFunctions: ReadonlySet<string> = new Set(),
+  ) => {
     const code = text
       .replaceAll(/--[^\n]*/gu, " ")
       .replaceAll(/'(?:[^']|'')*'/gu, " '' ");
@@ -470,7 +732,12 @@ class DeclarationReader {
       if (table !== undefined) {
         this.reads(table, node);
       } else if (call !== undefined && !SQL_FUNCTIONS.has(name.toLowerCase())) {
-        this.cannotRead(`the SQL function ${name}`, node);
+        const body = this.context.schema.functions.get(name.toLowerCase());
+        if (body === undefined) {
+          this.cannotRead(`the SQL function ${name}`, node);
+        } else if (!inFunctions.has(name)) {
+          this.readSql(body, node, new Set([...inFunctions, name]));
+        }
       }
     }
   };
@@ -480,22 +747,30 @@ type HandlerTableReadsOptions = {
   source: SourceText;
   schema: SchemaTables;
   /**
-   * Modules a handler passes through that decide who may call it, or record
-   * that it was called: what they read is no part of the answer.
+   * Modules, or declarations of one (`file#name`), a handler passes through
+   * whose reads are no part of its answer.
    */
   passedThrough: ReadonlySet<string>;
+  /**
+   * Declarations (`file#name`) that read people to decide what somebody may
+   * see, or to name them, in a form this cannot tell from a list of people.
+   * Any other table they read counts.
+   */
+  peopleChecks: ReadonlySet<SymbolId>;
 };
 
 export const createHandlerTableReads = ({
   source,
   schema,
   passedThrough,
+  peopleChecks,
 }: HandlerTableReadsOptions) => {
   const api = new ApiModules(source);
   const context: ReaderContext = {
     api,
     schema,
     passedThrough,
+    peopleChecks,
     exportNames: new Map(
       [...schema.names].map(([exported, name]) => [name, exported]),
     ),
@@ -517,6 +792,7 @@ export const createHandlerTableReads = ({
         : declared;
     const facts = new DeclarationReader(context, file).read(
       node ?? panic(`The API symbol ${id} has no declaration`),
+      id,
     );
     factsById.set(id, facts);
     return facts;
@@ -545,5 +821,16 @@ export const createHandlerTableReads = ({
     return { tables, unreadable };
   };
 
-  return { readsOf, routeHandlers: () => routeHandlers(api) };
+  /** Names given above that no module declares any more. */
+  const undeclared = (): string[] =>
+    [...passedThrough, ...peopleChecks].filter((id) => {
+      const [file = "", name] = id.split("#");
+      const declarations = api.moduleOf(file)?.declarations;
+      return (
+        declarations === undefined ||
+        (name !== undefined && !declarations.has(name))
+      );
+    });
+
+  return { readsOf, undeclared, routeHandlers: () => routeHandlers(api) };
 };
