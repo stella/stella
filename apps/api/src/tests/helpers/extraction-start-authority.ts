@@ -1,6 +1,9 @@
+import { spyOn } from "bun:test";
+
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
+import * as memberAuthority from "@/api/lib/db/member-authority";
 import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import type { ExtractionStartAuthority } from "@/api/lib/workflow/extraction-start-authority";
 import {
@@ -23,11 +26,16 @@ export const extractionOrgSettings = {
   desktopAIActions: "off",
 } satisfies OrgSettingsForAuth;
 
+/** Asks the real question; only what the database says about the person is set. */
 const authorizeAs =
   (mayChangeMatter: boolean): AuthorizeExtractionStart =>
-  async (options) =>
-    await authorizeExtractionStart(
-      {
+  async (options) => {
+    const permission = spyOn(
+      memberAuthority,
+      "hasCurrentActiveWorkspaceMemberPermission",
+    ).mockResolvedValue(mayChangeMatter);
+    try {
+      return await authorizeExtractionStart({
         ...options,
         db: scopedDbDouble(
           async (work: (tx: unknown) => Promise<unknown>) =>
@@ -35,9 +43,11 @@ const authorizeAs =
         ),
         getOrgAISettings: async () =>
           await Promise.resolve(extractionOrgSettings),
-      },
-      { mayChangeMatter: async () => await Promise.resolve(mayChangeMatter) },
-    );
+      });
+    } finally {
+      permission.mockRestore();
+    }
+  };
 
 /** Allows every start: for tests of what comes after the question. */
 export const allowExtractionStart = authorizeAs(true);
@@ -48,10 +58,12 @@ export const refuseExtractionStart = authorizeAs(false);
 export const testExtractionStartAuthority = async ({
   serviceTier = "standard",
   ...identity
-}: Pick<ExtractionStartAuthority, "organizationId" | "userId" | "workspaceId"> &
-  Partial<
-    Pick<ExtractionStartAuthority, "serviceTier">
-  >): Promise<ExtractionStartAuthority> => {
+}: Pick<
+  Parameters<AuthorizeExtractionStart>[0],
+  "organizationId" | "userId" | "workspaceId"
+> & {
+  serviceTier?: Parameters<AuthorizeExtractionStart>[0]["serviceTier"];
+}): Promise<ExtractionStartAuthority> => {
   const allowed = await allowExtractionStart({
     ...identity,
     serviceTier,

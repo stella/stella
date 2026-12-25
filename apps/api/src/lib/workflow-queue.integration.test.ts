@@ -276,9 +276,10 @@ const queueRun = async (
             },
           }),
         ),
-      clear: async (workspaceId: string) => {
+      hasCompletedEntity: async () => await Promise.resolve(false),
+      endRun: async ({ workspaceId }: { workspaceId: string }) => {
         clearedWorkspaceIds.push(workspaceId);
-        await Promise.resolve();
+        return await Promise.resolve(true);
       },
     }),
   );

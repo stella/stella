@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 
 import { COMPLETE_ENTITY_SCRIPT } from "@/api/lib/workflow/completion-tracking";
-import { RELEASE_CLAIM_SCRIPT } from "@/api/lib/workflow/run-state-store";
+import {
+  END_RUN_SCRIPT,
+  RELEASE_CLAIM_SCRIPT,
+} from "@/api/lib/workflow/run-state-store";
 
 export type WorkflowRunRedisState = {
   strings: Map<string, string>;
@@ -54,47 +57,63 @@ const completeEntity = (
 };
 
 /** The commands and scripts a workflow run's state uses, held in memory. */
-export const createWorkflowRunRedis = (state: WorkflowRunRedisState) => ({
-  send: async (command: string, args: string[]): Promise<unknown> => {
-    await Promise.resolve();
-    const key = arg(args, 0);
-    switch (command) {
-      case "DEL":
-        for (const deleted of args) {
-          state.strings.delete(deleted);
-          state.sets.delete(deleted);
-          state.ttlSec.delete(deleted);
-        }
-        return args.length;
-      case "GET":
-        return state.strings.get(key) ?? null;
-      case "SMEMBERS":
-        return [...(state.sets.get(key) ?? [])];
-      case "EXPIRE":
-        state.ttlSec.set(key, Number(arg(args, 1)));
-        return 1;
-      case "SET":
-        if (args.includes("NX") && state.strings.has(key)) {
-          return null;
-        }
-        state.strings.set(key, arg(args, 1));
-        if (args.includes("EX")) {
-          state.ttlSec.set(key, Number(arg(args, args.indexOf("EX") + 1)));
-        }
-        return "OK";
-      case "EVAL":
-        if (key === COMPLETE_ENTITY_SCRIPT) {
-          return completeEntity(state, args);
-        }
-        if (key === RELEASE_CLAIM_SCRIPT) {
-          return state.strings.get(arg(args, 2)) === arg(args, 3) &&
-            state.strings.delete(arg(args, 2))
-            ? 1
-            : 0;
-        }
-        return panic("Unexpected Redis script");
-      default:
-        return panic(`Unexpected Redis command: ${command}`);
+export const createWorkflowRunRedis = (state: WorkflowRunRedisState) => {
+  const remove = (keys: readonly string[]) => {
+    for (const key of keys) {
+      state.strings.delete(key);
+      state.sets.delete(key);
+      state.ttlSec.delete(key);
     }
-  },
-});
+  };
+  return {
+    send: async (command: string, args: string[]): Promise<unknown> => {
+      await Promise.resolve();
+      const key = arg(args, 0);
+      switch (command) {
+        case "DEL":
+          remove(args);
+          return args.length;
+        case "GET":
+          return state.strings.get(key) ?? null;
+        case "SMEMBERS":
+          return [...(state.sets.get(key) ?? [])];
+        case "SISMEMBER":
+          return state.sets.get(key)?.has(arg(args, 1)) ? 1 : 0;
+        case "SCARD":
+          return state.sets.get(key)?.size ?? 0;
+        case "EXPIRE":
+          state.ttlSec.set(key, Number(arg(args, 1)));
+          return 1;
+        case "SET":
+          if (args.includes("NX") && state.strings.has(key)) {
+            return null;
+          }
+          state.strings.set(key, arg(args, 1));
+          if (args.includes("EX")) {
+            state.ttlSec.set(key, Number(arg(args, args.indexOf("EX") + 1)));
+          }
+          return "OK";
+        case "EVAL":
+          if (key === COMPLETE_ENTITY_SCRIPT) {
+            return completeEntity(state, args);
+          }
+          if (key === RELEASE_CLAIM_SCRIPT) {
+            return state.strings.get(arg(args, 2)) === arg(args, 3) &&
+              state.strings.delete(arg(args, 2))
+              ? 1
+              : 0;
+          }
+          if (key === END_RUN_SCRIPT) {
+            if (state.strings.get(arg(args, 2)) !== args.at(-1)) {
+              return 0;
+            }
+            remove(args.slice(2, -1));
+            return 1;
+          }
+          return panic("Unexpected Redis script");
+        default:
+          return panic(`Unexpected Redis command: ${command}`);
+      }
+    },
+  };
+};

@@ -8,7 +8,7 @@
  * keys, and the model.
  */
 
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { Queue } from "bullmq";
 import {
   afterAll,
@@ -40,18 +40,21 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
 import type { ExtractionRunDb } from "@/api/lib/extraction-runs/store";
-import type { WaitingStart } from "@/api/lib/extraction-runs/waiting-starts";
 import { LIMITS } from "@/api/lib/limits";
 import * as rootScopedDb from "@/api/lib/root-scoped-db";
-import { brandPersistedExtractionRunId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedExtractionRunId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 import {
   processWorkflowEntityRun,
+  reconcileOrphanedWorkflows,
+  startWaitingWorkflows,
   startWorkflow,
 } from "@/api/lib/workflow-queue";
 import * as batchGenerator from "@/api/lib/workflow/generate-batch-provider";
 import * as rootRunStateStore from "@/api/lib/workflow/root-run-state-store";
 import { createWorkflowRunStateStore } from "@/api/lib/workflow/run-state-store";
-import { runWaitingStarts } from "@/api/lib/workflow/run-waiting-starts";
 import {
   extractionOrgSettings,
   testExtractionStartAuthority,
@@ -77,12 +80,18 @@ const matter = { organizationId: ids.orgA, workspaceId: ids.wsA1 };
 const propertyId = createSafeId<"property">();
 const createRootRunActor = rootScopedDb.createRootRunActor;
 
+class TestQueueError extends TaggedError("TestQueueError")<{
+  message: string;
+}> {}
+
 type WorkflowQueue = NonNullable<Parameters<typeof startWorkflow>[0]["queue"]>;
 type QueuedJob = Parameters<WorkflowQueue["addBulk"]>[0][number];
 
 /** Documents the model was asked about, in order. */
 let asked: string[] = [];
 let duringModelCall: () => Promise<void> = async () => undefined;
+
+let takeJobs: (jobs: QueuedJob[]) => Promise<void> = async () => undefined;
 
 /** Jobs by id, as the queue keeps them: a second job under an id is ignored. */
 let queued = new Map<string, QueuedJob>();
@@ -102,10 +111,23 @@ const actorOf = (userId: SafeId<"user">, runId: SafeId<"extractionRun">) =>
     database,
   );
 
+// Not a spy: the queue's client binds the method it is made with, for every
+// test of the file.
+const addBulk =
+  Object.getOwnPropertyDescriptor(Queue.prototype, "addBulk") ??
+  panic("The queue has no addBulk");
+Object.defineProperty(Queue.prototype, "addBulk", {
+  ...addBulk,
+  value: async (jobs: QueuedJob[]) => {
+    await takeJobs(jobs);
+    return [];
+  },
+});
+
 /** What a worker does with one job. */
 const work = async ({ data }: QueuedJob) => {
   const actor = actorOf(
-    data.userId,
+    brandPersistedUserId(data.userId),
     brandPersistedExtractionRunId(data.requestId),
   );
   await processWorkflowEntityRun({
@@ -157,7 +179,12 @@ beforeEach(async () => {
   );
   // The worker's own actors, on the test's database.
   spyOn(rootScopedDb, "createRootRunActor").mockImplementation(
-    (identity, brand) => createRootRunActor(identity, brand, database),
+    asTestRaw<typeof createRootRunActor>(
+      (
+        identity: Parameters<typeof createRootRunActor>[0],
+        brand: Parameters<typeof createRootRunActor>[1],
+      ) => createRootRunActor(identity, brand, database),
+    ),
   );
   spyOn(batchGenerator, "getBatchGenerator").mockReturnValue(
     async ({ batch, entityVersionId }) => {
@@ -222,20 +249,158 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  Object.defineProperty(Queue.prototype, "addBulk", addBulk);
   await releaseRlsFixture();
 });
+
+const MORE_THAN_ONE_BATCH = LIMITS.workflowEntityBatchSize;
+
+/** The matter's own document and `count` more, for one test. */
+const withDocuments = async (
+  count: number,
+  run: (documents: SafeId<"entity">[]) => Promise<void>,
+) => {
+  const added = Array.from({ length: count }, () => ({
+    entityId: createSafeId<"entity">(),
+    versionId: createSafeId<"entityVersion">(),
+  }));
+  const addedIds = added.map(({ entityId }) => entityId);
+  await testDb.insert(entities).values(
+    addedIds.map((id) => ({
+      id,
+      workspaceId: ids.wsA1,
+      kind: "document" as const,
+      name: "Agreement",
+    })),
+  );
+  await testDb.insert(entityVersions).values(
+    added.map(({ entityId, versionId }) => ({
+      id: versionId,
+      workspaceId: ids.wsA1,
+      entityId,
+    })),
+  );
+  await testDb.execute(sql`
+    UPDATE entities SET current_version_id = v.id
+    FROM entity_versions v
+    WHERE v.entity_id = entities.id AND entities.workspace_id = ${ids.wsA1}
+      AND entities.current_version_id IS NULL
+  `);
+  try {
+    await run([ids.entityA1, ...addedIds]);
+  } finally {
+    await testDb.delete(entities).where(inArray(entities.id, addedIds));
+  }
+};
+
+const waitingStarts = async () =>
+  await testDb
+    .select({
+      attempts: waitingExtractionStarts.attempts,
+      id: waitingExtractionStarts.id,
+    })
+    .from(waitingExtractionStarts);
+
+/** Answers the id its run will have. */
+const keepStart = async (entityIds: SafeId<"entity">[]) => {
+  await extractionRuns.waitingStarts.keep({
+    ...matter,
+    userId: ids.userA1,
+    serviceTier: "standard",
+    entityIds,
+    propertyIds: null,
+    recordAuditEvent: createBackgroundAuditRecorder({
+      ...matter,
+      userId: ids.userA1,
+      execution: {
+        performer: { type: "user", id: ids.userA1 },
+        trigger: {
+          type: "user_dispatch",
+          source: "action",
+          userId: ids.userA1,
+        },
+      },
+    }),
+  });
+  const [kept] = await waitingStarts();
+  return kept?.id ?? panic("The start was not kept");
+};
+
+const startWaiting = async () =>
+  await startWaitingWorkflows(matter, extractionRuns);
+
+/** As the reconciler does once the start is due again. */
+const startWaitingNow = async () => {
+  await testDb
+    .update(waitingExtractionStarts)
+    .set({ nextAttemptAt: sql`now()` })
+    .where(eq(waitingExtractionStarts.workspaceId, ids.wsA1));
+  await startWaiting();
+};
+
+const endedAlive = () => panic("The try ended without dying");
+
+/** The queue, which may fail or never answer at one of its batches. */
+const queueJobs = ({
+  dieAt,
+  failAt,
+}: { dieAt?: number; failAt?: number } = {}) => {
+  const batches: QueuedJob[][] = [];
+  const died = Promise.withResolvers<undefined>();
+  const { promise: never } = Promise.withResolvers<never>();
+  let calls = 0;
+  takeJobs = async (batch) => {
+    calls += 1;
+    if (calls === dieAt) {
+      died.resolve(undefined);
+      return await never;
+    }
+    if (calls === failAt) {
+      throw new TestQueueError({ message: "The queue did not answer" });
+    }
+    batches.push(batch);
+    enqueue(batch);
+  };
+  spyOn(Queue.prototype, "remove").mockImplementation(async (jobId) => {
+    queued.delete(jobId);
+    return await Promise.resolve(1);
+  });
+  return { batches, died: died.promise };
+};
+
+/** Work the jobs left; one run then holds every document, each read once. */
+const expectOneRunOf = async (
+  documents: readonly SafeId<"entity">[],
+  runId: SafeId<"extractionRun">,
+  jobs: readonly QueuedJob[],
+) => {
+  for (const job of jobs) {
+    await work(job);
+  }
+  expect(asked).toHaveLength(documents.length);
+  expect(new Set(asked).size, "every document is read once").toBe(
+    documents.length,
+  );
+  expect(await runsOfMatter()).toEqual([
+    expect.objectContaining({
+      completed: documents.length,
+      id: runId,
+      status: "completed",
+    }),
+  ]);
+};
 
 describe("a start kept behind a run", () => {
   test("is queued by the end of that run, for the person who asked", async () => {
     const batches: QueuedJob[][] = [];
     const secondBatch = Promise.withResolvers<undefined>();
-    spyOn(Queue.prototype, "addBulk").mockImplementation(async (jobs) => {
-      batches.push(asTestRaw<QueuedJob[]>(jobs));
+    takeJobs = async (jobs) => {
+      batches.push(jobs);
       if (batches.length === 2) {
         secondBatch.resolve(undefined);
       }
-      return await Promise.resolve([]);
-    });
+      await Promise.resolve();
+    };
     const start = async (userId: SafeId<"user">) => {
       const { inputDb } = actorOf(userId, createSafeId<"extractionRun">());
       return await startWorkflow({
@@ -280,94 +445,32 @@ describe("a start kept behind a run", () => {
     expect(batches).toHaveLength(2);
   });
 
-  test("whose process died between two batches of jobs gets the missing jobs only", async () => {
-    // One batch and a little more, beside the document the matter has.
-    const added = Array.from(
-      { length: LIMITS.workflowEntityBatchSize + 20 },
-      () => ({
-        entityId: createSafeId<"entity">(),
-        versionId: createSafeId<"entityVersion">(),
-      }),
-    );
-    const addedIds = added.map(({ entityId }) => entityId);
-    await testDb.insert(entities).values(
-      addedIds.map((id) => ({
-        id,
-        workspaceId: ids.wsA1,
-        kind: "document" as const,
-        name: "Agreement",
-      })),
-    );
-    await testDb.insert(entityVersions).values(
-      added.map(({ entityId, versionId }) => ({
-        id: versionId,
-        workspaceId: ids.wsA1,
-        entityId,
-      })),
-    );
-    await testDb.execute(sql`
-      UPDATE entities SET current_version_id = v.id
-      FROM entity_versions v
-      WHERE v.entity_id = entities.id AND entities.workspace_id = ${ids.wsA1}
-        AND entities.current_version_id IS NULL
-    `);
-    try {
-      await extractionRuns.waitingStarts.keep({
-        ...matter,
-        userId: ids.userA1,
-        serviceTier: "standard",
-        entityIds: [ids.entityA1, ...addedIds],
-        propertyIds: null,
-        recordAuditEvent: createBackgroundAuditRecorder({
-          ...matter,
-          userId: ids.userA1,
-          execution: {
-            performer: { type: "user", id: ids.userA1 },
-            trigger: {
-              type: "user_dispatch",
-              source: "action",
-              userId: ids.userA1,
-            },
-          },
-        }),
-      });
-      const startWaiting = async (addBulk: WorkflowQueue["addBulk"]) =>
-        await runWaitingStarts({
-          ...matter,
-          waitingStarts: extractionRuns.waitingStarts,
-          announce: () => undefined,
-          aiSettingsOf: async () =>
-            await Promise.resolve(extractionOrgSettings),
-          requesterOf: ({ id, userId }: WaitingStart) => actorOf(userId, id),
-          start: async ({ entityIds }, requester, authority) => {
-            const { status } = await startWorkflow({
-              authority,
-              scopedDb: requester.inputDb,
-              entityIds: entityIds ?? panic("The start names its documents"),
-              extractionRunStore: extractionRuns,
-              runId: requester.runId,
-              whenBusy: "refuse",
-              queue: asTestRaw<WorkflowQueue>({ addBulk }),
-            });
-            return status;
-          },
-        });
+  test("is queued by the reconciler when no run's end reached it", async () => {
+    queueJobs();
+    await keepStart([ids.entityA1]);
 
-      // The process dies while it hands over the second batch.
-      const died = Promise.withResolvers<undefined>();
-      const { promise: never } = Promise.withResolvers<never>();
-      const first = startWaiting(async (jobs) => {
-        if (queued.size > 0) {
-          died.resolve(undefined);
-          return await never;
-        }
-        enqueue(jobs);
-        return [];
-      });
-      await Promise.race([
-        died.promise,
-        first.then(() => panic("The first try ended without dying")),
-      ]);
+    await reconcileOrphanedWorkflows(
+      {},
+      {
+        database:
+          asTestRaw<
+            Parameters<typeof reconcileOrphanedWorkflows>[1]["database"]
+          >(testDb),
+        extractionRuns,
+      },
+    );
+
+    expect([...queued.values()].map(({ data }) => data.entityId)).toEqual([
+      ids.entityA1,
+    ]);
+    expect(await waitingStarts()).toEqual([]);
+  });
+
+  test("whose process died between two batches of jobs gets the missing jobs only", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const runId = await keepStart(documents);
+      const dying = queueJobs({ dieAt: 2 });
+      await Promise.race([dying.died, startWaiting().then(endedAlive)]);
       expect(queued.size).toBe(LIMITS.workflowEntityBatchSize);
       const finished = [...queued.values()].slice(0, 3);
       for (const job of finished) {
@@ -376,49 +479,186 @@ describe("a start kept behind a run", () => {
       expect(await runsOfMatter()).toEqual([
         expect.objectContaining({
           completed: 3,
+          id: runId,
           jobsQueuedAt: null,
           status: "running",
         }),
       ]);
 
-      await testDb
-        .update(waitingExtractionStarts)
-        .set({ nextAttemptAt: sql`now()` })
-        .where(eq(waitingExtractionStarts.workspaceId, ids.wsA1));
-      const requeued: string[] = [];
-      await startWaiting(async (jobs) => {
-        for (const { data } of jobs) {
-          requeued.push(data.entityId);
-        }
-        enqueue(jobs);
-        return await Promise.resolve([]);
-      });
+      const { batches } = queueJobs();
+      await startWaitingNow();
 
-      const total = added.length + 1;
-      expect(requeued).not.toContainAnyValues(
-        finished.map(({ data }) => data.entityId),
-      );
-      expect(queued.size).toBe(total);
+      expect(
+        batches.flat().map(({ data }) => data.entityId),
+      ).not.toContainAnyValues(finished.map(({ data }) => data.entityId));
+      expect(queued.size).toBe(documents.length);
       const [continued, ...others] = await runsOfMatter();
       expect(others).toEqual([]);
       expect(continued).toMatchObject({
         completed: 3,
+        id: runId,
         status: "running",
-        total,
+        total: documents.length,
       });
       expect(continued?.jobsQueuedAt).not.toBeNull();
-      expect(await testDb.$count(waitingExtractionStarts)).toBe(0);
+      expect(await waitingStarts()).toEqual([]);
 
-      for (const job of [...queued.values()].slice(3)) {
+      await expectOneRunOf(documents, runId, [...queued.values()].slice(3));
+    });
+  });
+
+  test("whose jobs cannot all be queued goes on as the same run", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const runId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const finished = [...queued.values()].slice(0, 2);
+      for (const job of finished) {
         await work(job);
       }
-      expect(asked).toHaveLength(total);
-      expect(new Set(asked).size, "every document is read once").toBe(total);
+
+      // The same again, while the run is continued: nothing is taken back.
+      queueJobs({ failAt: 1 });
+      await startWaitingNow();
+      expect(queued.size).toBe(LIMITS.workflowEntityBatchSize);
       expect(await runsOfMatter()).toEqual([
-        expect.objectContaining({ completed: total, status: "completed" }),
+        expect.objectContaining({ completed: 2, id: runId, status: "running" }),
       ]);
-    } finally {
-      await testDb.delete(entities).where(inArray(entities.id, addedIds));
-    }
+      expect(await waitingStarts()).toEqual([{ attempts: 2, id: runId }]);
+
+      queueJobs();
+      await startWaitingNow();
+
+      expect(await waitingStarts()).toEqual([]);
+      await expectOneRunOf(documents, runId, [...queued.values()].slice(2));
+    });
+  });
+
+  test("whose process died before it recorded the last job is not begun again", async () => {
+    await withDocuments(1, async (documents) => {
+      for (const finishedBefore of [1, 2]) {
+        asked = [];
+        queued = new Map();
+        const runId = await keepStart(documents);
+        queueJobs();
+        const died = Promise.withResolvers<undefined>();
+        const { promise: never } = Promise.withResolvers<never>();
+        const recordStart = spyOn(
+          extractionRuns,
+          "start",
+        ).mockImplementationOnce(async () => {
+          died.resolve(undefined);
+          return await never;
+        });
+        await Promise.race([died.promise, startWaiting().then(endedAlive)]);
+        const jobs = [...queued.values()];
+        expect(jobs).toHaveLength(2);
+        for (const job of jobs.slice(0, finishedBefore)) {
+          await work(job);
+        }
+
+        const { batches } = queueJobs();
+        await startWaitingNow();
+        recordStart.mockRestore();
+
+        expect(await waitingStarts()).toEqual([]);
+        expect(
+          batches.flat().map(({ data }) => data.entityId),
+          `${finishedBefore} of 2 done`,
+        ).toEqual(jobs.slice(finishedBefore).map(({ data }) => data.entityId));
+        await expectOneRunOf(documents, runId, jobs.slice(finishedBefore));
+        await testDb
+          .delete(extractionRunsTable)
+          .where(eq(extractionRunsTable.id, runId));
+      }
+    });
+  });
+
+  test("whose run lost the matter ends that run and gets a new one", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const lostRunId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const [first] = queued.values();
+      await work(first ?? panic("No job was queued"));
+      await rootRunStateStore
+        .getRootWorkflowRunStateStore()
+        .clear(matter.workspaceId);
+      queued = new Map();
+
+      queueJobs();
+      await startWaitingNow();
+      expect(queued.size).toBe(0);
+      const [waiting] = await waitingStarts();
+      expect(waiting?.id).not.toBe(lostRunId);
+      await startWaitingNow();
+
+      expect(await waitingStarts()).toEqual([]);
+      for (const job of queued.values()) {
+        await work(job);
+      }
+      expect(
+        (await runsOfMatter()).map(({ id, status }) => ({ id, status })),
+      ).toEqual([
+        { id: lostRunId, status: "failed" },
+        {
+          id: waiting?.id ?? panic("The start is not kept"),
+          status: "completed",
+        },
+      ]);
+    });
+  });
+
+  test("whose missing documents were deleted ends with what it has done", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const runId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const [first] = queued.values();
+      const { entityId } = (first ?? panic("No job was queued")).data;
+      await work(first ?? panic("No job was queued"));
+      const missing = documents.filter((id) => id !== entityId);
+      await testDb.delete(entities).where(
+        inArray(
+          entities.id,
+          missing.filter((id) => id !== ids.entityA1),
+        ),
+      );
+      await testDb
+        .update(waitingExtractionStarts)
+        .set({ entityIds: documents.filter((id) => id === entityId) })
+        .where(eq(waitingExtractionStarts.id, runId));
+
+      const { batches } = queueJobs();
+      await startWaitingNow();
+
+      expect(batches).toEqual([]);
+      expect(await runsOfMatter()).toEqual([
+        expect.objectContaining({ id: runId, status: "completed", total: 1 }),
+      ]);
+      expect(
+        await rootRunStateStore
+          .getRootWorkflowRunStateStore()
+          .isRunning(matter.workspaceId),
+      ).toBe(false);
+    });
+  });
+});
+
+test("a document is read once in a run, however often its job is queued", async () => {
+  await withDocuments(1, async (documents) => {
+    const runId = await keepStart(documents);
+    queueJobs();
+    await startWaiting();
+    const [first, second] = queued.values();
+    await work(first ?? panic("No job was queued"));
+
+    // The queue forgets a finished job, so it takes the same one again.
+    await work(first ?? panic("No job was queued"));
+
+    expect(asked).toHaveLength(1);
+    await expectOneRunOf(documents, runId, [
+      second ?? panic("The second document has no job"),
+    ]);
   });
 });
