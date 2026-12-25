@@ -1950,8 +1950,9 @@ describe("what reads a chat on the member's computer runs there, never on a usab
     });
   }
 
-  test("spent cloud budget does not block computer-chat skill draft, passage edit, or table chart when the computer is ready", async () => {
+  test("spent cloud budget refuses cloud-chat skill draft, passage edit, and table chart, but does not block computer chats when the computer is ready", async () => {
     await withCloudModel();
+    testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
     const policyId = toSafeId<"usagePolicy">(Bun.randomUUIDv7());
     const entitlementId = toSafeId<"usageEntitlement">(Bun.randomUUIDv7());
     const assignmentId = toSafeId<"usageSeatAssignment">(Bun.randomUUIDv7());
@@ -1982,6 +1983,23 @@ describe("what reads a chat on the member's computer runs there, never on a usab
     const bell = createComputerBell();
     const binding = await connectComputer();
     try {
+      // Prove the spent-budget policy actually bites on cloud chats (this
+      // fails if USAGE_ENFORCEMENT_ENABLED is off).
+      await setPolicy("off");
+      for (const kind of [
+        "skills.draft-from-chat",
+        "chat.span-edit",
+        "chat.table-chart",
+      ] as const) {
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const cloudResult = await Result.tryPromise(
+          async () => await OWNED_KIND_DRIVERS[kind](deps),
+        );
+        expect(cloudResult.isErr()).toBe(true);
+        expect(cloud.dispatches).toBe(0);
+      }
+
+      await setPolicy("preferred");
       for (const kind of [
         "skills.draft-from-chat",
         "chat.span-edit",
@@ -2009,6 +2027,8 @@ describe("what reads a chat on the member's computer runs there, never on a usab
         expect(cloud.dispatches).toBe(0);
       }
     } finally {
+      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
+      await setPolicy("preferred");
       await disconnect(binding.desktopId);
       await testDb
         .delete(usageSeatAssignments)
