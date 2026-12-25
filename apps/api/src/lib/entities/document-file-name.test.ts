@@ -38,6 +38,9 @@ describe("documentFileName", () => {
     expect(String(documentFileName(name, ".docx"))).toBe(
       `${"a".repeat(250)}.docx`,
     );
+  });
+
+  test("document-file-name-keeps-its-extension", () => {
     assertProperty(
       "document-file-name-keeps-its-extension",
       fc.property(
@@ -79,7 +82,7 @@ describe("documentNameForFile", () => {
     },
   );
 
-  test("a second version of the same format changes nothing more", () => {
+  test("document-name-settles-in-one-step", () => {
     const extension = fc.constantFrom(".docx", ".pdf", ".txt", ".dwg", "");
     assertProperty(
       "document-name-settles-in-one-step",
