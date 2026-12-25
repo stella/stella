@@ -16,9 +16,11 @@ import {
   type DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
 import {
+  CHAT_RUN_TARGET_SOURCE,
   type ChatContextUsage,
   chatContextUsageSchema,
   type ChatRunTarget,
+  type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -36,6 +38,7 @@ import {
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
+import { lastRunOnQuery } from "@/features/chat/run-on-preference-store";
 import { browserStateStorage } from "@/lib/account/browser-storage";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
@@ -230,6 +233,8 @@ type ThreadFetch = {
   reasoningEffort: ReasoningEffort | null;
   /** Where the thread's turns run; absent where only the cloud is offered. */
   runTarget?: ChatRunTarget | undefined;
+  /** Whether that is the thread's own, or where the server would start it. */
+  runTargetSource?: ChatRunTargetSource | undefined;
   /** Model-context estimate for the next send; null for a missing or empty
    *  thread (nothing to meter yet). */
   context: ValidatedChatContext | null;
@@ -291,9 +296,12 @@ export const fetchChatMessage = async ({
 const fetchThreadMessages = async (
   key: ChatThreadKey,
   {
+    activeOrganizationId,
     allowMissingThread = false,
     signal,
   }: {
+    /** Whose last Run on choice a chat without one of its own starts from. */
+    activeOrganizationId: string;
     allowMissingThread?: boolean | undefined;
     signal: AbortSignal;
   },
@@ -306,6 +314,7 @@ const fetchThreadMessages = async (
         ...(key.scope === "workspace"
           ? { workspaceId: toSafeId<"workspace">(key.workspaceId) }
           : {}),
+        ...lastRunOnQuery(activeOrganizationId),
       },
       fetch: { signal },
     });
@@ -355,6 +364,7 @@ const fetchThreadMessages = async (
     model: data.model,
     reasoningEffort: data.reasoningEffort,
     runTarget: data.runTarget,
+    runTargetSource: data.runTargetSource,
     context: readChatContext(data.context),
   };
 };
@@ -1189,6 +1199,7 @@ export const chatThreadOptions = ({
     queryFn: async ({ client, signal }): Promise<ChatThreadFetched> => {
       const readAt = nextChatThreadTick();
       const fetched = await fetchThreadMessages(key, {
+        activeOrganizationId,
         signal,
         allowMissingThread: context.allowMissingThread,
       });
@@ -1429,7 +1440,10 @@ export const chatDraftMetaOptions = ({
       const response = await api.chat
         .threads({ threadId: threadRef.threadId })
         .messages.get({
-          query: { allowMissingThread: true },
+          query: {
+            allowMissingThread: true,
+            ...lastRunOnQuery(activeOrganizationId),
+          },
           fetch: { signal },
         });
       const data = unwrapApiResponse(response);
@@ -1438,11 +1452,10 @@ export const chatDraftMetaOptions = ({
         webSearchEnabled: data.webSearchEnabled,
         model: data.model,
         reasoningEffort: data.reasoningEffort,
-        // Where the first send runs, as the draft's Run on choice stored it.
+        // Where the first send runs: as the draft's Run on choice stored it,
+        // or where the server starts one that stores none.
         runTarget: data.runTarget,
-        // A draft the server holds no row for starts from the member's last
-        // Run on choice instead.
-        threadExists: data.threadExists,
+        runTargetSource: data.runTargetSource,
         // The draft's cache-stable context floor (system prompt + tools), so
         // the hero meter shows the honest baseline instead of 0% before send.
         context: readChatContext(data.context),
@@ -1651,6 +1664,7 @@ export const applyChatModelChange = ({
       model: string | null;
       reasoningEffort: ReasoningEffort | null;
       runTarget?: ChatRunTarget | undefined;
+      runTargetSource?: ChatRunTargetSource | undefined;
     },
     Error
   >;
@@ -1662,7 +1676,9 @@ export const applyChatModelChange = ({
           ...prev,
           model,
           reasoningEffort,
-          ...(runTarget === undefined ? {} : { runTarget }),
+          ...(runTarget === undefined
+            ? {}
+            : { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat }),
         }
       : prev,
   );

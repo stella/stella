@@ -19,6 +19,7 @@ import {
   isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
 import {
+  defaultModelOf,
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   DESKTOP_RUNNER_LINKED_FOLDER_STATE,
@@ -395,8 +396,7 @@ export type LocalHarnessModel = Extract<
 export const defaultHarnessModel = (
   option: Extract<ChatLocalHarnessOption, { state: "ready" }>,
 ): LocalHarnessModel =>
-  option.models.find(({ isDefault }) => isDefault === true) ??
-  option.models.at(0) ??
+  defaultModelOf(option.models) ??
   panic("A ready harness reports at least one model");
 
 /**
@@ -638,42 +638,20 @@ export type ChatCloudStart = {
 };
 
 /**
- * Where a new chat whose member last chose `remembered` starts, once their
- * computers are read: there while its harness can take a turn, in the cloud
- * otherwise, with the reason the where chip gives. A model the harness no
- * longer offers keeps the computer: the model chip says so, and the member
- * picks another of that harness's models.
+ * What the member's computers say about a new chat the server started in the
+ * cloud although its member last chose `remembered`. `null` when they report
+ * nothing amiss: they have come back since.
  */
-export const newChatStart = (
+export const chatCloudStart = (
   remembered: ChatLocalRunTarget,
   readiness: ChatLocalRunReadiness | "check_failed",
-):
-  | { type: "remembered"; target: ChatLocalRunTarget }
-  | { type: "cloud"; reason: ChatCloudStart } => {
+): ChatCloudStart | null => {
+  const { harness } = remembered;
   if (readiness === "check_failed") {
-    return {
-      type: "cloud",
-      reason: { harness: remembered.harness, why: { type: "check_failed" } },
-    };
+    return { harness, why: { type: "check_failed" } };
   }
   const state = localRunTargetState(readiness, remembered);
-  switch (state.type) {
-    case "ready":
-    case "model_unavailable":
-      return { type: "remembered", target: remembered };
-    case "harness":
-    case "not_allowed":
-    case "folder":
-    case "folder_pending":
-      return {
-        type: "cloud",
-        reason: {
-          harness: remembered.harness,
-          why: { type: "unavailable", state },
-        },
-      };
-    default:
-      state satisfies never;
-      return panic("Unknown local run target state");
-  }
+  return state.type === "ready" || state.type === "model_unavailable"
+    ? null
+    : { harness, why: { type: "unavailable", state } };
 };

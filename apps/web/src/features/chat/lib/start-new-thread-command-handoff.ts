@@ -1,6 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
@@ -9,6 +11,7 @@ import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
 import type { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import type { EmptyChatMessageError } from "@/features/chat/lib/chat-message-model-content";
+import { newChatRunTarget } from "@/features/chat/new-chat-target.logic";
 import { chatThreadOptions } from "@/features/chat/queries";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
 import { getTranslator } from "@/i18n/translator";
@@ -36,7 +39,8 @@ type StartNewThreadCommandHandoffArgs = {
    * `getRunTarget` is required: a surface that starts a thread from its
    * composer hands over where that composer's turns run (its
    * `useChatComposerModels` getter), so the new thread starts there; one
-   * whose turns always run on stella states `undefined`.
+   * without a composer states `undefined`, and the thread starts where the
+   * server starts a new chat.
    */
   context: ChatThreadOptionsContext & {
     getRunTarget: ChatThreadOptionsContext["getRunTarget"];
@@ -51,8 +55,7 @@ type StartNewThreadCommandHandoffArgs = {
  * The new thread's data a hand-off starts its runtime on, carrying where the
  * first send runs. Until the server's read of the thread reflects that turn,
  * the destination page reads this entry, so it shows the target the turn
- * runs on rather than the draft's stored one (Auto on stella for a chat that
- * started on the member's last choice).
+ * runs on rather than the one the read gave the draft.
  */
 export const readHandoffThread = async ({
   activeOrganizationId,
@@ -71,8 +74,13 @@ export const readHandoffThread = async ({
     key: threadRef,
   });
   const data = await queryClient.query({ ...options, staleTime: "static" });
-  const runTarget = context.getRunTarget?.();
-  if (runTarget === undefined) {
+  const runTarget =
+    context.getRunTarget?.() ??
+    newChatRunTarget({
+      ...data,
+      anonymized: context.getSendMode?.() === CHAT_SEND_MODE.anonymized,
+    });
+  if (runTarget === null) {
     return data;
   }
   const seeded = { ...data, runTarget };
@@ -119,7 +127,11 @@ export const startNewThreadCommandHandoff = async ({
   ]);
   const chat = acquireChatRuntime({
     activeOrganizationId,
-    context,
+    // The turn carries the place the thread's entry shows.
+    context: {
+      ...context,
+      getRunTarget: context.getRunTarget ?? (() => data.runTarget),
+    },
     data,
     key: threadRef,
     queryClient,

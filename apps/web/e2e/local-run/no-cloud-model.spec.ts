@@ -132,7 +132,7 @@ test(
 );
 
 test(
-  "New chat from the search dialog opens beside the page on the remembered computer and answers there",
+  "New chat from the search dialog opens beside the page on the member's computer, which nobody chose, and answers there",
   {
     tag: localRunTags({
       group: "chat",
@@ -144,12 +144,6 @@ test(
   async ({ page, request }) => {
     const log = agentLog("codex");
     const prompt = "Which leases do we hold? (beside a page)";
-    // A send is what stella remembers a new chat's place by.
-    await openNewChat(page);
-    await chooseRunOn(page, ON_COMPUTER);
-    await send(page, "Remember this computer");
-    await expectTurnsFinished(page, 1);
-
     await page.goto("/workspaces", { waitUntil: "commit" });
     await expect(page.locator('[data-slot="sidebar"]')).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -163,6 +157,7 @@ test(
     await expect(composer(page)).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
+    // This browser remembers no place: the server found the ready agent.
     await expectRunOn(page, ON_COMPUTER);
     await expect(cloudNotice(page)).toHaveCount(0);
 

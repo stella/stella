@@ -119,6 +119,7 @@ const savedThread = {
   olderCursor: null,
   reasoningEffort: null,
   runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "chat",
   threadExists: true,
   threadRevision: "2026-10-10T12:00:00.000Z",
   usedAnonymization: false,

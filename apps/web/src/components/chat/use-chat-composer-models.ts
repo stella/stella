@@ -12,9 +12,12 @@ import { useTranslations } from "use-intl";
 import type { ReasoningEffort } from "@stll/ai-catalog";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_KIND,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatLocalRunReadiness,
   type ChatLocalRunTarget,
   type ChatRunTarget,
+  type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import type { ChatSendIntent } from "@stll/api-contract/chat-send-intent";
 import { useLatestCallback } from "@stll/ui/effects";
@@ -26,8 +29,8 @@ import {
 } from "@/components/chat/chat-model-options-menu";
 import {
   type ChatCloudStart,
+  chatCloudStart,
   effectiveRunTarget,
-  newChatStart,
 } from "@/components/chat/chat-run-target-menu.logic";
 import {
   type ModelPersistError,
@@ -45,6 +48,7 @@ import {
   type DesktopLaunchCause,
   needsDesktopLaunch,
 } from "@/features/chat/desktop-launch.logic";
+import { newChatRunTarget } from "@/features/chat/new-chat-target.logic";
 import {
   applyChatModelChange,
   localRunnersOptions,
@@ -54,6 +58,7 @@ import {
   rememberRunTarget,
 } from "@/features/chat/run-on-preference-store";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
+import { useChatAnonymized } from "@/lib/chat-anonymized-store";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { type QueryView, queryView } from "@/lib/query-view.logic";
@@ -64,8 +69,8 @@ type StoredChatModels = {
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
   runTarget?: ChatRunTarget | undefined;
-  /** `false` for a new chat whose row the server does not hold yet. */
-  threadExists: boolean;
+  /** Whether that is the chat's own, or where the server starts it. */
+  runTargetSource?: ChatRunTargetSource | undefined;
 };
 
 /**
@@ -92,8 +97,8 @@ type UseChatComposerModelsOptions = {
    * For a surface that mostly opens new chats (the new-chat page, an
    * inspector chat tab): before the chat's first read, its row lays out for
    * the member's last Run on choice, and a send runs there. On every surface,
-   * a chat the server holds no row for when first read starts on that choice;
-   * this only says where turns run while that read is pending or failed.
+   * a chat that stores no place starts where its first read says; this only
+   * says where turns run while that read is pending or failed.
    */
   opensNewChats?: boolean;
 };
@@ -122,24 +127,25 @@ export type ChatComposerModels = {
 };
 
 /**
- * Where a new chat's turns start, decided once from the chat's first read:
- * the member's last Run on choice for a chat the server held no row for
- * then, `null` for one it held. A last choice on the member's computer is
- * `checking` until their computers are read, and starts in the cloud, with
- * the reason, when its harness cannot take a turn there. The start stands
- * until this chat's own choice is stored, so a write that creates the row
- * without one (web search turned on) does not drop it, and the first send
- * carries it. A pick made after that read failed decides it too, unwritten:
- * a write names the model as well, which nobody has read.
+ * Where a chat's turns run while it stores no place of its own. The server
+ * decides that in the chat's read (`readNewChatStart`), and the first answer
+ * stands: a later read may decide otherwise, but the place shown must be the
+ * one the first send carries. It ends when the chat's own choice is stored or
+ * a read says the chat now runs somewhere. A pick made after the first read
+ * failed stands in for it, unwritten: a write names the model as well, which
+ * nobody has read.
  */
 type ThreadStart =
   | { type: "undecided"; remembered: ChatRunTarget | null }
-  | { type: "checking"; remembered: ChatLocalRunTarget }
   | {
       type: "decided";
-      target: ChatRunTarget | null;
-      cloudStart: ChatCloudStart | null;
-    };
+      runTarget: ChatRunTarget;
+      runTargetSource: ChatRunTargetSource;
+      /** The member's last choice on a computer, to say why it was not taken. */
+      remembered: ChatLocalRunTarget | null;
+    }
+  | { type: "picked"; target: ChatRunTarget }
+  | { type: "stored" };
 
 /** One thread's choice owner, and where its turns start. */
 type ThreadChoice = {
@@ -149,82 +155,105 @@ type ThreadChoice = {
   startOn: (target: ChatRunTarget) => void;
 };
 
-/** The chat's own choice is stored; it starts from nothing else. */
-const STORED_START = {
-  type: "decided",
-  target: null,
-  cloudStart: null,
-} as const satisfies ThreadStart;
+type StartOptions = { start: ThreadStart; anonymized: boolean };
 
-/**
- * The start as decided, read when a send or a pick happens. A send made
- * while the computers are still being read carries the member's last
- * choice.
- */
-const startOf = ({ start }: ThreadChoice): ChatRunTarget | null => {
+/** The start as decided, read when a send or a pick happens. */
+const startOf = ({ start, anonymized }: StartOptions): ChatRunTarget | null => {
   switch (start.type) {
     case "undecided":
-    case "checking":
       return start.remembered;
     case "decided":
+      return newChatRunTarget({ ...start, anonymized });
+    case "picked":
       return start.target;
+    case "stored":
+      return null;
     default:
       start satisfies never;
       return panic("Unknown chat start");
   }
 };
 
-/** The start of a chat first read as `stored`, before its computers are. */
-const firstStart = ({
+/** The start once the chat reads as `stored`; settled, it is the same again. */
+const startAfterRead = ({
   activeOrganizationId,
-  runOn,
-  stored,
+  start,
+  stored: { runTarget, runTargetSource },
 }: {
   activeOrganizationId: string;
-  runOn: "choice" | "cloud_only";
+  start: ThreadStart;
   stored: StoredChatModels;
 }): ThreadStart => {
-  const remembered =
-    runOn === "choice" && !stored.threadExists
-      ? rememberedRunTarget(activeOrganizationId)
-      : undefined;
-  return remembered?.kind === "local"
-    ? { type: "checking", remembered }
-    : { type: "decided", target: remembered ?? null, cloudStart: null };
+  if (start.type === "picked" || start.type === "stored") {
+    return start;
+  }
+  if (runTargetSource === CHAT_RUN_TARGET_SOURCE.chat) {
+    return { type: "stored" };
+  }
+  if (start.type === "decided") {
+    return start;
+  }
+  if (runTarget === undefined || runTargetSource === undefined) {
+    return { type: "stored" };
+  }
+  const remembered = rememberedRunTarget(activeOrganizationId);
+  return {
+    type: "decided",
+    runTarget,
+    runTargetSource,
+    remembered:
+      remembered?.kind === CHAT_RUN_TARGET_KIND.local ? remembered : null,
+  };
 };
 
-/** The member's computers as a start check reads them; `undefined` until read. */
-const startReadiness = (
-  view: QueryView<ChatLocalRunReadiness, Error>,
-): ChatLocalRunReadiness | "check_failed" | undefined => {
-  switch (view.type) {
+/** The member's last choice, when the server started the chat in the cloud. */
+const passedOverComputer = (start: ThreadStart): ChatLocalRunTarget | null =>
+  start.type === "decided" &&
+  start.runTarget.kind === CHAT_RUN_TARGET_KIND.cloud
+    ? start.remembered
+    : null;
+
+type CloudStartOptions = {
+  passedOver: ChatLocalRunTarget | null;
+  runnersView: QueryView<ChatLocalRunReadiness, Error>;
+};
+
+/** Why that choice was not taken; `null` until the computers are read. */
+const cloudStartOf = ({
+  passedOver,
+  runnersView,
+}: CloudStartOptions): ChatCloudStart | null => {
+  if (passedOver === null) {
+    return null;
+  }
+  switch (runnersView.type) {
     case "items":
-      return view.items;
+      return chatCloudStart(passedOver, runnersView.items);
     case "error":
     case "empty":
-      return "check_failed";
+      return chatCloudStart(passedOver, "check_failed");
     case "pending":
-      return undefined;
+      return null;
     default:
-      view satisfies never;
+      runnersView satisfies never;
       return panic("Unknown query view");
   }
 };
 
 /** Where turns run by the stored choice, or by the start that stands for it. */
 const storedTargetOf = (
-  thread: ThreadChoice,
+  options: StartOptions,
   stored: StoredChatModels | undefined,
 ): ChatRunTarget =>
-  startOf(thread) ?? stored?.runTarget ?? CHAT_CLOUD_RUN_TARGET;
+  startOf(options) ?? stored?.runTarget ?? CHAT_CLOUD_RUN_TARGET;
 
 const choiceOf = (
   stored: StoredChatModels,
-  thread: ThreadChoice,
+  options: StartOptions,
 ): ComposerChoice => ({
   model: stored.model,
   reasoningEffort: stored.reasoningEffort,
-  runTarget: storedTargetOf(thread, stored),
+  runTarget: storedTargetOf(options, stored),
 });
 
 /**
@@ -233,10 +262,13 @@ const choiceOf = (
  * a turn never runs anywhere but where the composer says.
  */
 const targetOf = (
-  thread: ThreadChoice,
+  {
+    owner,
+    ...options
+  }: StartOptions & { owner: ComposerChoiceOwner<ModelPersistError> },
   stored: StoredChatModels | undefined,
 ): ChatRunTarget =>
-  thread.owner.desired()?.runTarget ?? storedTargetOf(thread, stored);
+  owner.desired()?.runTarget ?? storedTargetOf(options, stored);
 
 const storedChoiceState = (view: StoredChatModelsView): StoredChoiceState => {
   switch (view.type) {
@@ -262,12 +294,12 @@ const storedChoiceState = (view: StoredChatModelsView): StoredChoiceState => {
  * choice is known, so no pick composes on a choice not yet read; when it
  * cannot be read, where turns run can still be picked.
  *
- * A new chat, on every surface that offers Run on, starts where the member
- * last chose to run turns, on stella or on their computer with the model and
- * effort chosen there, and its first send carries that target. When that
- * harness cannot take a turn now (the computer offline, the agent signed
- * out), the chat starts on stella instead and the where chip says why. Every
- * Run on pick, in any chat, is remembered as the member's last choice.
+ * A chat that stores no place, on every surface that offers Run on, starts
+ * where the server's read says and its first send carries that target; the
+ * server prefers the member's last Run on choice, which every pick, in any
+ * chat, becomes. When that was a computer and the chat starts on stella
+ * instead (the computer offline, the agent signed out), the where chip says
+ * why.
  */
 export const useChatComposerModels = ({
   activeOrganizationId,
@@ -305,9 +337,7 @@ export const useChatComposerModels = ({
         owner: createComposerChoice<ModelPersistError>({
           write,
           stored: (choice) => {
-            // The chat's own choice is stored now; it no longer starts from
-            // the member's last one.
-            created.start = STORED_START;
+            created.start = { type: "stored" };
             applyStored(choice);
           },
           refetch,
@@ -321,61 +351,60 @@ export const useChatComposerModels = ({
               : null,
         },
         startOn: (target) => {
-          created.start = { type: "decided", target, cloudStart: null };
+          created.start = { type: "picked", target };
         },
       };
       threads.set(threadId, created);
       return created;
     })();
-  // Decided on the chat's first read, and the same on every render after.
-  if (thread.start.type === "undecided" && stored !== undefined) {
-    thread.start = firstStart({ activeOrganizationId, runOn, stored });
-  }
+  // The start as the chat reads now: a send may read the entry before the
+  // render that shows it.
+  const settledStart = (read: StoredChatModels | undefined): ThreadStart =>
+    runOn === "choice" && read !== undefined
+      ? startAfterRead({
+          activeOrganizationId,
+          start: thread.start,
+          stored: read,
+        })
+      : thread.start;
+  thread.start = settledStart(stored);
+  const anonymized = useChatAnonymized(threadRef);
+  const passedOver = passedOverComputer(thread.start);
   const runnersView = queryView(
     useQuery({
       ...localRunnersOptions(activeOrganizationId),
-      enabled: thread.start.type === "checking",
+      enabled: passedOver !== null,
     }),
   );
-  if (thread.start.type === "checking") {
-    const readiness = startReadiness(runnersView);
-    if (readiness !== undefined) {
-      const decided = newChatStart(thread.start.remembered, readiness);
-      thread.start =
-        decided.type === "remembered"
-          ? { type: "decided", target: decided.target, cloudStart: null }
-          : {
-              type: "decided",
-              target: CHAT_CLOUD_RUN_TARGET,
-              cloudStart: decided.reason,
-            };
-    }
-  }
-  const cloudStart =
-    thread.start.type === "decided" ? thread.start.cloudStart : null;
+  const cloudStart = cloudStartOf({ passedOver, runnersView });
   const { owner } = thread;
   const desired = useSyncExternalStore(owner.subscribe, owner.desired);
   // The start is not state: a pick that decides it renders through this.
   const [, renderStart] = useReducer((renders: number) => renders + 1, 0);
   const shown =
-    desired ?? (stored === undefined ? undefined : choiceOf(stored, thread));
+    desired ??
+    (stored === undefined
+      ? undefined
+      : choiceOf(stored, { start: thread.start, anonymized }));
   // Before the first read, a surface that opens new chats lays its row out
-  // for where a new chat starts, the member's last Run on choice, which this
-  // browser holds: the web search switch, for one, is absent for a chat on
-  // the member's computer, so it does not show and then leave. The start is
-  // decided on the read, above, and the menus and the model chip stay pending
-  // until then.
+  // for the member's last Run on choice, which this browser holds and a new
+  // chat starts on when it can: the web search switch, for one, is absent for
+  // a chat on the member's computer, so it does not show and then leave. The
+  // menus and the model chip stay pending until the read says where it starts.
   const choiceTarget = useEffectiveRunTarget(
     activeOrganizationId,
-    runOn === "choice" ? targetOf(thread, stored) : undefined,
+    runOn === "choice"
+      ? targetOf({ owner, start: thread.start, anonymized }, stored)
+      : undefined,
   );
   const runTarget = runOn === "choice" ? choiceTarget : CHAT_CLOUD_RUN_TARGET;
   const getRunTarget = useLatestCallback((): ChatRunTarget => {
     if (runOn === "cloud_only") {
       return CHAT_CLOUD_RUN_TARGET;
     }
+    const read = queryClient.getQueryData(queryKey);
     return effectiveRunTarget(
-      targetOf(thread, queryClient.getQueryData(queryKey)),
+      targetOf({ owner, start: settledStart(read), anonymized }, read),
       queryClient.getQueryData(
         localRunnersOptions(activeOrganizationId).queryKey,
       ),
@@ -406,7 +435,10 @@ export const useChatComposerModels = ({
   const pick = (change: Partial<ComposerChoice>) => {
     const current = queryClient.getQueryData(queryKey);
     if (current !== undefined) {
-      owner.pick(choiceOf(current, thread), change);
+      owner.pick(
+        choiceOf(current, { start: thread.start, anonymized }),
+        change,
+      );
       return;
     }
     if (storedView.type === "error" && change.runTarget !== undefined) {
@@ -418,12 +450,7 @@ export const useChatComposerModels = ({
     models: {
       activeOrganizationId,
       threadRef,
-      // Also while a new chat's last choice waits on the computers' read,
-      // so the chips never show a place the chat may not start on.
-      state:
-        thread.start.type === "checking"
-          ? { type: "loading" }
-          : storedChoiceState(storedView),
+      state: storedChoiceState(storedView),
       selectedModel: shown?.model ?? null,
       selectedReasoningEffort: shown?.reasoningEffort ?? null,
       selectModel: ({ model, reasoningEffort }) => {

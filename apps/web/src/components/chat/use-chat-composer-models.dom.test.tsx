@@ -8,6 +8,7 @@ import {
   type ChatLocalRunTarget,
   type ChatRunTarget,
   chatRunTargetSchema,
+  type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_SEND_INTENT } from "@stll/api-contract/chat-send-intent";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -27,6 +28,7 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { rememberRunTarget, useChatRunOnPreferenceStore } =
   await import("@/features/chat/run-on-preference-store");
+const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const { localRunnersOptions } = await import("@/features/chat/queries");
 const { queryView } = await import("@/lib/query-view.logic");
 const { useChatComposerModels } = await import("./use-chat-composer-models");
@@ -38,6 +40,7 @@ const { DESKTOP_PING_URL } =
 afterEach(() => {
   cleanup();
   useChatRunOnPreferenceStore.setState({ byOrganization: {} });
+  setChatAnonymized(threadRef, false);
   globalThis.fetch = previousFetch;
   mock.restore();
 });
@@ -113,18 +116,23 @@ type StoredChoice = {
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
   runTarget?: ChatRunTarget;
-  threadExists: boolean;
+  runTargetSource?: ChatRunTargetSource;
 };
 
 /** A thread that runs on stella with Auto. */
 const AUTO_ON_STELLA: StoredChoice = {
   model: null,
   reasoningEffort: null,
-  threadExists: true,
+  runTargetSource: "chat",
 };
 
-/** A new chat the server holds no row for yet. */
-const NEW_CHAT: StoredChoice = { ...AUTO_ON_STELLA, threadExists: false };
+/** A chat that stores no place, as the server's read starts it. */
+const startsOn = (
+  runTarget: ChatRunTarget,
+  runTargetSource: ChatRunTargetSource = "last_choice",
+): StoredChoice => ({ ...AUTO_ON_STELLA, runTarget, runTargetSource });
+
+const IN_CLOUD: ChatRunTarget = { kind: "cloud", approvals: "ask" };
 
 /** Each composer's first read of its stored choice, by the id in its key. */
 const storedReads = new Map<string, Promise<StoredChoice>>();
@@ -177,11 +185,11 @@ const renderComposer = (
 };
 
 /**
- * A new chat's composer: one over a chat the server holds no row for, on
- * whichever surface opened it (the new-chat page, a thread page at a fresh
- * id, an inspector tab).
+ * A new chat's composer, on whichever surface opened it (the new-chat page, a
+ * thread page at a fresh id, an inspector tab), as the server starts it.
  */
-const renderNewChat = () => renderComposer(Promise.resolve(NEW_CHAT));
+const renderNewChat = (start: StoredChoice) =>
+  renderComposer(Promise.resolve(start));
 
 /** The member's one computer, connected, with Codex ready on `CODEX.model`. */
 const CODEX_READY: ChatLocalRunReadiness = {
@@ -250,7 +258,7 @@ test("the menus stay disabled, and nothing is written, until the stored choice i
   read.resolve({
     model: CLOUD_MODEL,
     reasoningEffort: null,
-    threadExists: true,
+    runTargetSource: "chat",
   });
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
@@ -325,10 +333,10 @@ test("a menu opened while the computer is being written shows the computer", asy
   (await result.current.awaitPendingSelection()).unwrap();
 });
 
-test("a new chat starts on the member's last Run on choice, and a send carries it", async () => {
+test("a new chat starts where the server's read says, and a send carries it", async () => {
   const server = serve({ computers: codexReady });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
-  const { result } = renderNewChat();
+  const { result } = renderNewChat(startsOn(CODEX));
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
@@ -340,7 +348,7 @@ test("a new chat starts on the member's last Run on choice, and a send carries i
   expect(server.patches).toEqual([]);
 });
 
-test("before its first read, a new chat shows where it will start, and decides nothing on it", async () => {
+test("before its first read, a new chat lays out for the member's last Run on choice", async () => {
   const server = serve({ computers: codexReady });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
   const read = Promise.withResolvers<StoredChoice>();
@@ -350,7 +358,7 @@ test("before its first read, a new chat shows where it will start, and decides n
   expect(result.current.models.state).toEqual({ type: "loading" });
   expect(result.current.runTarget).toEqual(CODEX);
 
-  read.resolve(NEW_CHAT);
+  read.resolve(startsOn(CODEX));
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
@@ -371,7 +379,7 @@ test("before its first read, a thread page shows no start of its own", () => {
 test("a model picked on a new chat stores the remembered target with it, and the chat keeps it", async () => {
   const server = serve({ computers: codexReady });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
-  const { result } = renderNewChat();
+  const { result } = renderNewChat(startsOn(CODEX));
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
@@ -396,6 +404,53 @@ test("a model picked on a new chat stores the remembered target with it, and the
   expect(result.current.getRunTarget()).toEqual(CODEX);
 });
 
+test("a new chat with no choice made before starts on the computer the server found, and sends there", async () => {
+  const server = serve();
+  const { result } = renderNewChat(startsOn(CODEX, "available"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
+
+  expect(result.current.runTarget).toEqual(CODEX);
+  expect(result.current.getRunTarget()).toEqual(CODEX);
+  expect(result.current.models.runTarget).toMatchObject({
+    startedInCloud: null,
+  });
+  expect(server.patches).toEqual([]);
+});
+
+test("an anonymized new chat takes the computer only where the member chose one", async () => {
+  serve();
+  setChatAnonymized(threadRef, true);
+  const available = renderNewChat(startsOn(CODEX, "available"));
+  await waitFor(() =>
+    expect(available.result.current.models.state).toEqual({ type: "ready" }),
+  );
+  expect(available.result.current.runTarget).toEqual(IN_CLOUD);
+  expect(available.result.current.getRunTarget()).toEqual(IN_CLOUD);
+
+  const chosen = renderNewChat(startsOn(CODEX, "last_choice"));
+  await waitFor(() =>
+    expect(chosen.result.current.models.state).toEqual({ type: "ready" }),
+  );
+  expect(chosen.result.current.runTarget).toEqual(CODEX);
+});
+
+test("a chat that has started runs where it stores, not where it started", async () => {
+  serve();
+  const { result, queryClient, queryKey } = renderNewChat(
+    startsOn(CODEX, "available"),
+  );
+  await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
+
+  act(() => {
+    queryClient.setQueryData(queryKey, startsOn(CODEX_HIGH, "chat"));
+  });
+
+  await waitFor(() => expect(result.current.runTarget).toEqual(CODEX_HIGH));
+  expect(result.current.getRunTarget()).toEqual(CODEX_HIGH);
+});
+
 test("a chat the server holds runs where it stored, whatever the member chose last", async () => {
   serve();
   rememberRunTarget(ORGANIZATION_ID, CODEX);
@@ -411,6 +466,8 @@ test("a chat the server holds runs where it stored, whatever the member chose la
   });
 });
 
+const FULL_AUTO: ChatLocalRunTarget = { ...CODEX, approvals: "full_auto" };
+
 test("a Run on pick is remembered as the member's last choice", async () => {
   const server = serve();
   const { result } = await renderReadyComposer();
@@ -419,7 +476,7 @@ test("a Run on pick is remembered as the member's last choice", async () => {
     throw new Error("The composer offers no Run on choice");
   }
   act(() => {
-    runOn.select(CODEX);
+    runOn.select(FULL_AUTO);
   });
   await server.releaseNext();
   (await result.current.awaitPendingSelection()).unwrap();
@@ -435,52 +492,19 @@ test("a Run on pick is remembered as the member's last choice", async () => {
   });
 });
 
-const FULL_AUTO: ChatLocalRunTarget = { ...CODEX, approvals: "full_auto" };
-
-test("a new chat starts on the remembered computer with Ask, never a permission granted before", async () => {
+test("a new chat keeps its start until its first send, whatever a later read would decide", async () => {
   serve({ computers: codexReady });
-  rememberRunTarget(ORGANIZATION_ID, FULL_AUTO);
-  const { result } = renderNewChat();
+  const { result, queryClient, queryKey } = renderNewChat(
+    startsOn(CODEX, "available"),
+  );
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
 
-  expect(result.current.runTarget).toEqual(CODEX);
-  expect(result.current.getRunTarget()).toEqual(CODEX);
-});
-
-test("full auto picked in one chat does not reach the start of another", async () => {
-  const server = serve({ computers: codexReady });
-  const first = await renderReadyComposer();
-  const runOn = first.result.current.models.runTarget;
-  if (runOn.type !== "choice") {
-    throw new Error("The composer offers no Run on choice");
-  }
+  // Web search turned on creates the row, which is read again; the computer
+  // has gone offline since, so the server would start the chat elsewhere.
   act(() => {
-    runOn.select(FULL_AUTO);
-  });
-  await server.releaseNext();
-  (await first.result.current.awaitPendingSelection()).unwrap();
-  expect(first.result.current.getRunTarget()).toEqual(FULL_AUTO);
-
-  const next = renderNewChat();
-  await waitFor(() =>
-    expect(next.result.current.models.state).toEqual({ type: "ready" }),
-  );
-  expect(next.result.current.getRunTarget()).toEqual(CODEX);
-});
-
-test("a new chat keeps its start when another write creates its row", async () => {
-  serve({ computers: codexReady });
-  rememberRunTarget(ORGANIZATION_ID, CODEX);
-  const { result, queryClient, queryKey } = renderNewChat();
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
-
-  // Web search turned on creates the row; it reads back with no run target.
-  act(() => {
-    queryClient.setQueryData(queryKey, { ...AUTO_ON_STELLA });
+    queryClient.setQueryData(queryKey, startsOn(IN_CLOUD, "available"));
   });
 
   expect(result.current.runTarget).toEqual(CODEX);
@@ -489,28 +513,10 @@ test("a new chat keeps its start when another write creates its row", async () =
 
 const CODEX_HIGH: ChatLocalRunTarget = { ...CODEX, reasoningEffort: "high" };
 
-test("a new chat starts on the remembered computer with the model and effort chosen last", async () => {
-  const server = serve({ computers: codexReady });
-  rememberRunTarget(ORGANIZATION_ID, CODEX_HIGH);
-  const { result } = renderNewChat();
-  // The chips wait for the computers, so they never show a place the chat
-  // may not start on.
-  expect(result.current.models.state).toEqual({ type: "loading" });
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
-
-  expect(result.current.runTarget).toEqual(CODEX_HIGH);
-  expect(result.current.getRunTarget()).toEqual(CODEX_HIGH);
-  const runOn = result.current.models.runTarget;
-  expect(runOn.type === "choice" && runOn.startedInCloud).toBeNull();
-  expect(server.patches).toEqual([]);
-});
-
 test("a new chat whose remembered computer is offline starts in the cloud and says why", async () => {
   const server = serve({ computers: codexOffline });
   rememberRunTarget(ORGANIZATION_ID, CODEX_HIGH);
-  const { result } = renderNewChat();
+  const { result } = renderNewChat(startsOn(IN_CLOUD, "available"));
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
@@ -520,20 +526,20 @@ test("a new chat whose remembered computer is offline starts in the cloud and sa
     kind: "cloud",
     approvals: "ask",
   });
-  const runOn = result.current.models.runTarget;
-  if (runOn.type !== "choice") {
-    throw new Error("The composer offers no Run on choice");
-  }
-  expect(runOn.startedInCloud).toEqual({
-    harness: "codex",
-    why: {
-      type: "unavailable",
-      state: {
-        type: "harness",
-        option: { harness: "codex", state: "offline" },
+  await waitFor(() =>
+    expect(result.current.models.runTarget).toMatchObject({
+      startedInCloud: {
+        harness: "codex",
+        why: {
+          type: "unavailable",
+          state: {
+            type: "harness",
+            option: { harness: "codex", state: "offline" },
+          },
+        },
       },
-    },
-  });
+    }),
+  );
   // The member's choice stays theirs: the next chat checks the computer again.
   expect(
     useChatRunOnPreferenceStore.getState().byOrganization[ORGANIZATION_ID],
@@ -549,7 +555,7 @@ test("a new chat whose remembered computer is offline starts in the cloud and sa
 test("a new chat whose computers cannot be read starts in the cloud and says so", async () => {
   serve();
   rememberRunTarget(ORGANIZATION_ID, CODEX);
-  const { result } = renderNewChat();
+  const { result } = renderNewChat(startsOn(IN_CLOUD, "available"));
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
@@ -558,17 +564,17 @@ test("a new chat whose computers cannot be read starts in the cloud and says so"
     kind: "cloud",
     approvals: "ask",
   });
-  const runOn = result.current.models.runTarget;
-  expect(runOn.type === "choice" && runOn.startedInCloud).toEqual({
-    harness: "codex",
-    why: { type: "check_failed" },
-  });
+  await waitFor(() =>
+    expect(result.current.models.runTarget).toMatchObject({
+      startedInCloud: { harness: "codex", why: { type: "check_failed" } },
+    }),
+  );
 });
 
 test("picking a place on a chat that started in the cloud drops the reason", async () => {
   const server = serve({ computers: codexOffline });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
-  const { result } = renderNewChat();
+  const { result } = renderNewChat(startsOn(IN_CLOUD, "available"));
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
@@ -597,8 +603,12 @@ const STORED_READS = {
     read: async () => await Promise.reject(new Error("Not read")),
     state: "failed",
   },
-  "a new chat": {
-    read: async () => await Promise.resolve(NEW_CHAT),
+  "a new chat the server starts in the cloud": {
+    read: async () => await Promise.resolve(startsOn(IN_CLOUD, "available")),
+    state: "ready",
+  },
+  "a new chat the server starts on the computer": {
+    read: async () => await Promise.resolve(startsOn(CODEX_HIGH, "available")),
     state: "ready",
   },
   "a chat in the cloud": {
@@ -688,18 +698,6 @@ test("where turns run can be picked after the stored choice could not be read, a
   expect(result.current.getRunTarget()).toEqual(CODEX_HIGH);
 });
 
-test("a new chat keeps the remembered computer when only its model is gone, which the model chip says", async () => {
-  serve({ computers: codexReady });
-  const gone: ChatLocalRunTarget = { ...CODEX, model: "gpt-4-codex" };
-  rememberRunTarget(ORGANIZATION_ID, gone);
-  const { result } = renderNewChat();
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
-
-  expect(result.current.getRunTarget()).toEqual(gone);
-});
-
 /**
  * The member's one computer, connected only once stella desktop was opened:
  * opening it is what connects it, as on a real machine.
@@ -730,7 +728,7 @@ test("a new chat whose remembered computer is not connected opens nothing, and i
   const desktop = computerConnectingOnOpen();
   serve({ computers: desktop.computers });
   rememberRunTarget(ORGANIZATION_ID, CODEX);
-  const { result } = renderNewChat();
+  const { result } = renderNewChat(startsOn(IN_CLOUD, "available"));
   await waitFor(() =>
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );

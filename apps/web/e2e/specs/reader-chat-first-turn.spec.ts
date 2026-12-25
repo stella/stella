@@ -77,6 +77,7 @@ test("a fresh decision reader succeeds on its first chat question", async ({
       apiJson("v1/chat/threads/:threadId/messages", "get", {
         ...dockedChatMessagePage,
         messages: answered ? [completedMessage] : [],
+        runTargetSource: answered ? "chat" : "available",
         threadExists: answered,
       }),
     );
@@ -143,6 +144,7 @@ test("a fresh reader shows specific copy when the API refuses its first chat que
       apiJson("v1/chat/threads/:threadId/messages", "get", {
         ...dockedChatMessagePage,
         messages: [],
+        runTargetSource: "available",
         threadExists: false,
       }),
     );

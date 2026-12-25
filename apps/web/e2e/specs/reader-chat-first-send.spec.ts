@@ -81,6 +81,7 @@ test("a fresh decision reader succeeds on its first chat question", async ({
       apiJson("v1/chat/threads/:threadId/messages", "get", {
         ...dockedChatMessagePage,
         messages: answered ? [completedMessage] : [],
+        runTargetSource: answered ? "chat" : "available",
         threadExists: answered,
       }),
     );
@@ -148,6 +149,7 @@ test("a fresh reader shows connection guidance when its first chat request canno
       apiJson("v1/chat/threads/:threadId/messages", "get", {
         ...dockedChatMessagePage,
         messages: [],
+        runTargetSource: "available",
         threadExists: false,
       }),
     );

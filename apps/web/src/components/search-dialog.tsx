@@ -156,6 +156,7 @@ import { useCaseLawReadingLanguages } from "@/features/case-law/reading-language
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
 import { invalidateGroupedChatThreads } from "@/features/chat/queries";
+import { lastRunOnQuery } from "@/features/chat/run-on-preference-store";
 import { useCommandActions } from "@/features/command-palette/hooks/use-command-actions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
@@ -1366,6 +1367,7 @@ export const SearchDialog = ({
         ...(vars.updatedFrom ? { updatedFrom: vars.updatedFrom } : {}),
         ...(vars.updatedTo ? { updatedTo: vars.updatedTo } : {}),
         ...(vars.limit !== undefined ? { limit: vars.limit } : {}),
+        ...lastRunOnQuery(searchRecentsScope.organizationId),
       });
 
       return unwrapApiResponse(response);
@@ -1394,8 +1396,8 @@ export const SearchDialog = ({
             allowMissingThread: true,
             getUserContext,
             getContextMatterIds: () => [],
-            // No composer here offers a Run on choice; the question runs on
-            // stella.
+            // No composer here offers a Run on choice; the question runs
+            // where the server starts a new chat.
             getRunTarget: undefined,
             getSendMode: () => getChatSendMode(threadRef),
           },

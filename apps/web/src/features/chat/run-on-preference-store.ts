@@ -5,6 +5,8 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_RUN_TARGET_KIND,
+  type ChatLastRunOn,
+  chatLastRunOnOf,
   chatLocalRunTargetSchema,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
@@ -142,4 +144,11 @@ export const rememberRunTarget = (
   target: ChatRunTarget,
 ): void => {
   useChatRunOnPreferenceStore.getState().remember(organizationId, target);
+};
+
+/** The same choice as a new chat's read hands it to the server, which decides. */
+export const lastRunOnQuery = (organizationId: string): ChatLastRunOn => {
+  const preference =
+    useChatRunOnPreferenceStore.getState().byOrganization[organizationId];
+  return preference === undefined ? {} : chatLastRunOnOf(preference);
 };
