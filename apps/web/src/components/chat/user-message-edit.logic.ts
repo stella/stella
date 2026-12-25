@@ -55,6 +55,8 @@ export type UserMessageEdit = {
  * - `request-refused`: the server refused the request for another reason,
  *   such as a lapsed session, a missing permission or invalid input.
  * - `ai-unavailable`: no AI model is available, so nothing was sent.
+ * - `choice-unsettled`: the send gate held it for the chat's own choice, and
+ *   said why; the form adds nothing.
  * - `request-failed`: the request did not reach the server or was not
  *   started (`kind`), such as a lost connection.
  * - `failed`: the request failed in a way none of the above names.
@@ -65,12 +67,14 @@ export type UserMessageEditOutcome =
   | { type: "shared-chat-refused"; message: string }
   | { type: "request-refused"; status: number }
   | { type: "ai-unavailable" }
+  | { type: "choice-unsettled" }
   | { type: "request-failed"; kind: ChatRequestError["kind"] }
   | { type: "failed" };
 
+/** What the open form tells of an edit that was not accepted. */
 export type UserMessageEditFailure = Exclude<
   UserMessageEditOutcome,
-  { type: "accepted" }
+  { type: "accepted" | "choice-unsettled" }
 >;
 
 /**

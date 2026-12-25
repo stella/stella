@@ -428,14 +428,14 @@ test("a turn the session starts from what the thread holds waits for the send ga
     await act(start);
     expect(awaitPlace).toHaveBeenCalledTimes(index + 1);
   }
-  // An edit held for the chat's own choice says nothing of AI models.
+  // An edit held for the chat's own choice names that, not a failed request.
   place = { type: "held", reason: "choice-unsettled" };
   await act(async () => {
     expect(
       await live
         .session()
         .editUserMessage(FIRST_ID, { attachments: [], html: "Edited" }),
-    ).toEqual({ type: "request-failed", kind: "not_started" });
+    ).toEqual({ type: "choice-unsettled" });
   });
   expect(server.posted).toEqual([]);
   expect(live.session().messages.map(({ id }) => id)).toEqual([

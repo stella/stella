@@ -27,6 +27,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
+import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import translations from "@/i18n/langs/en.json";
 
@@ -413,12 +414,13 @@ const editSecondQuestion = async (page: Page) => {
   expect(field.textContent).toBe("Second question again");
 };
 
+const sendButton = (page: Page) =>
+  testing
+    .within(page.view.container)
+    .getByRole("button", { name: translations.chat.sendPrompt });
+
 const sendEdit = (page: Page) => {
-  testing.fireEvent.click(
-    testing
-      .within(page.view.container)
-      .getByRole("button", { name: translations.chat.sendPrompt }),
-  );
+  testing.fireEvent.click(sendButton(page));
 };
 
 const editNotice = async (page: Page) =>
@@ -509,6 +511,38 @@ describe("an edit the server does not accept", () => {
     });
     expect(editField(page)?.textContent).toBe("Second question again");
     expect(server.unexpected).toEqual([]);
+  });
+});
+
+describe("an edit the send gate holds", () => {
+  test("for the chat's own choice keeps the draft and adds no notice to the one shown", async () => {
+    const server = createServer({ answer: { type: "connection-lost" } });
+    routeRequest = server.fetch;
+    const awaitPlace = mock(
+      async (): Promise<ChatSendPlace> =>
+        await Promise.resolve({ type: "held", reason: "choice-unsettled" }),
+    );
+    const page = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      sendGate: { ...OPEN_CHAT_SEND_GATE, awaitPlace },
+      threadId: THREAD_ID,
+    });
+    await editSecondQuestion(page);
+
+    sendEdit(page);
+
+    await testing.waitFor(() => {
+      expect(awaitPlace).toHaveBeenCalledTimes(1);
+      expect(sendButton(page).getAttribute("aria-disabled")).not.toBe("true");
+    });
+    expect(editField(page)?.textContent).toBe("Second question again");
+    expect(
+      page.view.container.querySelector(
+        "[data-chat-message-edit] [role=alert]",
+      ) === null,
+    ).toBe(true);
+    expect(server.posted).toEqual([]);
+    expect(shownMessages(page)).toEqual([...STORED]);
   });
 });
 

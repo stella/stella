@@ -2166,9 +2166,7 @@ export const useChatSession = ({
         case "asked":
           return { type: "request-failed", kind: "not_started" };
         case "held":
-          return permission.reason === "ai-unavailable"
-            ? { type: "ai-unavailable" }
-            : { type: "request-failed", kind: "not_started" };
+          return { type: permission.reason };
         case "moved_on":
           return {
             type: "edit-refused",
