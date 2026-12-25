@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-linked-page",
+    "file": "apps/api/src/lib/auth/mcp-web-handoff-plugin.ts",
+    "search": "                grant.handoff.consumedAt ||\n                grant.handoff.expiresAt <= now() ||",
+    "replace": "                grant.handoff.expiresAt <= now() ||",
+    "expect": "a used link opens nothing"
+  },
+  {
+    "tag": "@core-linked-page",
+    "file": "apps/web/src/routes/-agent-claim.page.tsx",
+    "search": "      value: Result.isOk(refusal) ? refusal.value : response.statusText,",
+    "replace": "      value: Result.isOk(refusal) ? response.statusText : \"\",",
+    "expect": "approving an agent asks for a sign-in"
+  },
+  {
+    "tag": "@core-linked-page",
+    "file": "apps/api/src/lib/auth/handoff-step-up-policy.ts",
+    "search": "    changesThreadSharing(request.method, path) ||",
+    "replace": "    changesThreadSharing(\"GET\", path) ||",
+    "expect": "sharing from the linked page asks for a sign-in"
+  }
+]
