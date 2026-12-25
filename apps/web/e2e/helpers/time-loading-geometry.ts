@@ -80,7 +80,7 @@ const SURFACES = [
     path: "/settings/organization/members",
     busy: "table:first-of-type tbody[aria-busy=true]",
     loaded:
-      "table:first-of-type tbody:not([aria-busy=true]) tr:not([aria-hidden=true])",
+      "table:first-of-type tbody:not([aria-busy=true]) tr [data-slot=avatar]",
     landmarks: {
       heading: "h1",
       section: "h2",
@@ -128,8 +128,9 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
   {
     type: "steady",
     path: `/contacts/${contactId}`,
-    busy: "h1 [data-slot=face-label-skeleton]",
-    loaded: `h1:has-text("${CONTACT_NAME}")`,
+    busy: ":is(h1, section) [data-slot=face-label-skeleton]",
+    // A field to edit: the loading view may know the name, never a field.
+    loaded: `div:has(> div h1:has-text("${CONTACT_NAME}")) > div > section button`,
     landmarks: {
       heading: "h1",
       firstSection: "section",
@@ -139,9 +140,10 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
   {
     type: "steady",
     path: "/inbox",
-    busy: "[data-slot=entity-view-kanban-pending], [data-slot=entity-view-table-pending]",
+    // A table keeps its header over the rows it loads; a board does not.
+    busy: "[data-slot=entity-view-kanban-pending], [data-slot=entity-view-table-pending], [role=grid][aria-busy=true]",
     loaded:
-      ":is([data-kanban-column-header], [data-slot=workspace-grid-head]):not([data-slot=entity-view-kanban-pending] *, [data-slot=entity-view-table-pending] *)",
+      ":is([data-kanban-column-header], [data-slot=workspace-grid-head]):not([data-slot=entity-view-kanban-pending] *, [data-slot=entity-view-table-pending] *, [aria-busy=true] *)",
     landmarks: {
       heading: "fieldset",
       body: "[data-kanban-column-header], [data-slot=workspace-grid-head]",
@@ -177,7 +179,8 @@ const KNOWLEDGE_SURFACES = [
     type: "steady",
     path: "/knowledge",
     busy: "[data-slot=intelligence-library][aria-busy=true]",
-    loaded: "[data-slot=intelligence-library]:not([aria-busy=true]) > *",
+    loaded:
+      "[data-slot=intelligence-library]:not([aria-busy=true]) > [data-kind]",
     landmarks: {
       heading: "[data-slot=intelligence-library-toolbar]",
       firstGroup: "[data-slot=intelligence-library] > *",
