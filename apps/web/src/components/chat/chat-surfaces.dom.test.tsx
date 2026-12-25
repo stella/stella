@@ -262,6 +262,7 @@ const serve = ({
             id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c9"),
             position: 1,
             preview: "",
+            refusalCode: null,
             revision: 0,
             runTarget: null,
             senderUserId: user.id,

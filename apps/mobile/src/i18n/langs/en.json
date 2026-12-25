@@ -320,6 +320,7 @@
       "moveUp": "Move up",
       "noLongerQueued": "That message is no longer queued.",
       "notSent": "Could not be sent",
+      "notSentComputerAway": "Not sent: your computer did not connect within 3 days. Choose Send now to try again.",
       "notice": "Queued: sends when the current response finishes",
       "pause": "Pause queue",
       "prompt": "Send when the agent finishes",

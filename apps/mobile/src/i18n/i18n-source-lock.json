@@ -282,6 +282,7 @@
   "chat.queue.moveUp": "Move up",
   "chat.queue.noLongerQueued": "That message is no longer queued.",
   "chat.queue.notSent": "Could not be sent",
+  "chat.queue.notSentComputerAway": "Not sent: your computer did not connect within 3 days. Choose Send now to try again.",
   "chat.queue.notice": "Queued: sends when the current response finishes",
   "chat.queue.pause": "Pause queue",
   "chat.queue.prompt": "Send when the agent finishes",

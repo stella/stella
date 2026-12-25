@@ -320,6 +320,7 @@
       "moveUp": "Sposta su",
       "noLongerQueued": "Quel messaggio non è più in coda.",
       "notSent": "Non è stato possibile inviarlo",
+      "notSentComputerAway": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Scegli «Invia ora» per riprovare.",
       "notice": "In coda: verrà inviato al termine della risposta corrente",
       "pause": "Metti in pausa la coda",
       "prompt": "Invia quando l’agente ha finito",

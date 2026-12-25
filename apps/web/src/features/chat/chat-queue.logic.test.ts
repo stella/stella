@@ -23,6 +23,7 @@ import {
   chatQueueHoldNoticeKey,
   composerDraftOfParts,
   isQueueInsteadRefusal,
+  queuedMessageNoticeKey,
   queuedSendNow,
   queuedSteerOf,
   queueMoveTarget,
@@ -43,6 +44,7 @@ const item = (
   id: toSafeId<"chatMessage">(id),
   position: 1,
   preview: `Message ${id}`,
+  refusalCode: null,
   revision: 0,
   runTarget: null,
   senderUserId: "user-sender",
@@ -351,6 +353,47 @@ describe("the options a message is queued with", () => {
         sendMode: undefined,
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("what a queued message says of itself", () => {
+  const expired = item("expired", {
+    refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+  });
+  const waiting = item("waiting");
+  const heldAs = (reason: "computer-away" | "send-refused") => ({
+    reason,
+    turnId: null,
+    queuedMessageId: reason === "send-refused" ? expired.id : null,
+    refusalCode:
+      reason === "send-refused"
+        ? CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+        : null,
+  });
+
+  test.each([null, heldAs("computer-away")])(
+    "names the reason on the expired message alone while others still go (%p)",
+    (hold) => {
+      expect(queuedMessageNoticeKey(expired, hold)).toBe(
+        "chat.queue.notSentComputerAway",
+      );
+      expect(queuedMessageNoticeKey(waiting, hold)).toBeNull();
+    },
+  );
+
+  test("marks every expired message under the queue's own notice", () => {
+    const hold = heldAs("send-refused");
+    const second = item("second", { refusalCode: expired.refusalCode });
+    expect(queuedMessageNoticeKey(expired, hold)).toBe("chat.queue.notSent");
+    expect(queuedMessageNoticeKey(second, hold)).toBe("chat.queue.notSent");
+  });
+
+  test("marks the message another refusal names", () => {
+    const hold = { ...heldAs("send-refused"), refusalCode: "send_refused" };
+    expect(
+      queuedMessageNoticeKey({ id: expired.id, refusalCode: null }, hold),
+    ).toBe("chat.queue.notSent");
+    expect(queuedMessageNoticeKey(waiting, hold)).toBeNull();
   });
 });
 

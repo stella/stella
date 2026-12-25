@@ -794,6 +794,7 @@
       "heldUsageLimit": "Fila pausada: você atingiu seu limite de uso. Retome quando ele for redefinido.",
       "noLongerQueued": "Essa mensagem não está mais na fila.",
       "notSent": "Não foi possível enviar",
+      "notSentComputerAway": "Não enviado: seu computador não se conectou em 3 dias. Escolha “Enviar agora” para tentar novamente.",
       "pause": "Pausar fila",
       "replaceDescription": "Este chat está aguardando sua resposta. Enviar esta mensagem agora cancela a pergunta ou aprovação que ele aguarda.",
       "replaceTitle": "Enviar esta mensagem agora?",

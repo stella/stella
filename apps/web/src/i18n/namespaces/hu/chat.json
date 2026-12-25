@@ -794,6 +794,7 @@
       "heldUsageLimit": "A sor szüneteltetve: elérte a használati korlátot. Folytassa, amikor visszaáll.",
       "noLongerQueued": "Ez az üzenet már nincs a sorban.",
       "notSent": "Nem sikerült elküldeni",
+      "notSentComputerAway": "Nem lett elküldve: a számítógépe 3 napon belül nem csatlakozott. Az újrapróbálkozáshoz válassza a „Küldés most” lehetőséget.",
       "pause": "Sor szüneteltetése",
       "replaceDescription": "Ez a csevegés az Ön válaszára vár. Ha most elküldi ezt az üzenetet, a kérdés vagy jóváhagyás, amelyre vár, megszűnik.",
       "replaceTitle": "Elküldi most ezt az üzenetet?",

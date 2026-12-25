@@ -281,6 +281,7 @@ import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatQueueView } from "@/features/chat/chat-queue";
 import {
   chatQueueHoldNoticeKey,
+  queuedMessageNoticeKey,
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import {
@@ -2654,8 +2655,7 @@ const QueuedUserMessages = ({
           id: queued.id,
           items,
         });
-        const refused =
-          hold?.reason === "send-refused" && hold.queuedMessageId === queued.id;
+        const notice = queuedMessageNoticeKey(queued, hold);
         // In a shared chat each waiting message shows who queued it, and
         // only what the API lets this member do with it is offered.
         const rights =
@@ -2746,9 +2746,9 @@ const QueuedUserMessages = ({
                       })}
                     </span>
                   )}
-                  {refused && (
+                  {notice !== null && (
                     <span className="text-destructive text-xs">
-                      {t("chat.queue.notSent")}
+                      {t(notice)}
                     </span>
                   )}
                 </MessageContent>

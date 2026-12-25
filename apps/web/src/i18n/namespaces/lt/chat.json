@@ -794,6 +794,7 @@
       "heldUsageLimit": "Eilė pristabdyta: pasiekėte naudojimo limitą. Tęskite, kai jis atsinaujins.",
       "noLongerQueued": "Šios žinutės eilėje nebėra.",
       "notSent": "Nepavyko išsiųsti",
+      "notSentComputerAway": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Norėdami bandyti dar kartą, pasirinkite „Siųsti dabar“.",
       "pause": "Pristabdyti eilę",
       "replaceDescription": "Šis pokalbis laukia jūsų atsakymo. Išsiuntus šią žinutę dabar, klausimas ar patvirtinimas, kurio jis laukia, bus atšauktas.",
       "replaceTitle": "Išsiųsti šią žinutę dabar?",

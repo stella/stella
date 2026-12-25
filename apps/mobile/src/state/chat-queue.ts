@@ -3,7 +3,9 @@ import * as v from "valibot";
 
 import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import {
+  CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_HOLD_REASONS,
+  CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
   type ChatSendQueuesInsteadCode,
   type QueuedMessageFilesOnRemove,
@@ -32,6 +34,8 @@ const queueItemSchema = v.object({
   sendMode: v.string(),
   /** Who queued it: in a shared chat, it may be a colleague. */
   senderUserId: v.string(),
+  /** Why this message does not go by itself, whatever holds the queue. */
+  refusalCode: v.optional(v.nullable(v.string())),
 });
 
 const queueSchema = v.object({
@@ -47,6 +51,27 @@ const queueSchema = v.object({
 
 export type ChatQueue = v.InferOutput<typeof queueSchema>;
 export type ChatQueueItem = ChatQueue["items"][number];
+
+/**
+ * What a queued message says of itself when it does not go in its turn; null
+ * for one that waits like any other. One that waited out its time for the
+ * computer says so beside messages that still go, whose notice is the
+ * queue's; where the queue's notice says it already, the mark is short.
+ */
+export const queuedMessageNotice = (
+  item: Pick<ChatQueueItem, "id" | "refusalCode">,
+  hold: ChatQueue["hold"],
+): "notSent" | "notSentComputerAway" | null => {
+  if (item.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired) {
+    return hold?.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+      ? "notSent"
+      : "notSentComputerAway";
+  }
+  return hold?.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+    hold.queuedMessageId === item.id
+    ? "notSent"
+    : null;
+};
 
 /** How a message goes when its text is anonymized first (`sendMode`). */
 const CHAT_SEND_MODE_ANONYMIZED = "anonymized";

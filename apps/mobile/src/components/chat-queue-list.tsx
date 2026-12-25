@@ -29,6 +29,7 @@ import {
   type ChatQueueItem,
   holdChatQueue,
   moveQueuedChatMessage,
+  queuedMessageNotice,
   queuedMessageText,
   readChatQueue,
   readQueuedChatMessage,
@@ -395,9 +396,7 @@ const LoadedQueue = ({
           item={item}
           items={queue.items}
           key={item.id}
-          notSent={
-            hold?.reason === "send-refused" && hold.queuedMessageId === item.id
-          }
+          notice={queuedMessageNotice(item, hold)}
           on={{ edit, move, remove, sendNow }}
           rights={rightsOf(item.senderUserId)}
           sender={senderOf?.(item.senderUserId)}
@@ -427,7 +426,7 @@ const QueueItemRow = ({
   index,
   item,
   items,
-  notSent,
+  notice,
   on,
   onPress,
   opened,
@@ -437,7 +436,7 @@ const QueueItemRow = ({
   readonly index: number;
   readonly item: ChatQueueItem;
   readonly items: readonly ChatQueueItem[];
-  readonly notSent: boolean;
+  readonly notice: ReturnType<typeof queuedMessageNotice>;
   readonly on: QueueItemActions;
   readonly onPress: () => void;
   readonly opened: boolean;
@@ -512,7 +511,7 @@ const QueueItemRow = ({
             {t("attachments", { count: item.attachmentCount })}
           </Text>
         )}
-        {notSent ? <Text variant="error">{t("notSent")}</Text> : null}
+        {notice === null ? null : <Text variant="error">{t(notice)}</Text>}
       </Button>
       {opened && actionable ? (
         <View

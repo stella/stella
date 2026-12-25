@@ -320,6 +320,7 @@
       "moveUp": "Nach oben",
       "noLongerQueued": "Diese Nachricht ist nicht mehr in der Warteschlange.",
       "notSent": "Konnte nicht gesendet werden",
+      "notSentComputerAway": "Nicht gesendet: Ihr Computer hat sich innerhalb von 3 Tagen nicht verbunden. Wählen Sie „Jetzt senden“, um es erneut zu versuchen.",
       "notice": "Eingereiht – wird gesendet, sobald die aktuelle Antwort abgeschlossen ist",
       "pause": "Warteschlange pausieren",
       "prompt": "Senden, wenn der Agent fertig ist",

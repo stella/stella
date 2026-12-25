@@ -274,6 +274,29 @@ export const chatQueueHoldNoticeKey = (
     : CHAT_QUEUE_HOLD_NOTICE_KEYS[hold.reason];
 
 /**
+ * What a queued message says of itself when it does not go in its turn; null
+ * for one that waits like any other. One that waited out its time for the
+ * computer says so beside messages that still go, whose notice is the
+ * queue's; where the queue's notice says it already, the mark is short.
+ */
+export const queuedMessageNoticeKey = (
+  item: Pick<ChatQueueItem, "id" | "refusalCode">,
+  hold: ChatQueue["hold"],
+): TranslationKey | null => {
+  const queueSaysExpired =
+    hold?.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired;
+  if (item.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired) {
+    return queueSaysExpired
+      ? "chat.queue.notSent"
+      : "chat.queue.notSentComputerAway";
+  }
+  return hold?.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+    hold.queuedMessageId === item.id
+    ? "chat.queue.notSent"
+    : null;
+};
+
+/**
  * Whether the server refused a sent message so that it is queued instead: a
  * turn runs, a turn waits on the member, or messages wait ahead of it. One
  * that may have arrived is not: what is ahead of it can be an earlier attempt

@@ -794,6 +794,7 @@
       "heldUsageLimit": "Coda in pausa: hai raggiunto il limite di utilizzo. Riprendi dopo il ripristino.",
       "noLongerQueued": "Quel messaggio non è più in coda.",
       "notSent": "Non è stato possibile inviarlo",
+      "notSentComputerAway": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Scegli «Invia ora» per riprovare.",
       "pause": "Metti in pausa la coda",
       "replaceDescription": "Questa chat è in attesa di una tua risposta. Inviare ora questo messaggio annulla la domanda o l’approvazione in attesa.",
       "replaceTitle": "Inviare ora questo messaggio?",

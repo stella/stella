@@ -320,6 +320,7 @@
       "moveUp": "Mover para cima",
       "noLongerQueued": "Essa mensagem não está mais na fila.",
       "notSent": "Não foi possível enviar",
+      "notSentComputerAway": "Não enviado: seu computador não se conectou em 3 dias. Escolha “Enviar agora” para tentar novamente.",
       "notice": "Na fila: será enviada quando a resposta atual terminar",
       "pause": "Pausar fila",
       "prompt": "Enviar quando o agente terminar",

@@ -794,6 +794,7 @@
       "heldUsageLimit": "Front je pozastavený: dosiahli ste limit využitia. Pokračujte, keď sa obnoví.",
       "noLongerQueued": "Táto správa už vo fronte nie je.",
       "notSent": "Nepodarilo sa odoslať",
+      "notSentComputerAway": "Neodoslané: váš počítač sa do 3 dní nepripojil. Skúste to znova voľbou Odoslať hneď.",
       "pause": "Pozastaviť front",
       "replaceDescription": "Chat čaká na vašu odpoveď. Odoslaním tejto správy teraz zrušíte otázku alebo schválenie, na ktoré čaká.",
       "replaceTitle": "Odoslať túto správu hneď?",

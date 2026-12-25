@@ -794,6 +794,7 @@
       "heldUsageLimit": "Rinda apturēta: sasniegts lietojuma limits. Turpiniet, kad tas tiks atjaunots.",
       "noLongerQueued": "Šīs ziņas vairs nav rindā.",
       "notSent": "Neizdevās nosūtīt",
+      "notSentComputerAway": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Lai mēģinātu vēlreiz, izvēlieties “Sūtīt tūlīt”.",
       "pause": "Apturēt rindu",
       "replaceDescription": "Šī tērzēšana gaida jūsu atbildi. Nosūtot šo ziņu tagad, tiks atcelts jautājums vai apstiprinājums, ko tā gaida.",
       "replaceTitle": "Vai nosūtīt šo ziņu tagad?",

@@ -320,6 +320,7 @@
       "moveUp": "Pārvietot augšup",
       "noLongerQueued": "Šīs ziņas vairs nav rindā.",
       "notSent": "Neizdevās nosūtīt",
+      "notSentComputerAway": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Lai mēģinātu vēlreiz, izvēlieties “Sūtīt tūlīt”.",
       "notice": "Rindā: tiks nosūtīts, kad pabeigsies pašreizējā atbilde",
       "pause": "Apturēt rindu",
       "prompt": "Sūtīt, kad aģents pabeigs",

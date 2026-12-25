@@ -794,6 +794,7 @@
       "heldUsageLimit": "Järjekord on peatatud: kasutuslimiit on täis. Jätkake, kui see lähtestub.",
       "noLongerQueued": "Seda sõnumit pole enam järjekorras.",
       "notSent": "Saatmine ebaõnnestus",
+      "notSentComputerAway": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks valige „Saada kohe“.",
       "pause": "Peata järjekord",
       "replaceDescription": "See vestlus ootab teie vastust. Kui saadate selle sõnumi kohe, tühistatakse küsimus või kinnitus, mida see ootab.",
       "replaceTitle": "Kas saata see sõnum kohe?",

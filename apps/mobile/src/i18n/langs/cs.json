@@ -320,6 +320,7 @@
       "moveUp": "Posunout nahoru",
       "noLongerQueued": "Tato zpráva už ve frontě není.",
       "notSent": "Nepodařilo se odeslat",
+      "notSentComputerAway": "Neodesláno: váš počítač se do 3 dnů nepřipojil. Zkuste to znovu volbou Odeslat hned.",
       "notice": "Zařazeno: odešle se po dokončení aktuální odpovědi",
       "pause": "Pozastavit frontu",
       "prompt": "Odeslat, až agent skončí",

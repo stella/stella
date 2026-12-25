@@ -794,6 +794,7 @@
       "heldUsageLimit": "Queue paused: your usage limit is reached. Resume once it resets.",
       "noLongerQueued": "That message is no longer queued.",
       "notSent": "Could not be sent",
+      "notSentComputerAway": "Not sent: your computer did not connect within 3 days. Choose Send now to try again.",
       "pause": "Pause queue",
       "replaceDescription": "This chat is waiting for your answer. Sending this message now cancels the question or approval it is waiting on.",
       "replaceTitle": "Send this message now?",

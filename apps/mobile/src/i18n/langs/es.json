@@ -320,6 +320,7 @@
       "moveUp": "Mover arriba",
       "noLongerQueued": "Ese mensaje ya no está en la cola.",
       "notSent": "No se pudo enviar",
+      "notSentComputerAway": "No enviado: tu ordenador no se conectó en 3 días. Elige «Enviar ahora» para intentarlo de nuevo.",
       "notice": "En cola: se enviará cuando termine la respuesta actual",
       "pause": "Pausar la cola",
       "prompt": "Enviar cuando el agente termine",

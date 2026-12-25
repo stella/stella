@@ -18,6 +18,7 @@ import {
 import { ApiRequestError } from "@/state/api-request";
 import {
   queueChatMessage,
+  queuedMessageNotice,
   queuedMessageText,
   queuesInstead,
   readChatQueue,
@@ -381,6 +382,44 @@ describe("removing a queued message", () => {
           `DELETE /v1/chat/threads/t-1/queue/m-1?files=${files}&revision=3`,
       ),
     );
+  });
+});
+
+describe("what a queued message says of itself", () => {
+  const EXPIRED = "computer_away_expired";
+  const expired = { id: "m-1", refusalCode: EXPIRED };
+  const allExpired = {
+    reason: "send-refused",
+    queuedMessageId: "m-1",
+    refusalCode: EXPIRED,
+  } as const;
+
+  test("names the reason on the expired message alone while others still go", () => {
+    for (const hold of [
+      null,
+      {
+        reason: "computer-away",
+        queuedMessageId: null,
+        refusalCode: null,
+      } as const,
+    ]) {
+      expect(queuedMessageNotice(expired, hold)).toBe("notSentComputerAway");
+      expect(
+        queuedMessageNotice({ id: "m-2", refusalCode: null }, hold),
+      ).toBeNull();
+    }
+  });
+
+  test("marks every expired message under the queue's own notice", () => {
+    expect(queuedMessageNotice(expired, allExpired)).toBe("notSent");
+    expect(queuedMessageNotice({ ...expired, id: "m-2" }, allExpired)).toBe(
+      "notSent",
+    );
+  });
+
+  test("marks the message a hold names when the server says nothing of each", () => {
+    expect(queuedMessageNotice({ id: "m-1" }, allExpired)).toBe("notSent");
+    expect(queuedMessageNotice({ id: "m-2" }, allExpired)).toBeNull();
   });
 });
 

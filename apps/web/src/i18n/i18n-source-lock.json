@@ -2230,6 +2230,7 @@
   "chat.queue.heldUsageLimit": "Queue paused: your usage limit is reached. Resume once it resets.",
   "chat.queue.noLongerQueued": "That message is no longer queued.",
   "chat.queue.notSent": "Could not be sent",
+  "chat.queue.notSentComputerAway": "Not sent: your computer did not connect within 3 days. Choose Send now to try again.",
   "chat.queue.pause": "Pause queue",
   "chat.queue.replaceDescription": "This chat is waiting for your answer. Sending this message now cancels the question or approval it is waiting on.",
   "chat.queue.replaceTitle": "Send this message now?",

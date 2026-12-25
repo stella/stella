@@ -320,6 +320,7 @@
       "moveUp": "Perkelti aukštyn",
       "noLongerQueued": "Šios žinutės eilėje nebėra.",
       "notSent": "Nepavyko išsiųsti",
+      "notSentComputerAway": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Norėdami bandyti dar kartą, pasirinkite „Siųsti dabar“.",
       "notice": "Eilėje: bus išsiųsta, kai baigsis dabartinis atsakymas",
       "pause": "Pristabdyti eilę",
       "prompt": "Siųsti, kai agentas baigs",

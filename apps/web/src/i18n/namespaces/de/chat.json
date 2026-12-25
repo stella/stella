@@ -794,6 +794,7 @@
       "heldUsageLimit": "Warteschlange pausiert: Ihr Nutzungslimit ist erreicht. Setzen Sie fort, sobald es zurückgesetzt ist.",
       "noLongerQueued": "Diese Nachricht ist nicht mehr in der Warteschlange.",
       "notSent": "Konnte nicht gesendet werden",
+      "notSentComputerAway": "Nicht gesendet: Ihr Computer hat sich innerhalb von 3 Tagen nicht verbunden. Wählen Sie „Jetzt senden“, um es erneut zu versuchen.",
       "pause": "Warteschlange pausieren",
       "replaceDescription": "Dieser Chat wartet auf Ihre Antwort. Wenn Sie diese Nachricht jetzt senden, wird die Frage oder Freigabe, auf die er wartet, abgebrochen.",
       "replaceTitle": "Diese Nachricht jetzt senden?",

@@ -320,6 +320,7 @@
       "moveUp": "Liiguta üles",
       "noLongerQueued": "Seda sõnumit pole enam järjekorras.",
       "notSent": "Saatmine ebaõnnestus",
+      "notSentComputerAway": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks valige „Saada kohe“.",
       "notice": "Järjekorras: saadetakse, kui praegune vastus on valmis",
       "pause": "Peata järjekord",
       "prompt": "Saada, kui agent on lõpetanud",
