@@ -48,6 +48,12 @@ const approved = ["send", "entity", "download", "versions"] as const;
 
 export const documentsArea = {
   tags,
+  covers: {
+    [tags.translateDocument]: {
+      screens: ["/workspaces/$workspaceId/$viewId/document"],
+      queues: ["document-translation-runs"],
+    },
+  },
   required: {
     [tags.close]: published,
     [tags.fullscreen]: published,

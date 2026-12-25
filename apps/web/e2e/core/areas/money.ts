@@ -17,6 +17,16 @@ const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
 
 export const moneyArea = {
   tags,
+  covers: {
+    [tags.timeApproval]: { screens: ["/time", "/time/approvals"] },
+    [tags.rateApplies]: { screens: ["/workspaces/$workspaceId/timesheets"] },
+    [tags.invoiceIssue]: {
+      screens: [
+        "/workspaces/$workspaceId/invoices/new",
+        "/workspaces/$workspaceId/invoices/$invoiceId",
+      ],
+    },
+  },
   required: {
     [tags.timeApproval]: [
       "log-time",
@@ -160,17 +170,20 @@ export const moneyArea = {
       pattern: /^PUT \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
       domain: "rates",
     },
-  },
-  asks: {
+    // Both store the file they offer, which the journey downloads and reads.
     "export-invoice-pdf": {
       pattern:
         /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/pdf$/u,
-    },
-    "export-invoice": {
-      pattern: /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/export$/u,
+      domain: "invoices",
     },
     "export-month": {
       pattern: /^POST \/v1\/invoice-reports\/monthly\/export$/u,
+      domain: "invoice-reports",
+    },
+  },
+  asks: {
+    "export-invoice": {
+      pattern: /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/export$/u,
     },
   },
   reads: {
