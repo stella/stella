@@ -8,7 +8,9 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { member } from "@/api/db/auth-schema";
 import {
+  cellMetadata,
   type fields,
+  justifications,
   properties,
   propertyDependencies,
   workspaceContacts,
@@ -16,7 +18,7 @@ import {
   workspaces,
   workspaceViews,
 } from "@/api/db/schema";
-import type { FieldContent } from "@/api/db/schema-validators";
+import type { FieldContent, PropertyTool } from "@/api/db/schema-validators";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -29,10 +31,7 @@ import {
 } from "@/api/lib/auth/feature-access/view-eligibility";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  remapDependencyRefs,
-  remapNodePropertyIds,
-} from "@/api/lib/conditions/ast-utils";
+import { remapDependencyRefs } from "@/api/lib/conditions/ast-utils";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamps } from "@/api/lib/document-counter";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
@@ -41,6 +40,14 @@ import {
   createSiblingNamePlan,
   type NamedEntityInsert,
 } from "@/api/lib/entities/sibling-name-insert";
+import {
+  CELL_COMPANION_BATCH,
+  planCellCompanions,
+} from "@/api/lib/entity-versions/cell-companions";
+import {
+  CARRIED_FIELD_COLUMNS,
+  carriedFieldValues,
+} from "@/api/lib/entity-versions/field-clone-policy";
 import {
   type CurrentVersionAssignment,
   insertEntityBatch,
@@ -57,6 +64,7 @@ import {
 } from "@/api/lib/files/copy-organization-files";
 import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
 import { THUMBNAIL_MIME_TYPE } from "@/api/lib/files/image-derivative";
+import type { OrganizationFileDeletionDb } from "@/api/lib/files/organization-file-deletion-db";
 import type {
   CheckedFileCopy,
   OrganizationFileUsageError,
@@ -103,7 +111,7 @@ import {
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
 import type { ViewLayout } from "@/api/lib/views-schema";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
-import { portableLayout } from "@/api/lib/views/utils";
+import { portableLayout, remapLayoutPropertyIds } from "@/api/lib/views/utils";
 import { createWorkspaceInTransaction } from "@/api/lib/workspaces/create-workspace-row";
 import { effectiveMatterVisibility } from "@/api/lib/workspaces/matter-visibility";
 
@@ -141,8 +149,8 @@ const config = {
 const FILE_COPY_CONCURRENCY = 4;
 
 export type DuplicateWorkspaceDependencies = {
-  cleanupCopiedS3Keys?: typeof cleanupCopiedS3Keys;
-  copyWorkspaceFiles?: typeof copyWorkspaceFiles;
+  /** The database that accounts for stored files; the root pool by default. */
+  fileUsageDb?: OrganizationFileDeletionDb;
   enqueueDocumentProcessingRun: typeof enqueueDocumentProcessingRun;
   enqueueEntitySearchRepairs: typeof enqueueEntitySearchRepairs;
   enqueueWorkspaceSearchRepairs: typeof enqueueWorkspaceSearchRepairs;
@@ -167,92 +175,37 @@ type FileCopy = {
   mimeType: string;
 };
 
-const remapPropertyId = (
-  propertyId: string,
-  propertyIdMap: Map<string, SafeId<"property">>,
-) => propertyIdMap.get(propertyId) ?? propertyId;
-
 const remapLayout = (
   storedLayout: unknown,
-  propertyIdMap: Map<string, SafeId<"property">>,
+  propertyIdMap: ReadonlyMap<string, SafeId<"property">>,
 ): ViewLayout => {
-  const layout = parseStoredViewLayout(storedLayout);
-  const remapFilters = layout.filters.map((node) =>
-    remapNodePropertyIds(node, (id) => remapPropertyId(id, propertyIdMap)),
-  );
-  const remapSorts = layout.sorts.map((sort) => ({
-    ...sort,
-    propertyId: remapPropertyId(sort.propertyId, propertyIdMap),
-  }));
-  const base = {
-    ...layout,
-    filters: remapFilters,
-    sorts: remapSorts,
-    hiddenProperties: layout.hiddenProperties.map((id) =>
-      remapPropertyId(id, propertyIdMap),
-    ),
-  };
-
-  if (base.type === "table") {
-    return {
-      ...base,
-      columnOrder: base.columnOrder.map((id) =>
-        remapPropertyId(id, propertyIdMap),
-      ),
-      columnPinning: base.columnPinning.map((id) =>
-        remapPropertyId(id, propertyIdMap),
-      ),
-      // A grouped table carries a groupByPropertyId; remap it like kanban so a
-      // duplicated grouped table doesn't point at the source workspace's
-      // property. Built-in groupings (_kind, _status) aren't in the map and pass
-      // through unchanged.
-      groupByPropertyId: base.groupByPropertyId
-        ? remapPropertyId(base.groupByPropertyId, propertyIdMap)
-        : undefined,
-    };
-  }
-
-  if (base.type === "kanban") {
-    return {
-      ...base,
-      groupByPropertyId: base.groupByPropertyId
-        ? remapPropertyId(base.groupByPropertyId, propertyIdMap)
-        : undefined,
-      subgroupByPropertyId: base.subgroupByPropertyId
-        ? remapPropertyId(base.subgroupByPropertyId, propertyIdMap)
-        : undefined,
-    };
-  }
-
-  if (base.type === "calendar") {
-    return {
-      ...base,
-      datePropertyId: remapPropertyId(base.datePropertyId, propertyIdMap),
-      endDatePropertyId: base.endDatePropertyId
-        ? remapPropertyId(base.endDatePropertyId, propertyIdMap)
-        : undefined,
-      additionalDatePropertyIds: base.additionalDatePropertyIds?.map((id) =>
-        remapPropertyId(id, propertyIdMap),
-      ),
-    };
-  }
-
-  if (base.type === "timeline") {
-    return {
-      ...base,
-      startDatePropertyId: remapPropertyId(
-        base.startDatePropertyId,
-        propertyIdMap,
-      ),
-      endDatePropertyId: remapPropertyId(base.endDatePropertyId, propertyIdMap),
-      groupByPropertyId: base.groupByPropertyId
-        ? remapPropertyId(base.groupByPropertyId, propertyIdMap)
-        : undefined,
-    };
-  }
-
-  return portableLayout(base);
+  const layout = portableLayout(parseStoredViewLayout(storedLayout));
+  remapLayoutPropertyIds(layout, propertyIdMap);
+  return layout;
 };
+
+/** The copied folder of a copied entry; the matter's root when it had none. */
+const copiedParentOf = (
+  parentId: string | null,
+  entityIds: ReadonlyMap<string, SafeId<"entity">>,
+): SafeId<"entity"> | null =>
+  parentId === null ? null : (entityIds.get(parentId) ?? null);
+
+const mintedIdOf = <Id>(ids: ReadonlyMap<Id, Id>, sourceId: Id): Id =>
+  ids.get(sourceId) ?? panic("A copied row has no id of its own");
+
+/** A verdict column names the answer column it grades: the copy's own one. */
+const remapTool = (
+  tool: PropertyTool,
+  propertyIdMap: ReadonlyMap<string, SafeId<"property">>,
+): PropertyTool =>
+  tool.type === "playbook-verdict"
+    ? {
+        ...tool,
+        askPropertyId:
+          propertyIdMap.get(tool.askPropertyId) ?? tool.askPropertyId,
+      }
+    : tool;
 
 const collectFileCopies = (content: FieldContent): FileCopy[] => {
   if (content.type !== "file") {
@@ -380,15 +333,19 @@ const orderEntitiesForDuplicate = <
 const copyWorkspaceFiles = async ({
   copiedS3Keys,
   copies,
+  fileUsageDb,
   organizationId,
   sourceWorkspaceId,
   targetWorkspaceId,
+  userId,
 }: {
   copiedS3Keys: string[];
   copies: FileCopy[];
+  fileUsageDb: OrganizationFileDeletionDb | undefined;
   organizationId: SafeId<"organization">;
   sourceWorkspaceId: SafeId<"workspace">;
   targetWorkspaceId: SafeId<"workspace">;
+  userId: SafeId<"user">;
 }): Promise<
   Result<
     SafeId<"pendingUpload">[],
@@ -438,12 +395,16 @@ const copyWorkspaceFiles = async ({
         await copyObject(checked.source, checked.objectKey),
       cleanupScope: {
         type: "workspaces" as const,
+        // The new matter does not exist yet, so its files' intents are the
+        // copying person's to publish only by naming that person.
+        writerUserId: userId,
         workspaces: [
           { id: targetWorkspaceId, state: "pending-publication" as const },
         ],
       },
     })),
     concurrency: FILE_COPY_CONCURRENCY,
+    db: fileUsageDb,
   });
   if (Result.isError(copied)) {
     return Result.err(copied.error);
@@ -461,9 +422,11 @@ const copyWorkspaceFiles = async ({
 
 const cleanupCopiedS3Keys = async ({
   copiedS3Keys,
+  fileUsageDb,
   targetWorkspaceId,
 }: {
   copiedS3Keys: string[];
+  fileUsageDb: OrganizationFileDeletionDb | undefined;
   targetWorkspaceId: SafeId<"workspace">;
 }) => {
   if (copiedS3Keys.length === 0) {
@@ -476,6 +439,7 @@ const cleanupCopiedS3Keys = async ({
         await deleteOrganizationFilesWithSignal(
           copiedS3Keys,
           AbortSignal.timeout(10_000),
+          fileUsageDb === undefined ? {} : { fileUsageDb },
         ),
     ),
   );
@@ -589,6 +553,8 @@ export const createDuplicateWorkspace = (
               color: true,
               leadUserId: true,
               visibility: true,
+              billingNarrativeLanguage: true,
+              documentNamingEnabled: true,
             },
           });
 
@@ -643,10 +609,7 @@ export const createDuplicateWorkspace = (
                         // so the limit is the structural bound, stated for the
                         // unbounded-read rule.
                         fields: {
-                          columns: {
-                            propertyId: true,
-                            content: true,
-                          },
+                          columns: { id: true, ...CARRIED_FIELD_COLUMNS },
                           orderBy: { id: "asc" },
                           limit: LIMITS.propertiesCount,
                         },
@@ -662,8 +625,56 @@ export const createDuplicateWorkspace = (
             "perWorkspace",
           );
 
+          // Every copied column, version and cell gets its id here, so the
+          // locks and citations of a cell are read with the value they belong
+          // to, not after the files were copied. Cells are minted in source
+          // order, which extraction reads as creation order.
+          const propertyIds = new Map<SafeId<"property">, SafeId<"property">>(
+            workspaceProperties.map((property) => [
+              property.id,
+              createSafeId<"property">(),
+            ]),
+          );
+          const versionIds = new Map<
+            SafeId<"entityVersion">,
+            SafeId<"entityVersion">
+          >();
+          const fieldIds = new Map<SafeId<"field">, SafeId<"field">>();
+          // Over the limit nothing is copied, so nothing more is read.
+          const copiedEntities =
+            sourceEntities.length > LIMITS.entitiesCount ? [] : sourceEntities;
+          for (const { currentVersion } of copiedEntities) {
+            if (currentVersion) {
+              versionIds.set(
+                currentVersion.id,
+                createSafeId<"entityVersion">(),
+              );
+              for (const field of currentVersion.fields) {
+                fieldIds.set(field.id, createSafeId<"field">());
+              }
+            }
+          }
+          const cellCompanions = await planCellCompanions({
+            tx,
+            kind: "copy",
+            sourceWorkspaceId,
+            targetWorkspaceId,
+            versions: [...versionIds].map(
+              ([sourceVersionId, targetVersionId]) => ({
+                sourceVersionId,
+                targetVersionId,
+              }),
+            ),
+            fieldClones: fieldIds,
+            propertyIds,
+          });
+
           return {
             workspace,
+            propertyIds,
+            versionIds,
+            fieldIds,
+            cellCompanions,
             properties: workspaceProperties,
             dependencies: propertyDependencyRows,
             views: views.filter((view) =>
@@ -701,23 +712,25 @@ export const createDuplicateWorkspace = (
       let copyCleanupIntentIds: SafeId<"pendingUpload">[] = [];
 
       if (includeContent) {
-        const copyFiles = dependencies.copyWorkspaceFiles ?? copyWorkspaceFiles;
         const copyResult = Result.flatten(
           await Result.tryPromise(
             async () =>
-              await copyFiles({
+              await copyWorkspaceFiles({
                 copiedS3Keys,
                 copies: fileCopies,
+                fileUsageDb: dependencies.fileUsageDb,
                 organizationId,
                 sourceWorkspaceId,
                 targetWorkspaceId,
+                userId: user.id,
               }),
           ),
         );
 
         if (Result.isError(copyResult)) {
-          await (dependencies.cleanupCopiedS3Keys ?? cleanupCopiedS3Keys)({
+          await cleanupCopiedS3Keys({
             copiedS3Keys,
+            fileUsageDb: dependencies.fileUsageDb,
             targetWorkspaceId,
           });
           return Result.err(
@@ -845,6 +858,14 @@ export const createDuplicateWorkspace = (
             // The copy is visible to the same people as the original.
             visibility: effectiveMatterVisibility(snapshot.workspace),
           });
+          await tx
+            .update(workspaces)
+            .set({
+              billingNarrativeLanguage:
+                snapshot.workspace.billingNarrativeLanguage,
+              documentNamingEnabled: snapshot.workspace.documentNamingEnabled,
+            })
+            .where(eq(workspaces.id, targetWorkspaceId));
 
           if (snapshot.members.length > 0) {
             await tx
@@ -860,24 +881,27 @@ export const createDuplicateWorkspace = (
               });
           }
 
-          const propertyIdMap = new Map<string, SafeId<"property">>();
+          const propertyIdMap: ReadonlyMap<
+            string,
+            SafeId<"property">
+          > = snapshot.propertyIds;
           let newProperties: (typeof properties.$inferInsert)[] = [];
           if (snapshot.properties.length > 0) {
-            newProperties = snapshot.properties.map((property) => {
-              const id = createSafeId<"property">();
-              propertyIdMap.set(property.id, id);
-              return {
-                id,
-                workspaceId: targetWorkspaceId,
-                name: property.name,
-                status: property.status,
-                content: property.content,
-                tool: property.tool,
-                system: property.system,
-                kinds: property.kinds,
-                role: property.role,
-              };
-            });
+            newProperties = snapshot.properties.map((property) => ({
+              id: mintedIdOf(snapshot.propertyIds, property.id),
+              workspaceId: targetWorkspaceId,
+              name: property.name,
+              status: property.status,
+              content: property.content,
+              tool: remapTool(property.tool, propertyIdMap),
+              system: property.system,
+              kinds: property.kinds,
+              role: property.role,
+              // The copy belongs to the same playbook, so running or removing
+              // it there finds these columns.
+              playbookSourceId: property.playbookSourceId,
+              playbookDefinitionId: property.playbookDefinitionId,
+            }));
             await tx.insert(properties).values(newProperties);
           }
 
@@ -1000,7 +1024,10 @@ export const createDuplicateWorkspace = (
               }
 
               const newEntityId = createSafeId<"entity">();
-              const newVersionId = createSafeId<"entityVersion">();
+              const newVersionId = mintedIdOf(
+                snapshot.versionIds,
+                source.currentVersion.id,
+              );
               const entityStamp =
                 source.kind === "document"
                   ? (documentStamps.at(nextStampIndex++) ??
@@ -1008,9 +1035,7 @@ export const createDuplicateWorkspace = (
                       "Fewer document stamps allocated than documents copied",
                     ))
                   : null;
-              const newParentId = source.parentId
-                ? (entityIdMap.get(source.parentId) ?? null)
-                : null;
+              const newParentId = copiedParentOf(source.parentId, entityIdMap);
 
               const resolvedName = resolvePlannedName({
                 parentId: newParentId,
@@ -1078,7 +1103,8 @@ export const createDuplicateWorkspace = (
                   }
                   return [
                     {
-                      id: createSafeId<"field">(),
+                      ...carriedFieldValues(field),
+                      id: mintedIdOf(snapshot.fieldIds, field.id),
                       workspaceId: targetWorkspaceId,
                       propertyId,
                       entityVersionId: newVersionId,
@@ -1127,6 +1153,18 @@ export const createDuplicateWorkspace = (
               currentVersions,
               fieldRows,
             });
+            for (const rows of chunkItems(
+              snapshot.cellCompanions.metadata,
+              CELL_COMPANION_BATCH,
+            )) {
+              await tx.insert(cellMetadata).values(rows);
+            }
+            for (const rows of chunkItems(
+              snapshot.cellCompanions.justifications,
+              CELL_COMPANION_BATCH,
+            )) {
+              await tx.insert(justifications).values(rows);
+            }
           }
 
           await recordAuditEvent(tx, {
@@ -1185,8 +1223,9 @@ export const createDuplicateWorkspace = (
                 .limit(1)
             ).length > 0,
           deleteCopiedFiles: async () => {
-            await (dependencies.cleanupCopiedS3Keys ?? cleanupCopiedS3Keys)({
+            await cleanupCopiedS3Keys({
               copiedS3Keys,
+              fileUsageDb: dependencies.fileUsageDb,
               targetWorkspaceId,
             });
           },
