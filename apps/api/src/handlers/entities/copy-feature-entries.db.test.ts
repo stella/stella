@@ -281,7 +281,7 @@ const addedTo = (
 const FOLDER_WITHOUT_FACT = [
   { gate: "open", inFolder: false, name: "Evidence" },
   { gate: "open", inFolder: true, name: "Land register" },
-];
+] satisfies ReturnType<typeof addedTo>;
 
 test.each([
   { action: "duplicate", matter: ids.wsA1 },
