@@ -1,10 +1,6 @@
 import { createStore } from "zustand";
 
-import { createSubmitFingerprint } from "@/lib/idempotency/idempotent-submit-fingerprint";
-import {
-  readSubmittedFiles,
-  submittedFileToken,
-} from "@/lib/idempotency/submitted-files";
+import { SubmissionFingerprint } from "@/lib/idempotency/submission-fingerprint";
 
 export const createSubmitIntent = (createKey: () => string) => {
   const keys = new Map<string, string>();
@@ -41,6 +37,11 @@ type DatedSubmitRequest = SubmitRequest & { day: string };
 
 export type SubmitOptions<TBody> = { body: TBody; operation: string };
 
+type FingerprintedSubmit = {
+  fingerprint: SubmissionFingerprint;
+  operation: string;
+};
+
 export type SubmitRunOptions<TBody, TResult> = SubmitOptions<TBody> & {
   request?: SubmitRequest | undefined;
   send: (body: TBody, request: SubmitRequest) => Promise<TResult>;
@@ -73,7 +74,6 @@ type SentDay = { day: string; key: string };
  * A refused request therefore keeps its key and its day too.
  */
 export const createSubmitState = (createToken: () => string) => {
-  const fingerprint = createSubmitFingerprint(submittedFileToken);
   const intents = new Map<string, SubmitIntent>();
   /** By `undatedRequest`; observable, because a form shows the day it sends. */
   const sentDays = createStore<ReadonlyMap<string, SentDay>>(() => new Map());
@@ -83,15 +83,15 @@ export const createSubmitState = (createToken: () => string) => {
     pending: new Map<string, Promise<void>>(),
     sentDays,
     intentOf: (operation: string) => intents.get(operation),
-    undatedRequest: <TBody>({ body, operation }: SubmitOptions<TBody>) =>
-      JSON.stringify([operation, fingerprint(body)]),
-    prepare: <TBody>({ body, operation }: SubmitOptions<TBody>) => {
+    undatedRequest: ({ fingerprint, operation }: FingerprintedSubmit) =>
+      JSON.stringify([operation, fingerprint.value]),
+    prepare: ({ fingerprint, operation }: FingerprintedSubmit) => {
       let intent = intents.get(operation);
       if (intent === undefined) {
         intent = createSubmitIntent(createToken);
         intents.set(operation, intent);
       }
-      return { intent, request: intent.request(fingerprint(body)) };
+      return { intent, request: intent.request(fingerprint.value) };
     },
     keepDay: (undated: string, sent: SentDay) =>
       sentDays.setState(
@@ -151,7 +151,8 @@ const dispatchSubmit = async <TResult>({
 };
 
 // The two runs are functions of the module and name `send` in their
-// parameters, so the write coverage check can follow a caller's write.
+// parameters, so the write coverage check can follow a caller's write. A
+// submission without unread files is on its way before its run returns.
 
 export const runSubmit = async <TBody, TResult>({
   state,
@@ -160,15 +161,14 @@ export const runSubmit = async <TBody, TResult>({
   request,
   send,
 }: SubmitRunOptions<TBody, TResult> & { state: SubmitState }) => {
-  // A submission without unread files is on its way before this returns.
-  const reading = readSubmittedFiles(body);
-  if (reading !== undefined) {
-    await reading;
+  let prepared: { intent: SubmitIntent | undefined; request: SubmitRequest };
+  if (request === undefined) {
+    const read = SubmissionFingerprint.of(body);
+    const fingerprint = read instanceof Promise ? await read : read;
+    prepared = state.prepare({ fingerprint, operation });
+  } else {
+    prepared = { intent: state.intentOf(operation), request };
   }
-  const prepared =
-    request === undefined
-      ? state.prepare({ body, operation })
-      : { intent: state.intentOf(operation), request };
   return await dispatchSubmit({
     state,
     intent: prepared.intent,
@@ -184,7 +184,9 @@ export const runDatedSubmit = async <TBody, TResult>({
   operation,
   send,
 }: DatedSubmitRunOptions<TBody, TResult> & { state: SubmitState }) => {
-  const undated = state.undatedRequest({ body, operation });
+  const read = SubmissionFingerprint.of(body);
+  const fingerprint = read instanceof Promise ? await read : read;
+  const undated = state.undatedRequest({ fingerprint, operation });
   const sentDay =
     day.type === "picked"
       ? day.day
@@ -192,7 +194,7 @@ export const runDatedSubmit = async <TBody, TResult>({
   // The key belongs to the whole request, so picking the day an automatic
   // request was sent with repeats that request.
   const { intent, request } = state.prepare({
-    body: { body, day: sentDay },
+    fingerprint: fingerprint.onDay(sentDay),
     operation,
   });
   const key = request.headers["Idempotency-Key"];
