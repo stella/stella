@@ -47,31 +47,31 @@ const UNPROJECTED_MENTION_COLUMNS = [
   "entityFeatureGate",
 ] as const satisfies readonly (keyof typeof commentMentions.$inferSelect)[];
 
-type MissingColumn =
-  | UnprojectedColumns<
-      typeof comments.$inferSelect,
-      typeof COMMENT_COLUMNS,
-      (typeof UNPROJECTED_COMMENT_COLUMNS)[number]
-    >
-  | UnprojectedColumns<
-      typeof commentMentions.$inferSelect,
-      typeof MENTION_COLUMNS,
-      (typeof UNPROJECTED_MENTION_COLUMNS)[number]
-    >;
-type UnexpectedColumn =
-  | UnbackedProjectionKeys<
-      typeof comments.$inferSelect,
-      typeof COMMENT_COLUMNS,
-      (typeof UNPROJECTED_COMMENT_COLUMNS)[number]
-    >
-  | UnbackedProjectionKeys<
-      typeof commentMentions.$inferSelect,
-      typeof MENTION_COLUMNS,
-      (typeof UNPROJECTED_MENTION_COLUMNS)[number]
-    >;
+type MissingCommentColumn = UnprojectedColumns<
+  typeof comments.$inferSelect,
+  typeof COMMENT_COLUMNS,
+  (typeof UNPROJECTED_COMMENT_COLUMNS)[number]
+>;
+type MissingMentionColumn = UnprojectedColumns<
+  typeof commentMentions.$inferSelect,
+  typeof MENTION_COLUMNS,
+  (typeof UNPROJECTED_MENTION_COLUMNS)[number]
+>;
+type UnexpectedCommentColumn = UnbackedProjectionKeys<
+  typeof comments.$inferSelect,
+  typeof COMMENT_COLUMNS,
+  (typeof UNPROJECTED_COMMENT_COLUMNS)[number]
+>;
+type UnexpectedMentionColumn = UnbackedProjectionKeys<
+  typeof commentMentions.$inferSelect,
+  typeof MENTION_COLUMNS,
+  (typeof UNPROJECTED_MENTION_COLUMNS)[number]
+>;
 
-true satisfies MissingColumn extends never ? true : never;
-true satisfies UnexpectedColumn extends never ? true : never;
+true satisfies MissingCommentColumn extends never ? true : never;
+true satisfies MissingMentionColumn extends never ? true : never;
+true satisfies UnexpectedCommentColumn extends never ? true : never;
+true satisfies UnexpectedMentionColumn extends never ? true : never;
 
 const listTaskComments = createSafeHandler(
   {

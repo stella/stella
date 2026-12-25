@@ -6,6 +6,7 @@ import type { CommentContent } from "@stll/api-contract/comments";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
@@ -37,15 +38,21 @@ export const useCreateTaskComment = (task: TaskRef) => {
   const analytics = useAnalytics();
   const refresh = useRefreshComments(task);
   return useIdempotentMutation({
-    mutationFn: async (content: CommentContent, request) =>
-      unwrapApiResponse(
-        await api
-          .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
-            taskId: toSafeId<"entity">(task.taskId),
-          })
-          .comments.post(written(content), {
-            headers: request.headers,
-          }),
+    mutationFn: async (content: CommentContent, replay) =>
+      await invokeCapability("tasks.comments.create", async (request) =>
+        unwrapApiResponse(
+          await api
+            .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
+              taskId: toSafeId<"entity">(task.taskId),
+            })
+            .comments.post(written(content), {
+              ...request,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            }),
+        ),
       ),
     onSuccess: refresh,
     onError: (error) => {
@@ -66,13 +73,15 @@ export const useUpdateTaskComment = (task: TaskRef) => {
   const refresh = useRefreshComments(task);
   const { mutateAsync } = useMutation({
     mutationFn: async ({ commentId, content }: CommentEdit) =>
-      unwrapApiResponse(
-        await api
-          .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
-            taskId: toSafeId<"entity">(task.taskId),
-          })
-          .comments({ commentId })
-          .patch(written(content)),
+      await invokeCapability("tasks.comments.update", async (request) =>
+        unwrapApiResponse(
+          await api
+            .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
+              taskId: toSafeId<"entity">(task.taskId),
+            })
+            .comments({ commentId })
+            .patch(written(content), request),
+        ),
       ),
     onSuccess: refresh,
     onError: (error) => {
@@ -94,13 +103,15 @@ export const useDeleteTaskComment = (task: TaskRef) => {
   const refresh = useRefreshComments(task);
   const { mutateAsync } = useMutation({
     mutationFn: async (commentId: SafeId<"comment">) =>
-      unwrapApiResponse(
-        await api
-          .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
-            taskId: toSafeId<"entity">(task.taskId),
-          })
-          .comments({ commentId })
-          .delete(),
+      await invokeCapability("tasks.comments.delete", async (request) =>
+        unwrapApiResponse(
+          await api
+            .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
+              taskId: toSafeId<"entity">(task.taskId),
+            })
+            .comments({ commentId })
+            .delete(undefined, request),
+        ),
       ),
     onSuccess: refresh,
   });

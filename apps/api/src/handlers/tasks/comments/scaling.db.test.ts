@@ -45,7 +45,11 @@ describe("task comment reads", () => {
       expect(atThreePages.rows).toBe(page);
       expect(atPage.statements).toBeGreaterThan(0);
       expect(
-        readScalingViolations({ small: atPage, large: atThreePages }),
+        readScalingViolations({
+          small: atPage,
+          large: atThreePages,
+          budget: { maxStatements: 7, maxTransactionRoundTrips: 0 },
+        }),
       ).toEqual([]);
     } finally {
       await small.cleanup();
@@ -69,7 +73,13 @@ describe("task comment reads", () => {
       expect(at10.rows).toBeGreaterThan(0);
       expect(at210.rows).toBe(at10.rows);
       expect(at10.statements).toBeGreaterThan(0);
-      expect(readScalingViolations({ small: at10, large: at210 })).toEqual([]);
+      expect(
+        readScalingViolations({
+          small: at10,
+          large: at210,
+          budget: { maxStatements: 3, maxTransactionRoundTrips: 0 },
+        }),
+      ).toEqual([]);
     } finally {
       await small.cleanup();
       await large.cleanup();
