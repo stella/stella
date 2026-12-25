@@ -319,6 +319,12 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
       file: { fileName: "scan", mimeType: PDF_MIME_TYPE },
       stored: { name: "Lease", fileName: "Lease.pdf" },
     },
+    // A name that changes is cleaned, and the file takes the cleaned one.
+    {
+      name: "Lease\u200B.docx",
+      file: { fileName: "scan", mimeType: PDF_MIME_TYPE },
+      stored: { name: "Lease.pdf", fileName: "Lease.pdf" },
+    },
     // An ending of digits alone belongs to the name.
     {
       name: "Lease.docx",

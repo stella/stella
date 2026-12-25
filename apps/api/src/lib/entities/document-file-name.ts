@@ -247,11 +247,12 @@ export const keepDocumentName = async (
       previousFile === null ? "" : fileExtensionOf(previousFile.content),
     extension: fileExtensionOf(documentFile.content),
   });
-  if (nameForFile !== entity.name) {
-    const name = normalizeEntityName(nameForFile);
+  const changedName =
+    nameForFile === entity.name ? null : normalizeEntityName(nameForFile);
+  if (changedName !== null) {
     await tx
       .update(entities)
-      .set({ name, updatedAt: new Date() })
+      .set({ name: changedName, updatedAt: new Date() })
       .where(
         and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
       );
@@ -261,14 +262,14 @@ export const keepDocumentName = async (
       resourceId: entityId,
       workspaceId,
       metadata: { kind: entity.kind },
-      changes: { name: { old: entity.name, new: name } },
+      changes: { name: { old: entity.name, new: changedName } },
     });
     await enqueueEntitySearchRepairs(tx, [entityId]);
   }
   return await nameDocumentFile(tx, {
     workspaceId,
     entityVersionId,
-    name: nameForFile,
+    name: changedName ?? entity.name,
     uploaded,
   });
 };
