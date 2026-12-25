@@ -4,8 +4,10 @@ import { EditorState } from "@tiptap/pm/state";
 import type { Command } from "@tiptap/pm/state";
 import type { JSONContent } from "@tiptap/react";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { CLAUSE_NUMBERING_LEVEL_LIMITS } from "@stll/api-contract";
+import { assertProperty } from "@stll/property-testing";
 import { assertNever } from "@stll/template-conditions";
 
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
@@ -172,19 +174,41 @@ describe("clause body ⇄ TipTap round-trip", () => {
     expect(tipTapToClauseBody(clauseBodyToTipTap(body))).toEqual(body);
   });
 
-  test("blank paragraphs stay blank in every block", () => {
-    const body: ClauseParagraph[] = [
-      { text: "" },
-      { text: "Between blank lines" },
-      { text: "", style: "heading", level: 1 },
-      {
-        text: "",
-        listKind: "bullet",
-        numbering: { kind: "levelOnly", ilvl: 0 },
-      },
-      { text: "" },
-    ];
-    expect(tipTapToClauseBody(clauseBodyToTipTap(body))).toEqual(body);
+  test("every text, blank or not, comes back from the editor as it was", () => {
+    const text = fc.oneof(fc.constant(""), fc.string({ maxLength: 12 }));
+    const formattedRuns = fc.array(
+      fc.record({
+        text: fc.string({ minLength: 1, maxLength: 12 }),
+        bold: fc.constant(true),
+      }),
+      { minLength: 1, maxLength: 3 },
+    );
+    const paragraph: fc.Arbitrary<ClauseParagraph> = fc.oneof(
+      fc.record({ text }),
+      fc.record({
+        text,
+        style: fc.constant("heading"),
+        level: fc.integer({ min: 1, max: 3 }),
+      }),
+      fc.record({
+        text,
+        listKind: fc.constantFrom("bullet" as const, "ordered" as const),
+        numbering: fc.constant({ kind: "levelOnly" as const, ilvl: 0 }),
+      }),
+      formattedRuns.map((runs) => ({
+        text: runs.map((run) => run.text).join(""),
+        runs,
+      })),
+    );
+    assertProperty(
+      "every text, blank or not, comes back from the editor as it was",
+      fc.property(fc.array(paragraph, { maxLength: 6 }), (body) => {
+        const doc = clauseBodyToTipTap(body);
+        expect(tipTapToClauseBody(doc)).toEqual(body);
+        // The editor refuses a text node without text.
+        expect(JSON.stringify(doc)).not.toContain('"text":""');
+      }),
+    );
   });
 
   test("a flat bullet list round-trips as bulletList > listItem > paragraph", () => {
