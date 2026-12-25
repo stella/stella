@@ -1,7 +1,8 @@
 //! The harness sidecar: the compiled `packages/agent-engine` program that runs
 //! a local coding-agent CLI behind its adapter. It runs detached from the app
-//! as the *holder* of its runs, so quitting, crashing or updating the app
-//! never stops a run; the app reconnects and picks up where it stopped.
+//! as the *holder* of its runs, so an update or a crash of the app never
+//! stops a run; the app reconnects and picks up where it stopped. A member
+//! who quits is asked first (`desktop_runner/quit.rs`).
 //!
 //! Each sidecar version has its own folder, `<holder_root>/<version>/`
 //! (0700): the secret a connection presents first, the holder's log and, for
@@ -31,7 +32,7 @@
 //! after [`HarnessSidecar::grant_process`].
 //!
 //! Dropping every handle closes the connections and leaves the runs to the
-//! holder: that is what quitting the app does. Only an explicit
+//! holder: that is what an update's relaunch and a crash do. Only an explicit
 //! [`HarnessSidecar::shutdown`] stops the runs and the holder.
 
 mod endpoint;
@@ -106,6 +107,26 @@ const SECRET_FILE: &str = "holder.secret";
 const VERSION_VARIABLE: &str = "STELLA_SIDECAR_VERSION";
 /// How often a holder that is starting is tried until `start_timeout`.
 const START_POLL: Duration = Duration::from_millis(25);
+/// How long [`HarnessSidecar::shutdown`] waits for the holders to end what they
+/// run. A holder asks an agent to stop, ends its background work and closes its
+/// input, then sends SIGTERM and SIGKILL to all it started, 5 seconds each. The
+/// limit is past the last of them, so only a holder that does not answer
+/// reaches it.
+pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
+/// How long a holder that ended everything may take to exit.
+const EXIT_GRACE: Duration = Duration::from_secs(2);
+/// How long what a holder started may outlive it once its process was ended
+/// from outside: each agent's watcher sees the holder gone, sends SIGTERM and,
+/// 5 seconds later, SIGKILL (`packages/agent-engine/src/harness/process-tree.ts`).
+/// On Windows the end of the holder's job is waited for this long at most.
+pub(crate) const ORPHAN_GRACE: Duration = Duration::from_secs(7);
+/// How long [`HarnessSidecar::shutdown`] takes when a holder does not answer:
+/// the wait for its answer and for its exit, then the end of its process with
+/// what it leaves behind, and a last look whether it is gone.
+pub(crate) const FORCED_SHUTDOWN: Duration = SHUTDOWN_GRACE
+  .saturating_add(EXIT_GRACE)
+  .saturating_add(ORPHAN_GRACE)
+  .saturating_add(EXIT_GRACE);
 /// Connection attempts after a drop before a holder that answers but does
 /// not let the desktop in counts as gone.
 const RECONNECT_ATTEMPTS: u32 = 5;
@@ -222,6 +243,8 @@ pub(crate) struct SidecarSettings {
   pub(crate) start_timeout: Duration,
   /// How long `shutdown` waits for the holders to stop their runs.
   pub(crate) shutdown_grace: Duration,
+  /// How long what a holder started may outlive its process.
+  pub(crate) orphan_grace: Duration,
   pub(crate) backoff: ReconnectBackoff,
   /// Folders only holders of earlier versions may still use, removed once
   /// none of them is left (see [`remove_retired_dirs_when_alone`]).
@@ -373,14 +396,7 @@ enum Control {
   WatchProcesses(mpsc::Sender<HarnessProcess>),
   WatchBackground(mpsc::UnboundedSender<KeptReport>),
   GrantProcess(String),
-  #[cfg_attr(
-    not(all(test, unix)),
-    allow(
-      dead_code,
-      reason = "sent by `HarnessSidecar::shutdown` only, which only unix tests call"
-    )
-  )]
-  Shutdown(oneshot::Sender<()>),
+  Shutdown(oneshot::Sender<Shutdown>),
 }
 
 /// Process reports wait here when the watcher is slow; beyond it they are
@@ -437,6 +453,15 @@ impl HarnessSidecar {
   /// The desktop authorized the process reported for this run or probe id.
   pub(crate) fn grant_process(&self, id: &str) -> Result<(), SidecarUnavailable> {
     self.control(Control::GrantProcess(id.to_owned()))
+  }
+
+  /// Resolves once [`Self::shutdown`] began or the supervisor is gone.
+  pub(crate) async fn stopping(&self) {
+    self.controls.closed().await;
+  }
+
+  pub(crate) fn is_stopping(&self) -> bool {
+    self.controls.is_closed()
   }
 
   fn control(&self, control: Control) -> Result<(), SidecarUnavailable> {
@@ -737,22 +762,29 @@ impl HarnessSidecar {
     })?
   }
 
-  /// Stop every run, let every holder exit, and stop supervising. Quitting
-  /// the app does not call this: runs keep going in the holder.
-  #[cfg_attr(
-    not(all(test, unix)),
-    allow(
-      dead_code,
-      reason = "the app leaves runs to the holder; nothing in it stops holders yet"
-    )
-  )]
-  pub(crate) async fn shutdown(&self) {
+  /// End every run and everything a run left at work, let every holder exit,
+  /// and stop supervising. Holders of other versions, and ones an earlier app
+  /// left, end too. An app that relaunches for an update does not call this:
+  /// runs keep going in the holder.
+  pub(crate) async fn shutdown(&self) -> Shutdown {
     let (done, stopped) = oneshot::channel();
-    if self.controls.send(Control::Shutdown(done)).await.is_ok() {
-      // An error means the supervisor already stopped.
-      let _stopped = stopped.await;
+    if self.controls.send(Control::Shutdown(done)).await.is_err() {
+      return Shutdown::Unconfirmed;
     }
+    stopped.await.unwrap_or(Shutdown::Unconfirmed)
   }
+}
+
+/// What [`HarnessSidecar::shutdown`] found once it was done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "a holder that did not end may still run an agent"]
+pub(crate) enum Shutdown {
+  /// No holder is left. One that exited had ended what it started. Where its
+  /// process had to be ended, its job is gone with it on Windows; on Unix the
+  /// watchers of its agents had the time to end them, which nobody checks.
+  Ended,
+  /// A holder is still there, or nobody could say.
+  Unconfirmed,
 }
 
 /// Ends a dictation's cleanup nobody waits for any more.
@@ -1166,16 +1198,29 @@ fn spawn_holder(
     command.creation_flags(
       DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB,
     );
-    match command.spawn() {
-      Ok(_holder) => return Ok(()),
+    let holder = match command.spawn() {
       // The app's job forbids breaking away; the holder then stays in it.
       Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) => {
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        command.spawn()
       }
-      Err(error) => return Err(error),
+      spawned => spawned,
+    }?;
+    // Nothing reached the holder yet, so it started nothing: whatever it
+    // starts from here on is in its job (`end_listener`).
+    let contained = holder
+      .id()
+      .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+      .and_then(|pid| stella_desktop_macos::contain_process(&job_name(endpoint), pid));
+    if let Err(error) = contained {
+      tracing::error!(target: LOG_TARGET, kind = ?error.kind(), "a harness holder has no job of its own");
     }
+    Ok(())
   }
-  command.spawn().map(drop)
+  #[cfg(unix)]
+  {
+    command.spawn().map(drop)
+  }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1331,12 +1376,12 @@ impl Supervisor {
     loop {
       tokio::select! {
         control = self.controls.recv() => match control {
-          // Every handle is gone: the app is quitting. The connections
-          // close with the supervisor and the holders keep the runs.
+          // Every handle is gone: the app is going. The connections close
+          // with the supervisor and the holders keep what is still at work.
           None => return,
           Some(Control::Shutdown(done)) => {
-            self.stop_holders().await;
-            let _delivered = done.send(());
+            let shutdown = self.stop_holders().await;
+            let _delivered = done.send(shutdown);
             return;
           }
           Some(Control::StartRun { run_id, harness, line, outputs }) => {
@@ -2354,13 +2399,20 @@ impl Supervisor {
     }
   }
 
-  /// Ask every holder to stop its runs and exit, relay what they send until
-  /// each connection closes or the grace runs out, then fail the rest.
-  async fn stop_holders(&mut self) {
+  /// Ask every holder to end what it runs and exit, relay what they send
+  /// until each connection closes or the grace runs out, and end the process
+  /// of a holder that is still there then. A run whose end no holder sent
+  /// ends `failed`.
+  async fn stop_holders(&mut self) -> Shutdown {
     // Later commands are refused as stopped, not queued.
     self.controls.close();
-    let dirs: Vec<PathBuf> = self.links.keys().cloned().collect();
+    let dirs = self.holder_dirs();
     for dir in &dirs {
+      if !self.links.contains_key(dir)
+        && let Ok(opened) = self.open(dir).await
+      {
+        self.attach(dir.clone(), opened, LinkRole::Draining);
+      }
       self.write(dir, &HostMessage::Shutdown).await;
     }
     let deadline = tokio::time::Instant::now() + self.settings.shutdown_grace; // kit-allow: bounds the shutdown of real holder processes
@@ -2380,13 +2432,132 @@ impl Supervisor {
         }
       }
     }
+    // A connection can close with its holder still there: a holder is gone
+    // once nothing listens for it any more.
+    let mut shutdown = Shutdown::Ended;
+    for dir in &dirs {
+      let gone = !self.links.contains_key(dir) && self.gone(dir).await;
+      if !gone && !self.end_holder(dir).await {
+        tracing::error!(target: LOG_TARGET, "a harness holder did not end");
+        shutdown = Shutdown::Unconfirmed;
+      }
+    }
     self.links.clear();
     for dir in dirs {
       self.fail_holder(&dir);
-      // The holders were told to exit and the app is quitting.
+      // The holders were told to exit: nothing asks them again.
       self.fail_restores(&dir);
     }
+    shutdown
   }
+
+  /// The folder of every holder there may be: linked now, or left on disk by
+  /// this version or another.
+  fn holder_dirs(&self) -> Vec<PathBuf> {
+    let mut dirs: HashSet<PathBuf> = self.links.keys().cloned().collect();
+    dirs.extend(holder_dirs_in(&self.settings.holder_root));
+    dirs.into_iter().collect()
+  }
+
+  /// Whether nothing listens for the holder of `dir` any more, given a moment
+  /// to exit.
+  async fn gone(&self, dir: &Path) -> bool {
+    let deadline = tokio::time::Instant::now() + EXIT_GRACE; // kit-allow: bounds the exit of a real holder process
+    loop {
+      // Without a place to look, nobody can say.
+      let Some(endpoint) = self.endpoint_of(dir) else {
+        return false;
+      };
+      if matches!(connect(&endpoint).await, Err(OpenError::Gone)) {
+        return true;
+      }
+      if tokio::time::Instant::now() >= deadline {
+        return false;
+      }
+      tokio::time::sleep(START_POLL).await; // kit-allow: polls a real holder process that is exiting
+    }
+  }
+
+  /// The last step for a holder that did not exit: end its process, and with
+  /// it what it started. Whether it is gone.
+  async fn end_holder(&self, dir: &Path) -> bool {
+    let Some(endpoint) = self.endpoint_of(dir) else {
+      return false;
+    };
+    tracing::warn!(target: LOG_TARGET, "a harness holder did not exit; ending its process");
+    if let Err(error) = end_listener(&endpoint, self.settings.orphan_grace).await {
+      tracing::error!(target: LOG_TARGET, kind = ?error.kind(), "a harness holder's process could not be ended");
+      return false;
+    }
+    self.gone(dir).await
+  }
+
+  fn endpoint_of(&self, dir: &Path) -> Option<OsString> {
+    self
+      .recorded_endpoint(dir)
+      .or_else(|| self.fresh_endpoint(dir).ok())
+  }
+}
+
+/// Whether a holder ever ran under `holder_root` and may still.
+pub(crate) fn has_holders(holder_root: &Path) -> bool {
+  !holder_dirs_in(holder_root).is_empty()
+}
+
+fn holder_dirs_in(holder_root: &Path) -> Vec<PathBuf> {
+  std::fs::read_dir(holder_root)
+    .map(|entries| {
+      entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|dir| dir.is_dir())
+        .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// End the process that listens at `endpoint`, and wait out what ends the
+/// agents it leaves behind.
+///
+/// The kernel names that process, for a connection opened just now: it
+/// listens at this moment, so its id cannot have passed to another process.
+/// Only a holder listens there, since the folder is the user's alone.
+#[cfg(unix)]
+async fn end_listener(endpoint: &OsStr, orphan_grace: Duration) -> std::io::Result<()> {
+  let stream = tokio::net::UnixStream::connect(Path::new(endpoint)).await?;
+  let holder = stream
+    .peer_cred()?
+    .pid()
+    .and_then(rustix::process::Pid::from_raw)
+    .ok_or(std::io::ErrorKind::NotFound)?;
+  rustix::process::kill_process(holder, rustix::process::Signal::KILL)?;
+  tokio::time::sleep(orphan_grace).await; // kit-allow: waits out the watchers of real agent processes
+  Ok(())
+}
+
+/// End the holder that listens at `endpoint` with everything it started: the
+/// job it was put into at its start holds exactly those processes.
+#[cfg(windows)]
+async fn end_listener(endpoint: &OsStr, orphan_grace: Duration) -> std::io::Result<()> {
+  let name = job_name(endpoint);
+  let ended = tokio::task::spawn_blocking(move || {
+    stella_desktop_macos::end_contained(&name, orphan_grace)
+  })
+  .await
+  .map_err(std::io::Error::other)??;
+  if ended {
+    Ok(())
+  } else {
+    Err(std::io::ErrorKind::NotFound.into())
+  }
+}
+
+/// The job of the holder that listens at the pipe `endpoint`: one per pipe, in
+/// the user's own session.
+#[cfg(windows)]
+fn job_name(endpoint: &OsStr) -> String {
+  let pipe = endpoint.to_string_lossy();
+  format!(r"Local\{}", pipe.rsplit('\\').next().unwrap_or(&pipe))
 }
 
 /// A run's channel ends with `failed`.

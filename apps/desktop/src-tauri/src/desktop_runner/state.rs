@@ -1,30 +1,23 @@
-//! The runner's connection state, as the desktop UI reads it, and the delay
-//! between attempts.
+//! The runner's connection state and the delay between attempts.
 
 use std::time::Duration;
 
-use serde::Serialize;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RunnerState {
-  /// The local agents feature is off for this account.
+  /// No runner runs.
   Off,
   /// No linked account to connect with.
   SignedOut,
-  #[serde(rename_all = "camelCase")]
   Connecting {
     attempt: u32,
   },
   Connected,
-  #[serde(rename_all = "camelCase")]
   Retrying {
     attempt: u32,
     retry_in_ms: u64,
   },
   /// The API no longer accepts this app's protocol; an app update is needed.
   /// The socket stays closed until then.
-  #[serde(rename_all = "camelCase")]
   UpgradeRequired {
     minimum_protocol: Option<u32>,
     current_protocol: Option<u32>,
@@ -101,25 +94,5 @@ mod tests {
     for _ in 0..200 {
       assert!(backoff.next_delay(1.0) <= Duration::from_secs(300));
     }
-  }
-
-  #[test]
-  fn the_state_reads_as_the_ui_expects() {
-    assert_eq!(
-      serde_json::to_value(RunnerState::Retrying {
-        attempt: 2,
-        retry_in_ms: 1500
-      })
-      .unwrap(),
-      serde_json::json!({"status": "retrying", "attempt": 2, "retryInMs": 1500})
-    );
-    assert_eq!(
-      serde_json::to_value(RunnerState::UpgradeRequired {
-        minimum_protocol: Some(2),
-        current_protocol: Some(3)
-      })
-      .unwrap(),
-      serde_json::json!({"status": "upgradeRequired", "minimumProtocol": 2, "currentProtocol": 3})
-    );
   }
 }

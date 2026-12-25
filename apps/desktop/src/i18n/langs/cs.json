@@ -513,6 +513,14 @@
     "title": "Předplatné AI",
     "useDifferentAccount": "Použít jiný účet"
   },
+  "agentsEnding": {
+    "ending": "Ukončují se agenti na tomto počítači…",
+    "notEndedBody": "Aplikace stella desktop ho zatím nedokázala ukončit a zkouší to dál. Pokud ho chcete ukončit hned, restartujte počítač.",
+    "severalStillWorking": "Na tomto počítači stále pracují agenti.",
+    "stillWorking": "Na tomto počítači stále pracuje agent.",
+    "stopAllAndQuit": "Ukončit je a zavřít aplikaci",
+    "stopAndQuit": "Ukončit ho a zavřít aplikaci"
+  },
   "clipboard": {
     "allClips": "Všechny klipy",
     "allResults": "Všechny výsledky",

@@ -129,7 +129,7 @@
     "allow-billing-draft-grant-consent",
     "allow-billing-draft-withdraw-consent",
     "allow-billing-draft-set-preference",
-    "allow-desktop-runner-get-state",
+    "allow-desktop-agents-get-phase",
     "allow-local-mcp-get-settings",
     "allow-local-mcp-set-settings",
     "allow-local-mcp-rotate-token",

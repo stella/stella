@@ -203,13 +203,19 @@ fn accepts_handshake(headers: &reqwest::header::HeaderMap, accept: &str) -> bool
 }
 
 /// Why a WebSocket handshake did not open a socket.
+const MAX_UPGRADE_REFUSAL_BYTES: usize = 16 * 1024;
+
 #[derive(Debug)]
 pub(crate) enum UpgradeError {
   /// The request did not complete: no connection, a proxy that refused the
   /// tunnel, TLS, or a timeout.
   Request(reqwest::Error),
   /// The server answered without switching protocols.
-  Refused(reqwest::StatusCode),
+  Refused {
+    status: reqwest::StatusCode,
+    body: Vec<u8>,
+    retry_after: Option<Duration>,
+  },
   /// The server switched protocols without answering this handshake's key.
   Unaccepted,
 }
@@ -275,7 +281,7 @@ impl DesktopHttpClient {
       client::generate_key, derive_accept_key,
     };
     let key = generate_key();
-    let response = self
+    let mut response = self
       .0
       .get(url)
       .headers(headers)
@@ -288,7 +294,20 @@ impl DesktopHttpClient {
       .map_err(UpgradeError::Request)?;
     let status = response.status();
     if status != reqwest::StatusCode::SWITCHING_PROTOCOLS {
-      return Err(UpgradeError::Refused(status));
+      let retry_after = crate::server_answer::parse_retry_after(response.headers());
+      let mut body = Vec::new();
+      while let Ok(Some(chunk)) = response.chunk().await {
+        let remaining = MAX_UPGRADE_REFUSAL_BYTES.saturating_sub(body.len());
+        if remaining == 0 {
+          break;
+        }
+        body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+      }
+      return Err(UpgradeError::Refused {
+        status,
+        body,
+        retry_after,
+      });
     }
     if !accepts_handshake(response.headers(), &derive_accept_key(key.as_bytes())) {
       return Err(UpgradeError::Unaccepted);
@@ -1293,7 +1312,10 @@ mod tests {
     assert!(
       matches!(
         refused,
-        Err(UpgradeError::Refused(reqwest::StatusCode::UNAUTHORIZED))
+        Err(UpgradeError::Refused {
+          status: reqwest::StatusCode::UNAUTHORIZED,
+          ..
+        })
       ),
       "{refused:?}"
     );

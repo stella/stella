@@ -6774,11 +6774,11 @@ jobs:
         shell: pwsh
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests --target ${{ matrix.target }} --frozen --no-run
 
-      - name: Test clipboard turns
+      - name: Test Windows primitives
         if: matrix.os == 'windows'
         timeout-minutes: 15
         shell: bash
-        run: bash scripts/ci/test-clipboard-turns.sh ${{ matrix.target }}
+        run: bash scripts/ci/test-windows-primitives.sh ${{ matrix.target }}
 
       # The signer crates link no Tauri, so their tests do run here: against
       # throwaway certificates in the runner's own current-user store, one
