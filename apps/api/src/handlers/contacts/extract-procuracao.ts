@@ -395,6 +395,7 @@ export const createExtractProcuracao = (
       // Refused before the upload is claimed, so it stays usable.
       const action = yield* Result.await(
         openMemberAction({
+          budget,
           actionKind: "contacts.extract-power-of-attorney",
           task: "short-text",
           organizationId,
@@ -407,17 +408,25 @@ export const createExtractProcuracao = (
 
       // Read before the upload is claimed, so a failed read leaves no lease.
       const zipNameCodePage = yield* Result.await(
-        safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
+        budget.read(
+          async () =>
+            await safeDb(
+              async (tx) => await readZipNameCodePage(tx, organizationId),
+            ),
+        ),
       );
       const claimToken = Bun.randomUUIDv7();
       const uploader = { organizationId, userId: user.id };
       const upload = yield* Result.await(
-        claimUpload({
-          safeDb,
-          uploader,
-          uploadId: body.uploadId,
-          claimToken,
-        }),
+        budget.store(
+          async () =>
+            await claimUpload({
+              safeDb,
+              uploader,
+              uploadId: body.uploadId,
+              claimToken,
+            }),
+        ),
       );
       if (!upload) {
         return Result.err(
@@ -449,10 +458,6 @@ export const createExtractProcuracao = (
 
         const normalizedText = text.value.trim();
         const truncated = normalizedText.length > MAX_SOURCE_CHARS;
-        const left = budget.remaining();
-        if (Result.isError(left)) {
-          return Result.err(left.error);
-        }
         const generated = await action.generateObject({
           admission: configuredModelAdmission({ modelAdmission }),
           feature: "contacts.extractProcuracao",

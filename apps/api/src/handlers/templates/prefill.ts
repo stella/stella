@@ -329,6 +329,7 @@ export const createPrefillTemplate = (
     const organizationId = session.activeOrganizationId;
     const action = yield* Result.await(
       openMemberAction({
+        budget,
         actionKind: "templates.prefill",
         task: "short-text",
         organizationId,
@@ -339,30 +340,36 @@ export const createPrefillTemplate = (
       }),
     );
     const authorization = yield* Result.await(
-      authorizeHandlerUsage({
-        metering: ownedActionMetering({
-          metering: { actionType: "chat", modelTask: "short-text" },
-          orgAIConfig: action.settings.orgAIConfig,
-          orgAIConfigStatus: action.settings.orgAIConfigStatus,
-          storedChat: null,
-        }),
-        organizationId,
-        orgAIConfig: action.settings.orgAIConfig,
-        workspaceId: null,
-        userId: user.id,
-        safeDb,
-      }),
+      budget.read(
+        async () =>
+          await authorizeHandlerUsage({
+            metering: ownedActionMetering({
+              metering: { actionType: "chat", modelTask: "short-text" },
+              orgAIConfig: action.settings.orgAIConfig,
+              orgAIConfigStatus: action.settings.orgAIConfigStatus,
+              storedChat: null,
+            }),
+            organizationId,
+            orgAIConfig: action.settings.orgAIConfig,
+            workspaceId: null,
+            userId: user.id,
+            safeDb,
+          }),
+      ),
     );
 
     const template = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.templates.findFirst({
-          where: {
-            id: { eq: params.templateId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
-        }),
+      budget.read(
+        async () =>
+          await safeDb((tx) =>
+            tx.query.templates.findFirst({
+              where: {
+                id: { eq: params.templateId },
+                organizationId: { eq: organizationId },
+              },
+              columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
+            }),
+          ),
       ),
     );
     if (!template) {
@@ -456,6 +463,8 @@ export const createPrefillTemplate = (
     // user's calendar day (not UTC), so "today" near midnight resolves to the
     // date the user is actually on.
     const today = formatDateInTimeZone({ timezone: body.timezone ?? "UTC" });
+    // Checked before the action is drawn: without time it cannot answer.
+    yield* budget.remaining();
     return await authorization.execute(
       async () =>
         await Result.gen(() =>
@@ -463,7 +472,6 @@ export const createPrefillTemplate = (
             actionKind: "templates.prefill",
             ctx,
             async *handler({ modelAdmission }) {
-              yield* budget.remaining();
               const { object, ranOn } = yield* Result.await(
                 action.generateObject({
                   admission: modelAdmission,

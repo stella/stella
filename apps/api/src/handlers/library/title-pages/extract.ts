@@ -101,6 +101,7 @@ export const createExtractLibraryTitlePage = (
       const organizationId = session.activeOrganizationId;
       const action = yield* Result.await(
         openMemberAction({
+          budget,
           actionKind: "library.read-title-page",
           task: "short-text",
           organizationId,
@@ -128,7 +129,6 @@ export const createExtractLibraryTitlePage = (
         );
       }
 
-      yield* budget.remaining();
       const { object, ranOn } = yield* Result.await(
         action.generateObject({
           admission: configuredModelAdmission({ modelAdmission }),

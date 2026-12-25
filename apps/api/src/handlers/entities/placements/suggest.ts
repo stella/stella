@@ -193,6 +193,7 @@ const organizeSuggestionsHandler = async function* ({
 }: OrganizeSuggestionsHandlerProps) {
   const action = yield* Result.await(
     openMemberAction({
+      budget,
       actionKind: "entities.suggest-placements",
       task: "short-text",
       organizationId,
@@ -204,7 +205,9 @@ const organizeSuggestionsHandler = async function* ({
   );
 
   const contexts = yield* Result.await(
-    loadSummaryContexts({ safeDb, workspaceId, body }),
+    budget.read(
+      async () => await loadSummaryContexts({ safeDb, workspaceId, body }),
+    ),
   );
 
   if (contexts.length !== body.files.length) {
@@ -217,27 +220,30 @@ const organizeSuggestionsHandler = async function* ({
   }
 
   const emptyFolders = yield* Result.await(
-    loadEmptyFolderContexts({ safeDb, workspaceId, body }),
+    budget.read(
+      async () => await loadEmptyFolderContexts({ safeDb, workspaceId, body }),
+    ),
   );
 
   // The descriptions asked for next use the same computer.
   await action.keepComputer();
   yield* Result.await(
-    describeContexts({
-      contexts,
-      organizationId,
-      safeDb,
-      signal: admission.signal,
-      userId,
-      workspaceId,
-    }),
+    budget.store(
+      async () =>
+        await describeContexts({
+          contexts,
+          organizationId,
+          safeDb,
+          signal: AbortSignal.any([admission.signal, budget.signal]),
+          userId,
+          workspaceId,
+        }),
+    ),
   );
 
   const userInstructions = body.userInstructions?.trim().slice(0, 1500) ?? "";
   const locale = body.locale?.trim().slice(0, 16) ?? "";
 
-  // The descriptions were waited for first; the action has what is left.
-  yield* budget.remaining();
   const { object, ranOn } = yield* Result.await(
     action.generateObject({
       admission,

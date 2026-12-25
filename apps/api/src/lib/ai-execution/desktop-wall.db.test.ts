@@ -133,6 +133,7 @@ import {
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -2392,9 +2393,14 @@ describe("an action a member waits for, answered from text", () => {
   const open = async (
     deps: (safeDb: SafeDb) => CustomerObjectDeps,
     actionKind: (typeof TEXT_KINDS)[number],
+    budget = createRequestBudget({
+      workMs: REQUEST_ANSWER_MS,
+      signal: new AbortController().signal,
+    }),
   ) =>
     (
       await openMemberAction({
+        budget,
         actionKind,
         task: "short-text",
         organizationId: ids.orgA,
@@ -2822,7 +2828,15 @@ describe("an action a member waits for, answered from text", () => {
         },
       };
     };
-    const action = await open(timed, "templates.prefill");
+    const action = await open(
+      timed,
+      "templates.prefill",
+      createRequestBudget({
+        workMs: REQUEST_ANSWER_MS,
+        signal: new AbortController().signal,
+        clock: { now: () => now, expiry: () => new AbortController().signal },
+      }),
+    );
     now = 20_000;
     const answered = await action.generateObject(question("templates.prefill"));
     expect(answered.isOk()).toBe(true);
