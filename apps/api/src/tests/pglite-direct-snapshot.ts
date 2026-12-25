@@ -7,7 +7,6 @@ import {
   snapshotKey,
   snapshotMatchesDigest,
 } from "../../scripts/test-db-snapshot-cache";
-import { SNAPSHOT_BUILDER_PATH } from "../../scripts/test-db-snapshot-inputs";
 
 /** Set as PGLITE_TEST_SNAPSHOT by a caller that wants the full schema build. */
 export const PGLITE_FULL_BUILD = "full-build";
@@ -19,8 +18,8 @@ const DIRECT_LOCK_TIMEOUT_MS = 60_000;
 const API_ROOT = path.resolve(import.meta.dir, "../..");
 const REPOSITORY_ROOT = path.resolve(API_ROOT, "../..");
 export const SNAPSHOT_BUILDER = path.join(
-  REPOSITORY_ROOT,
-  SNAPSHOT_BUILDER_PATH,
+  API_ROOT,
+  "scripts/build-pglite-snapshot.ts",
 );
 
 // A child process, so the schema push's memory peak never lands in the test's

@@ -1270,7 +1270,7 @@ const writeSnapshotUser = (write: (file: string, text: string) => void) => {
     cache ?? "",
     others.map((file) => `import "../../../${file}";`).join("\n"),
   );
-  write(`apps/api/${SNAPSHOT_TEST}`, `import "../../../${cache}";`);
+  write(`apps/api/${SNAPSHOT_TEST}`, `import "../../../${cache ?? ""}";`);
   write(
     SNAPSHOT_BUILDER_PATH,
     'import "../src/schema"; import "../../../packages/example/src/feature"; import "../../../scripts/statements";',
