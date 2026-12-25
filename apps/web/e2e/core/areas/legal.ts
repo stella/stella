@@ -6,6 +6,7 @@ const tags = {
   caseLawSearch: "@core-case-law-search",
   agentConnect: "@core-agent-connect",
   researchToMatter: "@core-research-to-matter",
+  sharepoint: "@core-sharepoint",
 } as const;
 
 export const legalArea = {
@@ -30,6 +31,14 @@ export const legalArea = {
     [tags.researchToMatter]: {
       screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
     },
+    [tags.sharepoint]: {
+      screens: [
+        "/settings/account/connections",
+        "/settings/organization/connections",
+        "/sharepoint/oauth-callback",
+      ],
+      queues: ["sharepoint-write-runs"],
+    },
   },
   required: {
     [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
@@ -51,8 +60,33 @@ export const legalArea = {
       "research-answers",
       "matter-links",
     ],
+    [tags.sharepoint]: [
+      "enable-sharepoint",
+      "import-sharepoint",
+      "versions",
+      "download",
+      "push-sharepoint",
+      "sharepoint-write-run",
+      "navigation",
+      "sharepoint-link",
+      "versions",
+      "download",
+    ],
   },
   writes: {
+    "enable-sharepoint": {
+      pattern: /^PUT \/v1\/sharepoint\/enablement$/u,
+      domain: "sharepoint",
+    },
+    "import-sharepoint": {
+      pattern: /^POST \/v1\/sharepoint\/imports\/(?<workspaceId>[^/]+)$/u,
+      domain: "sharepoint",
+    },
+    "push-sharepoint": {
+      pattern:
+        /^POST \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)\/push$/u,
+      domain: "sharepoint",
+    },
     "approve-oauth-consent": {
       pattern: /^POST \/api\/auth\/oauth2\/consent$/u,
       domain: null,
@@ -87,6 +121,14 @@ export const legalArea = {
     },
   },
   reads: {
+    "sharepoint-link": {
+      pattern:
+        /^GET \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)$/u,
+    },
+    "sharepoint-write-run": {
+      pattern:
+        /^GET \/v1\/sharepoint\/write-runs\/(?<workspaceId>[^/]+)\/(?<runId>[^/]+)$/u,
+    },
     statute: {
       pattern: /^GET \/v1\/law\/statutes\/by-slug\/(?<statuteSlug>[^/]+)$/u,
     },

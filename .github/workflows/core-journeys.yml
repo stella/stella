@@ -45,7 +45,23 @@ jobs:
       fail-fast: false
       matrix:
         # A part takes about 35 journeys in its ten minutes.
-        part: [1, 2, 3, 4]
+        include:
+          - part: 1
+            select: --project=chromium --project=core --shard=1/4
+            services: mail features legal
+          - part: 2
+            select: --project=chromium --project=core --shard=2/4
+            services: mail features legal
+          - part: 3
+            select: --project=chromium --project=core --shard=3/4
+            services: mail features legal
+          - part: 4
+            select: --project=chromium --project=core --shard=4/4
+            services: mail features legal
+          # What needs SharePoint, so that only one part starts it.
+          - part: 5
+            select: --project=core-flagged
+            services: features sharepoint
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
@@ -85,7 +101,7 @@ jobs:
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
         with:
-          journey-services: mail features legal
+          journey-services: ${{ matrix.services }}
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
@@ -132,7 +148,7 @@ jobs:
         run: >-
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh"
           bun --filter @stll/web test:e2e:core --
-          --shard=${{ matrix.part }}/${{ strategy.job-total }}
+          ${{ matrix.select }}
           --reporter=list,blob
 
       # Uploaded before the second run, which clears the report directory.
