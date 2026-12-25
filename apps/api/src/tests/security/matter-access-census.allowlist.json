@@ -42,7 +42,6 @@
       "createAuth.requireAssignableMemberRole.actor#rootDb": 1,
       "createAuth.sessionLifetime.store#rootDb": 1,
       "getSessionAndMemberAuthorization.memberAuthorizationResult.authorization#rootDb": 1,
-      "isActiveOrganizationMember.authorization#rootDb": 1,
       "issueDesktopAccountGrant.db#rootDb": 1,
       "readAccountProfessionalUse#rootDb": 1,
       "realtimeAuthorizers.user#rootDb": 1,

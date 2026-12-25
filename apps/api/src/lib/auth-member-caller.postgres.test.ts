@@ -37,6 +37,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 const requestContext = () => ({
   request: new Request("http://localhost/v1/chat/threads"),
   route: "/v1/chat/threads",
+  routeEntry: undefined,
   server: null,
   set: { headers: {} },
   params: {},

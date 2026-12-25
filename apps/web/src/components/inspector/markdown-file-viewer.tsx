@@ -16,7 +16,7 @@ type MarkdownFileViewerProps = {
 };
 
 export const MarkdownFileViewer = ({
-  draft: { editorRef, isSaving, setDraft, text, textQuery },
+  draft: { currentText, editorRef, isSaving, setDraft, textQuery },
   readOnly,
   tabId,
 }: MarkdownFileViewerProps) => {
@@ -55,7 +55,9 @@ export const MarkdownFileViewer = ({
         label={t("markdownEditor.rawLabel")}
         onOpenLink={openIsolatedWindow}
         key={tabId}
-        markdown={text}
+        // The editor reads its text only when it mounts, and it mounts again
+        // when a folded panel opens: it then continues the kept draft.
+        markdown={currentText}
         onMarkdownChange={setDraft}
         readOnly={readOnly || isSaving}
         ref={editorRef}

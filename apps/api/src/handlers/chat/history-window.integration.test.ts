@@ -346,6 +346,10 @@ describe("resolveTruncationTarget", () => {
       m4.id,
       m5.id,
     ]);
+    // The thread as it stood, the messages a replay deletes included.
+    expect(resolved.storedMessages.map(({ id }) => id)).toEqual(
+      messages.map(({ id }) => id),
+    );
     expect(resolved.hasLaterUserMessage).toBe(true);
   });
 

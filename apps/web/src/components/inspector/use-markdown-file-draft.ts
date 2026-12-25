@@ -173,13 +173,13 @@ export const useMarkdownFileDraft = ({
   };
 
   return {
+    currentText: draft,
     discard,
     editorRef,
     isDirty,
     isSaving,
     save,
     setDraft,
-    text,
     textQuery: textQueryState,
   };
 };
