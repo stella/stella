@@ -253,6 +253,7 @@ test("env and self-host generation never reads the process environment", () => {
         : undefined,
     ).toBe(`bun --no-env-file ${file}`);
   }
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the generator runs only as a command over the whole checkout, and the text shows every variable it could read
   const envTool = readFileSync("scripts/env-tool.ts", "utf-8");
   const generate = envTool.slice(
     envTool.indexOf("const generatedEnvironmentArtifacts = () => ["),
@@ -300,12 +301,13 @@ test("every module the case-law re-parse imports selects it", () => {
 });
 
 test("export schema inputs select the canonical producer without database initialization", () => {
-  const manifest = readFileSync(
-    "apps/api/src/handlers/data-exports/manifest-schema.ts",
-    "utf-8",
-  );
-  expect(manifest).toContain("@/api/lib/data-export/version-scope");
-  expect(manifest).not.toContain("@/api/db/");
+  const entry = "apps/api/src/handlers/data-exports/manifest-schema.ts";
+  const root = realpathSync(path.join(import.meta.dirname, ".."));
+  const closure = buildImportGraph(root, [entry]).closure(entry);
+  expect(closure).toContain("apps/api/src/lib/data-export/version-scope.ts");
+  expect(
+    [...closure].filter((file) => file.startsWith("apps/api/src/db/")),
+  ).toEqual([]);
   for (const file of [
     "apps/api/scripts/generate-data-export-schema.ts",
     "scripts/generated-artifacts.ts",
