@@ -301,6 +301,46 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
     });
   });
 
+  test("a try whose run failed before it began is followed by a new run", async () => {
+    await withMatter(async (scene) => {
+      const store = storeOf(scene.client);
+      await store.waitingStarts.keep(asked(scene));
+      const taken = await store.waitingStarts.take(scene.workspaceId);
+      const { start } =
+        taken.type === "taken" ? taken : panic("Nothing was taken");
+      const runKey = {
+        id: start.id,
+        organizationId: start.organizationId,
+        workspaceId: start.workspaceId,
+      };
+      await store.create({
+        ...runKey,
+        requestedBy: start.userId,
+        scope: "cells",
+      });
+      await store.fail({ ...runKey, errorCode: "PlanningFailed" });
+      await makeDue(scene);
+      const started: WaitingStart[] = [];
+
+      await runWaitingStarts({
+        ...runnerOf(scene.client, scene),
+        start: beginRun(store, started),
+      });
+
+      expect(started).toHaveLength(1);
+      expect(started[0]?.id).not.toBe(start.id);
+      const runs = await scene.client.db
+        .select({ status: extractionRuns.status })
+        .from(extractionRuns)
+        .where(eq(extractionRuns.workspaceId, scene.workspaceId));
+      expect(runs.map(({ status }) => status).toSorted()).toEqual([
+        "failed",
+        "running",
+      ]);
+      expect(await waitingOf(scene)).toEqual([]);
+    });
+  });
+
   test("a start whose requester lost the matter leaves, and the next one runs", async () => {
     await withMatter(async (scene) => {
       const store = storeOf(scene.client);

@@ -1,6 +1,5 @@
 import { panic, TaggedError } from "better-result";
 
-import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { hasCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import { extractionRunScope } from "@/api/lib/extraction-runs/scope";
@@ -13,9 +12,19 @@ import type {
   WaitingStart,
   WaitingStartStore,
 } from "@/api/lib/extraction-runs/waiting-starts";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
+
+const WAITING_START_ABANDONED = failureSink({
+  event: "workflow.waiting_start.abandoned",
+  expected: [],
+});
+const WAITING_START_FAILED = failureSink({
+  event: "workflow.waiting_start.failed",
+  expected: [],
+});
 
 class WaitingStartAbandonedError extends TaggedError(
   "WaitingStartAbandonedError",
@@ -80,12 +89,12 @@ export const runWaitingStarts = async <
           errorCode: WAITING_START_ABANDONED_ERROR_CODE,
         });
         await waitingStarts.forget(id);
-        captureError(
+        observeFailure(
           new WaitingStartAbandonedError({
             message: "A waiting workflow start kept failing",
             runId: id,
           }),
-          handlerErrorContext("workflowWaitingStart.abandon", { workspaceId }),
+          { sink: WAITING_START_ABANDONED, ctx: { workspaceId } },
         );
         continue;
       }
@@ -125,9 +134,6 @@ export const runWaitingStarts = async <
       }
     }
   } catch (error: unknown) {
-    captureError(
-      error,
-      handlerErrorContext("workflowWaitingStart.run", { workspaceId }),
-    );
+    observeFailure(error, { sink: WAITING_START_FAILED, ctx: { workspaceId } });
   }
 };
