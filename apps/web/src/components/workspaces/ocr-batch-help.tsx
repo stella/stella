@@ -18,7 +18,7 @@ import { useActionCapabilities } from "@/lib/organization/feature-access/capabil
  */
 export const WithOcrBatchHelp = ({ children }: { children: ReactElement }) => {
   const t = useTranslations();
-  const { documentOcr } = useActionCapabilities("ocr");
+  const { documentOcr } = useActionCapabilities({ capability: "ocr" });
   if (documentOcr?.type !== DOCUMENT_OCR_AVAILABILITY.batched.type) {
     return children;
   }

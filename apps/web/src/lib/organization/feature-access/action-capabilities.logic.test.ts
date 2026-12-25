@@ -16,6 +16,7 @@ import {
   resolveActionCapabilities,
 } from "./action-capabilities.logic";
 import type {
+  ActionDescriptor,
   Capability,
   CapabilityReason,
   CapabilitySettingsRoute,
@@ -275,7 +276,11 @@ test("capability visibility shares one role and availability policy", () => {
         if (!isCapability(capability)) {
           throw new Error("Unexpected capability");
         }
-        expect(isCapabilityActionVisible({ capability }, resolved)).toBe(
+        const action: ActionDescriptor =
+          capability === "ai"
+            ? { capability, actionKind: "versions.summarize" }
+            : { capability };
+        expect(isCapabilityActionVisible(action, resolved)).toBe(
           availability.type !== "pending" &&
             (resolved.role === "admin" || availability.type === "available"),
         );

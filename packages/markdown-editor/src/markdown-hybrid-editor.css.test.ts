@@ -57,6 +57,18 @@ test("baseline text never covers the lines around it", () => {
   );
 });
 
+test("the editor is as tall with the focus as without it", () => {
+  // The engine changes this one property, inline, as the focus comes and goes.
+  expect(engineSource).toContain("paddingBlockEnd = this._focused.read(");
+  const steady =
+    /^\.md-editor\.md-theme-stella > \.md-editor-content \{(?<body>[^{}]*)\}/mu.exec(
+      stylesheet,
+    );
+  expect(steady?.groups?.["body"]).toContain(
+    "padding-block-end: 0 !important;",
+  );
+});
+
 test("the engine's own content padding holds unless a host sets the inset", () => {
   const paddedContent = [
     ...stylesheet.matchAll(/^(?<selector>[^{}\n]+)\{(?<body>[^{}]*)\}/gmu),
@@ -67,6 +79,7 @@ test("the engine's own content padding holds unless a host sets the inset", () =
       : [],
   );
   expect(paddedContent).toEqual([
+    ".md-editor.md-theme-stella > .md-editor-content",
     ".markdown-host-inset .md-editor.md-theme-stella > .md-editor-content",
   ]);
 });

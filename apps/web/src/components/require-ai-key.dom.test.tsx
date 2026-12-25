@@ -1,7 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, spyOn, test } from "bun:test";
 
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import {
@@ -11,6 +11,7 @@ import {
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { isOrganizationManagementRole, roles } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import {
   aiAvailableResponse,
@@ -34,6 +35,9 @@ let unavailableReason: NonNullable<
 let providerConfiguration: OrganizationAIAvailability["providerConfiguration"] =
   "allowed";
 let aiConfigRequests = 0;
+let availabilityRequests = 0;
+/** How many of the next availability reads fail, whatever the status after. */
+let availabilityFailures = 0;
 const model = { provider: "google", modelId: "gemini-3.8-flash" } as const;
 const defaultModels = {
   chat: model,
@@ -77,8 +81,13 @@ globalThis.fetch = Object.assign(
       return Response.json(null);
     }
     if (url.pathname.endsWith("/organization-settings/ai-availability")) {
+      availabilityRequests += 1;
       if (availabilityHold !== null) {
         await availabilityHold;
+      }
+      if (availabilityFailures > 0) {
+        availabilityFailures -= 1;
+        return Response.json({ error: "Unavailable" }, { status: 500 });
       }
       if (availabilityStatus !== 200) {
         return Response.json(
@@ -178,8 +187,15 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIAvailabilityProvider, useAIKeyGate } =
   await import("./require-ai-key");
-const { CHAT_PINNED_TO_CLOUD, ChatSendGateNotice, useChatSendGate } =
-  await import("./chat/chat-send-gate");
+const {
+  CHAT_PINNED_TO_CLOUD,
+  ChatSendGateNotice,
+  useChatKeyPrompt,
+  useChatSendGate,
+} = await import("./chat/chat-send-gate");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
+const { createAppQueryClient } = await import("@/lib/react-query");
 
 /** The notice above a chat whose turns need a cloud model. */
 const CloudChatNotice = () => (
@@ -196,6 +212,8 @@ afterEach(() => {
   computer = { status: "none" };
   answersAsBeforeComputers = false;
   aiConfigRequests = 0;
+  availabilityRequests = 0;
+  availabilityFailures = 0;
   orgConfigured = false;
   submissions.length = 0;
   saveFailure = null;
@@ -366,7 +384,7 @@ test("an AI action a member cannot unblock says why instead of doing nothing", a
   });
   const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
   const CaptureGate = () => {
-    gates.set("gate", useAIKeyGate());
+    gates.set("gate", useAIKeyGate("chat.send"));
     return null;
   };
   try {
@@ -414,16 +432,67 @@ test("an AI action a member cannot unblock says why instead of doing nothing", a
   }
 });
 
+test("a press asks again before it refuses an action a computer runs", async () => {
+  providerConfiguration = "allowed";
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
+  const CaptureGate = () => {
+    gates.set("gate", useAIKeyGate("versions.summarize"));
+    return null;
+  };
+  render(
+    <QueryClientProvider client={queryClient}>
+      <AuthenticatedUserProvider
+        user={{
+          activeOrganizationId: "org-1",
+          email: "member@example.test",
+          id: "user-1",
+          image: null,
+          name: "Member",
+          preferredName: null,
+          timezoneId: "UTC",
+          wordEditShortcut: null,
+        }}
+      >
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AIAvailabilityProvider>
+              <CaptureGate />
+            </AIAvailabilityProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </AuthenticatedUserProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(gates.get("gate")?.availability).toBe("unavailable"),
+  );
+
+  computer = { status: "ready" };
+  let proceeded: boolean | undefined;
+  await act(async () => {
+    proceeded = await gates.get("gate")?.ensureAIAvailable();
+  });
+  expect(proceeded).toBe(true);
+  expect(
+    screen.queryByRole("heading", { name: messages.ai.keyRequired.title }),
+  ).toBeNull();
+  await waitFor(() =>
+    expect(gates.get("gate")?.availability).toBe("available"),
+  );
+  queryClient.clear();
+});
+
 test("a provider under another provider reuses the outer gate", async () => {
   configStatus = 200;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  // The gate's value changes as the availability read resolves, so only the
-  // latest value each surface saw is compared.
-  const gates = new Map<"inner" | "outer", unknown>();
+  const gates = new Map<"inner" | "outer", ReturnType<typeof useAIKeyGate>>();
   const CaptureGate = ({ at }: { at: "inner" | "outer" }) => {
-    gates.set(at, useAIKeyGate());
+    gates.set(at, useAIKeyGate("chat.send"));
     return null;
   };
   render(
@@ -456,8 +525,15 @@ test("a provider under another provider reuses the outer gate", async () => {
   await settle();
   // A second provider would hand the inner surface its own gate, and with it
   // a second dialog the outer surfaces cannot see or close.
-  expect(gates.get("outer")).toBeDefined();
-  expect(gates.get("inner")).toBe(gates.get("outer"));
+  await waitFor(() =>
+    expect(gates.get("outer")?.availability).toBe("unavailable"),
+  );
+  act(() => {
+    gates.get("outer")?.openAIKeyDialog();
+    gates.get("inner")?.openAIKeyDialog();
+  });
+  await screen.findByRole("dialog");
+  expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
   queryClient.clear();
 });
 
@@ -486,13 +562,13 @@ const surfaceBoundaries = {
 const renderSurface = (
   Boundary: (props: PropsWithChildren) => ReactNode,
   children: ReactNode = <button type="button">{messages.common.cancel}</button>,
-) => {
-  const queryClient = new QueryClient({
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) => {
   const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
   const Capture = () => {
-    gates.set("gate", useAIKeyGate());
+    gates.set("gate", useAIKeyGate("chat.send"));
     return null;
   };
   render(
@@ -747,6 +823,208 @@ test.each(unavailableSurfaceCases)(
     queryClient.clear();
   },
 );
+
+test("a chat asks for a provider once when it opens, and again only after it could send", async () => {
+  const OpenChat = () => {
+    const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
+    useChatKeyPrompt(sendGate);
+    return <ChatSendGateNotice sendGate={sendGate} />;
+  };
+  const { queryClient } = renderSurface(OpenChat);
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: messages.common.cancel }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  let refresh!: Promise<void>;
+  act(() => {
+    refresh = queryClient.invalidateQueries();
+  });
+  // The notice stays where it is while the answer is read again, and what it
+  // says holds until there is another one.
+  const isReading = () =>
+    screen
+      .getByRole("button", { name: messages.common.retry })
+      .getAttribute("aria-busy") === "true";
+  await waitFor(() => expect(isReading()).toBe(true));
+  expect(screen.getByRole("status").textContent).toContain(
+    messages.ai.keyRequired.description,
+  );
+  await act(async () => {
+    read.resolve(undefined);
+    await refresh;
+  });
+  await waitFor(() => expect(isReading()).toBe(false));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  instanceProvisioned = true;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  await waitFor(() => expect(screen.queryByRole("status") === null).toBe(true));
+  instanceProvisioned = false;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  expect(await screen.findByRole("dialog")).toBeDefined();
+  queryClient.clear();
+});
+
+/** The app's own client, whose reads are repeated, with an answer it has. */
+const clientWithAnswer = () => {
+  const queryClient = createAppQueryClient();
+  queryClient.setQueryData(
+    aiAvailabilityOptions({ organizationId: "org-1", userId: "user-1" })
+      .queryKey,
+    availabilityAnswer(),
+  );
+  return queryClient;
+};
+
+/** Presses on a fake clock that stops where the press must be decided. */
+const pressForThreeSeconds = async (
+  press: () => Promise<boolean | undefined>,
+) => {
+  let proceeded: boolean | undefined;
+  jest.useFakeTimers();
+  const pressed = act(async () => {
+    proceeded = await press();
+  });
+  // The request itself may take ten times as long.
+  restoreRealTimers({ advanceMs: 3000 });
+  await pressed;
+  return proceeded;
+};
+
+test.each([
+  { capability: "allowed", says: "dialog" },
+  { capability: "permission_required", says: "toast" },
+] as const)(
+  "a press whose new read fails is decided by the known answer ($capability)",
+  async ({ capability, says }) => {
+    providerConfiguration = capability;
+    const toast = spyOn(stellaToast, "add").mockReturnValue("toast-1");
+    const queryClient = clientWithAnswer();
+    const { gates } = renderSurface(
+      surfaceBoundaries.chat,
+      undefined,
+      queryClient,
+    );
+    try {
+      await settle();
+      availabilityStatus = 500;
+      expect(
+        await pressForThreeSeconds(
+          async () => await gates.get("gate")?.ensureAIAvailable(),
+        ),
+      ).toBe(false);
+      expect(availabilityRequests).toBeGreaterThan(0);
+      if (says === "dialog") {
+        expect(screen.getByRole("dialog")).toBeDefined();
+      } else {
+        expect(toast).toHaveBeenCalledWith({
+          title: messages.ai.keyRequired.permissionRequired,
+          type: "info",
+        });
+      }
+    } finally {
+      toast.mockRestore();
+      queryClient.clear();
+    }
+  },
+);
+
+test("an answer that comes after the press was decided closes the dialog of an action it lets run", async () => {
+  computer = { status: "needs_login" };
+  const queryClient = clientWithAnswer();
+  const rewrites = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
+  const Rewrite = () => {
+    rewrites.set("gate", useAIKeyGate("skills.rewrite-resource"));
+    return null;
+  };
+  renderSurface(surfaceBoundaries.chat, <Rewrite />, queryClient);
+  await settle();
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  expect(
+    await pressForThreeSeconds(
+      async () => await rewrites.get("gate")?.ensureAIAvailable(),
+    ),
+  ).toBe(false);
+  expect(screen.getByRole("dialog")).toBeDefined();
+
+  computer = { status: "ready" };
+  read.resolve(undefined);
+  await waitFor(() =>
+    expect(rewrites.get("gate")?.availability).toBe("available"),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  queryClient.clear();
+});
+
+test("one failed read behind a press closes nothing a ready computer runs", async () => {
+  computer = { status: "ready" };
+  const queryClient = clientWithAnswer();
+  const seen = new Set<string>();
+  const Summarize = () => {
+    seen.add(useAIKeyGate("versions.summarize").availability);
+    return null;
+  };
+  const { gates } = renderSurface(
+    surfaceBoundaries.chat,
+    <Summarize />,
+    queryClient,
+  );
+  await settle();
+  availabilityFailures = 1;
+  let proceeded = true;
+  await act(async () => {
+    proceeded = (await gates.get("gate")?.ensureAIAvailable()) ?? true;
+  });
+  expect(proceeded).toBe(false);
+  // The failed read and the one that made up for it.
+  expect(availabilityRequests).toBe(2);
+  expect([...seen]).toEqual(["available"]);
+  queryClient.clear();
+});
+
+test("a failed read does not take back what is known to be missing", async () => {
+  const { queryClient } = renderSurface(surfaceBoundaries.chat);
+  await screen.findByText(messages.ai.keyRequired.description);
+  availabilityStatus = 500;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  expect(screen.getByText(messages.ai.keyRequired.description)).toBeDefined();
+  expect(
+    screen.queryByText(messages.chat.sendErrorProviderUnavailable),
+  ).toBeNull();
+  queryClient.clear();
+});
+
+test("Retry after a failed first read stays in place while it reads", async () => {
+  availabilityStatus = 500;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat);
+  await screen.findByText(messages.chat.sendErrorProviderUnavailable);
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  const retry = screen.getByRole("button", { name: messages.common.retry });
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry.getAttribute("aria-busy")).toBe("true"));
+  expect(retry.isConnected).toBe(true);
+  expect(
+    screen.getByText(messages.chat.sendErrorProviderUnavailable),
+  ).toBeDefined();
+
+  availabilityStatus = 200;
+  instanceProvisioned = true;
+  read.resolve(undefined);
+  await waitFor(() => expect(retry.isConnected).toBe(false));
+  queryClient.clear();
+});
 
 test("a failed availability refresh cannot reuse a cached successful provider read", async () => {
   instanceProvisioned = true;
