@@ -1825,7 +1825,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "STAGING_WAKE_START_POLL_SECONDS",
   "STAGING_WAKE_READY_MINUTES",
   "STAGING_WAKE_READY_POLL_SECONDS",
-  // Run-artifact downloads: the bound of one attempt and the pauses between attempts.
+  // Run-artifact downloads: the bound of each attempt and the pauses between attempts.
   "ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS",
   "ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS",
   // The staging proof gate shares its monitor state across workflow steps.
