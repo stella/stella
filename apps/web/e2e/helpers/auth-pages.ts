@@ -14,6 +14,7 @@ import {
 import { e2eEnv } from "./env";
 import { signInWithEmailOtp } from "./sign-in";
 import { deleteTemporaryUser } from "./temporary-organization";
+import type { BrowserErrorCollector } from "./test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
@@ -48,6 +49,38 @@ export const requestCode = async (page: Page, email: string) => {
 /** Types the mailed code. The page goes on by itself after the last digit. */
 export const enterMailedCode = async (page: Page, email: string) => {
   await codeInput(page).fill(await readMailedCode(page.request, email));
+};
+
+type SignOutOnScreenOptions = {
+  browserErrors: BrowserErrorCollector;
+  email: string;
+  page: Page;
+};
+
+/** Signs out from the account menu and waits for the sign-in page. */
+export const signOutOnScreen = async ({
+  browserErrors,
+  email,
+  page,
+}: SignOutOnScreenOptions) => {
+  browserErrors.tolerate({
+    pattern: /status of 401 \(Unauthorized\) \([^)]*\/v1\/signals\/count\)/u,
+    reason:
+      "The sidebar refreshes its inbox count on its own clock. A refresh that leaves as the session ends is refused, as it should be.",
+    removedBy: "A page that starts no reads while its session ends",
+  });
+  await page
+    .locator('[data-slot="sidebar"]')
+    .first()
+    .getByRole("button")
+    .filter({ hasText: email })
+    .click(ready);
+  await page
+    .getByRole("menuitem", { name: "Sign out", exact: true })
+    .click(ready);
+  await expect(
+    page.getByRole("textbox", { name: "Email", exact: true }),
+  ).toBeVisible(ready);
 };
 
 /** Deletes an account a test made on screen, signing in to it once more. */

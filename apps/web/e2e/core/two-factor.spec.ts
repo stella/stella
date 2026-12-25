@@ -4,7 +4,12 @@ import * as v from "valibot";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { API_REQUEST_TIMEOUT_MS, E2E_API_ORIGIN } from "../helpers/api";
-import { codeInput, enterMailedCode, requestCode } from "../helpers/auth-pages";
+import {
+  codeInput,
+  enterMailedCode,
+  requestCode,
+  signOutOnScreen,
+} from "../helpers/auth-pages";
 import { createAuthenticator } from "../helpers/authenticator";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test as base } from "../helpers/own-organization-test";
@@ -100,18 +105,7 @@ test(
     await expect(turnOn).toHaveCount(0);
 
     await page.goto("/workspaces", { waitUntil: "commit" });
-    await page
-      .locator('[data-slot="sidebar"]')
-      .first()
-      .getByRole("button")
-      .filter({ hasText: email })
-      .click(ready);
-    await page
-      .getByRole("menuitem", { name: "Sign out", exact: true })
-      .click(ready);
-    await expect(
-      page.getByRole("textbox", { name: "Email", exact: true }),
-    ).toBeVisible(ready);
+    await signOutOnScreen({ browserErrors, email, page });
 
     // The mailed code alone opens nothing.
     await page.goto(signInPath, { waitUntil: "commit" });

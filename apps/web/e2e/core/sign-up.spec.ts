@@ -5,7 +5,12 @@ import {
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet } from "../helpers/api";
-import { codeInput, enterMailedCode, requestCode } from "../helpers/auth-pages";
+import {
+  codeInput,
+  enterMailedCode,
+  requestCode,
+  signOutOnScreen,
+} from "../helpers/auth-pages";
 import {
   readOrganizationMembers,
   readOrganizationSession,
@@ -22,7 +27,7 @@ const MATTER = "Lease of the mill house";
 test(
   "a new person signs up, opens a first matter and finds it after signing in again",
   { tag: CORE_WORKFLOW.signUp },
-  async ({ newcomer: { email }, page }) => {
+  async ({ browserErrors, newcomer: { email }, page }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const statement = page.getByText(
       "By creating an account, you confirm that you use stella for professional purposes and understand that stella is a tool for legal professionals and not a substitute for legal advice.",
@@ -98,12 +103,9 @@ test(
     await expect(
       page.getByRole("menu").getByText(TEAM, { exact: true }).first(),
     ).toBeVisible(ready);
-    await page
-      .getByRole("menuitem", { name: "Sign out", exact: true })
-      .click(ready);
-    await expect(
-      page.getByRole("textbox", { name: "Email", exact: true }),
-    ).toBeVisible(ready);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await signOutOnScreen({ browserErrors, email, page });
     await expect(page.getByText(MATTER)).toHaveCount(0);
     const signedOut = await apiAnswer(page.request, {
       method: "GET",
