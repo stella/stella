@@ -121,6 +121,15 @@ test(
       await context.close();
     }
 
+    await page.goto("/settings/account/notifications", { waitUntil: "commit" });
+    const channel = (name: string) =>
+      page.getByRole("checkbox", { name, exact: true });
+    await expect(
+      channel("Assigned tasks In-app"),
+      "the app itself still tells about assigned tasks",
+    ).toBeChecked(ready);
+    await expect(channel("Assigned tasks Email")).not.toBeChecked();
+    await expect(channel("Mentions Email")).toBeChecked();
     expect(
       await preferences(),
       "only the emails about assigned tasks are off",
@@ -128,12 +137,6 @@ test(
       ...before,
       task_assigned: { ...before.task_assigned, email: false },
     });
-    await page.goto("/settings/account/notifications", { waitUntil: "commit" });
-    const channel = (name: string) =>
-      page.getByRole("checkbox", { name, exact: true });
-    await expect(channel("Assigned tasks In-app")).toBeChecked(ready);
-    await expect(channel("Assigned tasks Email")).not.toBeChecked();
-    await expect(channel("Mentions Email")).toBeChecked();
 
     // The next task goes to both: it reaches one by email and the person who
     // turned the emails off in the app alone.

@@ -112,15 +112,19 @@ test(
       row(OPPONENT),
       "the party stands in the chosen role",
     ).toContainText("Opposing party", ready);
-    expect(await parties(), "the repeated party is stored once").toEqual([
+    const bothParties = [
       [WITNESS, "witness"],
       [OPPONENT, "opposing_party"],
-    ]);
+    ];
+    expect(await parties(), "the repeated party is stored once").toEqual(
+      bothParties,
+    );
 
     await page.reload({ waitUntil: "commit" });
     await openMatterInfo();
     await expect(row(OPPONENT)).toHaveCount(1);
     await expect(row(OPPONENT)).toContainText("Opposing party");
+    expect(await parties()).toEqual(bothParties);
 
     // Whoever opens the contact sees the matter and the side it stands on.
     const matterOnContact = page
@@ -146,6 +150,9 @@ test(
     ).toBeVisible(ready);
     await expect(row(OPPONENT)).toHaveCount(0, ready);
     await expect(row(WITNESS)).toBeVisible();
+    expect(await parties(), "only the removed party is gone").toEqual([
+      [WITNESS, "witness"],
+    ]);
 
     await page.reload({ waitUntil: "commit" });
     await openMatterInfo();
