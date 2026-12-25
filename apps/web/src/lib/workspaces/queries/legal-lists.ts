@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
@@ -10,6 +11,7 @@ import {
 } from "@/lib/infinite-query";
 import { legalListsQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const legalListKeys = {
   all: legalListsQueryRoot,
@@ -103,33 +105,45 @@ export const legalListItemsOptions = ({
   listId,
   viewer,
 }: LegalListItemsOptionsInput) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...legalListKeys.items(workspaceId, listId),
-      viewer.userId,
-      viewer.organizationId,
-    ],
-    queryFn: async ({ signal, pageParam }) => {
-      const response = await api
-        .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })({
-          listId: toSafeId<"legalList">(listId),
-        })
-        .items.get({
-          query: {
-            limit: 200,
-            ...(pageParam && { cursor: pageParam }),
-          },
-          fetch: { signal },
-        });
-      if (response.error) {
-        throw toAPIError(response.error);
-      }
-      return response.data;
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...legalListKeys.items(workspaceId, listId),
+        viewer.userId,
+        viewer.organizationId,
+      ],
+      queryFn: async ({ signal, pageParam }) => {
+        const response = await api
+          .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })({
+            listId: toSafeId<"legalList">(listId),
+          })
+          .items.get({
+            query: {
+              limit: 200,
+              ...(pageParam && { cursor: pageParam }),
+            },
+            fetch: { signal },
+          });
+        if (response.error) {
+          throw toAPIError(response.error);
+        }
+        return response.data;
+      },
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (page) => page.nextCursor,
+      enabled: listId.length > 0,
+    }),
+    {
+      // An item is an entity with its name, status and column values, and names
+      // its first source document.
+      resources: [
+        RESOURCE_TYPE.LEGAL_LIST,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId },
     },
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (page) => page.nextCursor,
-    enabled: listId.length > 0,
-  });
+  );
 
 /** How often a list re-reads its runs while stella is still producing one. */
 const GENERATION_POLL_INTERVAL_MS = 2500;
