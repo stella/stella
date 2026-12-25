@@ -133,6 +133,7 @@ $$;`),
     expect(migrationCreatedRoles(DRIZZLE_DIR).toSorted()).toEqual(
       [...new Set(created)].toSorted(),
     );
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- seed-reset.ts runs the reset when it is imported
     const reset = readFileSync(
       path.resolve(import.meta.dir, "seed-reset.ts"),
       "utf-8",

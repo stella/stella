@@ -39,6 +39,7 @@ import {
   readVersionDesktopEditTarget,
   readVersionDocxTarget,
 } from "@/api/lib/entity-versions/desktop-edit-session-utils";
+import { nextEntityVersionNumber } from "@/api/lib/entity-versions/version-utils";
 import * as extraction from "@/api/lib/search/process-extraction";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -49,6 +50,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTransactionJournal,
   JOURNAL,
@@ -443,6 +445,23 @@ describe("withdrawing a document version", () => {
         },
       },
     ]);
+  });
+
+  test("a withdrawn version's number is not given to the next version", async () => {
+    const seeded = await seedDocument();
+    const allocate = async () =>
+      await db.transaction(
+        async (tx) =>
+          await nextEntityVersionNumber(testTransaction(tx), {
+            entityId: seeded.entityId,
+            workspaceId: seeded.workspaceId,
+          }),
+      );
+    expect(await allocate()).toBe(5);
+
+    expect(Result.isOk(await seeded.withdraw(seeded.current.id))).toBe(true);
+
+    expect(await allocate()).toBe(5);
   });
 
   test("text of unknown origin goes with the current version", async () => {
