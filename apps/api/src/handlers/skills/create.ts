@@ -9,7 +9,8 @@ import {
 } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
-  authorizeSkillBinding,
+  authorizeRequestedSkill,
+  requestedSkillBinding,
   skillBindingBodyFields,
 } from "@/api/handlers/skills/skill-binding";
 import { tSkillInvocation } from "@/api/handlers/skills/skill-invocation-schema";
@@ -26,7 +27,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { displayNameSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { checkSkillCapacityForInsert } from "@/api/lib/skills/install";
@@ -92,18 +93,8 @@ const createSkill = createSafeRootHandler(
     session,
     user,
   }) {
-    const binding = {
-      boundClientId: body.boundClientId ?? null,
-      boundWorkspaceId: body.boundWorkspaceId ?? null,
-    };
-    yield* Result.await(
-      authorizeSkillBinding({
-        binding,
-        memberRole,
-        safeDb,
-        scope: body.scope,
-      }),
-    );
+    yield* Result.await(authorizeRequestedSkill({ body, memberRole, safeDb }));
+    const binding = requestedSkillBinding(body);
 
     if (body.command !== undefined) {
       if (!AGENT_SKILL_COMMAND_PATTERN.test(body.command)) {
@@ -247,7 +238,9 @@ const createSkill = createSafeRootHandler(
     return Result.ok({ id: insertResult.value.id });
   },
   {
-    authorize: authorizeOrganizationReplay,
+    authorize: authorizeOrganizationReplayWith(
+      async (context) => await authorizeRequestedSkill(context),
+    ),
     authorizeReplay: authorizeCreatedSkillReplay,
   },
 );

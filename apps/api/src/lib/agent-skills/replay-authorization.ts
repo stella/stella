@@ -5,6 +5,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 
 type SkillReplayAuthorizationOptions = {
   params: { skillId: SafeId<"agentSkill"> };
@@ -13,7 +14,7 @@ type SkillReplayAuthorizationOptions = {
 };
 
 /** A write under a skill answers its repeat only while the caller sees that skill. */
-export const authorizeSkillReplay = async ({
+const authorizeSkillReplay = async ({
   params,
   scopedDb,
   session,
@@ -27,6 +28,13 @@ export const authorizeSkillReplay = async ({
       () => undefined,
     ),
   );
+
+/** Runs before the receipt is looked up, for a write whose request names its skill. */
+export const authorizeSkillWrite = authorizeOrganizationReplayWith(
+  async (
+    context: SkillReplayAuthorizationOptions & { user: { id: SafeId<"user"> } },
+  ) => await authorizeSkillReplay(context),
+);
 
 const createdSkill = v.object({ id: resourceIdSchema("agentSkill") });
 const createdSkillAnswer = v.union([

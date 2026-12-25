@@ -11,7 +11,8 @@ import {
 import { AGENT_SKILL_SCOPES } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
-  authorizeSkillBinding,
+  authorizeRequestedSkill,
+  requestedSkillBinding,
   skillBindingBodyFields,
 } from "@/api/handlers/skills/skill-binding";
 import { authorizeCreatedSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
@@ -20,7 +21,7 @@ import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 import { installSkill } from "@/api/lib/skills/install";
 import type { ParsedSkillPackage } from "@/api/lib/skills/skill-package";
 
@@ -120,18 +121,8 @@ const fromBlueprint = createSafeRootHandler(
     session,
     user,
   }) {
-    const binding = {
-      boundClientId: body.boundClientId ?? null,
-      boundWorkspaceId: body.boundWorkspaceId ?? null,
-    };
-    yield* Result.await(
-      authorizeSkillBinding({
-        binding,
-        memberRole,
-        safeDb,
-        scope: body.scope,
-      }),
-    );
+    yield* Result.await(authorizeRequestedSkill({ body, memberRole, safeDb }));
+    const binding = requestedSkillBinding(body);
 
     const parsed = buildParsedBlueprint(body.blueprintId);
     if (!parsed) {
@@ -162,7 +153,9 @@ const fromBlueprint = createSafeRootHandler(
     return Result.ok(installed);
   },
   {
-    authorize: authorizeOrganizationReplay,
+    authorize: authorizeOrganizationReplayWith(
+      async (context) => await authorizeRequestedSkill(context),
+    ),
     authorizeReplay: authorizeCreatedSkillReplay,
   },
 );

@@ -15,7 +15,7 @@ import type { SkillBlindTestPoint } from "@stll/api-contract/skill-blind-test";
 import { repoRelativePath } from "@stll/portable-path";
 import { createTestState } from "@stll/test-state";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -72,7 +72,6 @@ import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
 import {
   createTestHandlerContext,
   createTestOrgAISettingsGetter,
-  NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import {
   testModelAdmission,
@@ -180,6 +179,11 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const scopedDbOf = () =>
+  driverScopedDb(
+    createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+  );
+
 const safeDbOf = (): SafeDb =>
   asTestRaw<SafeDb>(
     createSafeDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
@@ -197,9 +201,7 @@ const boundaryOf = (run: TaskRun) =>
   createChatThirdPartyBoundary({
     anonymizationScopeId: Bun.randomUUIDv7(),
     organizationId: ids.orgA,
-    scopedDb: driverScopedDb(
-      createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
-    ),
+    scopedDb: scopedDbOf(),
     sendMode: run.sendMode,
     threadRestorations: [],
   });
@@ -211,12 +213,10 @@ const handlerContext = (
     body?: unknown;
     params?: unknown;
     query?: unknown;
-    /** For a builder that anonymizes through the organization's catalogs. */
-    scopedDb?: ScopedDb;
   },
 ) =>
   createTestHandlerContext({
-    scopedDb: NO_DB,
+    scopedDb: scopedDbOf(),
     audit: auditRecorderDouble(),
     ...fields,
     memberRole: sessionMemberRole("owner"),
@@ -593,14 +593,6 @@ const TASK_REQUESTS = {
         asTestRaw<Parameters<typeof draftSkillFromChat.handler>[0]>(
           handlerContext(run, {
             body: { threadId: await seedThread() },
-            scopedDb: driverScopedDb(
-              createScopedDb(
-                testDb,
-                [ids.wsA1, ids.wsA2],
-                ids.orgA,
-                ids.userA1,
-              ),
-            ),
           }),
         ),
       );

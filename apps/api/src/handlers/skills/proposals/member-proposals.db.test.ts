@@ -11,7 +11,7 @@ import {
   agentSkillRevisions,
   agentSkills,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { loadWritableProposal } from "@/api/lib/agent-skills/proposal-access";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -31,6 +31,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -62,6 +63,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await releaseRlsFixture();
 });
+
+const memberScopedDb = () =>
+  driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
 
 const memberSafeDb = (): SafeDb =>
   asTestRaw<SafeDb>(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
@@ -310,7 +314,7 @@ describe("a member reviewing a team skill", () => {
       createTestHandlerContext<
         Parameters<typeof createSkillProposal.handler>[0]
       >({
-        scopedDb: NO_DB,
+        scopedDb: memberScopedDb(),
         audit: auditRecorderDouble((batch) => {
           events.push(...batch);
         }),
@@ -396,7 +400,7 @@ describe("a member reviewing a team skill", () => {
       createTestHandlerContext<
         Parameters<typeof createSkillComment.handler>[0]
       >({
-        scopedDb: NO_DB,
+        scopedDb: memberScopedDb(),
         audit: auditRecorderDouble(),
         memberRole: sessionMemberRole("member"),
         session: { activeOrganizationId: ids.orgA },
@@ -458,7 +462,7 @@ describe("an owner saving a team skill a member anchored to", () => {
       createTestHandlerContext<
         Parameters<typeof createSkillProposal.handler>[0]
       >({
-        scopedDb: NO_DB,
+        scopedDb: memberScopedDb(),
         audit: auditRecorderDouble(),
         memberRole: sessionMemberRole("member"),
         session: { activeOrganizationId: ids.orgA },
@@ -560,7 +564,7 @@ describe("an owner's credential managing another author's proposal or comment", 
         createTestHandlerContext<
           Parameters<typeof createSkillComment.handler>[0]
         >({
-          scopedDb: NO_DB,
+          scopedDb: memberScopedDb(),
           audit: auditRecorderDouble(),
           memberRole: sessionMemberRole("member"),
           session: { activeOrganizationId: ids.orgA },

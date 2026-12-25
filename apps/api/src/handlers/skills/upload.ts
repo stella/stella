@@ -11,7 +11,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { validateDocxArchive } from "@/api/lib/docx-archive";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
@@ -132,7 +132,12 @@ export const createUploadSkill = (writeObject = writeS3ObjectWithRetry) =>
       return Result.ok(uploadedSkill(installResult.value.id));
     },
     {
-      authorize: authorizeOrganizationReplay,
+      authorize: authorizeOrganizationReplayWith(
+        async ({ body: { scope }, memberRole }) =>
+          await Promise.resolve(
+            authorizeSkillInstallScope({ memberRole, scope }),
+          ),
+      ),
       authorizeReplay: authorizeCreatedSkillReplay,
     },
   );
