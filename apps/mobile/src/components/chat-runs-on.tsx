@@ -1,35 +1,33 @@
 import { Suspense, use } from "react";
 
 import { panic } from "better-result";
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 
 import { AGENT_HARNESS_NAMES } from "@stll/api-contract/ai-execution";
+import type { ChatCloudStart } from "@stll/api-contract/chat-local-run-state";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import { Text } from "@stll/ui/text";
 
-import type { ChatPlace } from "@/state/chat-place";
+import { RESET_TIME_FORMAT } from "@/components/limit-reset-format";
+import type { ChatPlace, ReadChatPlace } from "@/state/chat-place";
 
 /**
- * Says above the message box that the chat runs on the person's own computer,
- * and which agent there. On stella's models there is nothing to say, and the
- * box never waits for a start still being read.
+ * Says above the message box where the chat runs: on stella's models, or on
+ * the person's own computer and which agent there. A start still being read,
+ * or not read, never reads as either, and the box never waits for one.
  */
 export const ChatRunsOn = ({ place }: { place: ChatPlace }) => {
   const t = useTranslations("chat.runOn");
   switch (place.type) {
     case "read":
-      return place.runTarget.kind === CHAT_RUN_TARGET_KIND.cloud ? null : (
-        <Text className="px-5 pt-2" variant="caption">
-          {t("chipLabel", {
-            place: t("localPlace", {
-              harness: AGENT_HARNESS_NAMES[place.runTarget.harness],
-            }),
-          })}
-        </Text>
-      );
+      return <ReadRunsOn place={place} />;
+    case "unread":
+      return <Caption>{t("checkFailed")}</Caption>;
     case "reading":
       return (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={<Caption>{t("chipLabel", { place: "…" })}</Caption>}
+        >
           <StartRunsOn start={place.start} />
         </Suspense>
       );
@@ -39,9 +37,110 @@ export const ChatRunsOn = ({ place }: { place: ChatPlace }) => {
   }
 };
 
+const Caption = ({ children }: { children: string }) => (
+  <Text className="px-5 pt-2" variant="caption">
+    {children}
+  </Text>
+);
+
 const StartRunsOn = ({
   start,
-}: Pick<Extract<ChatPlace, { type: "reading" }>, "start">) => {
-  const place = use(start);
-  return place === null ? null : <ChatRunsOn place={place} />;
+}: Pick<Extract<ChatPlace, { type: "reading" }>, "start">) => (
+  <ChatRunsOn place={use(start) ?? { type: "unread" }} />
+);
+
+const ReadRunsOn = ({
+  place: { passedOver, runTarget },
+}: {
+  place: ReadChatPlace;
+}) => {
+  const t = useTranslations("chat.runOn");
+  return (
+    <>
+      <Caption>
+        {t("chipLabel", {
+          place:
+            runTarget.kind === CHAT_RUN_TARGET_KIND.cloud
+              ? t("cloud")
+              : t("localPlace", {
+                  harness: AGENT_HARNESS_NAMES[runTarget.harness],
+                }),
+        })}
+      </Caption>
+      {passedOver === undefined ? null : (
+        <Suspense fallback={null}>
+          <PassedOver why={passedOver} />
+        </Suspense>
+      )}
+    </>
+  );
+};
+
+const PassedOver = ({ why }: { why: Promise<ChatCloudStart | null> }) => {
+  const start = use(why);
+  return start === null ? null : <CloudStart start={start} />;
+};
+
+type UnavailableState = Extract<
+  ChatCloudStart["why"],
+  { type: "unavailable" }
+>["state"];
+
+const HARNESS_STATE_KEYS = {
+  needs_login: "stateNeedsLogin",
+  not_installed: "stateNotInstalled",
+  offline: "stateOffline",
+  organization_off: "stateOrganizationOff",
+  unavailable: "stateUnavailable",
+  unsupported: "stateUnsupported",
+} as const satisfies Record<
+  Exclude<
+    Extract<UnavailableState, { type: "harness" }>["option"]["state"],
+    "limit_until"
+  >,
+  string
+>;
+
+/** Why the chat did not start where the person last chose. */
+const CloudStart = ({ start: { harness, why } }: { start: ChatCloudStart }) => {
+  const t = useTranslations("chat.runOn");
+  const tState = useTranslations("chat.localRun");
+  const format = useFormatter();
+  const stateLabel = (state: UnavailableState): string => {
+    switch (state.type) {
+      case "harness":
+        return state.option.state === "limit_until"
+          ? tState("stateLimitUntil", {
+              time: format.dateTime(
+                new Date(state.option.resetsAt),
+                RESET_TIME_FORMAT,
+              ),
+            })
+          : tState(HARNESS_STATE_KEYS[state.option.state]);
+      // A remembered choice names no folder, so no folder is in its way.
+      case "folder":
+      case "folder_pending":
+      case "not_allowed":
+        return tState("stateUnavailable");
+      default:
+        state satisfies never;
+        return panic("Unknown state of a passed-over computer");
+    }
+  };
+  switch (why.type) {
+    case "check_failed":
+      return <Caption>{t("startedInCloudCheckFailed")}</Caption>;
+    case "unavailable":
+      return (
+        <Caption>
+          {t("startedInCloud", {
+            harness: AGENT_HARNESS_NAMES[harness],
+            state: stateLabel(why.state),
+          })}
+        </Caption>
+      );
+    default:
+      why satisfies never;
+      return panic("Unknown cloud start");
+  }
 };

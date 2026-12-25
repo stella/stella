@@ -128,6 +128,13 @@
     "chat.localRun.patternInPath": [
       "it"
     ],
+    "chat.runOn.cloud": [
+      "cs",
+      "de",
+      "fr",
+      "it",
+      "sk"
+    ],
     "chat.threadTitle": [
       "fr"
     ],

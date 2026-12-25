@@ -169,7 +169,28 @@ const WEB_LOCAL_RUN_KEYS = {
   limitResumeContinue: ["chat", "localRun", "limitResumeContinue"],
   limitResumeScheduled: ["chat", "localRun", "limitResumeScheduled"],
   limitReminderCancel: ["common", "cancel"],
+  stateLimitUntil: ["chat", "localRun", "stateLimitUntil"],
+  stateNeedsLogin: ["chat", "localRun", "stateNeedsLogin"],
+  stateNotInstalled: ["chat", "localRun", "stateNotInstalled"],
+  stateOffline: ["chat", "localRun", "stateOffline"],
+  stateOrganizationOff: ["chat", "localRun", "stateOrganizationOff"],
+  stateUnavailable: ["chat", "localRun", "stateUnavailable"],
+  stateUnsupported: ["chat", "localRun", "stateUnsupported"],
 } as const satisfies WebKeysOf<MobileMessages["chat"]["localRun"]>;
+
+/**
+ * Where the web keeps what names the place a chat runs in. The label itself
+ * is the phone's own: a statement there, a choice on the web.
+ */
+const WEB_RUN_ON_KEYS = {
+  checkFailed: ["chat", "runOn", "checkFailed"],
+  cloud: ["chat", "runOn", "cloud"],
+  localPlace: ["chat", "runOn", "localPlace"],
+  startedInCloud: ["chat", "runOn", "startedInCloud"],
+  startedInCloudCheckFailed: ["chat", "runOn", "startedInCloudCheckFailed"],
+} as const satisfies WebKeysOf<
+  Omit<MobileMessages["chat"]["runOn"], "chipLabel">
+>;
 
 /** Where the web keeps the reason each failed turn gives (`AI_FAILURE_ERROR_KEYS`). */
 const WEB_FAILURE_KEYS = {
@@ -281,6 +302,8 @@ describe("an answer's steps", () => {
     expect(at(web, ["chat", "reasoning"])).toBe(chat.reasoning);
     expect(at(web, ["chat", "historyTrimmed"])).toBe(chat.historyTrimmed);
     expect(webMessages(web, WEB_LOCAL_RUN_KEYS)).toEqual(chat.localRun);
+    const { chipLabel: _label, ...place } = chat.runOn;
+    expect(webMessages(web, WEB_RUN_ON_KEYS)).toEqual(place);
   });
 });
 

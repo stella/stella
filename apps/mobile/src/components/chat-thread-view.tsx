@@ -169,7 +169,9 @@ const readThread = async (
 /** Where a chat the server does not hold yet starts; null: not read. */
 const readStart = async (thread: ReadThreadOptions) => {
   const result = await readThread(thread, true);
-  return Result.isError(result) ? null : result.value.place;
+  return Result.isOk(result) && result.value.place.type === "read"
+    ? result.value.place
+    : null;
 };
 
 const ThreadVisit = ({
@@ -949,9 +951,9 @@ const useLoadedMessages = ({
     setOlder("failed");
   };
 
-  /** Reads where a chat this phone just named starts, once more. */
+  /** Reads where the chat runs once more, when that was not read. */
   const readStartAgain = () => {
-    if (place.type === "reading") {
+    if (place.type !== "read") {
       setPlace({
         type: "reading",
         start: readStart({ end, matterId, source, threadId }),

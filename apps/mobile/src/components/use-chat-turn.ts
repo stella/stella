@@ -10,7 +10,6 @@ import type { ChatLocalRunRequestAnswer } from "@stll/api-contract/chat-local-ru
 import {
   CHAT_LOCAL_RUN_STEER_SOURCE,
   type ChatLocalRunSteerSource,
-  type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -45,7 +44,12 @@ import type {
   PendingInput,
   RequestAnswerDelivery,
 } from "@/state/chat-pending-input";
-import { type ChatPlace, messageTarget } from "@/state/chat-place";
+import {
+  type ChatPlace,
+  isShownStale,
+  type MessagePlace,
+  sendToPlace,
+} from "@/state/chat-place";
 import { queueChatMessage, queuesInstead } from "@/state/chat-queue";
 import type { QueuedChatItem } from "@/state/chat-queue";
 import { createTurnRecovery } from "@/state/chat-recovery";
@@ -155,7 +159,8 @@ const showFailureOf =
     setSendError(refusal);
     // What may have arrived is looked for in both the thread and its queue,
     // which are read again so a message already queued settles in the ledger.
-    if (failure.undelivered !== "not_sent") {
+    // A thread that changed since it was shown is read again to be shown.
+    if (failure.undelivered !== "not_sent" || isShownStale(failure)) {
       void onSettled();
       changed("chatQueues");
     }
@@ -203,7 +208,8 @@ const watchReturns = (
   };
 };
 
-type SendingToOptions = {
+/** Where the thread runs, and what to do when that was not read. */
+type ShownPlace = {
   onStartUnread: () => void;
   place: ChatPlace;
 };
@@ -211,19 +217,18 @@ type SendingToOptions = {
 /** Sends to the place the thread shows; to none while that was not read. */
 const sendingTo =
   <TSent>(
-    { onStartUnread, place }: SendingToOptions,
-    send: (
-      runTarget: ChatRunTarget | undefined,
-    ) => Promise<Result<TSent, StreamBreak>>,
+    { onStartUnread, place }: ShownPlace,
+    { signal }: AbortController,
+    send: (named: MessagePlace) => Promise<Result<TSent, StreamBreak>>,
+    onLeft: () => void = () => undefined,
   ) =>
-  async (): Promise<Result<TSent, StreamBreak>> => {
-    const target = await messageTarget(place);
-    if (Result.isError(target)) {
-      onStartUnread();
-      return Result.err({ ...target.error, lastEventId: undefined });
-    }
-    return await send(target.value);
-  };
+  async (): Promise<Result<TSent, StreamBreak>> =>
+    (
+      await sendToPlace(
+        { onLeft, onUnread: onStartUnread, place, signal },
+        send,
+      )
+    ).mapError((failure) => ({ lastEventId: undefined, ...failure }));
 
 /**
  * One thread's turn: sending a message and streaming the answer, stopping
@@ -269,6 +274,7 @@ export const useChatTurn = ({
   const changed = useChanged();
   // What every request about this thread names.
   const thread = { matterId, source, threadId };
+  const shownPlace = { onStartUnread, place };
   const turn = useLiveTurn(activeTurnId, activeTurnSteering);
   const { connection } = turn;
   const [sendError, setSendError] = useState<SendRefusal>();
@@ -311,8 +317,9 @@ export const useChatTurn = ({
     start(
       opened,
       sendingTo(
-        { onStartUnread, place },
-        async (runTarget) =>
+        shownPlace,
+        opened.controller,
+        async (names) =>
           await sendChatMessage({
             ...thread,
             ...draft,
@@ -329,9 +336,13 @@ export const useChatTurn = ({
               onDraftAccepted();
             },
             runId: randomUUID(),
-            runTarget,
+            ...names,
             signal: opened.controller.signal,
           }),
+        // Nothing reached the server, and the box that took the draft is gone.
+        () => {
+          onRefused("failed");
+        },
       ),
       (failure) => {
         // A turn runs or waits, or messages wait ahead: the server starts
@@ -406,15 +417,15 @@ export const useChatTurn = ({
     return true;
   };
 
-  const regenerate = regenerateOf({
+  const again = {
     accept,
     anonymized,
     setSendError,
-    showFailure,
+    shownPlace,
     start,
     thread,
     turn,
-  });
+  };
 
   /**
    * Follows a turn the server is running that this phone did not start,
@@ -435,6 +446,39 @@ export const useChatTurn = ({
     stopTurn({ signedOut, thread, turn });
   };
 
+  useOpenThread({ activeTurnId, rejoin, turn });
+
+  return {
+    answer,
+    answerRequest,
+    /** The server named the running turn. */
+    accepted: turn.turnId !== undefined,
+    busy: turn.busy,
+    // Before the server names the turn too: the stop then waits for it.
+    canStop: turn.turnId !== undefined || turn.busy,
+    edit: turnEdit(again),
+    follow,
+    live: turn.live,
+    queue,
+    regenerate: regenerateOf({ ...again, showFailure }),
+    send,
+    sendError,
+    steering: turn.steering,
+    steeringFromPage: turn.steeringFromPage,
+    ...steers,
+    stop,
+  };
+};
+
+type OpenThreadOptions = {
+  activeTurnId: string | null;
+  rejoin: ReturnType<typeof turnStreams>["rejoin"];
+  turn: ReturnType<typeof useLiveTurn>;
+};
+
+/** Joins the turn the thread opened with, and ends its stream on leaving. */
+function useOpenThread({ activeTurnId, rejoin, turn }: OpenThreadOptions) {
+  const { connection } = turn;
   const joinActiveTurn = useLatestCallback(() => {
     if (activeTurnId === null) {
       return;
@@ -450,28 +494,7 @@ export const useChatTurn = ({
       connection.current?.controller.abort();
     };
   });
-
-  return {
-    answer,
-    answerRequest,
-    /** The server named the running turn. */
-    accepted: turn.turnId !== undefined,
-    busy: turn.busy,
-    // Before the server names the turn too: the stop then waits for it.
-    canStop: turn.turnId !== undefined || turn.busy,
-    edit: turnEdit({ accept, anonymized, setSendError, start, thread, turn }),
-    follow,
-    live: turn.live,
-    queue,
-    regenerate,
-    send,
-    sendError,
-    steering: turn.steering,
-    steeringFromPage: turn.steeringFromPage,
-    ...steers,
-    stop,
-  };
-};
+}
 
 /**
  * Answers the thread's latest message again once its answer failed, unless a
@@ -483,6 +506,7 @@ function regenerateOf({
   anonymized,
   setSendError,
   showFailure,
+  shownPlace,
   start,
   thread,
   turn,
@@ -492,6 +516,7 @@ function regenerateOf({
   anonymized: boolean;
   setSendError: (refusal: SendRefusal | undefined) => void;
   showFailure: ShowFailure;
+  shownPlace: ShownPlace;
   start: ReturnType<typeof turnStreams>["start"];
   thread: {
     matterId: string | undefined;
@@ -511,19 +536,24 @@ function regenerateOf({
     });
     start(
       opened,
-      async () =>
-        await regenerateChatTurn({
-          ...thread,
-          anonymized,
-          fetch: streamingFetch,
-          onEvent: turn.applyEvent,
-          onTurn: (accepted) => {
-            accept(opened, accepted);
-          },
-          retry,
-          runId: randomUUID(),
-          signal: opened.controller.signal,
-        }),
+      sendingTo(
+        shownPlace,
+        opened.controller,
+        async (named) =>
+          await regenerateChatTurn({
+            ...thread,
+            anonymized,
+            fetch: streamingFetch,
+            onEvent: turn.applyEvent,
+            onTurn: (accepted) => {
+              accept(opened, accepted);
+            },
+            retry,
+            runId: randomUUID(),
+            shownPlace: named.shownPlace,
+            signal: opened.controller.signal,
+          }),
+      ),
       (failure) => {
         showFailure(failure, false);
       },
@@ -789,6 +819,7 @@ function turnEdit({
   accept,
   anonymized,
   setSendError,
+  shownPlace,
   start,
   thread,
   turn,
@@ -797,6 +828,7 @@ function turnEdit({
   accept: ReturnType<typeof turnStreams>["accept"];
   anonymized: boolean;
   setSendError: (refusal: SendRefusal | undefined) => void;
+  shownPlace: ShownPlace;
   start: ReturnType<typeof turnStreams>["start"];
   thread: {
     matterId: string | undefined;
@@ -825,21 +857,26 @@ function turnEdit({
     });
     start(
       opened,
-      async () =>
-        await editChatTurn({
-          ...thread,
-          anonymized,
-          fetch: streamingFetch,
-          messageId: question.id,
-          onEvent: turn.applyEvent,
-          onTurn: (accepted) => {
-            accept(opened, accepted);
-            onAccepted();
-          },
-          parts,
-          runId: randomUUID(),
-          signal: opened.controller.signal,
-        }),
+      sendingTo(
+        shownPlace,
+        opened.controller,
+        async (named) =>
+          await editChatTurn({
+            ...thread,
+            anonymized,
+            fetch: streamingFetch,
+            messageId: question.id,
+            onEvent: turn.applyEvent,
+            onTurn: (accepted) => {
+              accept(opened, accepted);
+              onAccepted();
+            },
+            parts,
+            runId: randomUUID(),
+            shownPlace: named.shownPlace,
+            signal: opened.controller.signal,
+          }),
+      ),
       onRefused,
     );
     return true;

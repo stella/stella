@@ -842,8 +842,9 @@ describe("drawing an answer from its events", () => {
 describe("answering the latest message again", () => {
   const PARTS = [{ type: "text", content: "Which leases end this year?" }];
 
-  test("sends the stored message back as a regeneration; the server knows where the thread runs", () => {
+  test("sends the stored message back as a regeneration, which says where the thread was shown to run", () => {
     const body = chatRegenerateBody({
+      shownPlace: { kind: "cloud" },
       anonymized: false,
       matterId: undefined,
       retry: {
@@ -858,6 +859,7 @@ describe("answering the latest message again", () => {
       threadId: THREAD_ID,
       runId: "run-2",
       sendMode: "rawOverride",
+      shownPlace: { kind: "cloud" },
       message: { id: MESSAGE_ID, role: "user", parts: PARTS },
       turnIntent: "regenerate",
     });
@@ -1150,6 +1152,7 @@ describe("sending a message", () => {
         onTurn: () => {},
         runId: "run-1",
         runTarget,
+        shownPlace: { kind: "local", harness: "codex" },
         signal: new AbortController().signal,
         source: sourceFor(),
         text: "Hello",
@@ -1159,7 +1162,12 @@ describe("sending a message", () => {
     }
     expect(named).toEqual(["message-0", "message-0"]);
     const last: unknown = JSON.parse(String(calls.at(-1)?.body));
-    expect(last).toMatchObject({ forwardedProps: { runTarget: CODEX } });
+    expect(last).toMatchObject({
+      forwardedProps: {
+        runTarget: CODEX,
+        shownPlace: { kind: "local", harness: "codex" },
+      },
+    });
   });
 
   test("reports the status of a refused send", async () => {

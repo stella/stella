@@ -45,6 +45,7 @@ import {
   chatLocalRunSteerOutcomeSchema,
   type ChatLocalRunSteerRequest,
   type ChatLocalRunSteerSource,
+  type ChatRunPlace,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -593,6 +594,7 @@ export const chatSendBody = ({
   messageId,
   runId,
   runTarget,
+  shownPlace,
   text,
   threadId,
 }: {
@@ -605,12 +607,15 @@ export const chatSendBody = ({
   readonly runId: string;
   /** Where the turn runs; unnamed, where the thread does. */
   readonly runTarget?: ChatRunTarget | undefined;
+  /** Where the member was shown that the thread runs. */
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly text: string;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
     ...(runTarget === undefined ? {} : { runTarget }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: userMessage({ files, messageId, text }),
   };
   return {
@@ -749,16 +754,19 @@ export const chatRegenerateBody = ({
   matterId,
   retry: { messageId, parts },
   runId,
+  shownPlace,
   threadId,
 }: {
   readonly anonymized: boolean;
   readonly matterId: string | undefined;
   readonly retry: ChatRetry;
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.regenerate,
   };
@@ -786,6 +794,7 @@ export const chatEditBody = ({
   messageId,
   parts,
   runId,
+  shownPlace,
   threadId,
 }: {
   readonly anonymized: boolean;
@@ -793,10 +802,12 @@ export const chatEditBody = ({
   readonly messageId: string;
   readonly parts: readonly unknown[];
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.edit,
     truncateAfterMessageId: messageId,
@@ -1277,7 +1288,7 @@ const scopeQuery = (matterId: string | undefined) =>
 /** A message the member said, which the server starts a turn with or queues. */
 export type SaidMessage = Omit<
   Parameters<typeof chatSendBody>[0],
-  "messageId" | "runId" | "runTarget"
+  "messageId" | "runId" | "runTarget" | "shownPlace"
 >;
 
 /**
@@ -1315,6 +1326,7 @@ export const sendChatMessage = async ({
   onTurn,
   runId,
   runTarget,
+  shownPlace,
   signal,
   source,
   wait,
@@ -1330,6 +1342,7 @@ export const sendChatMessage = async ({
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
   readonly runTarget?: ChatRunTarget | undefined;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly wait?: HedgeWait | undefined;
@@ -1342,7 +1355,7 @@ export const sendChatMessage = async ({
   onMessageId(messageId);
   return await readChatStream({
     body: JSON.stringify(
-      chatSendBody({ ...said, messageId, runId, runTarget }),
+      chatSendBody({ ...said, messageId, runId, runTarget, shownPlace }),
     ),
     command: command.value,
     fetch,
@@ -1416,6 +1429,7 @@ export const regenerateChatTurn = async ({
   onTurn,
   retry,
   runId,
+  shownPlace,
   signal,
   source,
   threadId,
@@ -1427,13 +1441,21 @@ export const regenerateChatTurn = async ({
   readonly onTurn: (turnId: string) => void;
   readonly retry: ChatRetry;
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
 }): Promise<Result<StreamEnd, StreamBreak>> =>
   await readChatStream({
     body: JSON.stringify(
-      chatRegenerateBody({ anonymized, matterId, retry, runId, threadId }),
+      chatRegenerateBody({
+        anonymized,
+        matterId,
+        retry,
+        runId,
+        shownPlace,
+        threadId,
+      }),
     ),
     fetch,
     method: "POST",
@@ -1454,6 +1476,7 @@ export const editChatTurn = async ({
   onTurn,
   parts,
   runId,
+  shownPlace,
   signal,
   source,
   threadId,
@@ -1466,6 +1489,7 @@ export const editChatTurn = async ({
   readonly onTurn: (turnId: string) => void;
   readonly parts: readonly unknown[];
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -1478,6 +1502,7 @@ export const editChatTurn = async ({
         messageId,
         parts,
         runId,
+        shownPlace,
         threadId,
       }),
     ),
