@@ -52,6 +52,7 @@ const fact = {
   position: "a0",
   description: null,
   reviewStatus: "unreviewed",
+  verified: null,
   createdAt: "2026-10-01T12:00:00Z",
   updatedAt: "2026-10-01T12:00:00Z",
   customFields: [],

@@ -135,6 +135,12 @@ export const SOURCE_ENV_READERS = {
     symbols: ["readOnlineIndexConfig", "readLoadGateHealth"],
     keys: schemaOf(`${API}/env-online-index.ts`, "envOnlineIndexServerSchema"),
   },
+  "database password secret": {
+    type: "lookup",
+    file: `${API}/db-url.ts`,
+    symbols: ["resolveDatabasePasswordSecret"],
+    keys: { type: "named", names: ["DB_PASSWORD_SECRET_ARN"] },
+  },
   "database URL components": {
     type: "lookup",
     file: `${API}/db-url.ts`,

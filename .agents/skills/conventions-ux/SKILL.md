@@ -143,6 +143,15 @@ first level they take in at a glance, and it is short.
   semicolon. A clause that fits on a line is never split. Never put a line
   break in a text: `SetupHeading` and `SetupCover` set the lines. [test:
   packages/ui/src/components/setup-heading.playwright.spec.ts]
+- **A title states a fact; only a control gives a command.** People using
+  stella know their profession. A title, a heading or a result says what is
+  there ("8 points from your playbook", "6 of 8 points differ from your
+  playbook"), never what they should do or when ("Check 8 points before you
+  sign", "6 points to settle"). Do not guess why someone opened a document,
+  and name the standard behind a judgement: their playbook, not stella's
+  opinion. A button is the person's own action, so it uses a verb ("Check
+  the document"). Setup titles that name a gain, the one line of an empty
+  page and an error's next step keep their verb. [review]
 - **One main action, always in the same place, and the largest button.** It
   is whatever comes next: "Sign in", then "Continue" once that is done.
   Never a greyed-out Continue beside the button that does the work, and
@@ -706,10 +715,9 @@ ornament.
   committed UI. Use realistic legal-domain examples (matter
   names, party names, deadlines) or leave the slot empty with
   a proper empty state. [review]
-- **No AI copywriting clichés:** "Elevate", "Seamless",
-  "Unleash", "Revolutionize", "Supercharge". Write plain,
-  specific microcopy. [review]
-- **No generic copy shapes.** No "not just X, it's Y"; no "Get
+- **No stock copy.** Write plain, specific microcopy: no "Elevate",
+  "Seamless", "Unleash", "Revolutionize", "Supercharge"; no "not
+  just X, it's Y"; no "Get
   started" or "Learn more" labels (name what the button does); no
   exclamation marks in success messages; no "Oops!" errors (say what
   failed and what to do next); English headings and labels use

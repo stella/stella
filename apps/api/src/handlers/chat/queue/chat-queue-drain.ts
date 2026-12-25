@@ -7,7 +7,11 @@ import {
   CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
-import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_TARGET_KIND,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
+import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { mapWithConcurrency } from "@stll/concurrency";
 
@@ -45,6 +49,7 @@ import {
   readDrainableChatQueueHeadOnTx,
   releaseComputerAwayHoldOfHeadOnTx,
 } from "@/api/lib/db/chat-queue-gate";
+import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -285,8 +290,9 @@ const readVerifiedHeadForSender = async ({
 };
 
 /**
- * Check whether a local queued head can be routed now, or must wait/hold.
- * Returns `null` when the head is ready to send.
+ * Why the head cannot be sent to the member's computer now, or `null` when it
+ * can be sent. A member whose own-computer feature is off is not held here:
+ * the send refuses the message with its reason.
  */
 const checkLocalRunBeforeDrain = async ({
   caller,
@@ -295,13 +301,11 @@ const checkLocalRunBeforeDrain = async ({
   heldComputerAway,
   hold,
   loadLocalRunSettings,
+  owner,
   runTarget,
   threadId,
 }: {
-  caller: {
-    session: { activeOrganizationId: SafeId<"organization"> };
-    user: { id: SafeId<"user"> };
-  };
+  caller: ResolvedSender["caller"];
   dependencies: ChatQueueDrainDependencies;
   head: { createdAt: Date; id: SafeId<"chatMessage"> };
   heldComputerAway: boolean;
@@ -310,9 +314,20 @@ const checkLocalRunBeforeDrain = async ({
     allowComputerAway?: boolean,
   ) => Promise<ChatQueueSendOutcome>;
   loadLocalRunSettings: () => ReturnType<typeof readLocalRunSettings>;
-  runTarget: LocalRunTarget;
+  owner: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
+  runTarget: ChatRunTarget;
   threadId: SafeId<"chatThread">;
 }): Promise<ChatQueueSendOutcome | null> => {
+  if (
+    runTarget.kind === CHAT_RUN_TARGET_KIND.cloud ||
+    !isFeatureEnabled(
+      caller.featureAccessSnapshot,
+      DESKTOP_RUNNER_FEATURE_ID,
+      owner,
+    )
+  ) {
+    return null;
+  }
   const localRunSettings = await loadLocalRunSettings();
   if (localRunSettings.isErr()) {
     observeFailure(localRunSettings.error, {
@@ -331,13 +346,7 @@ const checkLocalRunBeforeDrain = async ({
       heldComputerAway,
     );
   }
-  const route = await dependencies.routeLocalRun({
-    owner: {
-      organizationId: caller.session.activeOrganizationId,
-      userId: caller.user.id,
-    },
-    target: runTarget,
-  });
+  const route = await dependencies.routeLocalRun({ owner, target: runTarget });
   if (Result.isError(route)) {
     return { type: "retry-later" };
   }
@@ -488,20 +497,19 @@ const sendNextQueuedChatMessage = async ({
       write,
     });
 
-  if (runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
-    const blocked = await checkLocalRunBeforeDrain({
-      caller,
-      dependencies,
-      head,
-      heldComputerAway,
-      hold,
-      loadLocalRunSettings,
-      runTarget,
-      threadId,
-    });
-    if (blocked !== null) {
-      return blocked;
-    }
+  const blocked = await checkLocalRunBeforeDrain({
+    caller,
+    dependencies,
+    head,
+    heldComputerAway,
+    hold,
+    loadLocalRunSettings,
+    owner,
+    runTarget,
+    threadId,
+  });
+  if (blocked !== null) {
+    return blocked;
   }
   if (heldComputerAway) {
     const released = await releaseHeldComputerAway({

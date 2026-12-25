@@ -94,6 +94,8 @@ import {
   invoices,
   invoiceSends,
   legalHolds,
+  legalListFactDetails,
+  legalListItems,
   legalLists,
   legislationDocuments,
   libraryEditions,
@@ -7848,6 +7850,65 @@ export const lockLegalListForUpdate = async (tx: Transaction, target: SQL) =>
   ).at(0);
 
 /** The skill precedes its proposals in both interactive and deferred decisions. */
+/** A list item's type, held until the detail that type allows is stored. */
+export const shareListItemType = async (
+  tx: Transaction,
+  {
+    itemEntityId,
+    listId,
+    workspaceId,
+  }: {
+    itemEntityId: SafeId<"entity">;
+    listId: SafeId<"legalList">;
+    workspaceId: SafeId<"workspace">;
+  },
+) =>
+  (
+    await tx
+      .select({ listItemType: entities.listItemType })
+      .from(legalListItems)
+      .innerJoin(
+        entities,
+        and(
+          eq(entities.id, legalListItems.entityId),
+          eq(entities.workspaceId, legalListItems.workspaceId),
+        ),
+      )
+      .where(
+        and(
+          eq(legalListItems.entityId, itemEntityId),
+          eq(legalListItems.listId, listId),
+          eq(legalListItems.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1)
+      .for("share", { of: entities })
+  ).at(0);
+
+export const lockListItemDetails = async (
+  tx: Transaction,
+  {
+    itemEntityId,
+    workspaceId,
+  }: {
+    itemEntityId: SafeId<"entity">;
+    workspaceId: SafeId<"workspace">;
+  },
+) =>
+  (
+    await tx
+      .select()
+      .from(legalListFactDetails)
+      .where(
+        and(
+          eq(legalListFactDetails.itemEntityId, itemEntityId),
+          eq(legalListFactDetails.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1)
+      .for("update")
+  ).at(0);
+
 export const lockSkillProposal = async (
   tx: Transaction,
   predicate: SQL | undefined,

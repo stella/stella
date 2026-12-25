@@ -32,6 +32,7 @@ apps/api/src/lib/desktop-runner/doorbell.ts
 apps/api/src/lib/desktop-runner/feature-access.ts
 apps/api/src/lib/desktop-runner/folder-restores.ts
 apps/api/src/lib/desktop-runner/gateway.ts
+apps/api/src/lib/desktop-runner/run-access.ts
 apps/api/src/lib/desktop-runner/run-transitions.ts
 apps/api/src/lib/desktop-runner/runtime.ts
 apps/api/src/lib/desktop-runner/sealed-answers.ts
@@ -86,6 +87,7 @@ apps/api/src/lib/lists/lock-list-capacity.ts
 apps/api/src/lib/lists/source-decision-history.ts
 apps/api/src/lib/lists/source-kind.ts
 apps/api/src/lib/lists/source-locator.ts
+apps/api/src/lib/lists/write-item-details.ts
 apps/api/src/lib/load/document-bytes-admission.ts
 apps/api/src/lib/load/request-latency-budget.ts
 apps/api/src/lib/load/work-admission-test-state.ts

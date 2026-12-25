@@ -12,6 +12,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { selfServeDependants } from "@/api/lib/feature-access/self-serve";
+import { FEATURE_TURNED_OFF } from "@/api/lib/feature-access/turned-off";
 import { publishMcpToolProjectionChangeAfterCommit } from "@/api/mcp/tool-freshness";
 
 const config = {
@@ -73,10 +74,16 @@ export default createSafeRootHandler(
         );
       }),
     );
-    publishMcpToolProjectionChangeAfterCommit({
+    const member = {
       organizationId: session.activeOrganizationId,
       userId: user.id,
-    });
+    };
+    publishMcpToolProjectionChangeAfterCommit(member);
+    // Asked for again even when the feature was already off: it ends only
+    // what may no longer run.
+    for (const featureId of featureIds) {
+      FEATURE_TURNED_OFF[featureId]?.(member);
+    }
     return Result.ok({ featureId: params.featureId, enrolled: false });
   },
 );

@@ -650,6 +650,9 @@ export const ENUM_COLUMN_ROLES = {
     entity_feature_gate: ATTRIBUTE,
     error_code: ATTRIBUTE,
   },
+  legal_lists: {
+    purpose: ATTRIBUTE,
+  },
   legal_reader_annotations: {
     color: ATTRIBUTE,
     kind: ATTRIBUTE,

@@ -48,6 +48,7 @@ import {
   takesDesktopRunnerNetwork,
 } from "@stll/api-contract/desktop-runner";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   chatBrowserSiteGrants,
   chatMessageRevisions,
@@ -88,11 +89,13 @@ import {
   hasPendingFolderRestore,
   hasUnnotedFolderRestore,
   markFolderRestoreNotesTold,
+  mayHaveReachedComputer,
 } from "@/api/lib/desktop-runner/folder-restores";
 import { DESKTOP_RUNNER_RUN_TRANSITIONS } from "@/api/lib/desktop-runner/run-transitions";
 import {
   DESKTOP_RUNNER_LEASED_RUN_STATES,
   DESKTOP_RUNNER_OPEN_RUN_STATES,
+  type DesktopRunnerAccessLoss,
   type DesktopRunnerCommandKind,
   type DesktopRunnerEventType,
   type DesktopRunnerLostReason,
@@ -130,6 +133,9 @@ export type RunnerBinding = {
   readonly keyId: string;
 };
 
+/** One installation under one device key, whichever credential opened it. */
+export type RunnerIdentity = Omit<RunnerBinding, "keyId">;
+
 const runner = desktopRunners;
 const runs = desktopRunnerRuns;
 
@@ -139,7 +145,7 @@ const runnerKey = ({
   organizationId,
   desktopId,
   deviceJkt,
-}: RunnerBinding) =>
+}: RunnerIdentity) =>
   and(
     eq(runner.userId, userId),
     eq(runner.organizationId, organizationId),
@@ -153,7 +159,7 @@ const boundTo = ({
   organizationId,
   desktopId,
   deviceJkt,
-}: RunnerBinding) =>
+}: RunnerIdentity) =>
   and(
     eq(runs.userId, userId),
     eq(runs.organizationId, organizationId),
@@ -165,8 +171,11 @@ const leaseUntil = (now: Date, leaseMs: number) =>
   new Date(now.getTime() + leaseMs);
 
 /** Every condition must hold; a run write is always bound to its socket. */
-const guarded = (...conditions: (SQL | undefined)[]): SQL =>
-  and(...conditions) ?? panic("A desktop runner write needs its conditions");
+const guarded = (...conditions: (SQL | undefined)[]): SQL => {
+  // `and` leaves out a missing condition, which would widen the write.
+  const all = conditions.includes(undefined) ? undefined : and(...conditions);
+  return all ?? panic("A desktop runner write needs its conditions");
+};
 
 /** Records the moment a run was accepted, keeping the first one. */
 const acceptedNow = (now: Date) =>
@@ -174,6 +183,29 @@ const acceptedNow = (now: Date) =>
 
 // Run states are socket bookkeeping; the caller that starts a run audits it.
 const skipRunAudit = async () => await Promise.resolve();
+
+type LoseRunsOptions = {
+  ids: readonly string[];
+  /** The runner the runs are bound to. */
+  of: SQL | undefined;
+  lostReason: DesktopRunnerLostReason;
+  now: Date;
+};
+
+/** End those of `ids` still open as lost, with why; returns the ended ones. */
+const loseRuns = async (
+  tx: Transaction,
+  { ids, of, lostReason, now }: LoseRunsOptions,
+) =>
+  await transitionLifecycleBatch({
+    tx,
+    spec: DESKTOP_RUNNER_RUN_TRANSITIONS,
+    ids,
+    moves: { state: { from: DESKTOP_RUNNER_OPEN_RUN_STATES, to: "lost" } },
+    guard: guarded(of),
+    set: { lostReason, updatedAt: now },
+    recordTransitionAuditEvent: skipRunAudit,
+  });
 
 /** `hello` lists at most this many held runs, by the wire contract. */
 const MAX_HELD_RUNS = 64;
@@ -389,14 +421,11 @@ const retireEarlierDeviceKeys = async (
       open.filter(({ deliveredAt }) => deliveredAt !== null),
     ],
   ] as const) {
-    await transitionLifecycleBatch({
-      tx,
-      spec: DESKTOP_RUNNER_RUN_TRANSITIONS,
+    await loseRuns(tx, {
       ids: ids.map(({ runId }) => runId),
-      moves: { state: { from: DESKTOP_RUNNER_OPEN_RUN_STATES, to: "lost" } },
-      guard: guarded(ofRetired),
-      set: { lostReason, updatedAt: now },
-      recordTransitionAuditEvent: skipRunAudit,
+      of: ofRetired,
+      lostReason,
+      now,
     });
   }
   await expireFolderRestoresOfKeys(tx, {
@@ -626,7 +655,9 @@ type RevokedRunnerScope =
 /**
  * A credential was revoked: its runners stop taking runs at once, and each
  * open socket closes at its next heartbeat, which re-checks the credential.
- * Runs stay bound to the runner and end through their leases and expiry.
+ * Their open runs end once the revocation committed (`run-access.ts`): this
+ * runs in the revocation's own transaction, which holds other locks than the
+ * account's capacity lock that ending a run takes.
  * Runners another credential opened stay connected, even on the same device
  * key.
  */
@@ -650,6 +681,76 @@ export const releaseRevokedRunners = async (
       ),
     );
 };
+
+type EndRunnersAccessOptions = {
+  runners: readonly RunnerIdentity[];
+  loss: DesktopRunnerAccessLoss;
+  now: Date;
+};
+
+/**
+ * End every open run of computers whose access ended for the same reason, in
+ * whatever state each run is, and disconnect those computers so nothing more
+ * is routed to them. Returns the runs that ended, and their latest sockets:
+ * rung, each closes with why (`session.ts`).
+ */
+export const endRunnersAccess = async (
+  tx: Transaction,
+  { runners: identities, loss, now }: EndRunnersAccessOptions,
+): Promise<{ runIds: string[]; holders: RunHolder[] }> => {
+  if (identities.length === 0) {
+    return { runIds: [], holders: [] };
+  }
+  const ofRunners = anyOf(identities.map(boundTo));
+  const open = await tx
+    .select({ runId: runs.runId })
+    .from(runs)
+    .where(and(ofRunners, inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES)));
+  const runIds = await loseRuns(tx, {
+    ids: open.map(({ runId }) => runId),
+    of: ofRunners,
+    lostReason: loss,
+    now,
+  });
+  // audit: skip - runner socket bookkeeping; what ended the access audits itself
+  const holders = await tx
+    .update(runner)
+    .set({ connection: "disconnected" })
+    .where(
+      guarded(
+        anyOf(identities.map(runnerKey)),
+        ne(runner.connection, "retired"),
+      ),
+    )
+    .returning({
+      sessionId: runner.sessionId,
+      instanceId: runner.instanceId,
+    });
+  return { runIds, holders };
+};
+
+/**
+ * Whether the runner row still names this socket: it lost its connection
+ * without a newer socket taking the computer over.
+ */
+export const isLatestRunnerSession = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  { binding, sessionId }: SessionOptions,
+): Promise<boolean> =>
+  (
+    await db
+      .select({ sessionId: runner.sessionId })
+      .from(runner)
+      .where(
+        and(
+          runnerKey(binding),
+          eq(runner.sessionId, sessionId),
+          // A retired key never claims its computer again.
+          ne(runner.connection, "retired"),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
 
 /** Record that a socket closed, unless a newer one already took over. */
 export const releaseRunnerSession = async (
@@ -2941,7 +3042,7 @@ export const readChatRunSession = async (
           and(
             ne(runs.state, "finished"),
             ne(runs.state, "rejected"),
-            or(isNull(runs.lostReason), ne(runs.lostReason, "not_reached")),
+            mayHaveReachedComputer,
           ),
         ),
       ),

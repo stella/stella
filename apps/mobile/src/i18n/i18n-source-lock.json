@@ -125,7 +125,9 @@
   "chat.failure.errorRelinked": "stella desktop was linked again on your computer, so this turn stopped. Send it again.",
   "chat.failure.errorRestoring": "Your computer is still undoing file changes. Send this again in a moment.",
   "chat.failure.errorToolsUnavailable": "The coding agent on your computer could not connect to stella's tools, so this turn did not run. Check that your computer can reach stella, then try again.",
+  "chat.failure.errorTurnedOff": "“Agents on your computer” was turned off, so the agent stopped. Turn it on in Settings, then try again.",
   "chat.failure.errorUnavailable": "Your computer stopped running this turn. Make sure stella desktop is open and connected, then try again.",
+  "chat.failure.errorUnlinked": "Your computer was disconnected from stella, so the agent on it stopped. Connect it again in stella desktop, then try again.",
   "chat.failure.refusalFolderNotApproved": "Allow the coding agent to work in the folder linked to this chat first.",
   "chat.failure.refusalHarnessUnavailable": "The coding agent on your computer cannot take this request right now. Check it in stella desktop.",
   "chat.failure.refusalModelUnavailable": "The coding agent on your computer no longer offers this model. Choose another one under Run on.",
@@ -270,6 +272,7 @@
   "chat.queue.cancel": "Cancel",
   "chat.queue.edit": "Edit",
   "chat.queue.held.computer-away": "Waiting for your computer: queued messages are sent once it connects.",
+  "chat.queue.held.computer_away_expired": "Not sent: your computer did not connect within 3 days. Resume to try again.",
   "chat.queue.held.member": "Queue paused.",
   "chat.queue.held.send-refused": "Queue paused: the first message could not be sent. Edit or remove it, then resume.",
   "chat.queue.held.turn-failed": "Queue paused: the last response failed. Resume to send the next message.",
@@ -1218,6 +1221,5 @@
   "updates.ready": "An update is ready",
   "updates.restart": "Restart",
   "writes.consentNeeded": "To make changes from the app, stella needs your permission. Sign in again to give it.",
-  "writes.signInAgain": "Sign in again",
-  "chat.queue.held.computer_away_expired": "Not sent: your computer did not connect within 3 days. Resume to try again."
+  "writes.signInAgain": "Sign in again"
 }

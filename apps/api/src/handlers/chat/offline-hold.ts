@@ -60,12 +60,12 @@ import {
 } from "@/api/lib/db/chat-queue-gate";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { failureSink } from "@/api/lib/observability/failure-sinks";
+import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 const offlineHoldCleanupFailed = failureSink({
-  name: "chat.offline-hold.cleanup",
-  policy: "grade",
+  event: "chat.queue.cleanup_failed",
+  expected: [],
 });
 
 type HoldDirectSendOutcome =

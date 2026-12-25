@@ -10,6 +10,8 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import { occurredOnSchema } from "@/api/lib/lists/fact-details";
+import { writeItemDate } from "@/api/lib/lists/write-item-details";
 import { pickDefined } from "@/api/lib/pick-defined";
 
 const bodySchema = v.object({
@@ -18,6 +20,7 @@ const bodySchema = v.object({
   sectionId: v.optional(v.nullable(resourceIdSchema("legalListSection"))),
   position: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
   description: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(10_000)))),
+  occurredOn: v.optional(v.nullable(occurredOnSchema)),
 });
 const config = {
   effect: "write",
@@ -25,7 +28,9 @@ const config = {
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },
   description:
     "Change one list item's section, its ordering position within the list, " +
-    "or its description; only the fields you pass are written, and a section " +
+    "its description, or when it happened (`occurredOn`: a date with day, " +
+    "month or year precision, null to clear, for `fact` and `event` items " +
+    "only); only the fields you pass are written, and a section " +
     "that does not belong to this list is refused. The item's name, status, " +
     "priority, and due date live on the task behind it, so change those with " +
     "tasks.update.",
@@ -42,7 +47,7 @@ const config = {
 
 const updateItem = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
+  async function* ({ safeDb, workspaceId, user, body, recordAuditEvent }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
         if (body.sectionId) {
@@ -55,7 +60,22 @@ const updateItem = createSafeHandler(
             columns: { id: true },
           });
           if (!section) {
-            return false;
+            return "not-found";
+          }
+        }
+        // Before the row below, so a refused date leaves nothing written.
+        if (body.occurredOn !== undefined) {
+          const dated = await writeItemDate({
+            tx,
+            workspaceId,
+            listId: body.listId,
+            itemEntityId: body.itemEntityId,
+            userId: user.id,
+            recordAuditEvent,
+            occurredOn: body.occurredOn,
+          });
+          if (dated.type === "not-found" || dated.type === "wrong-item-type") {
+            return dated.type;
           }
         }
         const updates = pickDefined(body, [
@@ -63,6 +83,12 @@ const updateItem = createSafeHandler(
           "position",
           "description",
         ]);
+        if (
+          body.occurredOn !== undefined &&
+          Object.keys(updates).length === 0
+        ) {
+          return "updated";
+        }
         const row = await tx
           .update(legalListItems)
           .set({ ...updates, updatedAt: new Date() })
@@ -75,7 +101,7 @@ const updateItem = createSafeHandler(
           )
           .returning({ id: legalListItems.entityId });
         if (!row.at(0)) {
-          return false;
+          return "not-found";
         }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
@@ -83,10 +109,20 @@ const updateItem = createSafeHandler(
           resourceId: body.itemEntityId,
           metadata: { operation: "list_item_updated" },
         });
-        return true;
+        return "updated";
       }),
     );
-    if (!result) {
+    if (result === "wrong-item-type") {
+      return Result.err(
+        new HandlerError({
+          status: 422,
+          code: "list_item_date_type_unsupported",
+          message:
+            "Only fact and event items have a date they happened on; set `dueDate` with tasks.update for any other item.",
+        }),
+      );
+    }
+    if (result === "not-found") {
       return Result.err(
         new HandlerError({
           status: 404,
