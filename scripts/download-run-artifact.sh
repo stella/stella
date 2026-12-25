@@ -136,7 +136,8 @@ run_attempt() {
   # it; a command that itself exits 124 before the bound is reported as such.
   if ((status == 124 || status == 137)) && ((SECONDS - started >= attempt_seconds)); then
     attempt_timed_out=true
-    received=$(du -sk "$transfer" | awk '{ print $1 }')
+    received=$(find "$transfer" -type f -exec wc -c {} + |
+      awk '$2 != "total" { bytes += $1 } END { print int(bytes / 1024) }')
     attempt_outcome="timed out after $attempt_seconds s with $received KiB received ($last_line)"
   else
     attempt_outcome="exit code $status ($last_line)"

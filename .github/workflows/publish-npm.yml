@@ -1020,7 +1020,7 @@ jobs:
       && needs.release-cli.result == 'success'
       && needs.cli-native-sign.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 13
     permissions:
       actions: read
       contents: write

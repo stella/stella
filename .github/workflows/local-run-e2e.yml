@@ -169,7 +169,7 @@ jobs:
     name: Chats on the member's computer (part ${{ matrix.part }})
     needs: stand-in
     runs-on: ubuntu-24.04
-    timeout-minutes: 54
+    timeout-minutes: 57
     permissions:
       contents: read
       packages: read

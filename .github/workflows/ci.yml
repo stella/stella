@@ -5354,7 +5354,7 @@ jobs:
       matrix:
         mode: [network-baseline-1, network-baseline-2, phone-layouts]
     runs-on: ubuntu-24.04
-    timeout-minutes: 26
+    timeout-minutes: 29
     permissions:
       contents: read
       packages: read
@@ -5503,12 +5503,12 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: network-baseline, 60m of phase deadlines (incl. the 18m
+    # Longest leg: network-baseline, 63m of phase deadlines (incl. the 21m
     # production stack, whose service, browser and artifact pulls retry within
     # their budget, and 10m to fetch the comparison budget) + 2m cancellation
     # and post hooks. Playwright uses measured p95/max plus the task registry
     # margin.
-    timeout-minutes: 62
+    timeout-minutes: 65
     permissions:
       contents: read
       packages: read

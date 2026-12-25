@@ -1345,7 +1345,7 @@ jobs:
   alias-manifest:
     name: Alias the proven RC artifacts
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 19
     needs: resolve
     if: ${{ success() && needs.resolve.outputs.channel == 'final' }}
     permissions:

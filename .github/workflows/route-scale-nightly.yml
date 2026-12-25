@@ -69,7 +69,7 @@ jobs:
   measure:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 51
+    timeout-minutes: 54
     permissions:
       contents: read
       packages: read

@@ -315,7 +315,7 @@ test("every stalled attempt fails with one error naming the artifact, each outco
 test("a slow transfer completes under the longer bound of a later attempt", async () => {
   // The archive arrives in TMPDIR, as gh does it; 1 MiB is there at the bound.
   const slow = `head -c 1048576 /dev/zero > "$TMPDIR/gh-artifact.zip"
-sleep 2
+sleep 1.5
 rm "$TMPDIR/gh-artifact.zip"
 ${write({ "index.html": "slow" })}`;
   const result = await runScenario({
@@ -326,9 +326,7 @@ ${write({ "index.html": "slow" })}`;
   expect(result.exitCode).toBe(0);
   expect(result.calls).toHaveLength(2);
   expect(result.files).toEqual({ "index.html": "slow" });
-  expect(result.stderr).toMatch(
-    /timed out after 1 s with 1\d{3} KiB received/u,
-  );
+  expect(result.stderr).toContain("timed out after 1 s with 1024 KiB received");
 });
 
 test.each(["", " ", "0", "60 x", "60 -1"])(

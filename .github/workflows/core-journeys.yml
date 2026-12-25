@@ -200,7 +200,7 @@ jobs:
     needs: [journeys, local-runs]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    timeout-minutes: 37
     permissions:
       contents: read
       actions: read
