@@ -623,12 +623,20 @@ const extractCandidates = async ({
         if (access !== COMPACTION_OWNER_ACCESS.current) {
           return false;
         }
-        return (
-          (await readThreadStoredContentSendModeOnTx({
-            threadId: compaction.threadId,
-            tx,
-          })) !== THREAD_STORED_CONTENT_SEND_MODE.anonymized
-        );
+        const sendMode = await readThreadStoredContentSendModeOnTx({
+          threadId: compaction.threadId,
+          tx,
+        });
+        switch (sendMode) {
+          case THREAD_STORED_CONTENT_SEND_MODE.raw:
+            return true;
+          case THREAD_STORED_CONTENT_SEND_MODE.anonymized:
+          case THREAD_STORED_CONTENT_SEND_MODE.memberComputer:
+            return false;
+          default:
+            sendMode satisfies never;
+            return panic("Unhandled thread stored content send mode");
+        }
       });
       if (!sendable) {
         return Result.ok(null);

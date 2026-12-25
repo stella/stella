@@ -29,7 +29,6 @@ import {
   ASK_USER_TOOL_NAME,
   CREATE_DOCUMENT_TOOL_NAME,
 } from "@/api/handlers/chat/tools/native-chat-tool-names";
-import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -54,6 +53,7 @@ import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { TURN_STATUS_CLAIM } from "@/api/tests/helpers/chat-turn-outcome";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
 import {
   createTestHandlerContext,
   createTestOrgAISettingsGetter,
@@ -722,13 +722,9 @@ const SURFACE_SHOWS = {
       organizationId: ids.orgA,
       recordAuditEvent: async () => await Promise.resolve(),
       safeDb: safeDbOf(),
-      sideModels: await admitChatSideModels({
-        organizationId: ids.orgA,
-        safeDb: safeDbOf(),
-        settings: await createTestOrgAISettingsGetter({ orgAIConfig })(),
-        thread: { chatModel: null, chatReasoningEffort: null },
-        userId: ids.userA1,
-      }),
+      sideModels: cloudSideModelsOf(
+        await createTestOrgAISettingsGetter({ orgAIConfig })(),
+      ),
       organizationStateDb: testOrganizationStateDb,
       threadId,
       threadWorkspaceId: null,
@@ -748,6 +744,7 @@ const SURFACE_SHOWS = {
       admission: testModelAdmission(ids.orgA),
       orgAIConfig,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      storedChat: "raw",
       managedAIResidency: "eu" as const,
       promptCachingEnabled: false,
       threadId: await seedThread(),

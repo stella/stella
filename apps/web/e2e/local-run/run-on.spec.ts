@@ -4,6 +4,7 @@ import {
   type Agent,
   agentLog,
   AGENTS,
+  answers,
   choosePermission,
   chooseRunOn,
   chosenPermission,
@@ -61,7 +62,7 @@ for (const agent of ["codex", "claude-code"] as const) {
       await expect(page).toHaveURL(THREAD_URL, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await expect(transcript(page)).toContainText(ANSWERS[agent].answer, {
+      await expect(answers(page, ANSWERS[agent].answer)).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       await expectTurnsFinished(page, 1);
@@ -85,7 +86,7 @@ for (const agent of ["codex", "claude-code"] as const) {
       });
 
       // The page that loaded again keeps the chat's place and its answer.
-      await expect(transcript(page)).toContainText(ANSWERS[agent].answer, {
+      await expect(answers(page, ANSWERS[agent].answer)).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       await expectRunOn(page, {
@@ -180,7 +181,7 @@ test(
     await send(page, "Answer slowly");
 
     // The first words stream before Stop.
-    await expect(transcript(page)).toContainText("Lease one", {
+    await expect(answers(page, "Lease one")).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await stopButton(page).click();
@@ -195,7 +196,7 @@ test(
         ),
       )
       .toBe(true);
-    await expect(transcript(page)).not.toContainText("the warehouse.");
+    await expect(answers(page, "the warehouse.")).toHaveCount(0);
   },
 );
 
@@ -220,12 +221,9 @@ test(
     await choosePermission(page, widest);
     expect(await chosenPermission(page)).toEqual([widest]);
     await send(page, "Remember where this ran");
-    await expect(transcript(page)).toContainText(
-      ANSWERS["claude-code"].answer,
-      {
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-      },
-    );
+    await expect(answers(page, ANSWERS["claude-code"].answer)).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
     await expectTurnsFinished(page, 1);
 
     await openNewChat(page);

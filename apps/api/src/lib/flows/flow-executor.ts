@@ -621,6 +621,7 @@ const runAiStep = async ({
     tenantWorkspaceIds: [run.workspaceId],
     orgAIConfig,
     orgAIConfigStatus,
+    storedChat: null,
     managedAIResidency,
     analytics,
     system: FLOW_AI_SYSTEM_PROMPT,

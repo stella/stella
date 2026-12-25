@@ -143,6 +143,7 @@ export const createExtractLibraryTitlePage = (
                 task: "short-text",
                 orgAIConfig,
                 orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 organizationId,
                 tenantWorkspaceIds: [],

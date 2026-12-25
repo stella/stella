@@ -156,6 +156,7 @@ export const suggestTemplateFields = async ({
       task: "short-text",
       orgAIConfig,
       orgAIConfigStatus,
+      storedChat: null,
       managedAIResidency,
       organizationId,
       admission,

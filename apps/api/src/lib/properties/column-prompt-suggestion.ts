@@ -395,6 +395,7 @@ export const suggestColumnPrompt = async ({
           serviceTier: "standard",
           orgAIConfig,
           orgAIConfigStatus,
+          storedChat: null,
           managedAIResidency,
           organizationId,
           userId,

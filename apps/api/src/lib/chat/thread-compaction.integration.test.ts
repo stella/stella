@@ -1082,39 +1082,64 @@ describe("chat thread compaction invalidation guard", () => {
 });
 
 describe("chat thread compaction send mode", () => {
-  const markThreadAnonymized = async (threadId: SafeId<"chatThread">) => {
+  /** What a turn stores when it takes its thread away from a cloud model. */
+  const SWITCHES = [
+    { mode: "anonymized", stored: { usedAnonymization: true } },
+    {
+      mode: "member-computer",
+      stored: {
+        chatLocalRunTarget: {
+          kind: "local",
+          harness: "codex",
+          model: "gpt-5-codex",
+          approvals: "ask",
+          reasoningEffort: null,
+        },
+      },
+    },
+  ] as const;
+  const switchThread = async (
+    threadId: SafeId<"chatThread">,
+    stored: (typeof SWITCHES)[number]["stored"],
+  ) => {
     await testDb
       .update(chatThreads)
-      .set({ usedAnonymization: true })
+      .set(stored)
       .where(eq(chatThreads.id, threadId));
   };
 
-  test("reads the send mode again before sending the delta", async () => {
-    // Claimed while raw; an anonymized turn landed before the run read it.
-    const threadId = await seedThread({ messageCount: 6 });
-    await markThreadAnonymized(threadId);
+  test.each(SWITCHES)(
+    "reads the send mode again before sending the delta ($mode)",
+    async ({ mode, stored }) => {
+      // Claimed while raw; the switching turn landed before the run read it.
+      const threadId = await seedThread({ messageCount: 6 });
+      await switchThread(threadId, stored);
 
-    const run = await runCompaction({ threadId });
+      const run = await runCompaction({ threadId });
 
-    expect(run.outcome.type).toBe("anonymized");
-    expect(run.prompts).toEqual([]);
-    expect(await readChain(threadId)).toEqual([]);
-  });
+      expect(run.outcome.type).toBe(mode);
+      expect(run.prompts).toEqual([]);
+      expect(await readChain(threadId)).toEqual([]);
+    },
+  );
 
-  test("does not dispatch when anonymization commits at the dispatch seam", async () => {
-    const threadId = await seedThread({ messageCount: 6 });
+  test.each(SWITCHES)(
+    "does not dispatch when the switch commits at the dispatch seam ($mode)",
+    async ({ mode, stored }) => {
+      const threadId = await seedThread({ messageCount: 6 });
 
-    const run = await runCompaction({
-      beforeDispatchAuthorization: async () => {
-        await markThreadAnonymized(threadId);
-      },
-      threadId,
-    });
+      const run = await runCompaction({
+        beforeDispatchAuthorization: async () => {
+          await switchThread(threadId, stored);
+        },
+        threadId,
+      });
 
-    expect(run.outcome.type).toBe("anonymized");
-    expect(run.prompts).toEqual([]);
-    expect(await readChain(threadId)).toEqual([]);
-  });
+      expect(run.outcome.type).toBe(mode);
+      expect(run.prompts).toEqual([]);
+      expect(await readChain(threadId)).toEqual([]);
+    },
+  );
 
   test("does not dispatch a delta after its tenant scope changes", async () => {
     const threadId = await seedThread({ messageCount: 6 });
@@ -1138,18 +1163,21 @@ describe("chat thread compaction send mode", () => {
     expect(await readChain(threadId)).toEqual([]);
   });
 
-  test("keeps no checkpoint when the thread switches after dispatch", async () => {
-    const threadId = await seedThread({ messageCount: 6 });
+  test.each(SWITCHES)(
+    "keeps no checkpoint when the thread switches after dispatch ($mode)",
+    async ({ mode, stored }) => {
+      const threadId = await seedThread({ messageCount: 6 });
 
-    const run = await runCompaction({
-      threadId,
-      onSummarize: async () => {
-        await markThreadAnonymized(threadId);
-      },
-    });
+      const run = await runCompaction({
+        threadId,
+        onSummarize: async () => {
+          await switchThread(threadId, stored);
+        },
+      });
 
-    expect(run.prompts).toHaveLength(1);
-    expect(run.outcome.type).toBe("anonymized");
-    expect(await readChain(threadId)).toEqual([]);
-  });
+      expect(run.prompts).toHaveLength(1);
+      expect(run.outcome.type).toBe(mode);
+      expect(await readChain(threadId)).toEqual([]);
+    },
+  );
 });

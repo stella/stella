@@ -34,10 +34,10 @@ export type StoredChatRunTarget = {
 };
 
 /** The columns of a thread that has not chosen where its turns run. */
-export const NO_STORED_CHAT_RUN_TARGET: StoredChatRunTarget = {
+export const NO_STORED_CHAT_RUN_TARGET = {
   chatLocalRunTarget: null,
   chatCloudApprovals: null,
-};
+} as const satisfies StoredChatRunTarget;
 
 /**
  * The thread columns' values for a run target: the local target as the

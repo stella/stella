@@ -220,6 +220,7 @@ export const createRewriteSkillResource = (
                 serviceTier: "standard",
                 orgAIConfig,
                 orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 organizationId: session.activeOrganizationId,
                 // Root-scoped handler: no workspace id is available here.

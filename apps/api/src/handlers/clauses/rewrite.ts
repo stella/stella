@@ -203,6 +203,7 @@ export const createRewriteClause = (
                 task: "short-text",
                 orgAIConfig,
                 orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 organizationId,
                 // Root-scoped handler: no workspace id is available here.

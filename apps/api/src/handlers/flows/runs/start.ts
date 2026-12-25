@@ -153,6 +153,7 @@ export const createStartFlowRun = (
                   organizationId,
                   orgAIConfig,
                   orgAIConfigStatus,
+                  storedChat: null,
                   dataClass: "customer",
                   task: "chat",
                 },
@@ -165,6 +166,7 @@ export const createStartFlowRun = (
               metering: { actionType: "background", modelTask: "chat" },
               orgAIConfig,
               orgAIConfigStatus,
+              storedChat: null,
             });
             const estimate = async () =>
               estimateFlowRunUnits({
