@@ -142,10 +142,10 @@ export const resolveDatabasePasswordSecret = (
   if (secretArn === undefined || secretArn === "") {
     return undefined;
   }
-  const region =
-    /^arn:aws(?:-[a-z]+)*:secretsmanager:([a-z0-9-]+):\d{12}:secret:\S+$/u.exec(
-      secretArn,
-    )?.[1];
+  const region = // The other partitions answer under another domain.
+  /^arn:aws(?:-us-gov)?:secretsmanager:([a-z]{2}(?:-[a-z]+)+-\d+):\d{12}:secret:\S+$/u.exec(
+    secretArn,
+  )?.[1];
   if (region === undefined) {
     return panic("DB_PASSWORD_SECRET_ARN is not the ARN of a secret");
   }

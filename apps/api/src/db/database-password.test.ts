@@ -18,6 +18,10 @@ type World = {
   accepts: string;
   stored: Record<"AWSCURRENT" | "AWSPENDING", string | undefined>;
   isUnreachable?: boolean;
+  /** The one login the database does not answer. */
+  isSilentAtLogin?: number;
+  /** The login from which on the first password works again. */
+  databaseReturnsAtLogin?: number;
   /** The secret read from which on the store names the accepted password. */
   storeFollowsAtRead?: number;
 };
@@ -45,7 +49,10 @@ const setUp = (world: World) => {
     logIn: async (password) => {
       logins.push(password);
       time += LOGIN_MS;
-      if (world.isUnreachable) {
+      if (logins.length === world.databaseReturnsAtLogin) {
+        world.accepts = "first";
+      }
+      if (world.isUnreachable || logins.length === world.isSilentAtLogin) {
         return await Promise.resolve({ type: "undecided" });
       }
       return await Promise.resolve(
@@ -141,17 +148,26 @@ describe("database password source", () => {
     expect(reads()).toBe(0);
   });
 
-  test("takes a change back when the earlier password works again", async () => {
-    const world = stable();
-    const { source, pass } = setUp(world);
-    world.accepts = "second";
-    world.stored.AWSCURRENT = "second";
-    expect(await source()).toBe("second");
-    world.accepts = "first";
-    world.stored.AWSCURRENT = "first";
-    pass(ACCEPTED_PASSWORD_MS);
+  test("takes a change back while the store still names the new password", async () => {
+    const world: World = {
+      accepts: "neither",
+      stored: { AWSCURRENT: "second", AWSPENDING: undefined },
+      databaseReturnsAtLogin: 3,
+    };
+    const { source } = setUp(world);
 
     expect(await source()).toBe("first");
+  });
+
+  test("keeps looking when the database stops answering after a refusal", async () => {
+    const { source, logins } = setUp({
+      accepts: "second",
+      stored: { AWSCURRENT: "second", AWSPENDING: undefined },
+      isSilentAtLogin: 2,
+    });
+
+    expect(await source()).toBe("second");
+    expect(logins).toEqual(["first", "second", "second"]);
   });
 
   test("ends the wait at its limit, and the next connection searches again", async () => {
@@ -183,7 +199,7 @@ describe("database passwords by client URL", () => {
     DB_PASSWORD_SECRET_ARN:
       "arn:aws:secretsmanager:eu-west-1:123456789012:secret:db",
     DB_PORT: "5432",
-    DB_USER: "stella",
+    DB_USER: "appuser",
   };
   const accept = async () =>
     await Promise.resolve({ type: "accepted" } as const);
@@ -203,21 +219,21 @@ describe("database passwords by client URL", () => {
       logIn: accept,
     });
 
-    expect(passwordFor("postgres://stella:x@db.example:5432/stella")).toBe(
+    expect(passwordFor("postgres://appuser:x@db.example:5432/stella")).toBe(
       undefined,
     );
   });
 
   test.each([
-    ["the same login", "postgres://stella:x@db.example:5432/stella", true],
-    ["another database", "postgres://stella:x@db.example:5432/law", true],
+    ["the same login", "postgres://appuser:x@db.example:5432/stella", true],
+    ["another database", "postgres://appuser:x@db.example:5432/law", true],
     [
       "the same login without a port",
-      "postgres://stella:x@DB.example/stella",
+      "postgres://appuser:x@DB.example/stella",
       true,
     ],
     ["another login", "postgres://reader:x@db.example:5432/stella", false],
-    ["another server", "postgres://stella:x@law.example:5432/stella", false],
+    ["another server", "postgres://appuser:x@law.example:5432/stella", false],
   ])("serves %s: %p %p", async (_, url, isServed) => {
     const passwordFor = createDatabasePasswords({ env, logIn: accept });
 
@@ -244,10 +260,34 @@ describe("database passwords by client URL", () => {
       },
     });
 
-    await passwordFor("postgres://stella:x@db.example:5432/stella")?.();
+    await passwordFor("postgres://appuser:x@db.example:5432/stella")?.();
 
     expect(sent).toBeGreaterThanOrEqual(2);
     expect([...tried]).toEqual(["p@ss/1"]);
+  });
+
+  test("asks the region of the ARN for both stages, the present one first", async () => {
+    const asked: string[] = [];
+    const passwordFor = createDatabasePasswords({
+      env,
+      logIn: async ({ password }) =>
+        password === "new" ? await accept() : refuse,
+      send: async ({ url, body }) => {
+        asked.push(`${String(url)} ${String(body)}`);
+        return await Promise.resolve(
+          Result.ok(answer({ username: "appuser", password: "new" })),
+        );
+      },
+    });
+    await passwordFor("postgres://appuser:x@db.example:5432/stella")?.();
+
+    const address = "https://secretsmanager.eu-west-1.amazonaws.com/";
+    expect(asked).toEqual(
+      ["AWSCURRENT", "AWSPENDING"].map(
+        (stage) =>
+          `${address} ${JSON.stringify({ SecretId: env.DB_PASSWORD_SECRET_ARN, VersionStage: stage })}`,
+      ),
+    );
   });
 
   test("reads on while no change is prepared", async () => {
@@ -266,12 +306,12 @@ describe("database passwords by client URL", () => {
                   message: "no such stage",
                 }),
               )
-            : Result.ok(answer({ username: "stella", password: "new" })),
+            : Result.ok(answer({ username: "appuser", password: "new" })),
         ),
     });
 
     expect(
-      await passwordFor("postgres://stella:x@db.example:5432/stella")?.(),
+      await passwordFor("postgres://appuser:x@db.example:5432/stella")?.(),
     ).toBe("new");
   });
 });

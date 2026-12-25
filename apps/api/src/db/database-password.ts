@@ -110,33 +110,40 @@ export const createDatabasePasswordSource = ({
     let isStoreRead = true;
     let refusal: unknown;
     let candidates = new Set([known]);
-    const refused = new Set<string>();
+    const tried = new Set<string>();
     while (now() < deadline) {
       for (const candidate of candidates) {
+        if (now() >= deadline) {
+          break;
+        }
         const outcome = await logIn(
           candidate,
           Math.min(LOGIN_TIMEOUT_MS, remaining()),
         );
-        if (outcome.type === "undecided") {
-          // The database did not judge the password, so neither does this.
-          return known;
-        }
         if (outcome.type === "accepted") {
           known = candidate;
           acceptedAt = now();
           return candidate;
         }
-        refusal = outcome.refusal;
-        refused.add(candidate);
+        if (outcome.type === "refused") {
+          refusal = outcome.refusal;
+        } else if (refusal === undefined) {
+          // The database did not judge the password, so neither does this.
+          return known;
+        }
+        tried.add(candidate);
+      }
+      if (now() >= deadline) {
+        break;
       }
       const stored = await readStored(remaining);
       isStoreRead = stored.failure === undefined;
       // The known password stays in: a change can be taken back.
       const next = new Set([...stored.passwords, known]);
-      candidates = next.difference(refused);
+      candidates = next.difference(tried);
       if (candidates.size === 0) {
         await sleep(Math.min(SECRET_READ_INTERVAL_MS, remaining()));
-        refused.clear();
+        tried.clear();
         candidates = next;
       }
     }
