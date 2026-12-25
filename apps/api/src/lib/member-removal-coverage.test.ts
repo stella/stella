@@ -60,8 +60,9 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   // Matter ids and a closed legal-basis literal; no member identifiers.
   "account_deletion_requests.erasure_report",
   "chat_message_revisions.edit",
-  // Ref bindings name contacts, documents, matters, properties and sources.
+  // A place, model and effort; whose choice it is is a column of its own.
   "chat_run_on_user_choices.last_run_on",
+  // Ref bindings name contacts, documents, matters, properties and sources.
   "chat_subagent_runs.ref_bindings",
   // A queued user message and its send options: text, the member's stored
   // file references, matter, skill and model choices; no member ids.
