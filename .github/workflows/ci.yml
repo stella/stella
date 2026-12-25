@@ -4572,7 +4572,8 @@ jobs:
       && needs.ci-plan.outputs.trusted == 'true'
       && needs.ci-plan.outputs.database_migrations_required == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # One checkout retry and the deadlines of the steps below.
+    timeout-minutes: 19
     permissions:
       contents: read
       actions: write
@@ -4584,10 +4585,22 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # The second fetch covers the files the checks read at promoted releases.
+      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: |
+          bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+          bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh --history -- \
+            apps/api/src/db/online-migration-entries \
+            scripts/migration-index-awaiting-reader.json
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
@@ -5359,7 +5372,8 @@ jobs:
       matrix:
         mode: [network-baseline-1, network-baseline-2, phone-layouts]
     runs-on: ubuntu-24.04
-    timeout-minutes: 29
+    # One checkout retry and the deadlines of the steps one leg runs.
+    timeout-minutes: 42
     permissions:
       contents: read
       packages: read
@@ -5369,11 +5383,21 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           fetch-depth: 0
+
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - name: Fetch comparison blobs
+        if: github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != ''
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - *setup_bun_package_json
 
@@ -5508,12 +5532,12 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: network-baseline, 63m of phase deadlines (incl. the 21m
+    # Longest leg: network-baseline, 68m of phase deadlines (incl. the 21m
     # production stack, whose service, browser and artifact pulls retry within
     # their budget, and 10m to fetch the comparison budget) + 2m cancellation
     # and post hooks. Playwright uses measured p95/max plus the task registry
     # margin.
-    timeout-minutes: 65
+    timeout-minutes: 70
     permissions:
       contents: read
       packages: read
@@ -5530,11 +5554,21 @@ jobs:
       - name: Checkout
         id: checkout
         timeout-minutes: 7
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           fetch-depth: 0
+
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - name: Fetch comparison blobs
+        if: github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != ''
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Setup Bun
         timeout-minutes: 1
@@ -6924,10 +6958,19 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
-          fetch-depth: 0
           persist-credentials: false
+
+      # The audit reads two files of the base commit and no other history.
+      - name: Fetch the comparison commit
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: |
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$CI_COMPARISON_BASE"
+          bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh "$CI_COMPARISON_BASE"
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
