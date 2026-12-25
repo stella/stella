@@ -1538,6 +1538,39 @@ describe("rebaseAIConfigDrafts", () => {
     ]);
   });
 
+  test("a removed provider comes back when its key has no id to know it by", () => {
+    const openai = { ...storedRow("openai"), apiKeyId: undefined };
+    expect(
+      rebaseAIConfigDrafts({
+        base: drafts(storedRow("google"), openai),
+        current: drafts(storedRow("google")),
+        stored: drafts(storedRow("google"), { ...openai }),
+      }).providers,
+    ).toEqual([storedRow("google"), openai]);
+  });
+
+  test("a server key without an id outlives its removal, and one with an id goes", () => {
+    for (const [apiKeyId, replacingKey] of [
+      [undefined, false],
+      ["first-id", true],
+    ] as const) {
+      const server = {
+        ...createProviderCredentialDraft("openai_compatible"),
+        endpoint: "https://first.example.com/v1",
+        apiKeyMasked: "****",
+        apiKeyId,
+        replacingKey: false,
+      };
+      expect(
+        rebaseAIConfigDrafts({
+          base: drafts(server),
+          current: drafts({ ...server, replacingKey: true }),
+          stored: drafts({ ...server }),
+        }).providers,
+      ).toMatchObject([{ apiKey: "", replacingKey }]);
+    }
+  });
+
   test("an untouched provider someone else removed goes, and a typed key outlives the stored one", () => {
     expect(
       rebaseAIConfigDrafts({
@@ -1813,7 +1846,8 @@ const storeEdit = (row: ServerRow, edit: RowEdit): ServerRow[] => {
   let { key, keyId } = row;
   if (edit.key === "type") {
     key = "their-key";
-    keyId = "their-id";
+    // A key stored without an id may be followed by another one without.
+    keyId = row.keyId === undefined ? undefined : "their-id";
   }
   if (edit.key === "remove" && row.provider === "openai_compatible") {
     key = undefined;
@@ -1904,6 +1938,8 @@ const serverRow = fc.constantFrom<ServerRow>(
     key: undefined,
     keyId: undefined,
   },
+  { ...HOSTED, provider: "google", keyId: undefined },
+  { ...OWN_SERVER, provider: "openai_compatible", keyId: undefined },
 );
 
 describe("two admins editing one provider", () => {
@@ -2170,7 +2206,11 @@ describe("two admins editing one provider", () => {
           }
           return;
         }
-        const theirsChanged = JSON.stringify(stored) !== JSON.stringify(first);
+        // Without an id nothing tells the key from another one.
+        const keyUnknown =
+          stored.key !== undefined && stored.keyId === undefined;
+        const theirsChanged =
+          keyUnknown || JSON.stringify(stored) !== JSON.stringify(first);
         if (mine.removed) {
           expect(providers).toHaveLength(theirsChanged ? 1 : 0);
           return;
@@ -2198,7 +2238,8 @@ describe("two admins editing one provider", () => {
           return;
         }
         const replaced =
-          stored.key !== undefined && stored.keyId !== first.keyId;
+          keyUnknown ||
+          (stored.key !== undefined && stored.keyId !== first.keyId);
         const removes =
           !replaced &&
           base.providers.some((draft) => asksKeyRemoval(draft, mine));
@@ -2472,6 +2513,35 @@ describe("two admins editing the decision model", () => {
     ).toEqual({ kind: "cleared" });
   });
 
+  test("a removal and a turn to the shared key spare a key without an id", () => {
+    const openai = { ...separate, apiKeyId: undefined };
+    const typesafe = {
+      provider: "typesafe",
+      modelId: "first-model",
+      apiKeyMasked: "****",
+      apiKeyId: undefined,
+    } as const satisfies StoredDecisionModel;
+    for (const base of [openai, typesafe]) {
+      expect(
+        rebaseDecisionModel({
+          base,
+          state: { kind: "cleared" },
+          stored: { ...base },
+        }),
+      ).toEqual({ kind: "untouched" });
+    }
+    const turnToShared = (base: OpenAIDecision) =>
+      serializeDecisionModel(
+        rebaseDecisionModel({
+          base,
+          state: editOf(base, { keyMode: "reuse" }),
+          stored: { ...base },
+        }),
+      );
+    expect(turnToShared(openai)).not.toHaveProperty("apiKey");
+    expect(turnToShared(separate)).toMatchObject({ apiKey: null });
+  });
+
   test("a rebased decision model changes only the member's own fields", () => {
     const edit = fc.record({
       model: fc.boolean(),
@@ -2486,12 +2556,22 @@ describe("two admins editing the decision model", () => {
     assertProperty(
       "a rebased decision model changes only the member's own fields",
       fc.property(
-        fc.constantFrom<OpenAIDecision>(separate, shared),
+        fc.constantFrom<OpenAIDecision>(separate, shared, {
+          ...separate,
+          apiKeyId: undefined,
+        }),
         edit,
         edit,
         (base, mine, theirs) => {
           const stored: OpenAIDecision = {
-            ...{ keep: base, type: theirKey, reuse: {} }[theirs.key],
+            ...{
+              keep: base,
+              type:
+                base.apiKeyMasked !== undefined && base.apiKeyId === undefined
+                  ? { ...theirKey, apiKeyId: undefined }
+                  : theirKey,
+              reuse: {},
+            }[theirs.key],
             provider: "openai",
             modelId: theirs.model ? "their-model" : base.modelId,
             region: theirs.region ? "global" : base.region,
@@ -2529,7 +2609,8 @@ describe("two admins editing the decision model", () => {
           }
           const replaced =
             stored.apiKeyMasked !== undefined &&
-            stored.apiKeyId !== base.apiKeyId;
+            (stored.apiKeyId === undefined ||
+              stored.apiKeyId !== base.apiKeyId);
           const reuses =
             stored.apiKeyMasked === undefined ||
             (mine.key === "reuse" && !replaced);

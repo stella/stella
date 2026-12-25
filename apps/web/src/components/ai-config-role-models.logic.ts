@@ -1225,14 +1225,25 @@ type ProviderRowVersions<Edit extends ProviderCredentialDraft> = {
   stored: ProviderCredentialDraft;
 };
 
-/** Whether a row's saved key is the one it had: not entered anew since. */
-const hasSameSavedKey = (
-  row: Pick<ProviderCredentialFields, "apiKeyMasked" | "apiKeyId">,
-  before: Pick<ProviderCredentialFields, "apiKeyMasked" | "apiKeyId">,
-): boolean =>
+type SavedKey = Pick<ProviderCredentialFields, "apiKeyMasked" | "apiKeyId">;
+
+/**
+ * Whether a row's saved key is known to be the one it had. Two keys without an
+ * id are not: a mask alone cannot tell them apart.
+ */
+const hasSameSavedKey = (row: SavedKey, before: SavedKey): boolean =>
   row.apiKeyMasked !== undefined &&
   before.apiKeyMasked !== undefined &&
+  row.apiKeyId !== undefined &&
   row.apiKeyId === before.apiKeyId;
+
+/** Whether what is stored now is all as the member saw it, its key included. */
+const isStoredAsSeen = <Stored extends SavedKey>(
+  stored: Stored,
+  before: Stored,
+): boolean =>
+  JSON.stringify(stored) === JSON.stringify(before) &&
+  (stored.apiKeyMasked === undefined || hasSameSavedKey(stored, before));
 
 /**
  * The row's key over the one stored now. A key belongs to the address it was
@@ -1414,8 +1425,7 @@ export const rebaseAIConfigDrafts = ({
       continue;
     }
     const before = rowOf(base, row.provider);
-    const removed =
-      before !== undefined && JSON.stringify(before) === JSON.stringify(row);
+    const removed = before !== undefined && isStoredAsSeen(row, before);
     if (!removed) {
       providers.push(row);
     }
@@ -2052,7 +2062,7 @@ export const rebaseDecisionModel = ({
     case "untouched":
       return state;
     case "cleared":
-      return JSON.stringify(base) === JSON.stringify(stored)
+      return stored !== null && base !== null && isStoredAsSeen(stored, base)
         ? state
         : { kind: "untouched" };
     case "set":
