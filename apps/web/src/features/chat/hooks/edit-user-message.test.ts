@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { storedUserMessageDocument } from "@/components/chat-editor-markdown.logic";
 import type {
   ChatPart,
@@ -16,6 +18,7 @@ import {
   createUserMessageEditDraft,
 } from "@/components/chat/user-message-edit.logic";
 import { snapshotChatRequestOptions } from "@/features/chat/chat-queue.logic";
+import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
@@ -222,7 +225,7 @@ describe("the edit request", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: messages,
       key: { scope: "global", threadId: THREAD_ID },
       onError: (error) => {
@@ -348,7 +351,12 @@ describe("a turn that failed before its stream, once the server had stored what 
 
   /** A page of `messages` that ran one more turn, and whose next request the
    *  server stores in a turn it then refuses to run. */
-  const openPage = async (messages: PersistedChatMessage[]) => {
+  const openPage = async (
+    messages: PersistedChatMessage[],
+    surface: Partial<
+      Pick<Parameters<typeof createChatRuntime>[0], "context" | "isCoworked">
+    > = {},
+  ) => {
     installServer();
     const errors: Error[] = [];
     const seen = { errors, posts: 0, reloads: 0 };
@@ -356,9 +364,10 @@ describe("a turn that failed before its stream, once the server had stored what 
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: messages,
       key: { scope: "global", threadId: THREAD_ID },
+      ...surface,
       onError: (error) => {
         errors.push(error);
         failed.resolve(undefined);
@@ -447,6 +456,51 @@ describe("a turn that failed before its stream, once the server had stored what 
       expect.objectContaining({ id: ASK, output, state: "complete" }),
     );
   });
+
+  const COMPUTER: ChatRunTarget = {
+    kind: "local",
+    harness: "codex",
+    model: "gpt-5-codex",
+    approvals: "ask",
+    reasoningEffort: null,
+  };
+  test.each([
+    {
+      coworked: false,
+      kind: "computer_cannot_take",
+      chat: "the member's own chat",
+    },
+    {
+      coworked: true,
+      kind: "shared_chat_on_computer",
+      chat: "a co-worked chat",
+    },
+  ] as const)(
+    "an answer given again bound for a computer is held before the page rewinds: $chat",
+    async ({ coworked, kind }) => {
+      const page = await openPage([userMessage(FIRST), answeredQuestion()], {
+        context: { getRunTarget: () => COMPUTER },
+        isCoworked: () => coworked,
+      });
+      const { messages } = page.runtime.getSnapshot();
+      const { posts, reloads } = page.seen;
+      const answered = await answerAskUserAgain({
+        chat: page.runtime,
+        output: {
+          answers: [{ answer: "The seller", question: "Which side?" }],
+        },
+        sendMode: undefined,
+        toolCallId: ASK,
+      });
+      expect(answered.delivery).toBe("not_sent");
+      expect(findChatRequestError(answered.error)?.kind).toBe(kind);
+      expect(page.runtime.getSnapshot().messages).toBe(messages);
+      expect({ posts: page.seen.posts, reloads: page.seen.reloads }).toEqual({
+        posts,
+        reloads,
+      });
+    },
+  );
 
   test("a regeneration leaves the answer it replaced", async () => {
     const page = await openPage(threeTurns());
