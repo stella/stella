@@ -172,6 +172,21 @@ describe("clause body ⇄ TipTap round-trip", () => {
     expect(tipTapToClauseBody(clauseBodyToTipTap(body))).toEqual(body);
   });
 
+  test("blank paragraphs stay blank in every block", () => {
+    const body: ClauseParagraph[] = [
+      { text: "" },
+      { text: "Between blank lines" },
+      { text: "", style: "heading", level: 1 },
+      {
+        text: "",
+        listKind: "bullet",
+        numbering: { kind: "levelOnly", ilvl: 0 },
+      },
+      { text: "" },
+    ];
+    expect(tipTapToClauseBody(clauseBodyToTipTap(body))).toEqual(body);
+  });
+
   test("a flat bullet list round-trips as bulletList > listItem > paragraph", () => {
     const body: ClauseParagraph[] = [
       {
