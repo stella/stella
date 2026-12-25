@@ -1230,7 +1230,6 @@ export const createPostHogAnalytics = ({
       rageclick: false,
       capture_dead_clicks: false,
       disable_persistence: true,
-      disable_product_tours: true,
       disable_session_recording: true,
       disable_surveys: true,
       disable_surveys_automatic_display: true,
