@@ -28,11 +28,21 @@ export type StoredShare = {
   /** Each part the run left, whose copy preparing had changed, with the stored
    *  part it stands for. */
   parts: ReadonlyMap<ChatPart, ChatPart>;
+  /** Every part the run left unchanged from the stored answer, prepared or not. */
+  unchangedParts: ReadonlyMap<ChatPart, ChatPart>;
+  /** Each text/thinking part the run extended by appending to the stored copy,
+   *  mapped to the stored content it grew from. */
+  grownTextPrefixes: ReadonlyMap<ChatPart, string>;
   /** Each result the run left, of a call it left, that it was handed as stored,
    *  with the stored one. */
   resultsHandedAsStored: ReadonlyMap<ChatPart, ChatPart>;
   /** The stored arguments of each call the run did not take further, by id. */
   callArguments: ReadonlyMap<string, CallArguments>;
+  /** The stored arguments of every call whose arguments stayed unchanged
+   *  (prepared or canonical), by id. */
+  unchangedCallArguments: ReadonlyMap<string, CallArguments>;
+  /** Every call id whose stored arguments were kept unchanged (prepared or not). */
+  unchangedCallIds: ReadonlySet<string>;
 };
 
 /** Preparing an answer for a run maps its parts one to one. */
@@ -70,6 +80,19 @@ const isPrepared = ({ handed, stored }: PartCopies): boolean =>
 const isLeftByRun = (part: ChatPart, { handed, stored }: PartCopies) =>
   deepEquals(part, handed) || deepEquals(part, stored);
 
+const hasUnchangedStoredArguments = (
+  call: ChatToolCallPart,
+  copies: PartCopies | undefined,
+): copies is PartCopies & {
+  handed: ChatToolCallPart;
+  stored: ChatToolCallPart;
+} =>
+  copies?.handed.type === "tool-call" &&
+  copies.stored.type === "tool-call" &&
+  copies.stored.input !== undefined &&
+  (call.arguments === copies.handed.arguments ||
+    call.arguments === copies.stored.arguments);
+
 /**
  * The stored arguments of a run's call, when preparing the call had changed it
  * and the run holds the ones it was handed, or the stored ones as
@@ -80,12 +103,7 @@ const storedArgumentsOf = (
   call: ChatToolCallPart,
   copies: PartCopies | undefined,
 ): CallArguments | undefined =>
-  copies?.handed.type === "tool-call" &&
-  copies.stored.type === "tool-call" &&
-  copies.stored.input !== undefined &&
-  (call.arguments === copies.handed.arguments ||
-    call.arguments === copies.stored.arguments) &&
-  isPrepared(copies)
+  hasUnchangedStoredArguments(call, copies) && isPrepared(copies)
     ? { arguments: copies.stored.arguments, input: copies.stored.input }
     : undefined;
 
@@ -125,16 +143,27 @@ export const storedShareOf = (
   const reader = createCopyReader(copiesOf(answer));
   const changedCallIds = new Set<string>();
   const leftParts = new Map<ChatPart, PartCopies>();
+  const grownTextPrefixes = new Map<ChatPart, string>();
   const callArguments = new Map<string, CallArguments>();
+  const unchangedCallArguments = new Map<string, CallArguments>();
+  const unchangedCallIds = new Set<string>();
   const seenCallIds = new Set<string>();
   for (const part of parts) {
+    const candidate = reader.next(part);
     if (part.type === "tool-call") {
       // A second call under an id is refused, whatever became of the first.
       if (seenCallIds.has(part.id)) {
         continue;
       }
       seenCallIds.add(part.id);
-      const storedArguments = storedArgumentsOf(part, reader.next(part));
+      if (hasUnchangedStoredArguments(part, candidate)) {
+        unchangedCallIds.add(part.id);
+        unchangedCallArguments.set(part.id, {
+          arguments: candidate.stored.arguments,
+          input: candidate.stored.input,
+        });
+      }
+      const storedArguments = storedArgumentsOf(part, candidate);
       if (storedArguments !== undefined) {
         callArguments.set(part.id, storedArguments);
       }
@@ -146,15 +175,26 @@ export const storedShareOf = (
     }
     if (left !== undefined) {
       leftParts.set(part, left);
+    } else if (
+      candidate !== undefined &&
+      !isPrepared(candidate) &&
+      (part.type === "text" || part.type === "thinking") &&
+      candidate.stored.type === part.type &&
+      part.content.startsWith(candidate.stored.content) &&
+      part.content.length > candidate.stored.content.length
+    ) {
+      grownTextPrefixes.set(part, candidate.stored.content);
     }
   }
   const storedParts = new Map<ChatPart, ChatPart>();
+  const unchangedParts = new Map<ChatPart, ChatPart>();
   const resultsHandedAsStored = new Map<ChatPart, ChatPart>();
   for (const [part, copies] of leftParts) {
     // A result says what its call returned, so it changes with its call.
     if (part.type === "tool-result" && changedCallIds.has(part.toolCallId)) {
       continue;
     }
+    unchangedParts.set(part, copies.stored);
     if (isPrepared(copies)) {
       storedParts.set(part, copies.stored);
     } else if (part.type === "tool-result") {
@@ -164,7 +204,11 @@ export const storedShareOf = (
   return {
     changedCallIds,
     parts: storedParts,
+    unchangedParts,
+    grownTextPrefixes,
     resultsHandedAsStored,
     callArguments,
+    unchangedCallArguments,
+    unchangedCallIds,
   };
 };
