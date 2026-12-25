@@ -111,6 +111,13 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/handlers/chat/tools/registry-adapter/registry-projection-contract.test.ts",
+    rule: "handlers-access",
+    count: 2,
+    reason:
+      "Reads the outbound permit mark, which sits on the set's own handler and not on the accessor's wrapper.",
+  },
+  {
+    file: "src/handlers/chat/tools/registry-adapter/registry-projection-contract.test.ts",
     rule: "unchecked-tool-handler",
     count: 2,
     reason:
@@ -263,6 +270,13 @@ const ALLOWED: readonly Allowance[] = [
       "Sends set_practice_jurisdictions the unknown country code ZZZ, camelCase countryCode and isPrimary keys, no jurisdictions, and jurisdictions as a string.",
   },
   {
+    file: "src/mcp/generated-refusals.test.ts",
+    rule: "unchecked-tool-name",
+    count: 1,
+    reason:
+      "Sends every served tool the missing, mistyped, empty and unknown arguments its schema refuses.",
+  },
+  {
     file: "src/mcp/registry-quality.test.ts",
     rule: "handlers-access",
     count: 1,
@@ -379,12 +393,6 @@ const ALLOWED: readonly Allowance[] = [
     count: 1,
     reason:
       "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
-  },
-  {
-    file: "src/tests/helpers/mcp-tool-args.test.ts",
-    rule: "handlers-access",
-    count: 1,
-    reason: "Checks the unchecked accessor returns the set's own handler.",
   },
   {
     file: "src/tests/helpers/mcp-tool-args.test.ts",
