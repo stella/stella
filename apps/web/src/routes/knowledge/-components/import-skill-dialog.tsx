@@ -287,8 +287,9 @@ const ImportSkillDialogBody = ({
         body: { file: await asFirstSent(file, failedPacks), scope },
         send: async (body, replay) => await storePack({ body, replay }),
       }),
-    onSuccess: (result) => {
-      setFailedPacks([]);
+    onSuccess: async (result, file) => {
+      const sent = await asFirstSent(file, failedPacks);
+      setFailedPacks((current) => current.filter((pack) => pack !== sent));
       onImported();
       stellaToast.add({
         title: tSkills("importedSkills", { count: 1 }),
@@ -306,7 +307,10 @@ const ImportSkillDialogBody = ({
     },
     onError: async (error, file) => {
       const sent = await asFirstSent(file, failedPacks);
-      setFailedPacks([...failedPacks.filter((pack) => pack !== sent), sent]);
+      setFailedPacks((current) => [
+        ...current.filter((pack) => pack !== sent),
+        sent,
+      ]);
       notifyUserError(error, t("common.unexpectedError"));
     },
   });

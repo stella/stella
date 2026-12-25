@@ -7,7 +7,7 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
-const { cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -34,7 +34,7 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 /** The API as the dialog meets it: only the upload takes a key. */
-const mount = () => {
+const mount = ({ failures = 1 } = {}) => {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
@@ -86,7 +86,7 @@ const mount = () => {
                   );
             case "/v1/skills/upload":
               uploads += 1;
-              return uploads === 1
+              return uploads <= failures
                 ? Response.json({ message: "Try again." }, { status: 503 })
                 : Response.json({
                     id: "019a0000-0000-7000-8000-000000000102",
@@ -141,25 +141,32 @@ test("skills found at an address are imported without a key", async () => {
 const uploadsOf = (sent: ReturnType<typeof mount>["sent"]) =>
   sent.filter(({ path }) => path.endsWith("/upload"));
 
-/** Every pick is a new File, as in a browser. */
-const choosePack = (content: string) => {
+const PACK_NAME = "notice-review.zip";
+
+const openPicker = () => {
   fireEvent.click(screen.getByRole("button", { name: tSkills.uploadPack }));
-  const input = document.querySelector('input[type="file"]');
-  if (!(input instanceof HTMLInputElement)) {
-    return expect.unreachable("The file picker did not open");
-  }
-  Object.defineProperty(input, "files", {
-    value: [
-      new File([content], "notice-review.zip", { type: "application/zip" }),
-    ],
-  });
-  fireEvent.change(input);
-  return undefined;
+  const input = [...document.querySelectorAll('input[type="file"]')].at(-1);
+  return input instanceof HTMLInputElement
+    ? input
+    : expect.unreachable("The file picker did not open");
 };
 
-const retryButton = async () =>
+/** Every pick is a new File, as in a browser. */
+const pickPack = (
+  input: HTMLInputElement,
+  { content, name = PACK_NAME }: { content: string; name?: string },
+) => {
+  Object.defineProperty(input, "files", {
+    value: [new File([content], name, { type: "application/zip" })],
+  });
+  fireEvent.change(input);
+};
+
+const choosePack = (content: string) => pickPack(openPicker(), { content });
+
+const retryButton = async (name = PACK_NAME) =>
   await screen.findByRole("button", {
-    name: `${messages.common.retry}: notice-review.zip`,
+    name: `${messages.common.retry}: ${name}`,
   });
 
 test.each([
@@ -189,4 +196,26 @@ test("another pack of the same name and size gets a key of its own", async () =>
   const keys = uploadsOf(sent).map(({ key }) => key);
   expect(keys).toHaveLength(2);
   expect(new Set(keys).size).toBe(2);
+});
+
+test("two packs that fail at once are both offered again with their keys", async () => {
+  const { imported, sent } = mount({ failures: 2 });
+  const first = openPicker();
+  const second = openPicker();
+  expect(second).not.toBe(first);
+  act(() => {
+    pickPack(first, { content: "one", name: "first.zip" });
+    pickPack(second, { content: "two", name: "second.zip" });
+  });
+  await waitFor(() => expect(uploadsOf(sent)).toHaveLength(2));
+
+  fireEvent.click(await retryButton("second.zip"));
+  await waitFor(() => expect(imported).toHaveLength(1));
+  fireEvent.click(await retryButton("first.zip"));
+  await waitFor(() => expect(imported).toHaveLength(2));
+
+  const keys = uploadsOf(sent).map(({ key }) => key);
+  expect(keys).toHaveLength(4);
+  expect(new Set(keys.slice(0, 2)).size).toBe(2);
+  expect(keys.slice(2).toSorted()).toEqual(keys.slice(0, 2).toSorted());
 });
