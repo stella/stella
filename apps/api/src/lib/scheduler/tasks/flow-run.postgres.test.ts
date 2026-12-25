@@ -277,6 +277,10 @@ if (!runPostgres || !databaseUrl) {
           await stopInTheMiddle("reached");
           await db
             .update(flowRuns)
+            .set({ status: "running" })
+            .where(eq(flowRuns.definitionId, definitionId));
+          await db
+            .update(flowRuns)
             .set({ status: "completed", finishedAt: dbClock.ago(0) })
             .where(eq(flowRuns.definitionId, definitionId));
           queued.length = 0;
