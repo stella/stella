@@ -740,14 +740,12 @@ const ConditionReusePicker = ({
   if (!open) {
     return (
       <section className="flex flex-col gap-2">
-        <Heading
-          className="flex items-center gap-1.5"
-          level={4}
-          variant="label"
-        >
+        <div className="flex items-center gap-1.5">
           <DuplicateIcon className="text-muted-foreground size-4 shrink-0" />
-          {t("templates.studio.conditionReuse")}
-        </Heading>
+          <Heading level={4} variant="label">
+            {t("templates.studio.conditionReuse")}
+          </Heading>
+        </div>
         <Button
           className="self-start"
           onClick={() => setOpen(true)}
@@ -761,10 +759,12 @@ const ConditionReusePicker = ({
   }
   return (
     <section className="flex flex-col gap-2">
-      <Heading className="flex items-center gap-1.5" level={4} variant="label">
+      <div className="flex items-center gap-1.5">
         <DuplicateIcon className="text-muted-foreground size-4 shrink-0" />
-        {t("templates.studio.conditionReuse")}
-      </Heading>
+        <Heading level={4} variant="label">
+          {t("templates.studio.conditionReuse")}
+        </Heading>
+      </div>
       <ul className="flex flex-col">
         {options.map((option) => (
           <li key={option.ref}>

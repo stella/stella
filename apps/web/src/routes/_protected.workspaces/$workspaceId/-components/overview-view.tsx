@@ -851,15 +851,12 @@ const OverviewSectionHeader = ({
   onAction,
 }: OverviewSectionHeaderProps) => (
   <div className="mb-3 flex h-7 items-center justify-between gap-3">
-    <Heading
-      className="flex min-w-0 items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0"
-      level={2}
-      tone="muted"
-      variant="label"
-    >
+    <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
       {icon}
-      <TruncatedText>{title}</TruncatedText>
-    </Heading>
+      <Heading className="min-w-0" level={2} tone="muted" variant="label">
+        <TruncatedText>{title}</TruncatedText>
+      </Heading>
+    </div>
     <Button
       className="h-7 shrink-0"
       disabled={actionDisabledReason !== undefined}

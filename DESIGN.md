@@ -436,6 +436,8 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `FlutedGlass` `variant`: `calm`, `heavy`
 - `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
+- `Heading` `tone`: `default`, `muted`
+- `Heading` `variant`: `display`, `label`, `note`, `section`, `title`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
 - `InlineDropIndicator` `position`: `after`, `before`
 - `InputGroupAddon` `align`: `block-end`, `block-start`, `inline-end`, `inline-start`
