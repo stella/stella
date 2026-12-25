@@ -37,6 +37,7 @@ const tags = {
   clauseLibrary: "@core-clause-library",
   templateNew: "@core-template-new",
   editTogether: "@core-docx-together",
+  bilingualColumns: "@core-document-bilingual",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -200,6 +201,16 @@ export const documentsArea = {
       "publish-together",
       "versions",
       "navigation",
+      "versions",
+      "download",
+      "download",
+    ],
+    // The reply to the first start is lost on purpose; the repeated one counts.
+    [tags.bilingualColumns]: [
+      "translate",
+      "translation",
+      "navigation",
+      "tree",
       "versions",
       "download",
       "download",
