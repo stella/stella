@@ -349,6 +349,7 @@ const openOtherTab = (session: unknown) => {
   const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
   const reloads: string[] = [];
   const uninstall = installSessionChangeListener(client, {
+    endPage: () => undefined,
     // This process is one tab to the signal, which ignores a tab's own notes.
     listen: (onSignal) => {
       const onMessage = () => {

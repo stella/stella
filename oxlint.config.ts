@@ -2487,6 +2487,7 @@ const config = {
     "./.oxlint-plugins/no-raw-router-invalidation.ts",
     "./.oxlint-plugins/no-optional-mutation-command.ts",
     "./.oxlint-plugins/no-beforeload-redirect.ts",
+    "./.oxlint-plugins/no-document-redirect.ts",
     "./.oxlint-plugins/route-pending-component.ts",
     "./.oxlint-plugins/require-safe-route-handlers.ts",
     "./.oxlint-plugins/require-workspace-handler-config.ts",
@@ -2808,6 +2809,16 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
       rules: {
         "no-ref-callback-state-write/no-ref-callback-state-write": "error",
+      },
+    },
+    {
+      // A redirect stays in the document; `openDocument` starts the next one.
+      files: [
+        ".oxlint-plugins/__fixtures__/no-document-redirect.fixture.ts",
+        "apps/web/src/**/*.{ts,tsx}",
+      ],
+      rules: {
+        "no-document-redirect/no-document-redirect": "error",
       },
     },
     {
@@ -6113,7 +6124,14 @@ const config = {
         // refresh can see them.
         "no-direct-unsaved-work-guard/no-direct-unsaved-work-guard": [
           "error",
-          { allowedFiles: ["apps/web/src/hooks/use-unsaved-work.ts"] },
+          {
+            allowedFiles: [
+              "apps/web/src/hooks/use-unsaved-work.ts",
+              // Guards nothing: it hears whether the browser asked, on the
+              // boot path, which leaves the guard itself out.
+              "apps/web/src/lib/account/document-load.ts",
+            ],
+          },
         ],
         // A `PermissionGrant` proves the caller may read; it does not change
         // what the read returns, so it is no part of a query's key.
