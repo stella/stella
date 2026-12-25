@@ -31,6 +31,7 @@ import {
   type TimeEntryReportFixture,
 } from "@/api/tests/read-scaling/time-entry-report";
 
+import approvalQueue from "../approval-queue/list";
 import report from "./get";
 
 const query = {
@@ -54,6 +55,22 @@ const read = async (
   );
   if (response instanceof HttpStatusResponse || !("rows" in response)) {
     return panic("Expected report response");
+  }
+  return response;
+};
+
+/** The queue /time/approvals reads, for the same person and range. */
+const readQueue = async (fixture: TimeEntryReportFixture) => {
+  const response = await approvalQueue.handler(
+    createTestHandlerContext<Parameters<typeof approvalQueue.handler>[0]>({
+      ...fixture.context,
+      memberRole: sessionMemberRole("member"),
+      route: "/v1/time-entries/approval-queue",
+      query: { from: query.from, to: query.to },
+    }),
+  );
+  if (response instanceof HttpStatusResponse || !("items" in response)) {
+    return panic("Expected approval queue response");
   }
   return response;
 };
@@ -97,11 +114,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 .recordedMinutes,
             ).toBe(300);
             // An approver sees the colleague's time whoever approves it.
-            const owner = (await read(fixture)).summary.current;
+            const { current: owner, reviewableEntries } = (await read(fixture))
+              .summary;
             expect(owner.recordedMinutes).toBe(399);
             // The colleague's entry waits, but for its own approver.
             expect(owner.pendingEntries).toBe(11);
-            expect(owner.reviewableEntries).toBe(10);
+            expect(owner.pendingWithOthers).toBe(1);
+            expect(reviewableEntries).toBe(10);
             const inaccessible = {
               ...fixture,
               context: {
@@ -286,9 +305,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               recordedMinutes: 415,
               billableMinutes: 395,
               pendingEntries: 11,
-              reviewableEntries: 11,
+              pendingWithOthers: 0,
               activeMembers: 2,
             });
+            // The colleague's entry of the period before is not counted.
+            expect(member.summary.reviewableEntries).toBe(11);
             expect(member.summary.current.unbilledValues).toEqual(
               expect.arrayContaining([
                 { currency: "USD", value: 17 },
@@ -300,7 +321,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               recordedMinutes: 75,
               billableMinutes: 75,
               pendingEntries: 1,
-              reviewableEntries: 1,
+              pendingWithOthers: 0,
               activeMembers: 2,
               unbilledValues: [{ currency: "USD", value: 750 }],
             });
@@ -407,6 +428,117 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         },
       );
     }, 120_000); // timeout: exercises grouping and billing projection against real PostgreSQL
+    test("counts what an assigned approver's own queue lists, and names a person without a name by email", async () => {
+      await withGatedTestClients(
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          const fixture = await seedTimeEntryReportScaling(
+            openClient({ max: 1 }).db,
+            10,
+          );
+          const approverId = mintAuthProviderId<"user">();
+          const approverEmail = `${approverId}@example.test`;
+          const ownEntries = [
+            createSafeId<"timeEntry">(),
+            createSafeId<"timeEntry">(),
+          ];
+          try {
+            await fixture.db.insert(authUser).values({
+              id: approverId,
+              name: " ",
+              email: approverEmail,
+              emailVerified: true,
+            });
+            await fixture.db.insert(authMember).values({
+              id: mintAuthProviderIdValue(),
+              organizationId: fixture.organizationId,
+              userId: approverId,
+              role: "member",
+              createdAt: new Date("2020-01-01"),
+            });
+            await fixture.db
+              .insert(workspaceMembers)
+              .values({ workspaceId: fixture.workspaceId, userId: approverId });
+            const entry = {
+              organizationId: fixture.organizationId,
+              workspaceId: fixture.workspaceId,
+              userId: fixture.userId,
+              approverUserId: approverId,
+              dateWorked: "2020-01-15",
+              timezoneId: "UTC",
+              durationMinutes: 20,
+              billedMinutes: 20,
+              rateAtEntry: cents(1000),
+              currency: "USD",
+              narrative: "Work to review",
+              status: "submitted" as const,
+            };
+            await fixture.db.insert(timeEntries).values([
+              { ...entry, id: createSafeId<"timeEntry">() },
+              { ...entry, id: createSafeId<"timeEntry">() },
+              // Outside the range: neither the report nor the queue has it.
+              {
+                ...entry,
+                id: createSafeId<"timeEntry">(),
+                dateWorked: "2019-12-15",
+              },
+              { ...entry, id: ownEntries[0], userId: approverId },
+              // Waits for an owner or admin, who decides on unassigned time.
+              {
+                ...entry,
+                id: ownEntries[1],
+                userId: approverId,
+                approverUserId: null,
+              },
+            ]);
+            const featureAccessSnapshot = enrolledTimeBillingSnapshot({
+              organizationId: fixture.organizationId,
+              userId: approverId,
+            });
+            const approver = {
+              ...fixture,
+              context: {
+                ...fixture.context,
+                user: { id: approverId },
+                featureAccessSnapshot,
+                safeDb: createMembershipSafeDb(markRlsDatabase(fixture.db), {
+                  organizationId: fixture.organizationId,
+                  userId: approverId,
+                  serverValidatedWorkspaceIds: [fixture.workspaceId],
+                  featureAccessSnapshot,
+                }),
+              },
+            };
+            const withOwn = await read(approver, {}, "member");
+            expect(withOwn.summary.reviewableEntries).toBe(3);
+            const queue = await readQueue(approver);
+            expect(queue.items).toHaveLength(3);
+            expect(queue.pendingCount).toBe(3);
+            expect(withOwn.summary.current).toMatchObject({
+              recordedMinutes: 40,
+              pendingEntries: 2,
+              pendingWithOthers: 1,
+            });
+            expect(
+              withOwn.rows.find((row) => row.parentId === null)?.rowName,
+            ).toBe(approverEmail);
+
+            await fixture.db
+              .delete(timeEntries)
+              .where(inArray(timeEntries.id, ownEntries));
+            const withoutOwn = await read(approver, {}, "member");
+            expect(withoutOwn.rows).toEqual([]);
+            expect(withoutOwn.summary.reviewableEntries).toBe(2);
+            expect((await readQueue(approver)).pendingCount).toBe(2);
+          } finally {
+            await fixture.cleanup();
+            await fixture.db
+              .delete(authUser)
+              .where(eq(authUser.id, approverId));
+          }
+        },
+      );
+    }, 120_000); // timeout: exercises report and queue reads against real PostgreSQL
     test("keeps internal work apart from client matters that have no client", async () => {
       await withGatedTestClients(
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),

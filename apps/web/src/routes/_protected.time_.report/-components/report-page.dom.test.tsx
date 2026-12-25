@@ -35,11 +35,12 @@ const { useI18nStore } = await import("@/i18n/i18n-store");
 const { formatMinutesCompact } =
   await import("@/lib/workspaces/format-duration");
 const { ReportLayout } = await import("./report.page");
+const { ReportFiguresSkeleton } = await import("./report.pending");
 const metrics = {
   recordedMinutes: 180,
   billableMinutes: 120,
   pendingEntries: 2,
-  reviewableEntries: 2,
+  pendingWithOthers: 0,
   activeMembers: 1,
   unbilledValues: [{ currency: "EUR", value: 24_000 }],
 };
@@ -70,6 +71,7 @@ const data = {
     },
   ],
   summary: {
+    reviewableEntries: 2,
     current: metrics,
     previous: {
       ...metrics,
@@ -213,6 +215,7 @@ test("does not render amounts when billing visibility hides them", async () => {
   await mount("en", {
     ...data,
     summary: {
+      ...data.summary,
       current: { ...metrics, unbilledValues: null },
       previous: { ...metrics, unbilledValues: null },
     },
@@ -240,6 +243,7 @@ test("compares a finished period only, and only when it changed", async () => {
   const less = {
     ...data,
     summary: {
+      ...data.summary,
       current: metrics,
       previous: { ...metrics, recordedMinutes: 240 },
     },
@@ -253,7 +257,7 @@ test("compares a finished period only, and only when it changed", async () => {
   await act(async () => cleanup());
   await mount("en", {
     ...data,
-    summary: { current: metrics, previous: metrics },
+    summary: { ...data.summary, current: metrics, previous: metrics },
   });
   expect(text()).not.toContain("the week before");
 });
@@ -270,7 +274,8 @@ test("one press leads from the waiting entries to that week's approvals", async 
     ...data,
     summary: {
       ...data.summary,
-      current: { ...metrics, pendingEntries: 0, reviewableEntries: 0 },
+      reviewableEntries: 0,
+      current: { ...metrics, pendingEntries: 0 },
     },
   });
   expect(screen.queryByRole("link", { name: /waiting/u })).toBeNull();
@@ -281,11 +286,16 @@ test("offers no review of entries that wait for someone else", async () => {
     ...data,
     summary: {
       ...data.summary,
-      current: { ...metrics, reviewableEntries: 0 },
+      reviewableEntries: 0,
+      current: { ...metrics, pendingWithOthers: 2 },
     },
   });
-  expect(text()).toContain("2 entries wait for approval");
+  expect(text()).toContain("2 entries wait for someone else's approval");
   expect(screen.queryByRole("link", { name: /waiting/u })).toBeNull();
+  await act(async () => cleanup());
+  // The viewer's own queue is the button's alone.
+  await mount();
+  expect(text()).not.toContain("someone else's approval");
 });
 
 test("a finished month is compared with as many days before it", async () => {
@@ -294,6 +304,7 @@ test("a finished month is compared with as many days before it", async () => {
     {
       ...data,
       summary: {
+        ...data.summary,
         current: metrics,
         previous: { ...metrics, recordedMinutes: 240 },
       },
@@ -309,6 +320,58 @@ test("a period without recorded time is one line, not a report of zeros", async 
   expect(screen.getByText(messages.billing.timeReport.empty)).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
   expect(text()).not.toContain("recorded by");
+  // An assigned approver still reaches the colleagues' entries they decide on.
+  expect(
+    screen.getByRole("link", { name: "Review 2 waiting entries" }),
+  ).toBeTruthy();
+});
+
+const mountSkeleton = (
+  filter: ReportFilter,
+  period: ReportPeriod,
+  today: string,
+) => {
+  const { container } = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en-GB" timeZone="UTC">
+        <ReportFiguresSkeleton filter={filter} period={period} today={today} />
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  const summary = container.firstElementChild;
+  return {
+    actions: (summary?.children.length ?? 0) - 1,
+    lines: summary?.querySelectorAll("p").length,
+  };
+};
+
+test("the loading view reserves the lines and the button its period can have", () => {
+  const month = { ...WEEK, from: "2026-10-01", to: "2026-10-31" };
+  // The figure and what it is; a finished period adds the comparison.
+  expect(mountSkeleton(WEEK, "week", "2026-12-24")).toEqual({
+    actions: 1,
+    lines: 3,
+  });
+  expect(mountSkeleton(WEEK, "week", WEEK.to)).toEqual({
+    actions: 1,
+    lines: 2,
+  });
+  expect(mountSkeleton(month, "month", "2026-12-24")).toEqual({
+    actions: 0,
+    lines: 3,
+  });
+});
+
+test("a week column's heading may take two lines", async () => {
+  await mount("en", data, { ...WEEK, bucket: "week" });
+  expect(screen.getAllByRole("columnheader").at(1)?.className).toContain(
+    "whitespace-normal",
+  );
+  await act(async () => cleanup());
+  await mount();
+  expect(screen.getAllByRole("columnheader").at(1)?.className).toContain(
+    "whitespace-nowrap",
+  );
 });
 
 test("names internal work and links only cells the approvals week can scope", async () => {

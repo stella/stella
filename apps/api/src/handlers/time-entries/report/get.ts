@@ -17,9 +17,14 @@ import { member, user as authUser } from "@/api/db/auth-schema";
 import { contacts, timeEntries, workspaces } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
+  approvalQueueScope,
+  countApprovalQueue,
+} from "@/api/lib/billing/approval-queue";
+import {
   canApproveTimeEntries,
   timeEntryAwaitsDecisionOf,
 } from "@/api/lib/billing/time-entry-authorization";
+import { timekeeperLabel } from "@/api/lib/billing/timekeeper-names";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
@@ -54,7 +59,7 @@ const GROUPS = {
   member: {
     id: memberId,
     name: authUser.name,
-    columns: [memberId, timeEntries.userId, authUser.name],
+    columns: [memberId, timeEntries.userId, authUser.name, authUser.email],
   },
   matter: {
     id: matterId,
@@ -72,6 +77,31 @@ const GROUPS = {
     columns: [clientId, contacts.displayName, contacts.type],
   },
 } satisfies Record<TimeEntryReportGroupBy, object>;
+
+const billable = and(
+  eq(timeEntries.billable, true),
+  eq(timeEntries.noCharge, false),
+);
+
+type SummaryColumnsOptions = Parameters<typeof timeEntryAwaitsDecisionOf>[0];
+
+/** The figures of one period, for the person who reads the report. */
+const summaryColumns = (viewer: SummaryColumnsOptions) => {
+  const submitted = eq(timeEntries.status, BILLING_STATUS.SUBMITTED);
+  // `is not true`: an entry without an approver compares as null, and it waits
+  // for an owner or admin.
+  const awaitsOthers = and(
+    submitted,
+    sql`(${timeEntryAwaitsDecisionOf(viewer)}) is not true`,
+  );
+  return {
+    recordedMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}), 0)::float8`,
+    billableMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}) filter (where ${billable}), 0)::float8`,
+    pendingEntries: sql<number>`count(*) filter (where ${submitted})::int`,
+    pendingWithOthers: sql<number>`count(*) filter (where ${awaitsOthers})::int`,
+    activeMembers: sql<number>`count(distinct ${timeEntries.userId})::int`,
+  };
+};
 
 const getTimeReport = createSafeRootHandler(
   {
@@ -141,27 +171,28 @@ const getTimeReport = createSafeRootHandler(
           sql<boolean>`${timeEntries.dateWorked} >= ${query.from}`.as(
             "current",
           );
-        const billable = and(
-          eq(timeEntries.billable, true),
-          eq(timeEntries.noCharge, false),
-        );
-        const reviewable = and(
-          eq(timeEntries.status, BILLING_STATUS.SUBMITTED),
-          timeEntryAwaitsDecisionOf({ memberRole, userId: user.id }),
-        );
         const summaries = await tx
           .select({
             current,
-            recordedMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}), 0)::float8`,
-            billableMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}) filter (where ${billable}), 0)::float8`,
-            pendingEntries: sql<number>`count(*) filter (where ${timeEntries.status} = ${BILLING_STATUS.SUBMITTED})::int`,
-            reviewableEntries: sql<number>`count(*) filter (where ${reviewable})::int`,
-            activeMembers: sql<number>`count(distinct ${timeEntries.userId})::int`,
+            ...summaryColumns({ memberRole, userId: user.id }),
           })
           .from(timeEntries)
           .leftJoin(workspaces, liveMatter)
           .where(scope)
           .groupBy(current);
+        // The viewer's queue, not a part of the reported time: an assigned
+        // approver without approval access decides on colleagues' entries that
+        // this report leaves out.
+        const reviewableEntries = await countApprovalQueue(tx, {
+          scope: approvalQueueScope({
+            organizationId,
+            userId: user.id,
+            memberRole,
+            from: query.from,
+            to: query.to,
+          }),
+          organizationId,
+        });
         const amounts = showAmounts
           ? await tx
               .select({
@@ -187,7 +218,7 @@ const getTimeReport = createSafeRootHandler(
             recordedMinutes: summary?.recordedMinutes ?? 0,
             billableMinutes: summary?.billableMinutes ?? 0,
             pendingEntries: summary?.pendingEntries ?? 0,
-            reviewableEntries: summary?.reviewableEntries ?? 0,
+            pendingWithOthers: summary?.pendingWithOthers ?? 0,
             activeMembers: summary?.activeMembers ?? 0,
             unbilledValues: showAmounts
               ? amounts
@@ -206,6 +237,10 @@ const getTimeReport = createSafeRootHandler(
                   ? sql<string>`${memberId} || ':' || ${matterId}`
                   : group.id,
                 rowName: children ? workspaces.name : group.name,
+                email:
+                  !children && query.groupBy === "member"
+                    ? authUser.email
+                    : sql<null>`null`,
                 memberId:
                   query.groupBy === "member"
                     ? timeEntries.userId
@@ -262,12 +297,20 @@ const getTimeReport = createSafeRootHandler(
         if (children?.type === "overflow") {
           return null;
         }
+        const rows =
+          children === null
+            ? parents.rows
+            : [...parents.rows, ...children.rows];
         return {
-          rows:
-            children === null
-              ? parents.rows
-              : [...parents.rows, ...children.rows],
-          summary: { current: metrics(true), previous: metrics(false) },
+          rows: rows.map(({ email, rowName, ...row }) => ({
+            ...row,
+            rowName: timekeeperLabel(rowName, email),
+          })),
+          summary: {
+            current: metrics(true),
+            previous: metrics(false),
+            reviewableEntries,
+          },
         } satisfies TimeEntryReport;
       }),
     );

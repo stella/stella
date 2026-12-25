@@ -628,7 +628,7 @@
       "tooLargeToLoad": "Este informe es demasiado grande para cargarlo. Acorta el intervalo o muestra semanas o meses como columnas.",
       "tooManyCells": "Este informe es demasiado grande para mostrarlo aquí. Acorta el intervalo, muestra semanas o meses como columnas o expórtalo como CSV.",
       "total": "Total general",
-      "waiting": "{count, plural, one {# registro espera aprobación} many {# registros esperan aprobación} other {# registros esperan aprobación}}"
+      "waiting": "{count, plural, one {# registro espera la aprobación de otra persona} many {# registros esperan la aprobación de otra persona} other {# registros esperan la aprobación de otra persona}}"
     },
     "timerActive": "Temporizador en marcha",
     "timesheets": "Hojas de horas",

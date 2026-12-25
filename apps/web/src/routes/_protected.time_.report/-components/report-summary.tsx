@@ -10,6 +10,7 @@ import { formatMinutes } from "@/lib/workspaces/format-duration";
 
 import { COMPARISON_LABELS, REPORT_LABELS } from "./report-labels.logic";
 import type { ReportFilter } from "./report-query";
+import { isFinished, leadsToApprovals } from "./report.logic";
 import type { ReportPeriod } from "./report.logic";
 import { ReportFigure, ReportSummaryFrame } from "./report.pending";
 
@@ -37,17 +38,18 @@ export const ReportSummary = ({
       : t(REPORT_LABELS.billableShare, {
           share: format.number(
             current.billableMinutes / current.recordedMinutes,
-            { style: "percent", maximumFractionDigits: 0 },
+            {
+              style: "percent",
+              maximumFractionDigits: 0,
+            },
           ),
         });
   // Half a week always loses against a whole one, so only a finished period
   // is compared.
   const change =
-    filter.to < today && previous.recordedMinutes > 0
+    isFinished(filter, today) && previous.recordedMinutes > 0
       ? current.recordedMinutes - previous.recordedMinutes
       : 0;
-  // The approvals page lists one calendar week, so only a week leads there.
-  const reviewable = period === "week" ? current.reviewableEntries : 0;
   const { more, less } = COMPARISON_LABELS[period];
   // Null for a viewer who may not see amounts.
   const money = current.unbilledValues?.filter(({ value }) => value > 0);
@@ -69,9 +71,11 @@ export const ReportSummary = ({
                 : t(change > 0 ? more : less, {
                     duration: formatMinutes(Math.abs(change)),
                   }),
-              current.pendingEntries === reviewable
+              current.pendingWithOthers === 0
                 ? null
-                : t(REPORT_LABELS.waiting, { count: current.pendingEntries }),
+                : t(REPORT_LABELS.waiting, {
+                    count: current.pendingWithOthers,
+                  }),
             ]}
           />
           {money?.map(({ currency, value }) => (
@@ -84,16 +88,32 @@ export const ReportSummary = ({
         </>
       }
       action={
-        reviewable > 0 && (
-          <Button
-            render={
-              <Link to="/time/approvals" search={{ date: filter.from }} />
-            }
-          >
-            {t(REPORT_LABELS.review, { count: reviewable })}
-          </Button>
-        )
+        <ReviewAction
+          count={reviewableEntriesOf(data, period)}
+          date={filter.from}
+        />
       }
     />
+  );
+};
+
+/** How many entries the button offers to review. */
+export const reviewableEntriesOf = (
+  { summary }: TimeEntryReport,
+  period: ReportPeriod,
+): number => (leadsToApprovals(period) ? summary.reviewableEntries : 0);
+
+type ReviewActionProps = {
+  count: number;
+  /** A day of the week to review. */
+  date: string;
+};
+
+export const ReviewAction = ({ count, date }: ReviewActionProps) => {
+  const t = useTranslations();
+  return count === 0 ? null : (
+    <Button render={<Link to="/time/approvals" search={{ date }} />}>
+      {t(REPORT_LABELS.review, { count })}
+    </Button>
   );
 };

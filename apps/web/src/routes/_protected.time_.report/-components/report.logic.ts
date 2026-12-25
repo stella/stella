@@ -98,6 +98,14 @@ export const reportRange = (
   }
 };
 
+/** Every day of the range is over. */
+export const isFinished = ({ to }: ReportRange, today: string): boolean =>
+  to < today;
+
+/** The approvals page lists one calendar week, so only a week leads there. */
+export const leadsToApprovals = (period: ReportPeriod): boolean =>
+  period === "week";
+
 export const isReportPeriod = (value: unknown): value is ReportPeriod =>
   REPORT_PERIODS.some((period) => period === value);
 

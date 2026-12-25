@@ -628,7 +628,7 @@
       "tooLargeToLoad": "A jelentés túl nagy a betöltéshez. Rövidítse le az időszakot, vagy jelenítsen meg heteket vagy hónapokat oszlopként.",
       "tooManyCells": "A jelentés túl nagy ahhoz, hogy itt megjelenjen. Rövidítse le az időszakot, jelenítsen meg heteket vagy hónapokat oszlopként, vagy exportálja CSV-be.",
       "total": "Összesen",
-      "waiting": "{count, plural, one {# bejegyzés vár jóváhagyásra} other {# bejegyzés vár jóváhagyásra}}"
+      "waiting": "{count, plural, one {# bejegyzés vár másvalaki jóváhagyására} other {# bejegyzés vár másvalaki jóváhagyására}}"
     },
     "timerActive": "Időmérő fut",
     "timesheets": "Munkaidő-nyilvántartás",

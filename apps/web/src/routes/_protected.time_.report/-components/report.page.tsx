@@ -32,7 +32,11 @@ import {
   timeReportOptions,
   type TimeReportResult,
 } from "./report-query";
-import { ReportSummary } from "./report-summary";
+import {
+  ReportSummary,
+  reviewableEntriesOf,
+  ReviewAction,
+} from "./report-summary";
 import { ReportTable } from "./report-table";
 import {
   isReportPeriod,
@@ -46,6 +50,7 @@ import {
   REPORT_MONTH,
   ReportFiguresSkeleton,
   ReportShell,
+  ReportSummaryFrame,
 } from "./report.pending";
 
 const routeApi = getRouteApi("/_protected/time_/report");
@@ -135,6 +140,8 @@ export const ReportLayout = ({
 }: ReportLayoutProps) => {
   const t = useTranslations();
   const day = useDayReading(timezoneId);
+  const reviewable =
+    data?.type === "report" ? reviewableEntriesOf(data.report, period) : 0;
   return (
     <ReportShell
       title={t(REPORT_LABELS.title)}
@@ -168,7 +175,11 @@ export const ReportLayout = ({
     >
       {feedback}
       {data === undefined && !failed && (
-        <ReportFiguresSkeleton filter={filter} />
+        <ReportFiguresSkeleton
+          filter={filter}
+          period={period}
+          today={day.today}
+        />
       )}
       {data?.type === "too-large" && (
         <p className="text-sm" role="status">
@@ -176,7 +187,17 @@ export const ReportLayout = ({
         </p>
       )}
       {data?.type === "report" && data.report.rows.length === 0 && (
-        <EmptyPeriod>{t(REPORT_LABELS.empty)}</EmptyPeriod>
+        <>
+          {/* An approver may have colleagues' entries to review in a week
+              without time of their own. */}
+          {reviewable > 0 && (
+            <ReportSummaryFrame
+              action={<ReviewAction count={reviewable} date={filter.from} />}
+              figures={null}
+            />
+          )}
+          <EmptyPeriod>{t(REPORT_LABELS.empty)}</EmptyPeriod>
+        </>
       )}
       {data?.type === "report" && data.report.rows.length > 0 && (
         <>

@@ -36,6 +36,8 @@ import {
 import type { ReportFilter } from "./report-query";
 import { readReportSearch } from "./report-search.logic";
 import {
+  isFinished,
+  leadsToApprovals,
   REPORT_CUSTOM_DATE,
   REPORT_GROUPS,
   REPORT_PERIODS,
@@ -138,6 +140,7 @@ type ReportColumn = {
   align?: "end";
   bar: string;
   className?: string;
+  headClassName?: string;
   id: string;
   width: string;
 };
@@ -155,6 +158,12 @@ export const describeReportColumns = (
         bar: "w-8",
         // On a phone the days stand under the name instead.
         className: "max-md:hidden",
+        // A week names two dates, and two months or years when it crosses
+        // them: too long for one line in most languages.
+        headClassName:
+          bucket === "week"
+            ? "leading-tight text-balance whitespace-normal"
+            : "",
         width: bucket === "week" ? "w-28" : "w-20",
       }) as const,
   ),
@@ -191,9 +200,9 @@ export const ReportGridFrame = ({
     <Table className="table-fixed">
       <TableHeader>
         <TableRow>
-          {columns.map(({ className, id, width }) => (
+          {columns.map(({ className, headClassName, id, width }) => (
             <TableHead
-              className={cn(width, className)}
+              className={cn(width, headClassName, className)}
               key={id}
               numeric={id !== "group"}
             >
@@ -239,13 +248,19 @@ const TabFace = ({
 const PENDING_WEEKEND: ReadonlySet<number> = new Set([0, 6]);
 const NO_TOTALS: ReadonlyMap<string, number> = new Map();
 
+type ReportFiguresSkeletonProps = {
+  filter: ReportFilter;
+  period: ReportPeriod;
+  showDates?: boolean;
+  today: string;
+};
+
 export const ReportFiguresSkeleton = ({
   filter,
+  period,
   showDates = true,
-}: {
-  filter: ReportFilter;
-  showDates?: boolean;
-}) => {
+  today,
+}: ReportFiguresSkeletonProps) => {
   const dates = reportColumns(filter, filter.bucket);
   const columns = describeReportColumns(
     filter.bucket === "day"
@@ -261,13 +276,21 @@ export const ReportFiguresSkeleton = ({
     <>
       <ReportSummaryFrame
         action={
-          <ButtonFace size="default" variant="default">
-            <FaceLabelPending className="w-28" />
-          </ButtonFace>
+          leadsToApprovals(period) && (
+            <ButtonFace size="default" variant="default">
+              <FaceLabelPending className="w-28" />
+            </ButtonFace>
+          )
         }
         figures={
           <ReportFigure
-            captions={[<FaceLabelPending className="w-44" key="name" />]}
+            captions={[
+              <FaceLabelPending className="w-44" key="name" />,
+              // Only a finished period is compared with the one before.
+              isFinished(filter, today) ? (
+                <FaceLabelPending className="w-52" key="comparison" />
+              ) : null,
+            ]}
             value={<InlineSkeleton className="my-1 block h-8 w-48" />}
           />
         }
@@ -375,7 +398,8 @@ const ReportNavigatorFace = ({
 
 export const TimeReportPending = framePendingView(() => {
   const search = useSearch({ strict: false, select: readReportSearch });
-  const { filter, period } = resolveReportSearch(search, todayIn("UTC"));
+  const today = todayIn("UTC");
+  const { filter, period } = resolveReportSearch(search, today);
   const showDates =
     search.from !== undefined &&
     (search.period !== "custom" || period === "custom");
@@ -400,7 +424,12 @@ export const TimeReportPending = framePendingView(() => {
         </TabsFace>
       }
     >
-      <ReportFiguresSkeleton filter={filter} showDates={showDates} />
+      <ReportFiguresSkeleton
+        filter={filter}
+        period={period}
+        showDates={showDates}
+        today={today}
+      />
     </ReportShell>
   );
 });

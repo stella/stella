@@ -628,7 +628,7 @@
       "tooLargeToLoad": "Questo report è troppo grande per essere caricato. Riduci l’intervallo o mostra settimane o mesi come colonne.",
       "tooManyCells": "Questo report è troppo grande per essere mostrato qui. Riduci l’intervallo o mostra settimane o mesi come colonne, oppure esportalo in CSV.",
       "total": "Totale",
-      "waiting": "{count, plural, one {# registrazione attende l’approvazione} many {# registrazioni attendono l’approvazione} other {# registrazioni attendono l’approvazione}}"
+      "waiting": "{count, plural, one {# registrazione attende l’approvazione di un’altra persona} many {# registrazioni attendono l’approvazione di un’altra persona} other {# registrazioni attendono l’approvazione di un’altra persona}}"
     },
     "timerActive": "Timer in corso",
     "timesheets": "Timesheet",

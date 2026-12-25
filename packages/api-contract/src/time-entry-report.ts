@@ -27,10 +27,10 @@ const nonnegativeInteger = v.pipe(v.number(), v.integer(), v.minValue(0));
 export const TIME_ENTRY_REPORT_METRICS_SCHEMA = v.object({
   recordedMinutes: nonnegativeInteger,
   billableMinutes: nonnegativeInteger,
-  /** Submitted and not decided yet, whoever decides. */
+  /** Submitted entries of the reported time, whoever decides on them. */
   pendingEntries: nonnegativeInteger,
-  /** The pending entries the viewer's own approval queue lists. */
-  reviewableEntries: nonnegativeInteger,
+  /** The pending entries somebody other than the viewer decides on. */
+  pendingWithOthers: nonnegativeInteger,
   activeMembers: nonnegativeInteger,
   unbilledValues: v.nullable(
     v.array(v.object({ currency: v.string(), value: v.number() })),
@@ -56,6 +56,10 @@ export const TIME_ENTRY_REPORT_SCHEMA = v.object({
   summary: v.object({
     current: TIME_ENTRY_REPORT_METRICS_SCHEMA,
     previous: TIME_ENTRY_REPORT_METRICS_SCHEMA,
+    /** What the viewer's own approval queue lists for this range, up to the
+     *  queue's ceiling. Not a part of `pendingEntries`: an assigned approver
+     *  may review colleagues' time the report does not show them. */
+    reviewableEntries: nonnegativeInteger,
   }),
 });
 

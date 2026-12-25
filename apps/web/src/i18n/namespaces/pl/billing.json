@@ -628,7 +628,7 @@
       "tooLargeToLoad": "Ten raport jest zbyt duży, aby go wczytać. Skróć zakres albo pokaż tygodnie lub miesiące jako kolumny.",
       "tooManyCells": "Ten raport jest zbyt duży, aby go tu wyświetlić. Skróć zakres, pokaż tygodnie lub miesiące jako kolumny albo wyeksportuj go do CSV.",
       "total": "Razem",
-      "waiting": "{count, plural, one {# wpis czeka na zatwierdzenie} few {# wpisy czekają na zatwierdzenie} many {# wpisów czeka na zatwierdzenie} other {# wpisu czeka na zatwierdzenie}}"
+      "waiting": "{count, plural, one {# wpis czeka na zatwierdzenie przez inną osobę} few {# wpisy czekają na zatwierdzenie przez inną osobę} many {# wpisów czeka na zatwierdzenie przez inną osobę} other {# wpisu czeka na zatwierdzenie przez inną osobę}}"
     },
     "timerActive": "Timer uruchomiony",
     "timesheets": "Karta czasu pracy",
