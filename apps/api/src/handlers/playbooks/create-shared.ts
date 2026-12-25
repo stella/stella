@@ -8,7 +8,6 @@ import {
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { playbookDefinitions } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import {
   assertPlaybookDocumentType,
   mapPlaybookDocumentTypeError,
@@ -69,12 +68,6 @@ type CreatePlaybookDefinitionArgs = {
   recordAuditEvent: AuditRecorder;
   body: CreatePlaybookDefinitionBody;
   origin: CreatePlaybookDefinitionOrigin;
-  /** Runs last in the creating transaction, to complete a keyed request's
-   *  receipt with the caller's own answer. An error creates nothing. */
-  completeReceipt?: (
-    tx: Transaction,
-    created: CreatePlaybookDefinitionResult,
-  ) => Promise<Result<void, HandlerError>>;
 };
 
 export const createPlaybookDefinitionHandler = async function* ({
@@ -90,7 +83,6 @@ export const createPlaybookDefinitionHandler = async function* ({
   recordAuditEvent,
   body,
   origin,
-  completeReceipt,
 }: CreatePlaybookDefinitionArgs): SafeHandlerGenerator<CreatePlaybookDefinitionResult> {
   if (origin.type === "starter") {
     const existing = yield* Result.await(
@@ -224,11 +216,7 @@ export const createPlaybookDefinitionHandler = async function* ({
           },
         });
 
-        const created = { id: row.id, outcome: "created" as const };
-        const completed = await completeReceipt?.(tx, created);
-        return completed?.isErr()
-          ? Result.err(completed.error)
-          : Result.ok(created);
+        return Result.ok({ id: row.id, outcome: "created" as const });
       },
     ).then((result) => result.mapError(mapPlaybookDocumentTypeError)),
   );

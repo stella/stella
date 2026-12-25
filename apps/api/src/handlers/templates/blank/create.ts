@@ -16,8 +16,6 @@ import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
-import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
   type CreatedTemplate,
@@ -38,7 +36,6 @@ type CreateBlankTemplateProps = {
     categoryId?: SafeId<"templateCategory">;
   };
   recordAuditEvent: AuditRecorder;
-  requestReceipt: HandlerRequestReceipt | undefined;
 };
 
 const createBlankTemplateHandler = async function* ({
@@ -47,7 +44,6 @@ const createBlankTemplateHandler = async function* ({
   userId,
   body: { name, categoryId },
   recordAuditEvent,
-  requestReceipt,
 }: CreateBlankTemplateProps): SafeHandlerGenerator<CreatedTemplate> {
   const buffer = yield* Result.await(
     Result.tryPromise({
@@ -81,15 +77,12 @@ const createBlankTemplateHandler = async function* ({
     categoryId,
     recordAuditEvent,
     style: { kind: "built_in_style" },
-    requestReceipt,
   });
 };
 
 const config = {
   effect: "write",
   contract: "patch",
-  // Storing the file is too long for one transaction.
-  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason:
@@ -114,24 +107,15 @@ const config = {
 
 const createBlankTemplate = createSafeRootHandler(
   config,
-  async function* ({
-    safeDb,
-    session,
-    user,
-    body,
-    recordAuditEvent,
-    requestReceipt,
-  }) {
+  async function* ({ safeDb, session, user, body, recordAuditEvent }) {
     return yield* createBlankTemplateHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       userId: user.id,
       body,
       recordAuditEvent,
-      requestReceipt,
     });
   },
-  { authorize: authorizeOrganizationReplay },
 );
 
 export default createBlankTemplate;

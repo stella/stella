@@ -7,7 +7,6 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 
 import {
@@ -21,7 +20,6 @@ import { createSavedSearchBodySchema } from "./schema";
 const config = {
   effect: "write",
   contract: "patch",
-  idempotency: { type: "replay" },
   permissions: { savedSearch: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "search_ui" },
@@ -122,7 +120,6 @@ const createSavedSearch = createSafeRootHandler(
 
     return Result.ok(toSavedSearchResponse(created));
   },
-  { authorize: authorizeOrganizationReplay },
 );
 
 export default createSavedSearch;

@@ -11,8 +11,6 @@ import type {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
-import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { readStyleSetFile } from "@/api/lib/style-sets";
 import {
@@ -36,7 +34,6 @@ type CreateTemplateFromStyleSetOptions = {
     categoryId?: SafeId<"templateCategory">;
   };
   recordAuditEvent: AuditRecorder;
-  requestReceipt: HandlerRequestReceipt | undefined;
 };
 
 const createTemplateFromStyleSetHandler = async function* ({
@@ -45,7 +42,6 @@ const createTemplateFromStyleSetHandler = async function* ({
   userId,
   body,
   recordAuditEvent,
-  requestReceipt,
 }: CreateTemplateFromStyleSetOptions): SafeHandlerGenerator<CreatedTemplate> {
   const file = yield* Result.await(
     readStyleSetFile({
@@ -65,15 +61,12 @@ const createTemplateFromStyleSetHandler = async function* ({
     categoryId: body.categoryId,
     recordAuditEvent,
     style: { kind: "style_set", id: body.styleSetId },
-    requestReceipt,
   });
 };
 
 const config = {
   effect: "write",
   contract: "patch",
-  // Storing the file is too long for one transaction.
-  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason:
@@ -98,22 +91,13 @@ const config = {
 
 export default createSafeRootHandler(
   config,
-  async function* ({
-    safeDb,
-    session,
-    user,
-    body,
-    recordAuditEvent,
-    requestReceipt,
-  }) {
+  async function* ({ safeDb, session, user, body, recordAuditEvent }) {
     return yield* createTemplateFromStyleSetHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       userId: user.id,
       body,
       recordAuditEvent,
-      requestReceipt,
     });
   },
-  { authorize: authorizeOrganizationReplay },
 );

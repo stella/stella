@@ -17,6 +17,7 @@ import {
   workspaceViews,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import type { Transaction } from "@/api/db/types";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -62,7 +63,7 @@ import type {
   OrganizationFileUsageError,
 } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
-import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import {
   allocateMatterReference,
@@ -552,6 +553,20 @@ const wireDuplicatedComputedInputs = ({
   }
   return Result.ok(wired);
 };
+
+type CompleteReceiptOptions = {
+  requestReceipt: HandlerRequestReceipt | undefined;
+  workspaceId: SafeId<"workspace">;
+};
+
+/** A request without a key has no receipt to complete. */
+const completeReceipt = async (
+  tx: Transaction,
+  { requestReceipt, workspaceId }: CompleteReceiptOptions,
+): Promise<Result<void, HandlerError>> =>
+  requestReceipt === undefined
+    ? Result.ok(undefined)
+    : await requestReceipt.complete(tx, { workspaceId });
 
 export const createDuplicateWorkspace = (
   dependencies: DuplicateWorkspaceDependencies = defaultDuplicateWorkspaceDependencies,
@@ -1164,9 +1179,9 @@ export const createDuplicateWorkspace = (
           );
 
           // Last: from here on a repeat of this request answers with this matter.
-          const completed = await completeHandlerReceipt(tx, {
+          const completed = await completeReceipt(tx, {
             requestReceipt,
-            body: { workspaceId: targetWorkspaceId },
+            workspaceId: targetWorkspaceId,
           });
           return completed.map(() => ({
             workspaceId: targetWorkspaceId,

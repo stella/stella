@@ -262,20 +262,6 @@ export type HandlerRequestReceipt = {
   ) => Promise<Result<void, HandlerError>>;
 };
 
-type CompleteHandlerReceiptOptions = {
-  requestReceipt: HandlerRequestReceipt | undefined;
-  body: unknown;
-};
-
-/** Completes the receipt of a keyed request; one without a key has none. */
-export const completeHandlerReceipt = async (
-  tx: Transaction,
-  { requestReceipt, body }: CompleteHandlerReceiptOptions,
-): Promise<Result<void, HandlerError>> =>
-  requestReceipt === undefined
-    ? Result.ok(undefined)
-    : await requestReceipt.complete(tx, body);
-
 /** Well inside the two minutes after which an unlocked claim counts as abandoned. */
 const CLAIM_RENEWAL_MS = 30 * 1000;
 

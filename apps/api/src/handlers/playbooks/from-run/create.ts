@@ -25,8 +25,6 @@ import {
   referenceWorkspacesByPosition,
 } from "@/api/lib/document-review/reference-visibility";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
-import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type { PlaybookScope } from "@/api/lib/workflow/playbook-positions";
 
@@ -39,8 +37,6 @@ const fromRunBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
-  // Deriving the questions asks a model, too long for one transaction.
-  idempotency: { type: "replay", commit: "handler" },
   description:
     "Save the position list a completed document review ran against as a new " +
     "draft playbook in the organization, taking the same create path a " +
@@ -108,7 +104,6 @@ const createPlaybookFromRun = createSafeRootHandler(
     session,
     user,
     getOrgAISettings,
-    requestReceipt,
   }) {
     const organizationId = session.activeOrganizationId;
 
@@ -238,8 +233,6 @@ const createPlaybookFromRun = createSafeRootHandler(
         ...(scope === undefined ? {} : { scope }),
       },
       origin: { type: "authored" },
-      completeReceipt: async (tx, { id }) =>
-        await completeHandlerReceipt(tx, { requestReceipt, body: { id } }),
     });
     // The shared create path returns a Result of its own; an authored origin
     // never reports `existing`, so only the id reaches the caller.
@@ -247,7 +240,6 @@ const createPlaybookFromRun = createSafeRootHandler(
 
     return Result.ok({ id: created.id });
   },
-  { authorize: authorizeOrganizationReplay },
 );
 
 export default createPlaybookFromRun;

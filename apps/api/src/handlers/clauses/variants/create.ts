@@ -4,7 +4,6 @@ import { clauseVariantRealtimeUpdates } from "@/api/handlers/realtime-resource-s
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 import { createVariantBodySchema, createVariantHandler } from "../variants";
 
@@ -15,7 +14,6 @@ const createVariantParamsSchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
-  idempotency: { type: "replay" },
   description:
     "Add a variant, an alternative wording of a clause carrying its own " +
     "label, to one clause. Refused when the clause does not exist in this " +
@@ -43,7 +41,6 @@ const createVariant = createSafeRootHandler(
       recordAuditEvent,
     });
   },
-  { authorize: authorizeOrganizationReplay },
 );
 
 export default createVariant;

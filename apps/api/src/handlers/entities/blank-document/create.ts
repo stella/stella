@@ -21,8 +21,6 @@ export default createSafeHandler(
   {
     effect: "write",
     contract: "patch",
-    // Rendering and storing the file is too long for one transaction.
-    idempotency: { type: "replay", commit: "handler" },
     contentDelivery: {
       type: "none",
       reason:
@@ -53,7 +51,6 @@ export default createSafeHandler(
     workspaceId,
     body,
     recordAuditEvent,
-    requestReceipt,
   }) {
     const created = yield* Result.await(
       createBlankDocument({
@@ -70,10 +67,13 @@ export default createSafeHandler(
         name: body.name,
         parentId: body.parentId ?? null,
         style: { kind: "built_in_style" },
-        requestReceipt,
       }),
     );
 
-    return Result.ok(created);
+    return Result.ok({
+      entityId: created.entityId,
+      fieldId: created.fieldId,
+      fileName: created.fileName,
+    });
   },
 );

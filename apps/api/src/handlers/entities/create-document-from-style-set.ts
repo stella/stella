@@ -25,8 +25,6 @@ const bodySchema = v.pipe(
 const config = {
   effect: "write",
   contract: "patch",
-  // Rendering and storing the file is too long for one transaction.
-  idempotency: { type: "replay", commit: "handler" },
   access: "write",
   contentDelivery: {
     type: "none",
@@ -51,7 +49,6 @@ export default createSafeHandler(
     workspaceId,
     body,
     recordAuditEvent,
-    requestReceipt,
   }) {
     const created = yield* Result.await(
       createBlankDocument({
@@ -68,10 +65,13 @@ export default createSafeHandler(
         name: body.name,
         parentId: body.parentId ?? null,
         style: { kind: "style_set", id: body.styleSetId },
-        requestReceipt,
       }),
     );
 
-    return Result.ok(created);
+    return Result.ok({
+      entityId: created.entityId,
+      fieldId: created.fieldId,
+      fileName: created.fileName,
+    });
   },
 );
