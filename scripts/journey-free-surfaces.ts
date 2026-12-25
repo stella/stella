@@ -7,6 +7,8 @@
 //   has a registered server workflow test.
 // - A queue whose worker sends to phones, once a test registered with
 //   `testPhoneDelivery` follows a write to the message the phone receives.
+// - A queue whose job waits longer than a journey may, once a test registered
+//   with `testDelayedJob` looks before and after the wait.
 // - A page the build of the journeys does not serve: the older tools pages,
 //   while that build has the public Knowledge pages on.
 
@@ -19,6 +21,7 @@ import { regExpEscape } from "@stll/text-normalize";
 import { QUEUE_AUTHORITY } from "../apps/api/src/lib/member-run-queues";
 import { webRedirects, webScreens } from "../apps/web/e2e/core/screens";
 import {
+  type CallExpression,
   type Node,
   parseSource,
   staticPropertyName,
@@ -31,9 +34,18 @@ import { registeredWorkflow, workflowTest } from "./workflow-registration";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const PHONE_GATEWAY = "@/api/lib/push/apns-client";
-const PHONE_TESTS = "apps/api/src/tests/phone-deliveries";
-const PHONE_HELPER = "@/api/tests/helpers/phone-delivery";
-const PHONE_REGISTER = "testPhoneDelivery";
+const PHONE_TESTS = {
+  folder: "apps/api/src/tests/phone-deliveries",
+  helper: "@/api/tests/helpers/phone-delivery",
+  register: "testPhoneDelivery",
+};
+const DELAYED_TESTS = {
+  folder: "apps/api/src/tests/delayed-jobs",
+  helper: "@/api/tests/helpers/delayed-job",
+  register: "testDelayedJob",
+};
+/** The longest limit a core journey sets itself. */
+const JOURNEY_LIMIT_MS = 300_000;
 const JOURNEYS = ".github/workflows/core-journeys.yml";
 const ROUTES = "apps/web/src/routes/";
 /** The switch that moves the tools pages, and the guard of their old address. */
@@ -167,48 +179,59 @@ export const serverOnlyResources = ({
     .filter(([, ids]) => ids.every((id) => uncalled.has(id) && tested(id)))
     .map(([resource]) => resource);
 
-type PhoneTest = {
+type QueueTestKind = typeof PHONE_TESTS;
+
+type QueueTest = {
   file: string;
   source: string;
   queue: string;
+  /** The module of the worker that drains the queue, as the API imports it. */
   worker: string;
+  kind: QueueTestKind;
 };
 
 /**
- * Whether the file registers the delivery of `queue`: one call, on the worker
- * the queue is drained by, whose scenario awaits what the phone was sent.
+ * The single registration a queue test holds: its arguments and where each
+ * name in it is imported from. Undefined unless it names the queue and starts
+ * the queue's own worker.
  */
-export const registeredPhoneDelivery = ({
+const queueRegistration = ({
   file,
   source,
   queue,
   worker,
-}: PhoneTest) => {
+  kind: { helper, register },
+}: QueueTest) => {
   const { program } = parseSource(file, source);
   const imported = new Map<string, string>();
-  const statements = program.body.filter((node) => {
-    if (node.type !== "ImportDeclaration") {
-      return true;
-    }
-    for (const specifier of node.specifiers) {
-      if (node.importKind !== "type") {
-        imported.set(specifier.local.name, node.source.value);
+  const registrations: CallExpression[] = [];
+  for (const node of program.body) {
+    if (node.type === "ImportDeclaration") {
+      for (const specifier of node.specifiers) {
+        if (node.importKind !== "type") {
+          imported.set(specifier.local.name, node.source.value);
+        }
       }
+    } else if (
+      node.type === "ExpressionStatement" &&
+      node.expression.type === "CallExpression"
+    ) {
+      registrations.push(node.expression);
+    } else if (node.type !== "VariableDeclaration") {
+      return undefined;
     }
-    return false;
-  });
-  const [statement] = statements;
-  if (
-    statements.length !== 1 ||
-    statement?.type !== "ExpressionStatement" ||
-    statement.expression.type !== "CallExpression" ||
-    statement.expression.callee.type !== "Identifier" ||
-    statement.expression.callee.name !== PHONE_REGISTER ||
-    imported.get(PHONE_REGISTER) !== PHONE_HELPER
-  ) {
-    return false;
   }
-  const [name, , starter, scenario] = statement.expression.arguments;
+  const [call] = registrations;
+  if (
+    call === undefined ||
+    registrations.length !== 1 ||
+    call.callee.type !== "Identifier" ||
+    call.callee.name !== register ||
+    imported.get(register) !== helper
+  ) {
+    return undefined;
+  }
+  const [name, , starter, scenario, extra] = call.arguments;
   if (
     name?.type !== "Literal" ||
     name.value !== queue ||
@@ -216,38 +239,156 @@ export const registeredPhoneDelivery = ({
     imported.get(starter.name) !== worker ||
     scenario?.type !== "ArrowFunctionExpression"
   ) {
-    return false;
+    return undefined;
   }
-  const sentTo = scenario.params.at(0);
-  let received = false;
+  const outcome = scenario.params.at(0);
+  const awaited: CallExpression[] = [];
   walk(scenario.body, (node) => {
-    received ||=
+    if (
       node.type === "AwaitExpression" &&
       node.argument.type === "CallExpression" &&
       node.argument.callee.type === "Identifier" &&
-      sentTo?.type === "Identifier" &&
-      node.argument.callee.name === sentTo.name;
+      outcome?.type === "Identifier" &&
+      node.argument.callee.name === outcome.name
+    ) {
+      awaited.push(node.argument);
+    }
   });
-  return received;
+  return { awaited, extra, imported };
 };
 
-/** The queues that end on a phone and whose delivery a test follows there. */
-const phoneQueues = () =>
+/**
+ * Whether the file registers the delivery of `queue`: one call, on the worker
+ * the queue is drained by, whose scenario awaits what the phone was sent.
+ */
+export const registeredPhoneDelivery = (test: Omit<QueueTest, "kind">) =>
+  (queueRegistration({ ...test, kind: PHONE_TESTS })?.awaited.length ?? 0) > 0;
+
+type ConstantOptions = {
+  module: string;
+  name: string;
+  load?: (file: string) => string | undefined;
+};
+
+/** The number an API module exports as `name`: literals, products and names. */
+export const exportedNumber = ({
+  module,
+  name,
+  load = read,
+}: ConstantOptions): number | undefined => {
+  const file = `${module.replace("@/api/", "apps/api/src/")}.ts`;
+  const source = load(file);
+  if (source === undefined) {
+    return undefined;
+  }
+  const { program } = parseSource(file, source);
+  const valueOf = (node: Node): number | undefined => {
+    if (node.type === "Literal") {
+      return typeof node.value === "number" ? node.value : undefined;
+    }
+    if (node.type === "BinaryExpression" && node.operator === "*") {
+      const left = valueOf(node.left);
+      const right = valueOf(node.right);
+      return left === undefined || right === undefined
+        ? undefined
+        : left * right;
+    }
+    return node.type === "Identifier" ? numberOf(node.name) : undefined;
+  };
+  const numberOf = (wanted: string): number | undefined => {
+    for (const statement of program.body) {
+      if (statement.type === "ImportDeclaration") {
+        const found = statement.specifiers.some(
+          (specifier) =>
+            specifier.type === "ImportSpecifier" &&
+            specifier.local.name === wanted &&
+            specifier.imported.type === "Identifier" &&
+            specifier.imported.name === wanted,
+        );
+        if (found) {
+          return exportedNumber({
+            module: statement.source.value,
+            name: wanted,
+            load,
+          });
+        }
+        continue;
+      }
+      const declaration =
+        statement.type === "ExportNamedDeclaration"
+          ? statement.declaration
+          : statement;
+      if (declaration?.type !== "VariableDeclaration") {
+        continue;
+      }
+      const init = declaration.declarations.find(
+        ({ id }) => id.type === "Identifier" && id.name === wanted,
+      )?.init;
+      if (init) {
+        return valueOf(init);
+      }
+    }
+    return undefined;
+  };
+  return numberOf(name);
+};
+
+/**
+ * Whether the file registers the late job of `queue`: its scenario looks
+ * before and after the wait, and the wait, which the queue's own module
+ * states, is longer than a journey may take.
+ */
+export const registeredDelayedJob = ({
+  load,
+  ...test
+}: Omit<QueueTest, "kind"> & Pick<ConstantOptions, "load">) => {
+  const registration = queueRegistration({ ...test, kind: DELAYED_TESTS });
+  if (
+    registration?.extra?.type !== "Identifier" ||
+    registration.imported.get(registration.extra.name) !== test.worker
+  ) {
+    return false;
+  }
+  const moments = new Set(
+    registration.awaited.map((call) => {
+      const [moment] = call.arguments;
+      return moment?.type === "Literal" ? moment.value : undefined;
+    }),
+  );
+  const wait = exportedNumber({
+    module: test.worker,
+    name: registration.extra.name,
+    ...(load === undefined ? {} : { load }),
+  });
+  return (
+    moments.has("before") &&
+    moments.has("after") &&
+    wait !== undefined &&
+    wait > JOURNEY_LIMIT_MS
+  );
+};
+
+/** The queues a server test follows to an outcome no journey can see. */
+const testedQueues = () =>
   Object.entries(QUEUE_AUTHORITY)
-    .filter(([queue, { worker }]) => {
-      const file = `${PHONE_TESTS}/${queue}.postgres.test.ts`;
-      const source = read(file);
+    .filter(([queue, { worker: workerFile }]) => {
+      const worker = workerFile
+        .replace("apps/api/src/", "@/api/")
+        .replace(/\.ts$/u, "");
+      const testOf = ({ folder }: QueueTestKind) => {
+        const file = `${folder}/${queue}.postgres.test.ts`;
+        const source = read(file);
+        return source === undefined
+          ? undefined
+          : { file, source, queue, worker };
+      };
+      const phone = testOf(PHONE_TESTS);
+      const delayed = testOf(DELAYED_TESTS);
       return (
-        source !== undefined &&
-        read(worker)?.includes(`from "${PHONE_GATEWAY}"`) === true &&
-        registeredPhoneDelivery({
-          file,
-          source,
-          queue,
-          worker: worker
-            .replace("apps/api/src/", "@/api/")
-            .replace(/\.ts$/u, ""),
-        })
+        (phone !== undefined &&
+          read(workerFile)?.includes(`from "${PHONE_GATEWAY}"`) === true &&
+          registeredPhoneDelivery(phone)) ||
+        (delayed !== undefined && registeredDelayedJob(delayed))
       );
     })
     .map(([queue]) => queue);
@@ -346,6 +487,6 @@ export const journeyFreeSurfaces = (catalog: string) => [
     catalog,
     uncalled: webUncalledWrites(catalog),
   }).map((resource) => `write:${resource}`),
-  ...phoneQueues().map((queue) => `queue:${queue}`),
+  ...testedQueues().map((queue) => `queue:${queue}`),
   ...unservedScreens().map((screen) => `screen:${screen}`),
 ];
