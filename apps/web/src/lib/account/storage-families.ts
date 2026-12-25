@@ -481,4 +481,9 @@ export const DEVICE_STORAGE_FAMILIES = [
     restoration: "data",
   },
   { area: "session", prefix: "stella.storage-owner", restoration: "data" },
+  {
+    area: "session",
+    prefix: "stella.next-document-notice",
+    restoration: "data",
+  },
 ] as const satisfies readonly StorageFamilyBase[];

@@ -34,6 +34,7 @@ import {
 } from "./scripts/design-lint-policy.ts";
 import type { LintConfig, LintScope } from "./scripts/lint-config.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
+import activeOrganizationOwnership from "./scripts/ownership/active-organization.ts";
 import gitObjectOwnership from "./scripts/ownership/git-objects.ts";
 import gitPathOwnership from "./scripts/ownership/git-tracked-paths.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
@@ -8347,6 +8348,26 @@ const config = {
         "confine-owner/confine-owner": [
           "error",
           { entries: enforcedOwnershipEntries },
+        ],
+      },
+    },
+    {
+      // The rows above name app paths, so this fixture brings its own.
+      files: [".oxlint-plugins/__fixtures__/confine-owner-receiver.fixture.ts"],
+      rules: {
+        "confine-owner/confine-owner": [
+          "error",
+          {
+            entries: [
+              {
+                ...activeOrganizationOwnership,
+                enforcement: {
+                  ...activeOrganizationOwnership.enforcement,
+                  within: [".oxlint-plugins/__fixtures__/"],
+                },
+              },
+            ],
+          },
         ],
       },
     },

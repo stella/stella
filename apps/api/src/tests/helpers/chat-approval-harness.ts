@@ -784,6 +784,12 @@ export const createApprovalHarness = ({
       return result;
     });
 
+  /** The stored answer of a response's turn. */
+  const answerIdOf = (
+    { turns }: ThreadInvariantSnapshot,
+    turnId: string | null,
+  ) => turns.find(({ id }) => id === turnId)?.assistantMessageId ?? null;
+
   /**
    * `chat.run.outlives-request`: reads of the request after its response,
    * and a turn cut short although its response was read to its end without a
@@ -1199,6 +1205,10 @@ export const createApprovalHarness = ({
             stored: reload,
           }),
           ...findUnservedSnapshotMessages({
+            answerId: answerIdOf(
+              snapshot,
+              result.headers.get(CHAT_RESPONSE_HEADER.turnId),
+            ),
             chunks,
             served: await readAllMessages(threadId, page),
           }),
@@ -1432,6 +1442,7 @@ export const createApprovalHarness = ({
           stored: reload,
         }),
         ...findUnservedSnapshotMessages({
+          answerId: answerIdOf(snapshot, turnId),
           chunks,
           served: await readAllMessages(raw.threadId, page),
         }),
