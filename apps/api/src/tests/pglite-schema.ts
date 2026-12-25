@@ -3025,6 +3025,23 @@ export const installPgliteCaseLawRetiredDecisions = async (
   }
 };
 
+/**
+ * Update guards on erased (`redacted_at`) and withdrawn (`text_withdrawn_at`)
+ * decision rows, installed from the migration's own SQL.
+ */
+export const installPgliteCaseLawMarkedRowRules = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  await installPgliteMigration({
+    db,
+    migrationPath: nodePath.join(
+      DRIZZLE_DIR,
+      "20261225151518_case_law_marked_row_rules",
+      "migration.sql",
+    ),
+  });
+};
+
 /** The owner-side read that lets a decision's removal refuse while a matter links it. */
 export const installPgliteCaseLawMatterLinkExists = async (
   db: PgliteSchemaDb,
