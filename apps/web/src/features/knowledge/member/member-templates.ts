@@ -181,19 +181,14 @@ const useTemplateActions = () => {
     scope: { type: "organization" },
     mutationFn: async ({ packId, templateSlug }: CatalogueInstall) =>
       unwrapApiResponse(
-        await submit.run({
-          operation: `template-install:${packId}`,
-          body: { templateSlugs: [templateSlug] },
-          send: async (payload) =>
-            await invokeCapability(
-              "template-packs.installs.create",
-              async (request) =>
-                api["template-packs"]({ packId }).install.post(
-                  payload,
-                  request,
-                ),
+        await invokeCapability(
+          "template-packs.installs.create",
+          async (request) =>
+            api["template-packs"]({ packId }).install.post(
+              { templateSlugs: [templateSlug] },
+              request,
             ),
-        }),
+        ),
       ),
   });
 

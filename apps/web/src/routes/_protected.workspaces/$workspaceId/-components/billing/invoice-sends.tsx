@@ -175,8 +175,11 @@ export const SendInvoiceForm = ({
           body,
           operation,
           request,
-          send: async (invoiceSend) =>
-            await createSend({ ...invoiceSend, requestId }),
+          send: async (invoiceSend, { headers }) =>
+            await createSend({
+              ...invoiceSend,
+              requestId: headers["Idempotency-Key"],
+            }),
         }),
       catch: (cause: unknown): unknown => cause,
     });
