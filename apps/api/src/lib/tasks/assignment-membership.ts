@@ -5,7 +5,10 @@ import { abortTransaction } from "@/api/db/safe-db";
 import { taskAssignees, workspaceMembers, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { TaskAssigneeRole } from "@/api/lib/entity-constants";
+import {
+  TASK_ASSIGNEE_ROLE,
+  type TaskAssigneeRole,
+} from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 /**
@@ -163,3 +166,54 @@ export const removeTaskAssignment = async ({
       ),
     );
 };
+
+type StandingTaskAssigneesOptions = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  assignmentIds: readonly SafeId<"taskAssignee">[];
+};
+
+/**
+ * Those of the assignments that still make their person the task's assignee,
+ * while that person is a member of the matter and of its organization.
+ */
+export const standingTaskAssignees = async (
+  db: Pick<Transaction, "select">,
+  { organizationId, workspaceId, assignmentIds }: StandingTaskAssigneesOptions,
+) =>
+  await db
+    .select({
+      id: taskAssignees.id,
+      entityId: taskAssignees.entityId,
+      userId: taskAssignees.userId,
+    })
+    .from(taskAssignees)
+    .innerJoin(
+      workspaces,
+      and(
+        eq(workspaces.id, taskAssignees.workspaceId),
+        eq(workspaces.organizationId, organizationId),
+      ),
+    )
+    .innerJoin(
+      workspaceMembers,
+      and(
+        eq(workspaceMembers.workspaceId, taskAssignees.workspaceId),
+        eq(workspaceMembers.userId, taskAssignees.userId),
+      ),
+    )
+    .innerJoin(
+      member,
+      and(
+        eq(member.organizationId, workspaces.organizationId),
+        eq(member.userId, taskAssignees.userId),
+      ),
+    )
+    .where(
+      and(
+        inArray(taskAssignees.id, [...assignmentIds]),
+        eq(taskAssignees.workspaceId, workspaceId),
+        eq(taskAssignees.role, TASK_ASSIGNEE_ROLE.ASSIGNEE),
+      ),
+    )
+    .limit(assignmentIds.length);
