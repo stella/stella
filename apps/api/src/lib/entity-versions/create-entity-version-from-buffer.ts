@@ -458,6 +458,7 @@ export const createEntityVersionFromBuffer = async ({
     await stopIntentHeartbeat();
   }
 
+  // recovered-by: documentProcessing.dispatchNativeExtraction
   detached(
     async () =>
       dependencies
@@ -475,6 +476,7 @@ export const createEntityVersionFromBuffer = async ({
     "create-entity-version-from-buffer.process-extraction",
   );
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         dependencies
@@ -488,6 +490,7 @@ export const createEntityVersionFromBuffer = async ({
     );
   });
   afterCommit(() => {
+    // recovered-by: files.repairDerivatives
     detached(
       async () =>
         dependencies
@@ -514,6 +517,7 @@ export const createEntityVersionFromBuffer = async ({
     );
   });
   afterCommit(() => {
+    // recovered-by: files.repairDerivatives
     detached(
       async () =>
         dependencies

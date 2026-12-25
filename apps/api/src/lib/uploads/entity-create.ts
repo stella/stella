@@ -746,6 +746,7 @@ export const finalizeEntityCreate = async function* ({
     const { finalized } = writeResult;
 
     afterCommit(() => {
+      // recovered-by: search.repairProjections
       detached(
         async () =>
           flushEntitySearchRepairs([entityId]).catch(
@@ -759,6 +760,7 @@ export const finalizeEntityCreate = async function* ({
       // Async kickoffs mirror the legacy handler. They run only after
       // both promotion and the DB transaction have succeeded, so
       // consumers never read a final key before it exists.
+      // recovered-by: documentProcessing.dispatchNativeExtraction
       detached(
         async () =>
           processExtraction(entityId).catch((error: unknown) => {
@@ -776,6 +778,7 @@ export const finalizeEntityCreate = async function* ({
       // flow-created documents (create-document step) never reach this call site.
       startOwedWork(uploadFlowsWork, { sourceId: entityId });
       afterCommit(() => {
+        // recovered-by: files.repairDerivatives
         detached(
           async () =>
             enqueuePdfDerivativeOrMarkFailed({
@@ -800,6 +803,7 @@ export const finalizeEntityCreate = async function* ({
         );
       });
       afterCommit(() => {
+        // recovered-by: files.repairDerivatives
         detached(
           async () =>
             enqueueImageThumbnailOrMarkFailed({

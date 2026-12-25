@@ -5476,7 +5476,19 @@ const config = {
       },
     },
     {
-      // Work a request handler detaches names what makes up for its loss, also
+      // Work a module leaves behind a committed write names what makes up for
+      // its loss. Other detached work there has no write that owes it.
+      files: ["apps/api/src/**/*.ts"],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "detached-work-durable-source/detached-work-durable-source": [
+          "error",
+          { calls: "after-commit" },
+        ],
+      },
+    },
+    {
+      // In a request handler that holds for all detached work, also
       // where the module that owns the repair starts it for the handlers.
       files: [
         "apps/api/src/handlers/**/*.ts",
@@ -5488,7 +5500,10 @@ const config = {
       ],
       excludeFiles: ["**/*.test.ts"],
       rules: {
-        "detached-work-durable-source/detached-work-durable-source": "error",
+        "detached-work-durable-source/detached-work-durable-source": [
+          "error",
+          { calls: "all" },
+        ],
       },
     },
     {

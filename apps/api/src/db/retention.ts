@@ -176,7 +176,7 @@ export const TABLE_RETENTION = {
   },
   owed_work: {
     boundedBy:
-      "One row per piece of work a committed write still owes: deleted when the work is done or its attempts are used up, and with the organization.",
+      "One row per piece of work a committed write still owes: deleted when the work is done or its attempts are used up, and with the organization; one that holds a person's tokens also with their account.",
   },
   clipboard_pin_envelopes: {
     boundedBy:

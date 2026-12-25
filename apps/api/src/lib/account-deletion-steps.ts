@@ -82,6 +82,7 @@ import {
   mcpUserConnections,
   mcpWebHandoff,
   outboundActions,
+  owedWork,
   pdfSigningSessions,
   pendingUploads,
   pushDevices,
@@ -158,6 +159,10 @@ import { retireFolioCollabSnapshot } from "@/api/lib/files/folio-collab-snapshot
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { LIMITS } from "@/api/lib/limits";
+import {
+  endOwedTokenRevocations,
+  tokenRevocationWork,
+} from "@/api/lib/mcp-upstream/token-revocation-work";
 import {
   clearMemberAssignments,
   clearPersonalDesktopData,
@@ -400,6 +405,7 @@ export const revokeOAuthTokensAndGrants = async (
 
 export const DELETE_CONNECTED_CREDENTIALS_TABLES = [
   mcpUserConnections,
+  owedWork,
   mcpOAuthState,
   sharepointConnections,
   sharepointOAuthState,
@@ -414,10 +420,13 @@ export const DELETE_CONNECTED_CREDENTIALS_TABLES = [
 export const deleteConnectedCredentialsAndOAuthState = async (
   tx: Transaction,
   currentUserId: string,
+  revocations = tokenRevocationWork,
 ): Promise<void> => {
   await tx
     .delete(mcpUserConnections)
     .where(eq(mcpUserConnections.userId, currentUserId));
+  // After the connections: removing one of them records its tokens here.
+  await endOwedTokenRevocations(tx, currentUserId, revocations);
   await tx.delete(mcpOAuthState).where(eq(mcpOAuthState.userId, currentUserId));
   await tx
     .delete(sharepointConnections)

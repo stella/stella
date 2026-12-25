@@ -1,10 +1,12 @@
 import { Result, TaggedError } from "better-result";
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, eq, getColumns, type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
+
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
-import { owedWork, type OwedWorkKind } from "@/api/db/schema";
+import { owedWork, type OwedWorkKind, workspaces } from "@/api/db/schema";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -61,6 +63,13 @@ const OWED_WORK_PAYLOADS = {
     resourceUrl: v.nullable(v.string()),
     authorizationServerUrl: v.nullable(v.string()),
   }),
+  task_assigned: v.strictObject({
+    /** Tells one write's news from the next one about the same assignment. */
+    writeId: v.pipe(v.string(), v.uuid()),
+    actorUserId: resourceIdSchema("user"),
+    workspaceId: resourceIdSchema("workspace"),
+    assignmentIds: v.array(resourceIdSchema("taskAssignee")),
+  }),
 } satisfies Record<OwedWorkKind, v.GenericSchema>;
 
 type Payloads = typeof OWED_WORK_PAYLOADS;
@@ -108,6 +117,39 @@ export type OwedWork = {
   ) => Promise<Result<void, unknown>>;
 };
 
+const matterPayloadSchema = v.looseObject({
+  workspaceId: resourceIdSchema("workspace"),
+});
+
+/**
+ * Whether the matter a payload names, if it names one, still belongs to the
+ * row's organization and takes new writes.
+ */
+const matterStillOpen = async (
+  db: Pick<SchedulerDb, "select">,
+  { organizationId, payload }: OwedWorkRow,
+): Promise<boolean> => {
+  const named = v.safeParse(matterPayloadSchema, payload);
+  if (!named.success) {
+    return true;
+  }
+  const [matter] = await db
+    .select({ status: workspaces.status })
+    .from(workspaces)
+    .where(
+      and(
+        eq(workspaces.id, named.output.workspaceId),
+        eq(workspaces.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  return workspaceAcceptsWrites(matter?.status);
+};
+
+/**
+ * One kind's work. Work of a matter that was archived or removed since is no
+ * longer owed: it ends without running.
+ */
 export const defineOwedWork = <const K extends OwedWorkKind>(
   kind: K,
   work: (
@@ -129,12 +171,13 @@ export const defineOwedWork = <const K extends OwedWorkKind>(
       );
     }
     return Result.flatten(
-      await Result.tryPromise(
-        async () =>
-          await work(
-            { organizationId: row.organizationId, payload: payload.output },
-            db,
-          ),
+      await Result.tryPromise(async () =>
+        (await matterStillOpen(db, row))
+          ? await work(
+              { organizationId: row.organizationId, payload: payload.output },
+              db,
+            )
+          : Result.ok(),
       ),
     );
   },
@@ -258,6 +301,83 @@ export const startOwedWork = (work: OwedWork, key: OwedWorkKey): void => {
   });
 };
 
+/**
+ * Takes the matching rows of one kind out for good, for a caller that may not
+ * keep what they hold, and makes one last attempt at each after the commit.
+ */
+export const endOwedWork = async (
+  tx: Pick<Transaction, "delete">,
+  work: OwedWork,
+  which: SQL,
+): Promise<void> => {
+  // audit: skip - internal coordination; the write that ends the work is audited.
+  const rows = await tx
+    .delete(owedWork)
+    .where(and(eq(owedWork.kind, work.kind), which))
+    .returning();
+  if (rows.length === 0) {
+    return;
+  }
+  afterCommit(() => {
+    // loss-ok: the caller may not keep what a further attempt would need
+    detached(async () => {
+      for (const row of rows) {
+        // db-await-in-loop: each attempt stands alone, one at a time
+        const outcome = await work.attempt(row, rootDb);
+        if (Result.isError(outcome)) {
+          observeFailure(outcome.error, {
+            sink: DROPPED,
+            ctx: { source: "owed-work", phase: row.kind },
+          });
+        }
+      }
+    }, "owed-work.end");
+  });
+};
+
+/**
+ * The due rows one run takes, in turns: every organization's longest waiting
+ * row before any organization's second. The walk visits each organization that
+ * owes work, one index probe each, and reads at most `limit` rows of it.
+ */
+const dueInTurns = (limit: number) => sql`(
+  WITH RECURSIVE owing (organization_id) AS (
+    (
+      SELECT o.organization_id
+      FROM ${owedWork} o
+      ORDER BY o.organization_id
+      LIMIT 1
+    )
+    UNION ALL
+    SELECT following.organization_id
+    FROM owing
+    CROSS JOIN LATERAL (
+      SELECT o.organization_id
+      FROM ${owedWork} o
+      WHERE o.organization_id > owing.organization_id
+      ORDER BY o.organization_id
+      LIMIT 1
+    ) following
+  )
+  SELECT ranked.kind, ranked.source_id, ranked.run_at, ranked.place
+  FROM owing
+  CROSS JOIN LATERAL (
+    SELECT oldest.*, row_number() OVER (
+      ORDER BY oldest.run_at, oldest.kind, oldest.source_id
+    ) AS place
+    FROM (
+      SELECT o.kind, o.source_id, o.run_at
+      FROM ${owedWork} o
+      WHERE o.organization_id = owing.organization_id
+        AND o.run_at <= now()
+      ORDER BY o.run_at, o.kind, o.source_id
+      LIMIT ${limit}
+    ) oldest
+  ) ranked
+  ORDER BY ranked.place, ranked.run_at, ranked.kind, ranked.source_id
+  LIMIT ${limit}
+) turn`;
+
 type DrainOwedWorkOptions = {
   db: SchedulerDb;
   works: Readonly<Record<OwedWorkKind, OwedWork>>;
@@ -265,7 +385,7 @@ type DrainOwedWorkOptions = {
   signal: AbortSignal;
 };
 
-/** Does the work that is due, the longest waiting first. */
+/** Does the work that is due, the organizations taking turns. */
 export const drainOwedWork = async ({
   db,
   works,
@@ -274,10 +394,21 @@ export const drainOwedWork = async ({
 }: DrainOwedWorkOptions): Promise<Record<OwedWorkOutcome, number>> => {
   const outcomes: OwedWorkOutcome[] = [];
   const due = await db
-    .select()
+    .select(getColumns(owedWork))
     .from(owedWork)
-    .where(lte(owedWork.runAt, sql`now()`))
-    .orderBy(asc(owedWork.runAt), asc(owedWork.kind), asc(owedWork.sourceId))
+    .innerJoin(
+      dueInTurns(limit),
+      and(
+        eq(owedWork.kind, sql`turn.kind`),
+        eq(owedWork.sourceId, sql`turn.source_id`),
+      ),
+    )
+    .orderBy(
+      sql`turn.place`,
+      sql`turn.run_at`,
+      sql`turn.kind`,
+      sql`turn.source_id`,
+    )
     .limit(limit);
   for (const row of due) {
     if (signal.aborted) {

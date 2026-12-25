@@ -33,7 +33,7 @@ if (!runPostgres || !databaseUrl) {
         const { db: first } = openClient();
         const { db: second } = openClient();
         const organizationId = mintAuthProviderId<"organization">();
-        const commentId = createSafeId<"legalListItemComment">();
+        const connectionId = createSafeId<"mcpUserConnection">();
         await first.insert(organization).values({
           id: organizationId,
           name: "Owed work",
@@ -43,17 +43,24 @@ if (!runPostgres || !databaseUrl) {
         try {
           await first.transaction(async (tx) => {
             await oweWork(tx, {
-              kind: "list_comment_mention",
-              sourceId: commentId,
+              kind: "mcp_token_revocation",
+              sourceId: connectionId,
               organizationId,
               payload: {
-                commentId,
-                workspaceId: createSafeId<"workspace">(),
+                userId: mintAuthProviderId<"user">(),
+                connectionId,
+                connectorId: createSafeId<"mcpConnector">(),
+                accessTokenEncrypted: null,
+                accessTokenIv: null,
+                refreshTokenEncrypted: null,
+                refreshTokenIv: null,
+                resourceUrl: null,
+                authorizationServerUrl: null,
               },
             });
           });
           let attempts = 0;
-          const work = defineOwedWork("list_comment_mention", async () => {
+          const work = defineOwedWork("mcp_token_revocation", async () => {
             attempts += 1;
             return await Promise.resolve(Result.ok());
           });
@@ -64,9 +71,11 @@ if (!runPostgres || !databaseUrl) {
             await tx
               .select({ kind: owedWork.kind })
               .from(owedWork)
-              .where(eq(owedWork.sourceId, commentId))
+              .where(eq(owedWork.sourceId, connectionId))
               .for("update");
-            const started = runOwedWork(second, work, { sourceId: commentId });
+            const started = runOwedWork(second, work, {
+              sourceId: connectionId,
+            });
             await waitFor(
               async () =>
                 (await countHeldLockWaiters(
@@ -78,7 +87,7 @@ if (!runPostgres || !databaseUrl) {
             );
             expect(
               await runOwedWork(asTestRaw<SchedulerDb>(tx), work, {
-                sourceId: commentId,
+                sourceId: connectionId,
               }),
             ).toBe("done");
             return { started };
@@ -86,7 +95,7 @@ if (!runPostgres || !databaseUrl) {
           expect(await late.started).toBe("taken");
           expect(attempts).toBe(1);
           expect(
-            await first.$count(owedWork, eq(owedWork.sourceId, commentId)),
+            await first.$count(owedWork, eq(owedWork.sourceId, connectionId)),
           ).toBe(0);
         } finally {
           await deleteOrganizationsForTest(first, [organizationId]);

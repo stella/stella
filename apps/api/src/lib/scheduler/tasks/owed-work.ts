@@ -5,17 +5,19 @@ import { drainOwedWork, type OwedWork } from "@/api/lib/idempotency/owed-work";
 import { commentMentionWork } from "@/api/lib/lists/comment-mention-work";
 import { tokenRevocationWork } from "@/api/lib/mcp-upstream/token-revocation-work";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
+import { taskAssignedWork } from "@/api/lib/tasks/assignment-notifications";
 
 export const RUN_OWED_WORK_TASK = "owedWork.run" as const;
 
 /** Rows per run: each is worked on alone, and a version may be a large file. */
 const OWED_WORK_BATCH = 20;
 
-const OWED_WORKS = {
+export const OWED_WORKS = {
   upload_flows: uploadFlowsWork,
   version_diff: versionDiffWork,
   list_comment_mention: commentMentionWork,
   mcp_token_revocation: tokenRevocationWork,
+  task_assigned: taskAssignedWork,
 } satisfies Record<OwedWorkKind, OwedWork>;
 
 export const createOwedWorkTask =

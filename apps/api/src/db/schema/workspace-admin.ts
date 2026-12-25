@@ -244,6 +244,7 @@ export const OWED_WORK_KINDS = [
   "version_diff",
   "list_comment_mention",
   "mcp_token_revocation",
+  "task_assigned",
 ] as const;
 export type OwedWorkKind = (typeof OWED_WORK_KINDS)[number];
 
@@ -274,8 +275,10 @@ export const owedWork = p.pgTable(
       columns: [table.kind, table.sourceId],
       name: "owed_work_pk",
     }),
-    p.index("owed_work_due_idx").on(table.runAt, table.kind, table.sourceId),
-    p.index("owed_work_organization_idx").on(table.organizationId),
+    // One organization's due rows, oldest first; also the cascade's lookup.
+    p
+      .index("owed_work_turn_idx")
+      .on(table.organizationId, table.runAt, table.kind, table.sourceId),
     p.check(
       "owed_work_kind_check",
       sql`${table.kind} IN (${sql.join(

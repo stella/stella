@@ -1,10 +1,13 @@
 import { panic, Result, TaggedError } from "better-result";
+import { sql } from "drizzle-orm";
 
-import { MCP_RESPONSE_DISPOSITION } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/root";
+import { MCP_RESPONSE_DISPOSITION, owedWork } from "@/api/db/schema";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   defineOwedWork,
+  endOwedWork,
   type OwedWorkPayload,
 } from "@/api/lib/idempotency/owed-work";
 import {
@@ -136,3 +139,19 @@ export const createTokenRevocationWork = (
   });
 
 export const tokenRevocationWork = createTokenRevocationWork();
+
+/**
+ * A person's account is deleted: the encrypted tokens still waiting here go
+ * with it, and the provider is asked once more after the commit.
+ */
+export const endOwedTokenRevocations = async (
+  tx: Pick<Transaction, "delete">,
+  currentUserId: string,
+  work = tokenRevocationWork,
+): Promise<void> => {
+  await endOwedWork(
+    tx,
+    work,
+    sql`${owedWork.payload} ->> 'userId' = ${currentUserId}`,
+  );
+};

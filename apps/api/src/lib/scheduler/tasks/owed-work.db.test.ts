@@ -23,12 +23,15 @@ import {
   mcpUserConnections,
   notifications,
   owedWork,
+  taskAssignees,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import createItemComment from "@/api/handlers/lists/items/comments/create";
 import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
+import addAssignee from "@/api/handlers/tasks/assignees/add";
 import presignUpload from "@/api/handlers/uploads/create";
 import finalizeUpload from "@/api/handlers/uploads/update";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -37,6 +40,7 @@ import { createVersionDiffWork } from "@/api/lib/entity-versions/version-diff-wo
 import * as flowQueue from "@/api/lib/flows/flow-run-queue";
 import {
   defineOwedWork,
+  drainOwedWork,
   OWED_WORK_MAX_ATTEMPTS,
   oweWork,
   runOwedWork,
@@ -49,6 +53,7 @@ import { createRootSafeDb, createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
   createOwedWorkTask,
+  OWED_WORKS,
   RUN_OWED_WORK_TASK,
 } from "@/api/lib/scheduler/tasks/owed-work";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -385,6 +390,65 @@ test("a colleague a comment mentions is told later, once", async () => {
   return undefined;
 });
 
+test("a colleague made the assignee is told later, once, unless it was taken back", async () => {
+  await testDb
+    .insert(workspaceMembers)
+    .values({ workspaceId: ids.wsA1, userId: ids.userA2 })
+    .onConflictDoNothing();
+  const assign = async () => {
+    const taskId = createSafeId<"entity">();
+    await testDb.insert(entities).values({
+      id: taskId,
+      workspaceId: ids.wsA1,
+      kind: "task",
+      name: "Zkontrolovat smlouvu",
+      createdBy: ids.userA1,
+    });
+    const answer = await withLostCommitEffects(
+      async () =>
+        await addAssignee.handler(
+          createTestHandlerContext<Parameters<typeof addAssignee.handler>[0]>({
+            ...member(),
+            body: { taskId, userId: ids.userA2 },
+          }),
+        ),
+    );
+    expect(answer).toEqual({ success: true });
+    return taskId;
+  };
+  const told = async (taskId: SafeId<"entity">) =>
+    await testDb
+      .select({ userId: notifications.userId, kind: notifications.kind })
+      .from(notifications)
+      .where(eq(notifications.entityId, taskId));
+  const kept = await assign();
+  const takenBack = await assign();
+  await testDb
+    .delete(taskAssignees)
+    .where(eq(taskAssignees.entityId, takenBack));
+  expect(await told(kept)).toEqual([]);
+  const recorded = await testDb
+    .select()
+    .from(owedWork)
+    .where(eq(owedWork.kind, "task_assigned"));
+  expect(recorded).toHaveLength(2);
+
+  await runDue();
+
+  expect(await told(kept)).toEqual([
+    { userId: ids.userA2, kind: "task_assigned" },
+  ]);
+  expect(await told(takenBack)).toEqual([]);
+  expect(
+    await testDb.$count(owedWork, eq(owedWork.kind, "task_assigned")),
+  ).toBe(0);
+
+  // The process ended after the notification and before the row was removed.
+  await testDb.insert(owedWork).values(recorded);
+  await runDue();
+  expect(await told(kept)).toHaveLength(1);
+});
+
 test("a removed connection's tokens are revoked later, until the provider agrees", async () => {
   const connectorId = createSafeId<"mcpConnector">();
   const connectionId = createSafeId<"mcpUserConnection">();
@@ -477,6 +541,100 @@ test("a removed connection's tokens are revoked later, until the provider agrees
     userConnectionId: connectionId,
     connectorId,
   });
+});
+
+test("work of a matter that was archived, or is another organization's, ends unrun", async () => {
+  const mention = async (organizationId: SafeId<"organization">) => {
+    const commentId = createSafeId<"legalListItemComment">();
+    await testDb.transaction(async (tx) => {
+      await oweWork(tx, {
+        kind: "list_comment_mention",
+        sourceId: commentId,
+        organizationId,
+        payload: { commentId, workspaceId: ids.wsA1 },
+      });
+    });
+    return commentId;
+  };
+  const ran: string[] = [];
+  const task = createOwedWorkTask({
+    list_comment_mention: defineOwedWork(
+      "list_comment_mention",
+      async ({ payload }) => {
+        ran.push(payload.commentId);
+        return await Promise.resolve(Result.ok());
+      },
+    ),
+  });
+  const open = await mention(ids.orgA);
+  await mention(ids.orgB);
+  await runDue(task);
+  expect(ran).toEqual([open]);
+
+  await mention(ids.orgA);
+  await testDb
+    .update(workspaces)
+    .set({ status: "archived" })
+    .where(eq(workspaces.id, ids.wsA1));
+  try {
+    await runDue(task);
+  } finally {
+    await testDb
+      .update(workspaces)
+      .set({ status: "active" })
+      .where(eq(workspaces.id, ids.wsA1));
+  }
+
+  expect(ran).toEqual([open]);
+  expect(await testDb.$count(owedWork)).toBe(0);
+});
+
+test("one organization's backlog does not hold up another's work", async () => {
+  const owe = async (
+    organizationId: SafeId<"organization">,
+    minutesAgo: number,
+  ) => {
+    const connectionId = createSafeId<"mcpUserConnection">();
+    await testDb.insert(owedWork).values({
+      kind: "mcp_token_revocation",
+      sourceId: connectionId,
+      organizationId,
+      payload: {
+        userId: ids.userA1,
+        connectionId,
+        connectorId: createSafeId<"mcpConnector">(),
+        accessTokenEncrypted: null,
+        accessTokenIv: null,
+        refreshTokenEncrypted: null,
+        refreshTokenIv: null,
+        resourceUrl: null,
+        authorizationServerUrl: null,
+      },
+      runAt: sql`now() - make_interval(mins => ${minutesAgo}::int)`,
+    });
+    return connectionId;
+  };
+  const oldest = await owe(ids.orgA, 40);
+  const second = await owe(ids.orgA, 30);
+  await owe(ids.orgA, 20);
+  const other = await owe(ids.orgB, 10);
+  const ran: string[] = [];
+  const revocation = defineOwedWork(
+    "mcp_token_revocation",
+    async ({ payload }) => {
+      ran.push(payload.connectionId);
+      return await Promise.resolve(Result.ok());
+    },
+  );
+
+  await drainOwedWork({
+    db: executeRowsDatabase(testDb),
+    works: { ...OWED_WORKS, mcp_token_revocation: revocation },
+    limit: 3,
+    signal: new AbortController().signal,
+  });
+
+  expect(ran).toEqual([oldest, other, second]);
 });
 
 test("work that keeps failing is given up after its attempts", async () => {

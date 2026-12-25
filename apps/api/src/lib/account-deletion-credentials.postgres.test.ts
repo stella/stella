@@ -6,6 +6,7 @@ import { agentDelegation, agentRegistration } from "@/api/db/agent-auth-schema";
 import {
   mcpOAuthState,
   mcpUserConnections,
+  owedWork,
   sharepointConnections,
   sharepointOAuthState,
 } from "@/api/db/schema";
@@ -15,6 +16,8 @@ import {
 } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
+import { defineOwedWork, oweWork } from "@/api/lib/idempotency/owed-work";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -225,6 +228,71 @@ if (!databaseUrl || !enabled) {
         expect(
           await countsForUser({ transaction, userId: otherUserId }),
         ).toEqual(otherUsersCredentials);
+      });
+    });
+
+    test("takes tokens waiting to be revoked along and asks once more after the commit", async () => {
+      await withCredentialTables(databaseUrl, async ({ transaction }) => {
+        const leaving = mintAuthProviderId<"user">();
+        const staying = mintAuthProviderId<"user">();
+        const waiting = async (userId: SafeId<"user">) => {
+          const connectionId = createSafeId<"mcpUserConnection">();
+          await transaction(async (tx) => {
+            await oweWork(tx, {
+              kind: "mcp_token_revocation",
+              sourceId: connectionId,
+              organizationId: mintAuthProviderId<"organization">(),
+              payload: {
+                userId,
+                connectionId,
+                connectorId: createSafeId<"mcpConnector">(),
+                accessTokenEncrypted: null,
+                accessTokenIv: null,
+                refreshTokenEncrypted: null,
+                refreshTokenIv: null,
+                resourceUrl: null,
+                authorizationServerUrl: null,
+              },
+            });
+          });
+          return connectionId;
+        };
+        const gone = await waiting(leaving);
+        const kept = await waiting(staying);
+        const asked = Promise.withResolvers<string>();
+        let requests = 0;
+        const revocations = defineOwedWork(
+          "mcp_token_revocation",
+          async ({ payload }) => {
+            requests += 1;
+            asked.resolve(payload.connectionId);
+            return await Promise.resolve(Result.ok());
+          },
+        );
+
+        await withDeferredCommitEffects(
+          async () => {
+            await transaction(
+              async (tx) =>
+                await deleteConnectedCredentialsAndOAuthState(
+                  tx,
+                  leaving,
+                  revocations,
+                ),
+            );
+            expect(requests).toBe(0);
+          },
+          () => true,
+        );
+
+        expect(await asked.promise).toBe(gone);
+        expect(requests).toBe(1);
+        expect(
+          await transaction(
+            async (tx) =>
+              await tx.select({ sourceId: owedWork.sourceId }).from(owedWork),
+          ),
+        ).toEqual([{ sourceId: kept }]);
       });
     });
 
