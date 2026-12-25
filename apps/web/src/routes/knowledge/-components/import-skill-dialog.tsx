@@ -39,12 +39,12 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { submittedFileToken } from "@/lib/idempotency/submitted-files";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import {
-  asFirstSent,
   listSkippedImportFiles,
   nameSkippedFiles,
   pickSkillPackFile,
@@ -104,6 +104,10 @@ const SKIPPED_FILE_REASON_MESSAGE_KEY = {
   "unsupported-folder": "knowledge.agentSkills.skippedReasonUnsupportedFolder",
 } as const satisfies Record<SkippedFileReason, TranslationKey>;
 
+/** Without the pack that was sent, picked again or not. */
+const withoutPack = (packs: readonly File[], sent: File) =>
+  packs.filter((pack) => submittedFileToken(pack) !== submittedFileToken(sent));
+
 type ImportSkillDialogProps = {
   canManageTeam: boolean;
   onImported: () => void;
@@ -148,7 +152,7 @@ const ImportSkillDialogBody = ({
   const [skippedFiles, setSkippedFiles] = useState<
     SkippedImportFile<SkippedFileReason>[]
   >([]);
-  // Packs whose upload failed, each held as the file it was sent as.
+  // Packs whose upload failed, of which the last is offered again.
   const [failedPacks, setFailedPacks] = useState<readonly File[]>([]);
   const failedPack = failedPacks.at(-1);
 
@@ -284,12 +288,11 @@ const ImportSkillDialogBody = ({
     mutationFn: async (file: File) =>
       await submit.run({
         operation: "skills.upload",
-        body: { file: await asFirstSent(file, failedPacks), scope },
+        body: { file, scope },
         send: async (body, replay) => await storePack({ body, replay }),
       }),
-    onSuccess: async (result, file) => {
-      const sent = await asFirstSent(file, failedPacks);
-      setFailedPacks((current) => current.filter((pack) => pack !== sent));
+    onSuccess: (result, file) => {
+      setFailedPacks((current) => withoutPack(current, file));
       onImported();
       stellaToast.add({
         title: tSkills("importedSkills", { count: 1 }),
@@ -305,12 +308,8 @@ const ImportSkillDialogBody = ({
       setSelected(new Set());
       setSkippedFiles(skipped);
     },
-    onError: async (error, file) => {
-      const sent = await asFirstSent(file, failedPacks);
-      setFailedPacks((current) => [
-        ...current.filter((pack) => pack !== sent),
-        sent,
-      ]);
+    onError: (error, file) => {
+      setFailedPacks((current) => [...withoutPack(current, file), file]);
       notifyUserError(error, t("common.unexpectedError"));
     },
   });

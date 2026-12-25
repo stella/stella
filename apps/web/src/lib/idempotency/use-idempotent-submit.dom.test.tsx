@@ -220,3 +220,26 @@ test("a keyed dated submission keeps its id and its first day until its answer o
     ),
   );
 });
+
+test("a file picked again after a lost reply repeats its submission", async () => {
+  const { result } = renderHook(() => useIdempotentSubmit());
+  const keys: string[] = [];
+  const upload = async (content: string, reply: () => Reply) =>
+    await result.current.run({
+      operation: "templates.create",
+      body: { name: "Lease", file: new File([content], "lease.docx") },
+      send: async (_body, { headers }) => {
+        keys.push(headers["Idempotency-Key"]);
+        return await reply();
+      },
+    });
+
+  await rejectionOf(upload("first", lost));
+  await upload("other", answered);
+  await upload("first", answered);
+  await upload("first", answered);
+
+  expect(keys.at(1)).not.toBe(keys.at(0));
+  expect(keys.at(2)).toBe(keys.at(0) ?? "");
+  expect(keys.at(3)).not.toBe(keys.at(0));
+});
