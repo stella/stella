@@ -171,7 +171,7 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
         path.join(suite.outputDir, "tmp"),
       );
       expect(child?.environment?.["STELLA_RUN_POSTGRES_TESTS"]).toBeUndefined();
-      expect(child?.environment?.["PGLITE_TEST_SNAPSHOT"]).toBeUndefined();
+      expect(child?.environment?.["PGLITE_TEST_SNAPSHOT"]).toBe("full-build");
       expect(
         child?.environment?.["STELLA_CORPUS_ENGINE_TEST_CONTAINER"],
       ).toBeUndefined();
