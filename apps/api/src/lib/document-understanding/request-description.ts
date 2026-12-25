@@ -113,26 +113,32 @@ export const requestDocumentDescriptionRuns = async ({
   if (requests.length === 0) {
     return { runIds: [], queuedRunIds: [] };
   }
-  // audit: skip - worker bookkeeping; the member's own request is audited by its caller
-  const inserted = await tx
-    .insert(documentProcessingRuns)
-    .values(
-      requests.map((request) => ({
-        ...request,
-        id: createSafeId<"documentProcessingRun">(),
-        kind: "description" as const,
-        // Scheduled now: if handing the run to its queue fails after this
-        // commits, the delivery phase hands it over again.
-        nextAttemptAt: now,
-        processorVersion: DOCUMENT_DESCRIPTION_VERSION,
-        requestSource: "manual" as const,
-      })),
-    )
-    .onConflictDoNothing({ target: DESCRIPTION_SOURCE_TARGET })
-    .returning({ id: documentProcessingRuns.id });
   const requested = new Map(
     requests.map((request) => [sourceKey(request), request]),
   );
+  const newRuns = [...requested.values()].map((request) => ({
+    ...request,
+    id: createSafeId<"documentProcessingRun">(),
+    kind: "description" as const,
+    // Scheduled now: if handing the run to its queue fails after this
+    // commits, the delivery phase hands it over again.
+    nextAttemptAt: now,
+    processorVersion: DOCUMENT_DESCRIPTION_VERSION,
+    requestSource: "manual" as const,
+  }));
+  // audit: skip - worker bookkeeping; the member's own request is audited by its caller
+  const written = await tx
+    .insert(documentProcessingRuns)
+    .values(newRuns)
+    // A queued run no member asked for yet becomes this member's.
+    .onConflictDoUpdate({
+      target: DESCRIPTION_SOURCE_TARGET,
+      set: { requestedBy: sql`excluded.requested_by`, updatedAt: now },
+      setWhere: sql`${documentProcessingRuns.status} = 'queued'
+        and ${documentProcessingRuns.requestedBy} is null
+        and excluded.requested_by is not null`,
+    })
+    .returning({ id: documentProcessingRuns.id });
   const existing = (
     await tx
       .select({
@@ -144,7 +150,6 @@ export const requestDocumentDescriptionRuns = async ({
         sourceSha256Hex: documentProcessingRuns.sourceSha256Hex,
         status: documentProcessingRuns.status,
         finishedAt: documentProcessingRuns.finishedAt,
-        requestedBy: documentProcessingRuns.requestedBy,
       })
       .from(documentProcessingRuns)
       .where(
@@ -164,7 +169,10 @@ export const requestDocumentDescriptionRuns = async ({
         ),
       )
   ).filter((run) => requested.has(sourceKey(run)));
-  const insertedIds = new Set(inserted.map(({ id }) => id));
+  const writtenIds = new Set(written.map(({ id }) => id));
+  const insertedIds = newRuns
+    .map(({ id }) => id)
+    .filter((id) => writtenIds.has(id));
   const runIds: SafeId<"documentProcessingRun">[] = [];
   const requeued: SafeId<"documentProcessingRun">[] = [];
   for (const run of existing) {
@@ -173,26 +181,12 @@ export const requestDocumentDescriptionRuns = async ({
       continue;
     }
     runIds.push(run.id);
+    if (action === "wait") {
+      continue;
+    }
     const request =
       requested.get(sourceKey(run)) ??
       panic("A selected description run matches a request", { runId: run.id });
-    if (action === "wait") {
-      if (run.status === "queued" && run.requestedBy === null) {
-        // audit: skip - worker bookkeeping; the member's own request is audited by its caller
-        // db-await-in-loop: at most one per file asked for
-        await tx
-          .update(documentProcessingRuns)
-          .set({ requestedBy: request.requestedBy, updatedAt: now })
-          .where(
-            and(
-              eq(documentProcessingRuns.id, run.id),
-              eq(documentProcessingRuns.status, "queued"),
-              isNull(documentProcessingRuns.requestedBy),
-            ),
-          );
-      }
-      continue;
-    }
     // db-await-in-loop: one transition per ended run, at most one per file asked for
     const changed = await transition({
       tx,
@@ -240,8 +234,8 @@ type DescriptionRunsUnderWayOptions = {
 
 /**
  * Whether any of these runs may still describe its file while the caller
- * waits: one that runs, or whose next attempt is due by then. A run that settled in any way,
- * or that waits for something later, is not under way.
+ * waits: one that runs, or whose next attempt is due by then. A run that
+ * settled in any way, or that waits for something later, is not under way.
  */
 export const descriptionRunsUnderWay = async ({
   runIds,
@@ -279,9 +273,6 @@ export const descriptionRunsUnderWay = async ({
 /** What a run keeps while it waits for a place on the member's computer. */
 export const COMPUTER_BUSY_CODE = "computer_busy";
 
-/** Concurrent releases may pick the same run; each then looks for another. */
-const RELEASE_TRIES = 3;
-
 type ReleaseNextDescriptionRunOptions = {
   database: Pick<RootDatabase, "select" | "update">;
   now: Date;
@@ -311,30 +302,22 @@ export const releaseNextDescriptionRun = async ({
     eq(documentProcessingRuns.errorCode, COMPUTER_BUSY_CODE),
     sql`${documentProcessingRuns.nextAttemptAt} > ${now}::timestamptz`,
   );
-  for (let attempt = 0; attempt < RELEASE_TRIES; attempt += 1) {
-    // db-await-in-loop: bounded by RELEASE_TRIES; a second pass only after a lost race
-    const [next] = await database
-      .select({ id: documentProcessingRuns.id })
-      .from(documentProcessingRuns)
-      .where(waiting)
-      .orderBy(
-        asc(documentProcessingRuns.createdAt),
-        asc(documentProcessingRuns.id),
-      )
-      .limit(1);
-    if (next === undefined) {
-      return null;
-    }
-    // audit: skip - worker bookkeeping; the member's own request is audited by its caller
-    // db-await-in-loop: bounded by RELEASE_TRIES
-    const released = await database
-      .update(documentProcessingRuns)
-      .set({ nextAttemptAt: now, nextDeliveryAt: null, updatedAt: now })
-      .where(and(eq(documentProcessingRuns.id, next.id), waiting))
-      .returning({ id: documentProcessingRuns.id });
-    if (released.length > 0) {
-      return next.id;
-    }
-  }
-  return null;
+  const next = database
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(waiting)
+    .orderBy(
+      asc(documentProcessingRuns.createdAt),
+      asc(documentProcessingRuns.id),
+    )
+    .limit(1);
+  // Two releases at the same moment may pick the same run: one of them then
+  // writes nothing, and the run it would have taken comes due by itself.
+  // audit: skip - worker bookkeeping; the member's own request is audited by its caller
+  const [released] = await database
+    .update(documentProcessingRuns)
+    .set({ nextAttemptAt: now, nextDeliveryAt: null, updatedAt: now })
+    .where(and(eq(documentProcessingRuns.id, next), waiting))
+    .returning({ id: documentProcessingRuns.id });
+  return released?.id ?? null;
 };
