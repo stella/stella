@@ -12,7 +12,7 @@ import messages from "@/i18n/langs/en.json";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { act, cleanup, render, renderHook, screen, waitFor } =
+const { act, cleanup, render, renderHook, screen } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -30,6 +30,7 @@ const { organizationSettingsOptions } =
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
 const { useCitationCheck } =
   await import("@/features/case-law/citation-check/use-citation-check");
+const { createRecordedState } = await import("@/testing/recorded-state");
 const { useDocxCitationCheck } = await import("./use-docx-citation-check");
 
 const ORGANIZATION_ID = "citation-org";
@@ -105,7 +106,10 @@ const renderCitationCheck = (status: "enabled" | "hidden" | "undeclared") => {
     forwarded.push(selection.text);
   };
   const editorRef: { current: DocxEditorRef | null } = { current: null };
-  const latest: ReturnType<typeof useDocxCitationCheck>[] = [];
+  const check =
+    createRecordedState<ReturnType<typeof useDocxCitationCheck>>(
+      "The citation check",
+    );
   // Renders what the editor renders: the hook's props are read back, and its
   // card (the lazily loaded host) is mounted the way the editor mounts it.
   const Harness = () => {
@@ -114,7 +118,7 @@ const renderCitationCheck = (status: "enabled" | "hidden" | "undeclared") => {
       onSelectionTextChange,
     });
     useExternalSyncEffect(() => {
-      latest.push(citationCheck);
+      check.record(citationCheck);
     }, [citationCheck]);
     return <div>{citationCheck.card}</div>;
   };
@@ -140,20 +144,18 @@ const renderCitationCheck = (status: "enabled" | "hidden" | "undeclared") => {
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
   );
-  const current = () =>
-    latest.at(-1) ?? panic("The harness rendered no citation check");
-  return { current, onSelectionTextChange, forwarded };
+  return { check, onSelectionTextChange, forwarded };
 };
 
-const expectEditorUntouched = (status: "hidden" | "undeclared") => {
+const expectEditorUntouched = async (status: "hidden" | "undeclared") => {
   globalThis.fetch = Object.assign(
     async () =>
       await Promise.resolve(panic("A disabled citation check sent a request")),
     { preconnect: originalFetch.preconnect },
   );
-  const { current, onSelectionTextChange, forwarded } =
+  const { check, onSelectionTextChange, forwarded } =
     renderCitationCheck(status);
-  const { editorProps, card } = current();
+  const { editorProps, card } = await check.read((state) => state);
   // The editor's own callback comes back as is, so a selection cannot arm
   // the settle timer or reach the check endpoint.
   expect(editorProps.onSelectionTextChange).toBe(onSelectionTextChange);
@@ -168,28 +170,29 @@ const expectEditorUntouched = (status: "hidden" | "undeclared") => {
   expect(forwarded).toEqual([CITING_SENTENCE]);
 };
 
-test("a hidden feature leaves the editor's selection callback alone and requests nothing", () => {
-  expectEditorUntouched("hidden");
+test("a hidden feature leaves the editor's selection callback alone and requests nothing", async () => {
+  await expectEditorUntouched("hidden");
 });
 
-test("an undeclared feature leaves the editor's selection callback alone and requests nothing", () => {
-  expectEditorUntouched("undeclared");
+test("an undeclared feature leaves the editor's selection callback alone and requests nothing", async () => {
+  await expectEditorUntouched("undeclared");
 });
 
 test("with the feature enabled a selection naming a decision offers the check and still reaches the editor", async () => {
-  const { current, forwarded } = renderCitationCheck("enabled");
+  const { check, forwarded } = renderCitationCheck("enabled");
   // The host loads lazily; until it has, a selection is forwarded unchecked.
-  await waitFor(() => {
+  await check.read(({ editorProps }) => {
     act(() => {
-      current().editorProps.onSelectionTextChange({
+      editorProps.onSelectionTextChange({
         from: 0,
         to: CITING_SENTENCE.length,
         text: CITING_SENTENCE,
       });
     });
-    expect(
-      current().editorProps.customContextMenuItems?.map((item) => item.id),
-    ).toEqual(["stella.check-citation"]);
+    expect(editorProps.customContextMenuItems?.map((item) => item.id)).toEqual([
+      "stella.check-citation",
+    ]);
+    return true;
   });
   expect(forwarded.at(0)).toBe(CITING_SENTENCE);
 });
@@ -216,19 +219,19 @@ const USAGE_REFUSAL = {
 
 /** Selects the text and picks "Check citation" from the context menu. */
 const checkSelection = async (text: string) => {
-  const { current } = renderCitationCheck("enabled");
+  const { check } = renderCitationCheck("enabled");
   const range = { from: 0, to: text.length };
-  await waitFor(() => {
+  await check.read(({ editorProps }) => {
     act(() => {
-      current().editorProps.onSelectionTextChange({ ...range, text });
+      editorProps.onSelectionTextChange({ ...range, text });
     });
-    expect(current().editorProps.onCustomContextAction).toBeDefined();
+    return editorProps.onCustomContextAction;
   });
+  const choose = await check.read(
+    ({ editorProps }) => editorProps.onCustomContextAction,
+  );
   await act(async () => {
-    current().editorProps.onCustomContextAction?.(
-      "stella.check-citation",
-      range,
-    );
+    choose("stella.check-citation", range);
     await Promise.resolve();
   });
 };

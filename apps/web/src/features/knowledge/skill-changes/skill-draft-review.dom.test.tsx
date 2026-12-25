@@ -23,6 +23,7 @@ const { useMountEffect } = await import("@stll/ui/effects");
 const { useState } = await import("react");
 const { SkillDraftReview } = await import("./skill-draft-review");
 const { toSafeId } = await import("@/lib/safe-id");
+const { createRecordedState } = await import("@/testing/recorded-state");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
 const user = {
@@ -106,11 +107,14 @@ const mount = async (shown: SkillReviewChanges) => {
     () => client.clear(),
   );
   let onPublished = 0;
-  let replace: (review: ReturnType<typeof reviewOf>) => void = () => undefined;
+  const page =
+    createRecordedState<(review: ReturnType<typeof reviewOf>) => void>(
+      "The page",
+    );
   const Page = () => {
     const [review, setReview] = useState(() => reviewOf("copy-1", shown));
     useMountEffect(() => {
-      replace = setReview;
+      page.record(setReview);
     });
     return (
       <SkillDraftReview
@@ -145,8 +149,10 @@ const mount = async (shown: SkillReviewChanges) => {
       name: agentSkills.publishing.publish,
     }),
     published,
-    replace: async (review: ReturnType<typeof reviewOf>) =>
-      await act(async () => replace(review)),
+    replace: async (review: ReturnType<typeof reviewOf>) => {
+      const setReview = await page.read((replace) => replace);
+      await act(async () => setReview(review));
+    },
     timesPublished: () => onPublished,
   };
 };
