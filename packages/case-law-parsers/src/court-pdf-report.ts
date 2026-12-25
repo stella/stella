@@ -1,3 +1,4 @@
+// parser-output-unchanged: this module states the shape of a report and never touches a parsed text.
 /**
  * What a court PDF's text goes without, by page and number only. The words
  * themselves are never part of a report: the page does not show them.
