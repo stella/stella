@@ -921,8 +921,11 @@ describe("queued message acceptance follows the chat's current place", () => {
       });
       expect(placeChangedCalls).toBe(1);
       expect(refused).toMatchObject({
-        status: 409,
-        body: { code: CHAT_QUEUE_ERROR_CODE.notDue },
+        status: "rejected",
+        rejection: {
+          code: 409,
+          response: { code: CHAT_QUEUE_ERROR_CODE.notDue },
+        },
       });
       expect(
         await testDb
@@ -960,7 +963,7 @@ describe("queued message acceptance follows the chat's current place", () => {
       expect(memberSent).toEqual({ status: "streamed" });
       expect(placeChangedCalls).toBe(1);
     } finally {
-      await harness.dispose();
+      await harness.close();
     }
   });
 });
