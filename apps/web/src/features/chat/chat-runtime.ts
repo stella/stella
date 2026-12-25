@@ -3442,10 +3442,9 @@ export const buildSendRequestBody = ({
             turn: undefined,
             ...answers,
             // An answer given again starts a turn, which waited for its place.
-            picked:
-              requestBody !== undefined && requestBody.answerAgain !== undefined
-                ? requestBody.runTarget
-                : context?.getRunTarget?.(),
+            picked: requestBody?.answerAgain
+              ? requestBody.runTarget
+              : context?.getRunTarget?.(),
           })
         : requestBody?.runTarget,
     resumesRun: run.resume !== undefined,
