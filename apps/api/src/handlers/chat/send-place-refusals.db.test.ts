@@ -21,6 +21,7 @@ import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-messag
 import type { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
 import { chatRoute } from "@/api/handlers/chat/routes";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
+import type { ChatPart } from "@/api/handlers/chat/types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
@@ -66,22 +67,22 @@ const askedInput = {
 /** A reply that asked a question, with the member's answer. */
 const ANSWERED_QUESTION = [
   {
-    type: "tool-call" as const,
+    type: "tool-call",
     id: CALL_ID,
     name: ASK_USER_TOOL_NAME,
     arguments: JSON.stringify(askedInput),
     input: askedInput,
-    state: "complete" as const,
+    state: "complete",
     output: answerWith("The buyer"),
     metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
   },
   {
-    type: "tool-result" as const,
+    type: "tool-result",
     toolCallId: CALL_ID,
     content: JSON.stringify(answerWith("The buyer")),
-    state: "complete" as const,
+    state: "complete",
   },
-];
+] satisfies ChatPart[];
 
 const REFUSALS = [
   {
