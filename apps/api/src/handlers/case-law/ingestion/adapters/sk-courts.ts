@@ -2385,7 +2385,7 @@ const reparseStoredRaw = async (
   if (Result.isError(read)) {
     return {
       type: "rejected",
-      rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
       detail: read.error.message,
     };
   }

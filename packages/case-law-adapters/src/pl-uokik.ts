@@ -2284,7 +2284,7 @@ const reparsePlUokikStoredRaw = async (
     return Result.isError(ruling)
       ? {
           type: "rejected",
-          rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+          rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
           detail: ruling.error.message,
         }
       : { type: "parsed", result: ruling.value };

@@ -1802,7 +1802,7 @@ describe("replaying a stored envelope", () => {
     testFetchState.set(asFetchMock(async () => panic("replay must not fetch")));
     expect(await plUokikAdapter.reparseStoredRaw?.(stored)).toEqual({
       type: "rejected",
-      rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
       detail: "The drawing does not settle the text of page 1 (5 letters)",
     });
   });

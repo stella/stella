@@ -932,6 +932,10 @@ export const assemblePlSnDecision = async ({
       decisionType,
       decisionForm,
       documentId: id,
+      // Marks the row for a person: its file is stored and was not read.
+      ...(parsed !== null && Result.isError(parsed)
+        ? { documentStatus: "unreadable" }
+        : {}),
       chambers: record.izby_sn,
       handlingUnit: record.jednostka_obslugujaca_sprawe,
       panelType: record.rodzaj_skladu_orzekajacego,

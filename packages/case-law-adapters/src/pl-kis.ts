@@ -1509,36 +1509,46 @@ const documentHtmlOf = (
   }).join("\n");
 };
 
-type ParsedDocument = {
-  output: ParsePlKisDocumentOutput;
-  from: "html" | "pdf";
-};
+type DocumentRead =
+  | { type: "read"; output: ParsePlKisDocumentOutput; from: "html" | "pdf" }
+  /** The service gives no document for the record. */
+  | { type: "none" }
+  /** The PDF is stored with the row, and its text was not read. */
+  | { type: "unreadable" };
+
+/** Marks the row for a person: its file is stored and was not read. */
+const documentStatusOf = ({ type }: DocumentRead) =>
+  type === "unreadable" ? { documentStatus: "unreadable" } : {};
 
 /** The document from its HTML field, or from the PDF where that is empty. */
 const readDocument = async (
   input: ParsePlKisDocumentInput,
   html: string | undefined,
   pdfBytes: Uint8Array | undefined,
-): Promise<ParsedDocument | undefined> => {
+): Promise<DocumentRead> => {
   if (html !== undefined) {
-    return { output: parsePlKisDocumentHtml({ ...input, html }), from: "html" };
+    return {
+      type: "read",
+      output: parsePlKisDocumentHtml({ ...input, html }),
+      from: "html",
+    };
   }
   if (pdfBytes === undefined || !isPdf(pdfBytes)) {
-    return undefined;
+    return { type: "none" };
   }
   const read = await Result.tryPromise({
     try: async () => await parsePlKisDocumentPdf({ ...input, pdfBytes }),
     catch: (thrown) => errorTag(courtPdfFailure(thrown)),
   });
   if (Result.isOk(read)) {
-    return { output: read.value, from: "pdf" };
+    return { type: "read", output: read.value, from: "pdf" };
   }
   logDocumentParseFailure({
     adapterKey: ADAPTER_KEYS.PL_KIS,
     caseNumber: input.caseNumber,
     error: read.error,
   });
-  return undefined;
+  return { type: "unreadable" };
 };
 
 /**
@@ -1615,7 +1625,8 @@ export const assemblePlKisDecision = async ({
     keywords,
     statutes: provisions.map(({ raw }) => raw),
   };
-  const parsed = await readDocument(parseInput, html, pdfBytes);
+  const documentRead = await readDocument(parseInput, html, pdfBytes);
+  const parsed = documentRead.type === "read" ? documentRead : undefined;
   if (parsed?.output.structure.type === "undivided") {
     // The text is all there, but the reading told none of its parts apart:
     // the shape a layout it does not know leaves, whatever the category.
@@ -1720,6 +1731,7 @@ export const assemblePlKisDecision = async ({
           ...(listingOnly
             ? { detailStatus: detailProblem ?? "document-empty" }
             : {}),
+          ...documentStatusOf(documentRead),
           sourceAttribution: publisherCredit(
             "kis",
             listingOnly ? { type: "unmodified" } : { type: "adapted" },
