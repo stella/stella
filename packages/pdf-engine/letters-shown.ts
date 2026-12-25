@@ -124,6 +124,7 @@ const turnOf = (corners: readonly Point[]) => {
   return sum;
 };
 
+type Span = { left: number; right: number };
 type Edge = { from: Point; along: number; down: number; reach: number };
 
 /** The edges around a box, each with the box on its positive side. */
@@ -137,12 +138,22 @@ const edgesOf = (corners: readonly Point[]): Edge[] => {
   });
 };
 
-/** Whether a pixel lies in the box or on its edge. */
-const holds = (edges: readonly Edge[], x: number, y: number) =>
-  edges.every(
-    ({ from, along, down, reach }) =>
-      along * (y + 0.5 - from.y) - down * (x + 0.5 - from.x) > -reach,
-  );
+/** The pixels of one row, from `left` up to `right`, in the box or on its edge. */
+const spanOf = (edges: readonly Edge[], y: number, across: Span): Span => {
+  let { left, right } = across;
+  for (const { from, along, down, reach } of edges) {
+    const room = along * (y + 0.5 - from.y) + reach;
+    const end = from.x - 0.5 + room / down;
+    if (down > 0) {
+      right = Math.min(right, Math.ceil(end));
+    } else if (down < 0) {
+      left = Math.max(left, Math.floor(end) + 1);
+    } else if (room <= 0) {
+      return { left: 0, right: 0 };
+    }
+  }
+  return { left, right };
+};
 
 /** The ink drawn inside the corners, in pixels of the text's full colour. */
 const drawnInk = (
@@ -153,17 +164,17 @@ const drawnInk = (
   const edges = edgesOf(corners);
   const xs = corners.map(({ x }) => x);
   const ys = corners.map(({ y }) => y);
-  const right = Math.min(withText.width, Math.ceil(maxOf(xs)));
+  const across = {
+    left: Math.max(0, Math.floor(minOf(xs))),
+    right: Math.min(withText.width, Math.ceil(maxOf(xs))),
+  };
   const bottom = Math.min(withText.height, Math.ceil(maxOf(ys)));
   let sum = 0;
   let strongest = 0;
-  const left = Math.max(0, Math.floor(minOf(xs)));
   const top = Math.max(0, Math.floor(minOf(ys)));
   for (let y = top; y < bottom; y += 1) {
+    const { left, right } = spanOf(edges, y, across);
     for (let x = left; x < right; x += 1) {
-      if (!holds(edges, x, y)) {
-        continue;
-      }
       const at = (y * withText.width + x) * 4;
       let difference = 0;
       for (let channel = at; channel < at + 3; channel += 1) {
