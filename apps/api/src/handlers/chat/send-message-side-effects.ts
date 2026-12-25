@@ -17,7 +17,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
+import { lockChatThreadWithLegalHoldFence } from "@/api/lib/db/aggregate-lock";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
@@ -134,7 +134,13 @@ export const rollbackUnpersistedChatSideEffects = async ({
   const threadRollbackResult = await safeDb(async (tx) => {
     // A write whose answer was lost holds this lock until it commits: read
     // after it, the thread's messages and queue include what it stored.
-    if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
+    if (
+      !(await lockChatThreadWithLegalHoldFence({
+        organizationId,
+        threadId,
+        tx,
+      }))
+    ) {
       return Result.ok();
     }
     const hold = await checkHold({

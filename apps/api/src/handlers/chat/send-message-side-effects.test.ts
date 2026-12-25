@@ -34,11 +34,7 @@ const allowDeletion = async () => Result.ok();
 
 const selectNoChatMessages = () => ({
   from: () => ({
-    where: () =>
-      Object.assign(sql`select 1 where false`, {
-        // The rollback locks the thread's row before it looks.
-        for: async () => [{ id: threadId }],
-      }),
+    where: () => sql`select 1 where false`,
   }),
 });
 

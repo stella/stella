@@ -61,7 +61,7 @@ import {
   parseDataUrl,
   toDataUrl,
 } from "@/api/lib/data-url";
-import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
+import { lockChatThreadWithLegalHoldFence } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
@@ -261,16 +261,22 @@ export const deleteUploadedChatFiles = async ({
   }
 
   const deleteDbResult = await safeDb(async (tx) => {
-    // A write whose answer was lost holds this lock until it commits, and a
-    // message it queued keeps its files.
-    await lockChatThreadForTurnOnTx({ threadId, tx });
     // The uploader's own files of a thread they may read (their own, or one
     // they co-work in); row security keeps the delete to their rows.
     const thread = await tx.query.chatThreads.findFirst({
       where: { id: { eq: threadId } },
       columns: { organizationId: true },
     });
-    if (!thread) {
+    // A write whose answer was lost holds this lock until it commits, and a
+    // message it queued keeps its files.
+    if (
+      !thread ||
+      !(await lockChatThreadWithLegalHoldFence({
+        organizationId: thread.organizationId,
+        threadId,
+        tx,
+      }))
+    ) {
       return Result.ok({ requestIds: [] });
     }
     const hold = await requireNoHold({
