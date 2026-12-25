@@ -18,7 +18,7 @@ const MISTAKEN_TOOL = "Brønnøysundregistrene";
 test(
   "an admin sets AI billing drafts, one client's billing format and the built-in tools",
   { tag: CORE_WORKFLOW.firmTools },
-  async ({ browserErrors, colleague, ownOrganization, page, request }) => {
+  async ({ colleague, ownOrganization, page, request }) => {
     const secondAdmin = await ownOrganization.addMember("co-admin", "admin");
     await apiPut(
       request,
@@ -131,9 +131,8 @@ test(
     );
     expect(await toolsOn()).toContain(KEPT_TOOL);
 
-    // This installation offers no SharePoint. Its answer to the page says so,
-    // and the page names who can change it.
-    browserErrors.expectCaptured(/status of 404 \(Not Found\)/u);
+    // This installation offers no SharePoint: the page says so and names who
+    // can change it.
     await page.goto("/settings/organization/connections", {
       waitUntil: "commit",
     });
