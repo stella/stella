@@ -10,6 +10,7 @@ import {
 import type { PermissionInput } from "@stll/permissions";
 
 import { member as organizationMembers } from "@/api/db/auth-schema";
+import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import type { rootDb, Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -18,13 +19,17 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { runScopedWorkInTransaction } from "@/api/db/scoped";
 import type { RlsDatabase } from "@/api/db/scoped";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import {
+  withAggregateRowQuery,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
@@ -70,7 +75,9 @@ const DEADLINE_SCOUT_PERMISSIONS = {
   workspace: ["read"],
 } as const satisfies PermissionInput;
 const DEADLINE_SCOUT_ERROR_CODE = {
+  CLAIM_LOST: "claim_lost",
   NO_ACTOR: "no_actor",
+  NOT_PERMITTED: "not_permitted",
   OBSERVATION_FAILED: "observation_failed",
   SOURCE_SUPERSEDED: "source_superseded",
 } as const;
@@ -140,7 +147,8 @@ const heartbeatClaim = async (
   return true;
 };
 
-/** Lock claim authority through signal emission in the caller's transaction. */
+/** Hold the live claim until the owner's transaction `tx` ends. The
+ *  application role may not lock a processing run. */
 const lockCurrentClaim = async (
   tx: Transaction,
   run: ClaimedRun,
@@ -157,7 +165,11 @@ const lockCurrentClaim = async (
           workspaceId: documentProcessingRuns.workspaceId,
         })
         .from(documentProcessingRuns),
-    where: currentClaimWhere(run, new Date()),
+    where:
+      and(
+        eq(documentProcessingRuns.organizationId, run.organizationId),
+        currentClaimWhere(run, new Date()),
+      ) ?? panic("Expected the deadline scout claim predicate"),
   });
   return locked.rows.length === 1;
 };
@@ -185,6 +197,59 @@ const requireDeadlineScoutAuthority = async (
     workspaceId: actor.workspaceId,
     permissions: DEADLINE_SCOUT_PERMISSIONS,
   });
+};
+
+type StoreVerdict =
+  "accepted" | "claim_lost" | "not_permitted" | "source_superseded";
+
+type ClaimedStoreOptions = {
+  actor: DeadlineScoutActor;
+  db: DeadlineScoutDb;
+  run: ClaimedRun;
+};
+
+/**
+ * Stores an observation in one owner transaction: the member's access and the
+ * source are checked and the signals written as the member, while the owner
+ * holds the claim until the commit.
+ */
+const createClaimedStore = ({ actor, db, run }: ClaimedStoreOptions) => {
+  const outcome: { verdict: StoreVerdict | undefined } = { verdict: undefined };
+  const storeDb: ScopedDb = async (store) =>
+    await withAggregateTransaction(db, async (tx) => {
+      const asMember = async <T>(fn: (memberTx: Transaction) => Promise<T>) =>
+        await runScopedWorkInTransaction({
+          tx,
+          organizationId: actor.organizationId,
+          userId: actor.userId,
+          workspaceScope: {
+            type: WORKSPACE_ACCESS_MODE.explicit,
+            workspaceIds: [actor.workspaceId],
+          },
+          fn,
+        });
+      // Member access ranks before the claim in the lock order.
+      const checked = await asMember(
+        async (memberTx): Promise<StoreVerdict> => {
+          if (!(await hasDeadlineScoutAuthority(actor, memberTx))) {
+            return "not_permitted";
+          }
+          return (await isCurrentDeadlineSource(memberTx, run))
+            ? "accepted"
+            : "source_superseded";
+        },
+      );
+      outcome.verdict =
+        checked === "accepted" && !(await lockCurrentClaim(tx, run))
+          ? "claim_lost"
+          : checked;
+      return await asMember(store);
+    });
+  return {
+    storeDb,
+    verdict: () =>
+      outcome.verdict ?? panic("A stored observation has a verdict"),
+  };
 };
 
 const loadAuthorizedSource = async (
@@ -504,6 +569,59 @@ const settleFailedObservation = async ({
   }
 };
 
+type SettleStoredRunOptions = {
+  db: DeadlineScoutDb;
+  run: ClaimedRun;
+  verdict: StoreVerdict;
+};
+
+const settleStoredRun = async ({
+  db,
+  run,
+  verdict,
+}: SettleStoredRunOptions): Promise<void> => {
+  switch (verdict) {
+    case "accepted":
+      await settleRun({
+        db,
+        run,
+        settlement: { errorCode: null, status: "succeeded" },
+      });
+      return;
+    case "not_permitted":
+      await settleRun({
+        db,
+        run,
+        settlement: {
+          errorCode: DEADLINE_SCOUT_ERROR_CODE.NOT_PERMITTED,
+          status: "cancelled",
+        },
+      });
+      return;
+    case "source_superseded":
+      await settleRun({
+        db,
+        run,
+        settlement: {
+          errorCode: DEADLINE_SCOUT_ERROR_CODE.SOURCE_SUPERSEDED,
+          status: "cancelled",
+        },
+      });
+      return;
+    case "claim_lost":
+      // Whoever holds the claim now settles the run; this worker's result is
+      // discarded, which the queue's failure capture records.
+      throw new DocumentDeadlineScoutError({
+        code: DEADLINE_SCOUT_ERROR_CODE.CLAIM_LOST,
+        message: "Document deadline claim ended before its result was stored",
+        cause: undefined,
+      });
+    default:
+      verdict satisfies never;
+      return panic("Unhandled deadline store verdict");
+  }
+};
+
 /**
  * Read one immutable processing result and surface explicit dated obligations.
  * PostgreSQL owns claiming and retry state; a BullMQ job is only a wake-up.
@@ -534,6 +652,7 @@ export const runDocumentDeadlineScout = async ({
 
   const actor = createDeadlineScoutActor(run, actorUserId, database);
   const scan = admittedDeadlineScan();
+  const { storeDb, verdict } = createClaimedStore({ actor, db, run });
   const observed = Result.flatten(
     await Result.tryPromise(async () => {
       const orgAIConfigResult = await loadAuthorizedAISettings(actor);
@@ -544,6 +663,7 @@ export const runDocumentDeadlineScout = async ({
       return Result.ok(
         await runScout({
           db: actor.writeDb,
+          storeDb,
           organizationId: run.organizationId,
           scoutKey: SCOUT_KEY.DOCUMENT_DEADLINES,
           observe: async () => {
@@ -651,15 +771,7 @@ export const runDocumentDeadlineScout = async ({
               };
             });
           },
-          validate: async (tx) => {
-            if (!(await lockCurrentClaim(tx, run))) {
-              return false;
-            }
-            if (!(await hasDeadlineScoutAuthority(actor, tx))) {
-              return false;
-            }
-            return await isCurrentDeadlineSource(tx, run);
-          },
+          validate: async () => await Promise.resolve(verdict() === "accepted"),
         }),
       );
     }),
@@ -675,14 +787,5 @@ export const runDocumentDeadlineScout = async ({
     return;
   }
 
-  await settleRun({
-    db,
-    run,
-    settlement: observed.value.observationAccepted
-      ? { errorCode: null, status: "succeeded" }
-      : {
-          errorCode: DEADLINE_SCOUT_ERROR_CODE.SOURCE_SUPERSEDED,
-          status: "cancelled",
-        },
-  });
+  await settleStoredRun({ db, run, verdict: verdict() });
 };
