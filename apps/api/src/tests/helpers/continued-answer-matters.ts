@@ -2,8 +2,6 @@ import { panic } from "better-result";
 import { afterAll, expect } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
-import type { createTestState } from "@stll/test-state";
-
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -89,12 +87,18 @@ type FixtureState = {
   testDb: TestDatabase;
 };
 
+type ContinuedAnswerMattersTestState = Parameters<
+  typeof installScriptedProvider
+>[0]["testState"] & {
+  beforeAll: (setup: () => void | Promise<void>) => void;
+};
+
 /**
  * Shared PGlite/RLS fixture and conversation helpers for integration tests
  * covering continued-answer matter scope and first-message edits.
  */
 export const createContinuedAnswerMattersFixture = (
-  testState: ReturnType<typeof createTestState>,
+  testState: ContinuedAnswerMattersTestState,
 ) => {
   let state: FixtureState | undefined;
   const seededThreadIds: SafeId<"chatThread">[] = [];
