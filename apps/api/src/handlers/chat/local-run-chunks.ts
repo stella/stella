@@ -313,6 +313,8 @@ type LocalRunFailure =
   | typeof AI_FAILURE_CODES.local_runner_turn_too_large
   | typeof AI_FAILURE_CODES.local_runner_not_reached
   | typeof AI_FAILURE_CODES.local_runner_relinked
+  | typeof AI_FAILURE_CODES.local_runner_turned_off
+  | typeof AI_FAILURE_CODES.local_runner_unlinked
   | typeof AI_FAILURE_CODES.local_runner_restoring
   | typeof AI_FAILURE_CODES.local_runner_folder_unavailable
   | typeof AI_FAILURE_CODES.local_runner_no_computer
@@ -340,6 +342,10 @@ const FAILURE_MESSAGE = {
     "The computer did not pick up the turn; it is not connected.",
   [AI_FAILURE_CODES.local_runner_relinked]:
     "The computer was linked again, so the run of its previous link stopped.",
+  [AI_FAILURE_CODES.local_runner_turned_off]:
+    "Agents on the member's computer were turned off, so the run stopped.",
+  [AI_FAILURE_CODES.local_runner_unlinked]:
+    "The computer was unlinked, so the run on it stopped.",
   [AI_FAILURE_CODES.local_runner_restoring]:
     "The computer is still undoing an earlier turn's file changes.",
   [AI_FAILURE_CODES.local_runner_folder_unavailable]:
@@ -1382,14 +1388,22 @@ const finishedRunChunks = ({
 
 /**
  * Why a lost run ended the turn: its computer was linked again under a new
- * key, which can never continue it; it never reached a computer (or the
- * relink ended it before one accepted it); or its computer took it and
- * never came back (`local_runner_lost`).
+ * key, which can never continue it; the member turned their agents off, or
+ * the computer was unlinked; it never reached a computer (or the relink ended
+ * it before one accepted it); or its computer took it and never came back
+ * (`local_runner_lost`). An account that lost its access reads no more than
+ * that the computer stopped: there is nothing for it to turn on.
  */
 const lostRunFailure = (run: DesktopRunnerRunView): LocalRunFailure => {
   switch (run.lostReason) {
     case "computer_relinked":
       return AI_FAILURE_CODES.local_runner_relinked;
+    case "turned_off_by_member":
+      return AI_FAILURE_CODES.local_runner_turned_off;
+    case "computer_unlinked":
+      return AI_FAILURE_CODES.local_runner_unlinked;
+    case "access_removed":
+      return AI_FAILURE_CODES.local_runner_unavailable;
     case "not_reached":
       return AI_FAILURE_CODES.local_runner_not_reached;
     case null:

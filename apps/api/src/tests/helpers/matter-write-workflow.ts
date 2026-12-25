@@ -91,6 +91,7 @@ const prepare = async (
 
   return {
     context,
+    database,
     organizationId,
     userId,
     workspaceId,

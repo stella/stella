@@ -1,7 +1,12 @@
 import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type ConfigEnv, createLogger, type UserConfig } from "vite";
+import {
+  type ConfigEnv,
+  createLogger,
+  loadConfigFromFile,
+  type UserConfig,
+} from "vite";
 
 import { createTestState } from "@stll/test-state";
 
@@ -67,6 +72,25 @@ describe("vite config", () => {
     expect(defaultBehavior).toContain('[["loader"], ["component"]]');
     expect(defaultBehavior).not.toContain("errorComponent");
     expect(defaultBehavior).not.toContain("notFoundComponent");
+  });
+
+  test("depends on no message catalog, so a text edit never restarts dev", async () => {
+    const loaded = await loadConfigFromFile(
+      { command: "serve", mode: "development" },
+      path.resolve(import.meta.dirname, "vite.config.ts"),
+    );
+    const dependencies = (loaded?.dependencies ?? []).map((dependency) =>
+      dependency.replaceAll("\\", "/"),
+    );
+
+    expect(
+      dependencies.some((dependency) =>
+        dependency.endsWith("scripts/boot-chain-preloads-plugin.ts"),
+      ),
+    ).toBe(true);
+    expect(
+      dependencies.filter((dependency) => dependency.includes("src/i18n/")),
+    ).toEqual([]);
   });
 
   test("keeps opaque effect wrappers out of React compilation", () => {

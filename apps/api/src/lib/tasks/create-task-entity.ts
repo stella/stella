@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -38,6 +38,11 @@ import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-ver
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
+import {
+  DATED_LIST_ITEM_TYPES,
+  occurredOnSchema,
+} from "@/api/lib/lists/fact-details";
+import { writeItemDate } from "@/api/lib/lists/write-item-details";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
@@ -103,6 +108,14 @@ export const createTaskBodySchema = v.object({
   listDescription: v.optional(
     v.nullable(v.pipe(v.string(), v.maxLength(10_000))),
   ),
+  occurredOn: v.optional(
+    v.pipe(
+      v.nullable(occurredOnSchema),
+      v.description(
+        "When a `fact` or `event` in listId happened: a date with day, month or year precision",
+      ),
+    ),
+  ),
   ...agendaFieldsBodySchema.entries,
   assigneeIds: v.optional(
     v.pipe(
@@ -152,6 +165,36 @@ export type CreateTaskEntityHandlerProps = SafeDbOrTx & {
   factDetails?: CreateTaskFactDetails;
 };
 
+type RefusedItemDateOptions = {
+  body: v.InferOutput<typeof createTaskBodySchema>;
+  listItemType: string;
+};
+
+/** Why an item cannot be created with the date it happened on, if it cannot. */
+const refusedItemDate = ({ body, listItemType }: RefusedItemDateOptions) => {
+  if (body.listId === undefined) {
+    return {
+      code: "list_item_date_needs_list",
+      message: "The date an item happened on requires a List",
+    } as const;
+  }
+  if (!includes(DATED_LIST_ITEM_TYPES, listItemType)) {
+    return {
+      code: "list_item_date_type_unsupported",
+      message:
+        "Only a fact or an event has a date it happened on; use dueDate for any other item",
+    } as const;
+  }
+  // One entry has one date: the calendar's own time would be a second.
+  if (body.occurredAt !== undefined && body.occurredAt !== null) {
+    return {
+      code: "list_item_two_dates",
+      message: "Send occurredOn or occurredAt, not both",
+    } as const;
+  }
+  return null;
+};
+
 export const createTaskEntityHandler = async function* ({
   ...props
 }: CreateTaskEntityHandlerProps) {
@@ -196,7 +239,8 @@ export const createTaskEntityHandler = async function* ({
       body.listId !== undefined ||
       body.listSectionId !== undefined ||
       body.listPosition !== undefined ||
-      body.listDescription !== undefined)
+      body.listDescription !== undefined ||
+      body.occurredOn !== undefined)
   ) {
     return Result.err(
       new HandlerError({ status: 404, message: "Legal Lists are disabled" }),
@@ -258,6 +302,12 @@ export const createTaskEntityHandler = async function* ({
         message: "A List section requires a List",
       }),
     );
+  }
+  const occurredOn = body.occurredOn ?? null;
+  const dateRefusal =
+    occurredOn === null ? null : refusedItemDate({ body, listItemType });
+  if (dateRefusal !== null) {
+    return Result.err(new HandlerError({ status: 400, ...dateRefusal }));
   }
   const agendaFields = validateAgendaFields({
     attendees: body.attendees,
@@ -446,6 +496,20 @@ export const createTaskEntityHandler = async function* ({
             listId: body.listId,
             updatedBy: userId,
           });
+        }
+        if (occurredOn !== null) {
+          const dated = await writeItemDate({
+            tx,
+            workspaceId,
+            listId: body.listId,
+            itemEntityId: entityId,
+            userId,
+            recordAuditEvent,
+            occurredOn,
+          });
+          if (dated.type !== "updated") {
+            panic(`A new list item refused its date: ${dated.type}`);
+          }
         }
       }
 

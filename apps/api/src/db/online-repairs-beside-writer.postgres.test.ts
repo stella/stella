@@ -1560,6 +1560,12 @@ const SEEDS = {
     "sanctions_contact_screenings_incomplete_edition_check",
     `INSERT INTO sanctions_contact_screenings (organization_id, contact_id, source_id, edition_id, status, contact_fingerprint, checked_at) VALUES ('org', '${ID}', 'source', '${ID_2}', 'incomplete', 'contact', now())`,
   ),
+  // A list made before purposes were recorded holds none.
+  legal_lists_purpose_check: noRowSeed(
+    "legal_lists",
+    "legal_lists_purpose_check",
+    `INSERT INTO legal_lists (id, workspace_id, name) VALUES ('${ID}', '${WORKSPACE_ID}', 'Chronology')`,
+  ),
   legal_list_verification_runs_error_code_check: noRowSeed(
     "legal_list_verification_runs",
     "legal_list_verification_runs_error_code_check",
@@ -1630,6 +1636,11 @@ const SEEDS = {
     "organization_settings",
     "organization_settings_sharepoint_access_policy_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
+  ),
+  desktop_runner_runs_lost_reason_check: noRowSeed(
+    "desktop_runner_runs",
+    "desktop_runner_runs_lost_reason_check",
+    `INSERT INTO desktop_runner_runs (run_id, user_id, organization_id, desktop_id, device_jkt, harness, harness_version, workspace_ids, state, lost_reason, lease_expires_at) VALUES ('${ID}', 'user', 'org', '${ID_2}', 'device', 'codex', '1.0.0', '{}', 'lost', 'turned_off_by_member', now() + interval '1 minute')`,
   ),
   organization_settings_local_run_network_mode_check: noRowSeed(
     "organization_settings",

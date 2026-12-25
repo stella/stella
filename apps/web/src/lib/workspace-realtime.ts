@@ -836,6 +836,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   startRecordingTranscription: {
     resources: [RESOURCE_TYPE.ENTITY],
   },
+  updateList: {
+    resources: [RESOURCE_TYPE.LEGAL_LIST],
+  },
+  updateListItem: {
+    resources: [RESOURCE_TYPE.LEGAL_LIST],
+  },
   createListItemSource: {
     resources: [RESOURCE_TYPE.LEGAL_LIST],
   },

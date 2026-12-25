@@ -186,7 +186,7 @@ export const AnchorFactsPanel = ({
                 variant={leadWithExtract ? "default" : "ghost"}
               >
                 <FileSearchIcon />
-                {t("avt.extraction.extractFromDocuments")}
+                {t("workspaces.lists.fillIn")}
               </Button>
             )}
             {canAddFact && (

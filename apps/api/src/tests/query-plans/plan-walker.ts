@@ -349,6 +349,12 @@ export const explainRoot = (explained: unknown): PlanNode => {
   return document["Plan"];
 };
 
+/** Every node of the plan, the root first. */
+export const planNodes = (root: PlanNode): PlanNode[] => [
+  root,
+  ...descendants(root),
+];
+
 /** `null`: nothing stops the node early. `rows: null`: a Limit without an estimate. */
 type LimitBound = { rows: number | null } | null;
 

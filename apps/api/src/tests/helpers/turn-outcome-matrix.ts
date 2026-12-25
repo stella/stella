@@ -199,6 +199,8 @@ export const AI_ERROR_KIND_SHAPES = {
   },
   local_runner_not_reached: LOCAL_RUNNER_REPORTED,
   local_runner_relinked: LOCAL_RUNNER_REPORTED,
+  local_runner_turned_off: LOCAL_RUNNER_REPORTED,
+  local_runner_unlinked: LOCAL_RUNNER_REPORTED,
   local_runner_restoring: LOCAL_RUNNER_REPORTED,
   local_runner_folder_unavailable: LOCAL_RUNNER_REPORTED,
   local_runner_no_computer: LOCAL_RUNNER_REPORTED,

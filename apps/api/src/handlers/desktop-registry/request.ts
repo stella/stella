@@ -43,6 +43,7 @@ import {
 } from "@/api/lib/business-registries/desktop/request-contract";
 import { revokeDesktopRegistryCredential } from "@/api/lib/business-registries/desktop/revocation";
 import { userIdSchema } from "@/api/lib/custom-schema";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/runtime";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const defaultFormatSourceSchema = v.picklist([
@@ -220,6 +221,10 @@ export const createDesktopRegistryRequestEndpoint = (
                 }),
             }),
           );
+          endRunsWithoutAccessSoon({
+            organizationId: context.organizationId,
+            userId: context.userId,
+          });
           return Result.ok({ revoked: true });
         }
         case "config": {

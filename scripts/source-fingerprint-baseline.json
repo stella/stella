@@ -128,7 +128,7 @@
       "fingerprint": "6f42763d4600f1e9d9c94d08d18ccb1337ec2ea857f4500e7831837181f4342a",
       "storedInputIdentity": "68f416ec43ae70e336493ba4de91ccd73957dd874af059a662ce28a223cd3861",
       "version": 0,
-      "parserVersion": 40
+      "parserVersion": 41
     },
     "hu-bhgy::decision": {
       "fingerprint": "f67e12e7e7ddb7394ae99e14351857119e61ed18f2a609b636f6fabce1f3851d",
@@ -226,7 +226,7 @@
       "fingerprint": "6834d901d93db99b40342b5b274f0f271a1d59cc18c9acebc6aae76111a19edd",
       "storedInputIdentity": "d5d5179e2bd7892b8815d8f1949416aa57bbc8ddebf97772fef2093379b9621a",
       "version": 0,
-      "parserVersion": 32
+      "parserVersion": 33
     }
   },
   "files": {

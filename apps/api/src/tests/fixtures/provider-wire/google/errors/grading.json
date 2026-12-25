@@ -425,6 +425,30 @@
       }
     },
     {
+      "name": "local_runner_turned_off",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_turned_off"
+      },
+      "expected": {
+        "kind": "local_runner_turned_off",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
+      "name": "local_runner_unlinked",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_unlinked"
+      },
+      "expected": {
+        "kind": "local_runner_unlinked",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
       "name": "local_runner_restoring",
       "origin": "local-runner",
       "evidence": {

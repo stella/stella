@@ -633,7 +633,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition identifies a further edition. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): paragraphs with same-text neighbours, 1-based position, label, headingPath and deep link. otherEdition marks further source text. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
         },
         "matches_cursor": {
           "type": "string",
@@ -5860,6 +5860,31 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             }
           ],
           "description": "Description for creation in list_id"
+        },
+        "occurred_on": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date",
+              "description": "ISO YYYY-MM-DD"
+            },
+            "precision": {
+              "enum": [
+                "day",
+                "month",
+                "year"
+              ],
+              "type": "string",
+              "description": "Known part of the date"
+            }
+          },
+          "required": [
+            "date",
+            "precision"
+          ],
+          "additionalProperties": false,
+          "description": "When a fact or event created in list_id happened, as precisely as it is known"
         },
         "due_date": {
           "anyOf": [
@@ -9688,7 +9713,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition identifies a further edition. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): paragraphs with same-text neighbours, 1-based position, label, headingPath and deep link. otherEdition marks further source text. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
         },
         "matches_cursor": {
           "type": "string",
@@ -14915,6 +14940,31 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             }
           ],
           "description": "Description for creation in list_id"
+        },
+        "occurred_on": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date",
+              "description": "ISO YYYY-MM-DD"
+            },
+            "precision": {
+              "enum": [
+                "day",
+                "month",
+                "year"
+              ],
+              "type": "string",
+              "description": "Known part of the date"
+            }
+          },
+          "required": [
+            "date",
+            "precision"
+          ],
+          "additionalProperties": false,
+          "description": "When a fact or event created in list_id happened, as precisely as it is known"
         },
         "due_date": {
           "anyOf": [
@@ -19497,7 +19547,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition identifies a further edition. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): paragraphs with same-text neighbours, 1-based position, label, headingPath and deep link. otherEdition marks further source text. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
         },
         "matches_cursor": {
           "type": "string",
@@ -22158,7 +22208,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition identifies a further edition. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): paragraphs with same-text neighbours, 1-based position, label, headingPath and deep link. otherEdition marks further source text. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
         },
         "matches_cursor": {
           "type": "string",

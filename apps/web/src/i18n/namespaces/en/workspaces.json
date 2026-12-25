@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "No matching members"
     },
     "lists": {
-      "alreadyVerified": "This item is already verified.",
-      "selectColumnToAdd": "Select a column to add."
+      "addColumn": "Add a column",
+      "addDate": "Add a date",
+      "addDocument": "Add the document",
+      "addEntry": "Add an entry",
+      "addSection": "Add a section",
+      "archived": "List archived",
+      "changeFailed": "The list could not be changed",
+      "checked": "Checked by",
+      "dates": {
+        "due": "Due on {date}",
+        "happened": "Date: {date}",
+        "saveFailed": "The date could not be saved"
+      },
+      "emptySection": "No entries here yet",
+      "entries": "{count, plural, one {# entry in all} other {# entries in all}}",
+      "entriesChecked": "{checked, number} of {count, number} checked",
+      "fillIn": "Fill in from documents",
+      "markChecked": "Mark as checked",
+      "newList": "New list",
+      "otherEntries": "Other entries",
+      "proofAndHistory": "Proof and history",
+      "section": "Choose a section",
+      "selectColumnToAdd": "Select a column to add.",
+      "start": {
+        "description": "Every entry can point to the page that proves it.",
+        "facts": {
+          "description": "stella can find them in your documents",
+          "name": "Facts of the case",
+          "title": "Facts and their proof"
+        },
+        "open": {
+          "description": "An empty list for any kind of entry",
+          "title": "Anything else"
+        },
+        "questions": {
+          "description": "What you still need to find out",
+          "title": "Open questions"
+        },
+        "requirements": {
+          "description": "For due diligence or a closing",
+          "name": "Requirements",
+          "title": "Requirements to check"
+        },
+        "timeline": {
+          "description": "The case as a timeline",
+          "name": "Timeline",
+          "title": "What happened and when"
+        },
+        "title": "What do you want to keep track of?"
+      }
     },
     "matterInfo": "Matter info",
     "mattersCount": "{count, plural, one {# matter} other {# matters}}",

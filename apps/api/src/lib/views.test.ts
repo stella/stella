@@ -35,11 +35,11 @@ describe("getDefaultViews", () => {
     });
   });
 
-  test("seeds Lists as a task-scoped saved view", () => {
-    const views = getDefaultViews("en", { legalListsEnabled: true });
-    const listView = views.find((view) => view.name === "Lists");
+  test("seeds the task board as a task-scoped saved view", () => {
+    const views = getDefaultViews("en");
+    const taskBoard = views.find((view) => view.name === "Tasks");
 
-    expect(listView?.layout).toMatchObject({
+    expect(taskBoard?.layout).toMatchObject({
       type: "kanban",
       groupByPropertyId: "_status",
       filters: [
@@ -105,7 +105,7 @@ describe("getDefaultViews", () => {
     ]);
   });
 
-  test("preserves a nested task kind filter on a default Lists view", () => {
+  test("preserves a nested task kind filter on a default task board", () => {
     const layout = {
       version: 1,
       type: "kanban",
@@ -167,20 +167,18 @@ describe("getDefaultViews", () => {
     ).toBe("Client mail");
   });
 
-  test("seeds Todos as a task-scoped view while Legal Lists are disabled", () => {
-    const views = getDefaultViews("en", { legalListsEnabled: false });
-    const todosView = views.find((view) => view.name === "Todos");
-
-    expect(todosView?.layout).toMatchObject({
-      type: "kanban",
-      filters: [
-        {
-          type: "predicate",
-          operand: { type: "kind" },
-          op: "in",
-          value: ["task"],
-        },
-      ],
-    });
+  test("names every default task board Tasks, whatever it was seeded as", () => {
+    for (const name of ["Tasks", "Lists", "Todos", "Seznamy", "Da fare"]) {
+      expect(
+        localizeDefaultViewName({ lang: "cs", layoutType: "kanban", name }),
+      ).toBe("Úkoly");
+    }
+    expect(
+      localizeDefaultViewName({
+        lang: "cs",
+        layoutType: "kanban",
+        name: "Closing board",
+      }),
+    ).toBe("Closing board");
   });
 });
