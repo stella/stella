@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { stellaToast } from "@stll/ui/toast";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { FileDropZone } from "@/components/file-drop-zone";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -43,6 +44,7 @@ import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit"
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import {
+  asFirstSent,
   listSkippedImportFiles,
   nameSkippedFiles,
   pickSkillPackFile,
@@ -146,6 +148,9 @@ const ImportSkillDialogBody = ({
   const [skippedFiles, setSkippedFiles] = useState<
     SkippedImportFile<SkippedFileReason>[]
   >([]);
+  // Packs whose upload failed, each held as the file it was sent as.
+  const [failedPacks, setFailedPacks] = useState<readonly File[]>([]);
+  const failedPack = failedPacks.at(-1);
 
   const discover = useMutation({
     onMutate: () => onBusyChange(true),
@@ -276,10 +281,11 @@ const ImportSkillDialogBody = ({
     mutationFn: async (file: File) =>
       await submit.run({
         operation: "skills.upload",
-        body: { file, scope },
+        body: { file: await asFirstSent(file, failedPacks), scope },
         send: async (body, replay) => await storePack({ body, replay }),
       }),
     onSuccess: (result) => {
+      setFailedPacks([]);
       onImported();
       stellaToast.add({
         title: tSkills("importedSkills", { count: 1 }),
@@ -295,7 +301,9 @@ const ImportSkillDialogBody = ({
       setSelected(new Set());
       setSkippedFiles(skipped);
     },
-    onError: (error) => {
+    onError: async (error, file) => {
+      const sent = await asFirstSent(file, failedPacks);
+      setFailedPacks([...failedPacks.filter((pack) => pack !== sent), sent]);
       notifyUserError(error, t("common.unexpectedError"));
     },
   });
@@ -445,6 +453,25 @@ const ImportSkillDialogBody = ({
               {tSkills("uploadHelp")}
             </p>
           </div>
+
+          {failedPack !== undefined && !uploadPack.isPending && (
+            <div className="flex items-center gap-2">
+              <TruncatedText className="flex-1 text-sm" dir="auto">
+                {failedPack.name}
+              </TruncatedText>
+              <Button
+                aria-label={`${t("common.retry")}: ${failedPack.name}`}
+                className="min-h-11 sm:min-h-0"
+                disabled={busy}
+                disabledReason={t("common.loading")}
+                onClick={() => uploadPack.mutate(failedPack)}
+                type="button"
+                variant="outline"
+              >
+                {t("common.retry")}
+              </Button>
+            </div>
+          )}
 
           {canManageTeam && (
             <div className="flex items-center justify-end gap-2">
