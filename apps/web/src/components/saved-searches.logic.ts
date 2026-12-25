@@ -13,7 +13,7 @@ type SavedSearchTime = NonNullable<SavedSearchCriteria["time"]>;
 
 export type { SavedSearchCriteria };
 
-type SavedSearchOwner = {
+export type SavedSearchOwner = {
   organizationId: string;
   userId: string;
 };
