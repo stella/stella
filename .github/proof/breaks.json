@@ -1,0 +1,30 @@
+[
+  {
+    "tag": "@core-chat-history",
+    "file": "apps/api/src/handlers/chat/fork/create.ts",
+    "search": "            upToMessageId ??\n            (",
+    "replace": "            (upToMessageId === \"\" ? upToMessageId : undefined) ??\n            (",
+    "expect": "the copy ends at the chosen answer"
+  },
+  {
+    "tag": "@core-billing-visibility",
+    "file": "apps/api/src/lib/auth.ts",
+    "search": "        .set({ billingAccess })",
+    "replace": "        .set({ billingAccess: target.billingAccess })",
+    "expect": "the visibility the owner gave is stored"
+  },
+  {
+    "tag": "@core-billing-visibility",
+    "file": "apps/api/src/handlers/organization-settings/groups/members/add.ts",
+    "search": ".values({ organizationId, groupId, userId, addedBy: user.id })",
+    "replace": ".values({ organizationId, groupId, userId: user.id, addedBy: user.id })",
+    "expect": "the group holds the person the owner chose"
+  },
+  {
+    "tag": "@core-chat-history",
+    "file": "apps/api/src/handlers/chat/threads/pin-state/update.ts",
+    "search": "    if (written === \"missing\") {",
+    "replace": "    if (written === \"missing\" && params.threadId.length === 0) {",
+    "expect": "PATCH /chat/threads/chat/pin-state answered"
+  }
+]
