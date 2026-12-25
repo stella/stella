@@ -103,7 +103,7 @@ describe("case-law corpus upload intents", () => {
 
 // Read as text: a second clock agrees with the database's until they drift, so
 // no result shows which one a lease was measured by.
-test("leases and cleanup times come from the database's clock alone", async () => {
+test("leases and cleanup times come from the database's clock alone, and cleanups skip each other's rows", async () => {
   const [intents, locks] = await Promise.all(
     ["case-law-corpus-upload-intents.ts", "../db/aggregate-lock.ts"].map(
       async (file) => await Bun.file(new URL(file, import.meta.url)).text(),
@@ -117,6 +117,9 @@ test("leases and cleanup times come from the database's clock alone", async () =
   const ownClock = /new Date\(|Date\.now\(|Temporal\.Now/u;
 
   expect(claim).toContain("nextCleanupAt");
+  // Two cleanups at once must not wait on each other's rows. Our tests here
+  // have one connection, and a second one is what it takes to see that.
+  expect(claim).toContain('.for("update", { skipLocked: true })');
   expect(claim).not.toMatch(ownClock);
   expect(intents).not.toMatch(ownClock);
 });

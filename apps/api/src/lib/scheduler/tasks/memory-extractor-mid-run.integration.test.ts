@@ -254,6 +254,29 @@ test("a summary replaced while the model reads it suggests nothing", async () =>
   expect(await suggestions()).toEqual([]);
 });
 
+test("a summary another run finished while the model reads it is not suggested a second time", async () => {
+  const finishedAt = new Date("2026-01-02T00:00:00.000Z");
+  whileModelAnswers(
+    async () =>
+      await testDb
+        .update(chatThreadCompactions)
+        .set({ memoryExtractedAt: finishedAt })
+        .where(eq(chatThreadCompactions.threadId, threadId)),
+  );
+
+  await runExtractor();
+
+  expect(generateSpy).toHaveBeenCalledTimes(1);
+  expect(await suggestions()).toEqual([]);
+  // The other run's stamp stands.
+  expect(
+    await testDb
+      .select({ memoryExtractedAt: chatThreadCompactions.memoryExtractedAt })
+      .from(chatThreadCompactions)
+      .where(eq(chatThreadCompactions.threadId, threadId)),
+  ).toEqual([{ memoryExtractedAt: finishedAt }]);
+});
+
 test("the same chat left alone suggests what the model found", async () => {
   await runExtractor();
 

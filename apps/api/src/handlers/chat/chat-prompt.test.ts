@@ -1733,6 +1733,8 @@ describe("chat prompt builders", () => {
     expect(prompt).toContain(
       "only ids that appear in `applied` represent actual document changes",
     );
+    // The model repeats what it reads, and the user knows no such name.
+    expect(prompt).not.toContain("Folio");
     // The lookups registered with an open DOCX (the default availability).
     expect(prompt).toContain("`read_document`");
     expect(prompt).toContain("`find_text`");
@@ -2027,6 +2029,8 @@ describe("chat prompt builders", () => {
     // types, so the capability text never mentions them.
     expect(prompt).toContain("`replaceInBlock`");
     expect(prompt).not.toContain("insertAfterBlock");
+    // The model repeats what it reads, and the user knows no such name.
+    expect(prompt).not.toContain("Folio");
   });
 
   test("active-template prompt drops the suggest-fields tool for roles without template authoring", () => {

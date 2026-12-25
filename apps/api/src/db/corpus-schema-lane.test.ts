@@ -17,6 +17,14 @@ test("the schema lane is its own key, apart from the operator lane", () => {
   expect(CORPUS_SCHEMA_LANE.lane).not.toBe(CASE_LAW_MAINTENANCE_LANE.lane);
 });
 
+// Read as text: only a second session shows a wait, and the suite that opens
+// one (`corpus-schema-lane.postgres.test.ts`) needs a real server.
+test("a batch tries the lane and never waits for it inside its transaction", () => {
+  expect(CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL).toStartWith(
+    "SELECT pg_try_advisory_xact_lock_shared(",
+  );
+});
+
 test("a try result is granted only when its row says so, under either driver shape", () => {
   expect(isCorpusSchemaLaneGranted([{ granted: true }])).toBe(true);
   expect(isCorpusSchemaLaneGranted({ rows: [{ granted: true }] })).toBe(true);

@@ -13,8 +13,9 @@ const RUN_KEY = coordinationKey({ scope: "workflow-run", slot: "workspace" });
 
 /**
  * Clears a workspace's state on a peer that speaks just enough RESP, takes the
- * peer away for two more clears, brings it back on the same port, and reports
- * which clears the peer was asked for.
+ * peer away for two more clears, brings it back, and reports which clears the
+ * peer was asked for. While away it drops connections but keeps listening, so
+ * no other process can be given its port.
  */
 const RECONNECT_SCENARIO = `
   import { waitFor } from "@stll/test-kit";
@@ -27,31 +28,57 @@ const RECONNECT_SCENARIO = `
   };
   const [before, firstDown, secondDown, after] = Object.keys(NAMES);
   const received = [];
-  const listen = (port) =>
-    Bun.listen({
-      hostname: "127.0.0.1",
-      port,
-      socket: {
-        data(socket, data) {
-          const commands = data.toString().split(/(?=\\*\\d+\\r\\n)/u);
-          for (const command of commands) {
-            if (!command.includes("DEL")) {
-              socket.write("+OK\\r\\n");
-              continue;
-            }
-            received.push(
-              ...Object.entries(NAMES)
-                .filter(([id]) => command.includes(id))
-                .map(([, name]) => name),
-            );
-            socket.write(":1\\r\\n");
-          }
-        },
+
+  // One whole command off the front of the ASCII bytes read so far, or null
+  // while part of it is still on its way.
+  const takeCommand = (text) => {
+    const lines = text.split("\\r\\n");
+    const count = Number(lines[0].slice(1));
+    // "*count", then "$length" and the argument for each, then what follows.
+    if (lines.length < 2 + 2 * count) return null;
+    const args = lines.slice(1, 1 + 2 * count).filter((_, i) => i % 2 === 1);
+    return { args, rest: lines.slice(1 + 2 * count).join("\\r\\n") };
+  };
+
+  let isUp = true;
+  const connections = new Set();
+  const peer = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(socket) {
+        socket.data = "";
+        if (!isUp) {
+          socket.terminate();
+          return;
+        }
+        connections.add(socket);
       },
-    });
-  const peer = listen(0);
-  const { port } = peer;
-  process.env.REDIS_URL = "redis://127.0.0.1:" + port;
+      close(socket) {
+        connections.delete(socket);
+      },
+      data(socket, chunk) {
+        if (!isUp) return;
+        socket.data += chunk.toString();
+        for (;;) {
+          const command = socket.data === "" ? null : takeCommand(socket.data);
+          if (command === null) return;
+          socket.data = command.rest;
+          if (command.args[0] !== "DEL") {
+            socket.write("+OK\\r\\n");
+            continue;
+          }
+          received.push(
+            ...Object.entries(NAMES)
+              .filter(([id]) => command.args.some((arg) => arg.includes(id)))
+              .map(([, name]) => name),
+          );
+          socket.write(":1\\r\\n");
+        }
+      },
+    },
+  });
+  process.env.REDIS_URL = "redis://127.0.0.1:" + peer.port;
 
   const { getRootWorkflowRunStateStore } = await import(
     "@/api/lib/workflow/root-run-state-store"
@@ -61,16 +88,17 @@ const RECONNECT_SCENARIO = `
     await store.clear(workspaceId).then(() => "sent", () => "refused");
 
   if ((await clear(before)) !== "sent") throw new Error("never connected");
-  peer.stop(true);
+  isUp = false;
+  for (const socket of connections) socket.terminate();
   const whileDown = [await clear(firstDown), await clear(secondDown)];
 
-  const back = listen(port);
+  isUp = true;
   await waitFor(
     async () => ((await clear(after)) === "sent" ? true : undefined),
     { description: "the client reconnects" },
   );
   console.log(JSON.stringify({ whileDown, received }));
-  back.stop(true);
+  peer.stop(true);
   process.exit(0);
 `;
 
