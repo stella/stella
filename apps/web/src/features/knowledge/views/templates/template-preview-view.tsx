@@ -289,7 +289,7 @@ const ErrorIndicator = ({ error }: { error: StructureError }) => (
 
 /** Subtle divider between header/body/footer sections. */
 const SectionDivider = ({ label }: { label: string }) => (
-  <TextSeparator className="gap-2 pt-2 pb-1" labelClassName="text-3xs">
+  <TextSeparator className="gap-2 pt-2 pb-1" labelClassName="font-medium">
     {label}
   </TextSeparator>
 );

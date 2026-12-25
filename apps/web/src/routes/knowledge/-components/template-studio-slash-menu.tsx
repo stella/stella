@@ -795,7 +795,7 @@ const SlashRootRows = ({
         return (
           <div key={slashRootKey(item)}>
             {showLabel && (
-              <p className="text-muted-foreground text-3xs px-2 pt-1.5 pb-0.5 font-medium">
+              <p className="text-muted-foreground px-2 pt-1.5 pb-0.5 text-xs font-medium">
                 {t(SLASH_GROUP_LABEL[group])}
               </p>
             )}
