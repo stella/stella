@@ -1,4 +1,5 @@
 import { useMountEffect } from "@stll/ui/effects";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -20,6 +21,10 @@ type InspectorFileOpenLifecycleProps = {
  * Gives the document in full view its tab, and again whenever its file
  * changes. The tab comes forward when the document is opened; a reload or a
  * new file leaves the tab the person chose.
+ *
+ * On a phone the panel would cover the document it was opened for, so it
+ * waits behind the page until the reader asks for it. An address that names
+ * a facet asks for the panel.
  */
 export const InspectorFileOpenLifecycle = ({
   entityId,
@@ -33,7 +38,13 @@ export const InspectorFileOpenLifecycle = ({
 }: InspectorFileOpenLifecycleProps) => {
   const openFileForEntity = useInspectorTabsStore((s) => s.openFileForEntity);
   const setActive = useInspectorTabsStore((s) => s.setActive);
+  const setMinimized = useInspectorTabsStore((s) => s.setMinimized);
+  const waitsBehindPage = useIsMobile() && facet === undefined;
   useMountEffect(() => {
+    const { minimized, tabs } = useInspectorTabsStore.getState();
+    const isNewTab = !tabs.some(
+      (tab) => tab.type === "pdf" && tab.entityId === entityId,
+    );
     openFileForEntity({
       id: fieldId,
       entityId,
@@ -46,8 +57,12 @@ export const InspectorFileOpenLifecycle = ({
       metadataLane: "expanded",
       ...(facet === undefined ? {} : { facet }),
     });
-    if (takeOpenedDocument(entityId)) {
+    const isOpened = takeOpenedDocument(entityId);
+    if (isOpened) {
       setActive(fieldId);
+    }
+    if (waitsBehindPage) {
+      setMinimized(isOpened || isNewTab || minimized);
     }
   });
 

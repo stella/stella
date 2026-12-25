@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { ReactElement } from "react";
 
 import { useTranslations } from "use-intl";
@@ -11,6 +10,7 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import { RegisteredInspectorView } from "@/components/inspector/registered-inspector-view";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import { PublicInspectorDock } from "@/components/public-inspector-rail";
 import {
@@ -104,18 +104,12 @@ const AnonymousViewDock = ({ tabs }: { tabs: readonly GenericTab[] }) => {
             ))}
           </div>
         </PublicTabRail>
-        {/*
-          The view's own chunk may still be loading; the rail above is outside
-          this boundary, so the toggle stays whatever the pane is doing.
-        */}
         {expanded && (
-          <Suspense fallback={<div className="bg-background flex-1" />}>
-            <RegisteredView
-              onClose={() => closeTab(active.id)}
-              onMoveToMain={() => closeTab(active.id, { movedToMain: true })}
-              tab={active}
-            />
-          </Suspense>
+          <RegisteredInspectorView
+            onClose={() => closeTab(active.id)}
+            onMoveToMain={() => closeTab(active.id, { movedToMain: true })}
+            tab={active}
+          />
         )}
       </div>
     </PublicInspectorDock>
@@ -150,43 +144,5 @@ const RailTabButton = ({ active, onActivate, tab }: RailTabButtonProps) => {
     >
       <RailIcon active={active} tab={tab} />
     </Tooltip>
-  );
-};
-
-type RegisteredViewProps = {
-  onClose: () => void;
-  onMoveToMain: () => void;
-  tab: GenericTab;
-};
-
-/**
- * Mounts the registered renderer as a component, not as a call, so the view
- * owns its own hooks and re-render queue. Nothing renders while the chunk
- * carrying the registration is still loading.
- */
-const RegisteredView = ({
-  onClose,
-  onMoveToMain,
-  tab,
-}: RegisteredViewProps) => {
-  const registration = getInspectorView(tab.viewType);
-
-  if (registration === undefined) {
-    return null;
-  }
-
-  const Renderer = registration.render;
-
-  return (
-    <Renderer
-      onClose={onClose}
-      onMoveToMain={onMoveToMain}
-      tab={{
-        id: tab.id,
-        label: tab.label,
-        ownerRouteId: tab.ownerRouteId,
-        payload: tab.payload,
-      }}
-    />
   );
 };

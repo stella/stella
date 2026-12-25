@@ -134,7 +134,9 @@ const SheetPopup = ({
             SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
           ],
           side === "inline-end" && [
-            "w-[calc(100%-(--spacing(12)))] max-w-md border-s pe-(--safe-area-inline-end) [&.w-full.max-w-none]:ps-(--safe-area-inline-start)",
+            // Work happens in this one, so a phone gives it the whole screen; the
+            // navigation on the other edge leaves the page in sight.
+            "w-[calc(100%-(--spacing(12)))] max-w-md border-s pe-(--safe-area-inline-end) max-sm:w-full max-sm:max-w-none max-sm:border-s-0 max-sm:ps-(--safe-area-inline-start) [&.w-full.max-w-none]:ps-(--safe-area-inline-start)",
             SAFE_AREA_TOP_EDGE_CLASS_NAME,
             SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
           ],
