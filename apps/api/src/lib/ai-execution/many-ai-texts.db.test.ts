@@ -40,13 +40,11 @@ import {
   buildAiFieldGenerator,
 } from "@/api/lib/docx/ai-field-generator";
 import { resolveAiFields } from "@/api/lib/docx/resolve-ai-fields";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { decideTemplateConditions } from "@/api/lib/templates/template-decide-conditions";
-import {
-  buildTemplateFillAiWiring,
-  WEB_FILL_MS,
-} from "@/api/lib/templates/template-fill-usage";
+import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { handleMcpToolCall } from "@/api/mcp/tools";
@@ -1258,7 +1256,10 @@ describe("work of many AI texts on the member's computer", () => {
     return {
       ...slow,
       timeout: (ms: number) =>
-        ms === WEB_FILL_MS ? fillLimit.signal : timeout(ms),
+        // The model work alone, which ends before the request does.
+        ms > 40_000 && ms < REQUEST_WORK_LIMIT_MS - 5000
+          ? fillLimit.signal
+          : timeout(ms),
     };
   };
 

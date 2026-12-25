@@ -35,6 +35,7 @@ import {
   buildAiOccurrenceAdapter,
 } from "@/api/lib/docx/ai-field-generator";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 import {
   authorizeOperation,
   snapshotOperationInput,
@@ -140,24 +141,23 @@ type TemplateFillAiWiring = {
   ranOn: MemberCalls["ranOn"];
 };
 
-/**
- * How long the model work of a fill inside one web request may take, on the
- * member's computer and in the cloud together. The load balancer ends the
- * request after 60 s: the rest is for reading the template, converting the
- * document and storing it.
- */
-export const WEB_FILL_MS = 48_000;
+/** Kept of a fill's request for converting the document and storing it. */
+const FILL_DOCUMENT_MS = 7000;
 
 /**
- * The `operationSignal` of a fill that answers one web request. What is not
- * written when it ends is named in the result; a client that has gone ends it
- * at once. A tool called outside a request has the same time.
+ * The `operationSignal` of a fill that answers one web request: its model
+ * work, on the member's computer and in the cloud together, has the request's
+ * time but for what the document needs after it. What is not written when it
+ * ends is named in the result; a client that has gone ends it at once.
  */
-export const webFillSignal = (request: Pick<Request, "signal"> | undefined) => {
-  const limit = AbortSignal.timeout(WEB_FILL_MS);
-  return request === undefined
-    ? limit
-    : AbortSignal.any([request.signal, limit]);
+export const webFillSignal = (budget: RequestBudget): AbortSignal => {
+  const left = budget.remaining(FILL_DOCUMENT_MS);
+  return Result.isError(left)
+    ? AbortSignal.abort(left.error)
+    : AbortSignal.any([
+        budget.signal,
+        AbortSignal.timeout(left.value - FILL_DOCUMENT_MS),
+      ]);
 };
 
 /** What a member needs in a matter whose data a fill reads for a model. */

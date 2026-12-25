@@ -17,6 +17,11 @@ import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedResponse } from "@/api/lib/observability/server-error-answer";
@@ -314,6 +319,7 @@ const config = {
     "The filled document goes back to the caller and the uploaded template is not stored.",
   ),
   access: "write",
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "tool", name: "fill_template" },
   transport: {
     type: "file-input",
@@ -340,6 +346,10 @@ function assertFillRefusal(
 const fillTemplateHandler = createSafeRootHandler(
   config,
   async function* ({ safeDb, scopedDb, session, user, body, query, request }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const result = yield* Result.await(
       Result.tryPromise({
         try: async () =>
@@ -350,7 +360,7 @@ const fillTemplateHandler = createSafeRootHandler(
             userId: user.id,
             body,
             query,
-            operationSignal: webFillSignal(request),
+            operationSignal: webFillSignal(budget),
           }),
         catch: (cause) =>
           new HandlerError({
@@ -367,17 +377,20 @@ const fillTemplateHandler = createSafeRootHandler(
       result instanceof Response
         ? result
         : yield* Result.await(
-            deliverTemplateFill({
-              filled: result,
-              organizationId: session.activeOrganizationId,
-              readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-              scopedDb,
-              signal: request.signal,
-              source: callerDownloadSource(session),
-              userId: user.id,
-              includeText: query.includeText,
-              textCursor: query.textCursor,
-            }),
+            budget.store(
+              async () =>
+                await deliverTemplateFill({
+                  filled: result,
+                  organizationId: session.activeOrganizationId,
+                  readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+                  scopedDb,
+                  signal: budget.signal,
+                  source: callerDownloadSource(session),
+                  userId: user.id,
+                  includeText: query.includeText,
+                  textCursor: query.textCursor,
+                }),
+            ),
           ),
     );
   },

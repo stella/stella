@@ -74,6 +74,8 @@ import { observeScanFailures } from "@/api/lib/file-scan/scan-upload-handler";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { createCursorPage } from "@/api/lib/pagination";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -1176,6 +1178,10 @@ const handleFillTemplateTool: McpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
+  const budget = createRequestBudget({
+    workMs: REQUEST_WORK_LIMIT_MS,
+    signal: context.request?.signal ?? new AbortController().signal,
+  });
   // AI fields behave here as in the web fill routes, except that a skill an
   // instruction links stays plain text. fill_template is org-scoped (no matter
   // binding), so there is no workspace id to redact tenant ids against.
@@ -1186,7 +1192,7 @@ const handleFillTemplateTool: McpToolHandler<
     scopedDb: context.scopedDb,
     feature: "templates.fill",
     linkedSkills: "plain-text",
-    operationSignal: webFillSignal(context.request),
+    operationSignal: webFillSignal(budget),
     getOrgAISettings: templateAISettings(context),
     completionDeps: context.testDependencies?.completionDeps,
   });

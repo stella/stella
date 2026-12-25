@@ -6,6 +6,11 @@ import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { fillPreviewLogic } from "@/api/lib/templates/fill-preview-logic";
 import { webFillSignal } from "@/api/lib/templates/template-fill-usage";
 
@@ -40,6 +45,7 @@ const config = {
   permissions: { template: ["use"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "covered", by: "fill_template", readClass: "tenant" },
   params: fillPreviewParamsSchema,
   body: fillPreviewBodySchema,
@@ -60,6 +66,10 @@ export const createFillTemplatePreview = (
       getOrgAISettings,
       request,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const preview = yield* Result.await(
         fillPreviewLogic({
           safeDb,
@@ -70,7 +80,7 @@ export const createFillTemplatePreview = (
           body,
           getOrgAISettings,
           completionDeps,
-          operationSignal: webFillSignal(request),
+          operationSignal: webFillSignal(budget),
         }),
       );
       return Result.ok(preview);

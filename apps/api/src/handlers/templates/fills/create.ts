@@ -30,6 +30,11 @@ import {
 import { createEntityWithReceipt } from "@/api/lib/entities/create-entity-with-receipt";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
 import {
   DOCX_EXT_RE,
@@ -248,6 +253,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: entityFileRealtimeUpdates,
   access: "write",
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "covered", by: "save_filled_template" },
   params: fillToWorkspaceParamsSchema,
   body: fillToWorkspaceBodySchema,
@@ -278,7 +284,11 @@ export const createFillTemplateToWorkspace = (
     } = snapshotOperationInput(context);
     const organizationId = session.activeOrganizationId;
     const { templateId } = params;
-    const operationSignal = webFillSignal(request);
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
+    const operationSignal = webFillSignal(budget);
 
     if (Object.values(body.values).some(containsNull)) {
       return Result.err(
@@ -295,14 +305,17 @@ export const createFillTemplateToWorkspace = (
     const parentId = body.parentId ?? null;
     if (parentId !== null) {
       const parent = yield* Result.await(
-        safeDb((tx) =>
-          tx.query.entities.findFirst({
-            where: {
-              id: { eq: parentId },
-              workspaceId: { eq: workspaceId },
-            },
-            columns: { kind: true },
-          }),
+        budget.read(
+          async () =>
+            await safeDb((tx) =>
+              tx.query.entities.findFirst({
+                where: {
+                  id: { eq: parentId },
+                  workspaceId: { eq: workspaceId },
+                },
+                columns: { kind: true },
+              }),
+            ),
         ),
       );
       if (!parent || parent.kind !== "folder") {
@@ -319,7 +332,14 @@ export const createFillTemplateToWorkspace = (
     // A missing template is a 404, and a stored file the scan refuses (or a
     // scanner outage) answers as it would for an upload: 422 or 503.
     const source = yield* Result.await(
-      loadStoredTemplateSource({ templateId, organizationId, scopedDb }),
+      budget.read(
+        async () =>
+          await loadStoredTemplateSource({
+            templateId,
+            organizationId,
+            scopedDb,
+          }),
+      ),
     );
 
     const { aiFill, ranOn } = buildTemplateFillAiWiring({
@@ -334,41 +354,33 @@ export const createFillTemplateToWorkspace = (
       completionDeps,
     });
     const outcome = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await fillTemplateDocx({
-            source,
-            values: body.values,
-            applyLetterhead: body.applyLetterhead,
-            scopedDb,
-            organizationId,
-            thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
-            workspaceId,
-            requiredFields: "enforce",
-            clauseOverrides: body.clauseOverrides,
-            aiFill,
+      budget.read(
+        async () =>
+          await Result.tryPromise({
+            try: async () =>
+              await fillTemplateDocx({
+                source,
+                values: body.values,
+                applyLetterhead: body.applyLetterhead,
+                scopedDb,
+                organizationId,
+                thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+                workspaceId,
+                requiredFields: "enforce",
+                clauseOverrides: body.clauseOverrides,
+                aiFill,
+              }),
+            catch: (cause) =>
+              new HandlerError({
+                status: 500,
+                message: "Template fill failed",
+                cause,
+              }),
           }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Template fill failed",
-            cause,
-          }),
-      }),
+      ),
     );
 
     const filled = yield* filledOrRefusal(outcome);
-
-    // Nobody would learn of the document, and asking again would store another.
-    if (request.signal.aborted) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: "conflict",
-          message: "The request ended before the document was stored.",
-        }),
-      );
-    }
 
     const requestedName = body.name?.trim() ?? "";
     const fileName = resolveDocumentFileName(
@@ -378,44 +390,47 @@ export const createFillTemplateToWorkspace = (
 
     const diagnostics = fillDiagnosticsOf(filled);
 
-    const created = await createEntityWithReceipt({
-      authority: filledDocumentAuthority({
-        organizationId,
-        userId: user.id,
-        workspaceId,
-        writes: "create",
-      }),
-      scopedDb,
-      organizationId,
-      workspaceId,
-      userId: user.id,
-      recordAuditEvent,
-      buffer: filled.file.bytes,
-      fileName,
-      mimeType: DOCX_MIME_TYPE,
-      encryption: serverBuiltFileEncryption(),
-      parentId,
-      requestReceipt,
-      record: async (tx, { entityId }) => {
-        await recordFillIntoMatter({
-          tx,
-          templateId,
+    const created = await budget.store(
+      async () =>
+        await createEntityWithReceipt({
+          authority: filledDocumentAuthority({
+            organizationId,
+            userId: user.id,
+            workspaceId,
+            writes: "create",
+          }),
+          scopedDb,
           organizationId,
-          userId: user.id,
           workspaceId,
-          entityId,
-          diagnostics,
+          userId: user.id,
           recordAuditEvent,
-        });
-      },
-      answer: (document) => ({
-        entityId: document.entityId,
-        fieldId: document.fieldId,
-        fileName: document.fileName,
-        ...reportOfFill(filled, diagnostics),
-        ranOn: ranOn(),
-      }),
-    });
+          buffer: filled.file.bytes,
+          fileName,
+          mimeType: DOCX_MIME_TYPE,
+          encryption: serverBuiltFileEncryption(),
+          parentId,
+          requestReceipt,
+          record: async (tx, { entityId }) => {
+            await recordFillIntoMatter({
+              tx,
+              templateId,
+              organizationId,
+              userId: user.id,
+              workspaceId,
+              entityId,
+              diagnostics,
+              recordAuditEvent,
+            });
+          },
+          answer: (document) => ({
+            entityId: document.entityId,
+            fieldId: document.fieldId,
+            fileName: document.fileName,
+            ...reportOfFill(filled, diagnostics),
+            ranOn: ranOn(),
+          }),
+        }),
+    );
 
     return created.mapError(refusalOfStoring);
   });
