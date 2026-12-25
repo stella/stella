@@ -1,5 +1,7 @@
 import { apiGet } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -87,6 +89,16 @@ test(
       digits,
       "the page shows the digits that were saved",
     ).toHaveText("5", ready);
+    // A colleague without the right leaves the firm's numbering alone.
+    expectRefused({
+      call: "a colleague's change of the numbering",
+      answer: await apiAnswer(colleague.api, {
+        method: "POST",
+        path: "/organization-settings",
+        data: { matterNumberPattern: "{SEQ}", matterNumberPadding: 2 },
+      }),
+      status: 403,
+    });
     const announced =
       (await nextNumber(/^\d{4}\/00001$/u).textContent(ready)) ?? "";
     const first = await createTestWorkspace(request, "Sale of the orchard");
