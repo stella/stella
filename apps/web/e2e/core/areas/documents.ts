@@ -35,7 +35,6 @@ const tags = {
   clauseRestore: "@core-clause-restore",
   clauseLibrary: "@core-clause-library",
   templateNew: "@core-template-new",
-  templateParts: "@core-template-parts",
   houseTemplates: "@core-house-templates",
 } as const;
 
@@ -263,20 +262,6 @@ export const documentsArea = {
       "templates",
       "download",
     ],
-    // The reply to the first change of the clause slot is lost on purpose.
-    [tags.templateParts]: [
-      "suggest-template-field",
-      "create-template-recipe",
-      "save-template",
-      "rename-clause-slot",
-      "navigation",
-      "template",
-      "template-clauses",
-      "summarize-template-version",
-      "download",
-      "navigation",
-      "template-recipes",
-    ],
     // The reply to the first copy from the catalogue is lost on purpose.
     [tags.houseTemplates]: [
       "create-edited-style-set",
@@ -365,29 +350,6 @@ export const documentsArea = {
     "install-pack-template": {
       pattern: /^POST \/v1\/template-packs\/[^/]+\/install$/u,
       domain: "template-packs",
-    },
-    "suggest-template-field": {
-      pattern: /^POST \/v1\/templates\/suggest-fields$/u,
-      domain: "templates",
-    },
-    "create-template-recipe": {
-      pattern: /^PUT \/v1\/template-recipes$/u,
-      domain: "template-recipes",
-      creates: {
-        target: "templateRecipeId",
-        id: responseId(
-          "id" satisfies keyof ApiOk<"v1/template-recipes", "put">,
-        ),
-      },
-    },
-    "rename-clause-slot": {
-      pattern: /^PATCH \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/[^/]+$/u,
-      domain: "templates",
-    },
-    "summarize-template-version": {
-      pattern:
-        /^POST \/v1\/templates\/(?<templateId>[^/]+)\/versions\/[^/]+\/summarize$/u,
-      domain: "templates",
     },
     "restore-clause": {
       pattern:
@@ -552,7 +514,6 @@ export const documentsArea = {
     playbook: { pattern: /^GET \/v1\/playbooks\/(?<playbookId>[^/]+)$/u },
     "clause-categories": { pattern: /^GET \/v1\/clause-categories$/u },
     templates: { pattern: /^GET \/v1\/templates$/u },
-    "template-recipes": { pattern: /^GET \/v1\/template-recipes$/u },
     "style-set-settings": {
       pattern: /^GET \/v1\/style-sets\/(?<styleSetId>[^/]+)\/editor$/u,
     },

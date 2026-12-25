@@ -44,7 +44,6 @@ import {
   mockAiStreamKindChunks,
   mockAiStreamKindOf,
 } from "@/api/dev/mock-ai-stream-kinds";
-import { mockTemplateAnswer } from "@/api/dev/mock-ai-templates";
 import { env } from "@/api/env";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { logger } from "@/api/lib/observability/logger";
@@ -1531,16 +1530,6 @@ export const mockStructuredData = (
     if (points.includes('"deadline"')) {
       return { points: mockBlindTestPoints(request) };
     }
-  }
-
-  // templates.suggest-fields and version summaries — answered from the
-  // request (apps/api/src/dev/mock-ai-templates.ts).
-  const templateAnswer = mockTemplateAnswer(
-    properties,
-    getLatestUserText([...messages]),
-  );
-  if (templateAnswer !== null) {
-    return templateAnswer;
   }
 
   // playbook.verdict — tier-match. Return a plain "deviation" with no `matched`
