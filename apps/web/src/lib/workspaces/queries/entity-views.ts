@@ -109,6 +109,11 @@ export const entityViewRowsOptions = ({
     }),
     {
       resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
+      // A row names its assignees.
+      organizationReads: {
+        organizationId,
+        resources: [RESOURCE_TYPE.USER],
+      },
       scope:
         scope.type === "matter"
           ? { type: "workspace", workspaceId: scope.matterId }

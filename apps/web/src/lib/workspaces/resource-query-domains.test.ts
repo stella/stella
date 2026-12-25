@@ -1,4 +1,5 @@
 import {
+  hashKey,
   type InferDataFromTag,
   QueryClient,
   QueryObserver,
@@ -9,6 +10,7 @@ import {
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
 } from "@stll/api-contract";
+import { SIGNAL_VIEW } from "@stll/api-contract/signals";
 import { deferred } from "@stll/test-kit";
 
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
@@ -29,6 +31,8 @@ import {
   workspacesRouteOptions,
 } from "@/lib/workspaces/queries";
 import type { WorkspacesData } from "@/lib/workspaces/queries";
+import { entityViewRowsOptions } from "@/lib/workspaces/queries/entity-views";
+import { legalListActivityOptions } from "@/lib/workspaces/queries/legal-lists";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
@@ -305,4 +309,42 @@ test("a mutation missing its initial owner cannot gain projection authority afte
     complete.resolve();
     await write;
   }
+});
+
+test("a colleague's new name reaches the task rows and the item history that show it", () => {
+  const client = createClient();
+  const matter = "workspace-one";
+  const rows = entityViewRowsOptions({
+    organizationId: ORGANIZATION,
+    userId: USER,
+    scope: { type: "matter", matterId: matter },
+    layout: {
+      version: 1,
+      type: "table",
+      filters: [],
+      sorts: [],
+      hiddenProperties: [],
+      calculations: [],
+      columnOrder: [],
+      columnPinning: [],
+    },
+    inboxView: SIGNAL_VIEW.OPEN,
+  });
+  const history = legalListActivityOptions({
+    workspaceId: matter,
+    listId: "list-one",
+    itemEntityId: "item-one",
+    viewer: { organizationId: ORGANIZATION, userId: USER },
+  });
+  for (const { queryKey, meta } of [rows, history]) {
+    client.getQueryCache().build(client, { queryKey, meta });
+  }
+  const reached = organizationResourceQueryActions({
+    queryClient: client,
+    organizationId: ORGANIZATION,
+    resources: [RESOURCE_TYPE.USER],
+    owner: captureSessionQueryOwner(client),
+  }).map(({ queryKey }) => hashKey(queryKey));
+  expect(reached).toContain(hashKey(rows.queryKey));
+  expect(reached).toContain(hashKey(history.queryKey));
 });
