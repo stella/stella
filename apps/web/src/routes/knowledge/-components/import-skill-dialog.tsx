@@ -176,7 +176,8 @@ const ImportSkillDialogBody = ({
     mutationFn: async (source: SkillDiscovery) => {
       const response = await submit.run({
         operation: "skill-import-urls",
-        send: async (body) => api.skills["import-urls"].post(body),
+        send: async (body, replay) =>
+          api.skills["import-urls"].post(body, replay),
         body: {
           items: source.skills
             .filter((skill) => selected.has(skill.sourceUrl))
