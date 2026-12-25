@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Sakārtot failus",
       "actionSelected": "Sakārtot atlasītos ({count, number})",
-      "aiUnavailable": "Neizdevās ģenerēt AI ieteikumus. Pārbaudiet AI konfigurāciju un mēģiniet vēlreiz.",
       "apply": "Lietot izmaiņas",
       "applying": "Failu sakārtošana…",
       "collapseFolder": "Sakļaut mapi",

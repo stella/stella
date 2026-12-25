@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Tvarkyti failus",
       "actionSelected": "Tvarkyti pasirinktus ({count, number})",
-      "aiUnavailable": "Nepavyko sugeneruoti DI pasiūlymų. Patikrinkite DI konfigūraciją ir bandykite dar kartą.",
       "apply": "Taikyti pakeitimus",
       "applying": "Pertvarkomi failai…",
       "collapseFolder": "Suskleisti aplanką",

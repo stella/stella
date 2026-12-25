@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
@@ -184,7 +185,7 @@ test("a failed AI call keeps offering a retry", async () => {
   fireEvent.click(generate);
   await waitFor(() => {
     expect(document.body.textContent).toContain(
-      messages.workspaces.importOrganizer.aiUnavailable,
+      messages.errors.apiCodes.aiUnknown,
     );
   });
   // Nothing moves the dialog out of the failed state on its own.
@@ -192,7 +193,7 @@ test("a failed AI call keeps offering a retry", async () => {
     await Promise.resolve();
   });
   expect(document.body.textContent).toContain(
-    messages.workspaces.importOrganizer.aiUnavailable,
+    messages.errors.apiCodes.aiUnknown,
   );
   expect(
     [...document.body.querySelectorAll("button")].some(
@@ -201,35 +202,46 @@ test("a failed AI call keeps offering a retry", async () => {
   ).toBe(true);
 });
 
-test("a computer that cannot be reached is named, not the AI settings", async () => {
-  serveSuggestions(() =>
-    Response.json(
-      {
-        code: AI_FAILURE_CODES.local_runner_not_reached,
-        message: "not reached",
-      },
-      { status: 409 },
-    ),
-  );
-  mountDialog();
-  const generate = await waitFor(() => {
-    const button = generateButton();
-    expect(button).toBeDefined();
-    return button;
-  });
-  if (!generate) {
-    throw new Error("Expected the generate button");
-  }
-  fireEvent.click(generate);
-  await waitFor(() => {
-    expect(document.body.textContent).toContain(
-      messages.chat.localRun.errorNotReached,
+for (const { name, code, text } of [
+  {
+    name: "cannot be reached",
+    code: AI_FAILURE_CODES.local_runner_not_reached,
+    text: messages.chat.localRun.errorNotReached,
+  },
+  {
+    name: "is busy",
+    code: CHAT_LOCAL_RUN_REFUSAL.computerBusy,
+    text: messages.chat.consult.error.desktopBusy,
+  },
+]) {
+  test(`a computer that ${name} is named`, async () => {
+    serveSuggestions(() =>
+      Response.json(
+        {
+          code,
+          message: "refused",
+        },
+        { status: 409 },
+      ),
+    );
+    mountDialog();
+    const generate = await waitFor(() => {
+      const button = generateButton();
+      expect(button).toBeDefined();
+      return button;
+    });
+    if (!generate) {
+      throw new Error("Expected the generate button");
+    }
+    fireEvent.click(generate);
+    await waitFor(() => {
+      expect(document.body.textContent).toContain(text);
+    });
+    expect(document.body.textContent).not.toContain(
+      messages.errors.apiCodes.aiUnknown,
     );
   });
-  expect(document.body.textContent).not.toContain(
-    messages.workspaces.importOrganizer.aiUnavailable,
-  );
-});
+}
 
 test("reopening the dialog while an apply is running cannot start a second one", async () => {
   const writes = Promise.withResolvers<Response>();

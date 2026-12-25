@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Organiser les fichiers",
       "actionSelected": "Organiser la sélection ({count, number})",
-      "aiUnavailable": "Les suggestions IA n’ont pas pu être générées. Vérifiez la configuration de l’IA et réessayez.",
       "apply": "Appliquer les changements",
       "applying": "Réorganisation des fichiers…",
       "collapseFolder": "Réduire le dossier",

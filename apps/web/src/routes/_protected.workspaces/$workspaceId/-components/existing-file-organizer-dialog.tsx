@@ -1168,10 +1168,7 @@ const FailureBanner = ({ disabled, error, onRetry }: FailureBannerProps) => {
       <div className="text-foreground flex min-w-0 items-center gap-2">
         <TriangleAlertIcon className="text-destructive size-4 shrink-0" />
         <span>
-          {userErrorFromThrown(
-            error,
-            t("workspaces.importOrganizer.aiUnavailable"),
-          )}
+          {userErrorFromThrown(error, t("errors.apiCodes.aiUnknown"))}
         </span>
       </div>
       <Button

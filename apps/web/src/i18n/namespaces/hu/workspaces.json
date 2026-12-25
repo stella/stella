@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Fájlok rendezése",
       "actionSelected": "Kijelöltek rendezése ({count, number})",
-      "aiUnavailable": "Nem sikerült AI-javaslatokat generálni. Ellenőrizze az AI beállításait, és próbálja újra.",
       "apply": "Módosítások alkalmazása",
       "applying": "Fájlok átrendezése…",
       "collapseFolder": "Mappa összecsukása",

@@ -23,6 +23,8 @@ export const CHAT_LOCAL_RUN_REFUSAL = {
    * `off`). A run already going when it was turned off finishes.
    */
   organizationOff: "local_run_organization_off",
+  /** The member's computer already runs as much AI work as it takes. */
+  computerBusy: "local_run_computer_busy",
   /** A turn cannot both run in the agent sandbox and on a computer. */
   conflictingRunMode: "local_run_conflicting_run_mode",
   /**
