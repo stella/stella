@@ -70,7 +70,11 @@ const openDocxChat = async ({
     request,
     workspace.id,
     workspace.filePropertyId,
-    { name: fileName, mimeType: DOCX_MIME_TYPE, buffer },
+    {
+      name: fileName,
+      mimeType: DOCX_MIME_TYPE,
+      buffer,
+    },
   );
   const entityPath = `/entities/${workspace.id}/entity/${entityId}`;
   const history = async () => await readDocumentVersionIds(request, entityPath);

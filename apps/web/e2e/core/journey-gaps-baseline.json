@@ -183,7 +183,6 @@
   "write:organization-settings.billing-drafts": "access",
   "write:organization-settings.correspondence.allowed-senders": "access",
   "write:organization-settings.correspondence.allowed-senders.scope": "access",
-  "write:organization-settings.correspondence.data-boxes": "access",
   "write:organization-settings.dictation-vocabulary": "access",
   "write:organization-settings.groups": "access",
   "write:organization-settings.groups.members": "access",

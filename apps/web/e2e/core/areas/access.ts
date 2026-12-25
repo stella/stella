@@ -14,9 +14,12 @@ const tags = {
   twoFactor: "@core-two-factor",
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
+  dataBoxes: "@core-data-boxes",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
+
+const listedDataBoxes = v.object({ boxIds: v.array(v.string()) });
 
 const listedOrganizations = v.array(v.object({ id: v.string() }));
 
@@ -40,6 +43,13 @@ export const accessArea = {
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
   },
   required: {
+    [tags.dataBoxes]: [
+      "add-data-box",
+      "add-data-box",
+      "remove-data-box",
+      "navigation",
+      "data-boxes",
+    ],
     [tags.organizationLogin]: ["activate", "navigation", "session"],
     [tags.professionalUse]: ["accept", "acceptance", "matter-list"],
     [tags.inviteAccept]: [
@@ -118,6 +128,16 @@ export const accessArea = {
     ],
   },
   writes: {
+    "add-data-box": {
+      pattern:
+        /^POST \/v1\/organization-settings\/correspondence\/data-boxes$/u,
+      domain: "organization-settings",
+    },
+    "remove-data-box": {
+      pattern:
+        /^DELETE \/v1\/organization-settings\/correspondence\/data-boxes\/(?<dataBoxId>[^/]+)$/u,
+      domain: "organization-settings",
+    },
     activate: {
       pattern: /^POST \/api\/auth\/organization\/set-active$/u,
       domain: null,
@@ -188,6 +208,19 @@ export const accessArea = {
   },
   asks: {},
   reads: {
+    // Counts only when the box that was removed is no longer listed.
+    "data-boxes": {
+      pattern: /^GET \/v1\/organization-settings\/correspondence\/data-boxes$/u,
+      accepts: ({ value, targets }) => {
+        const list = v.safeParse(listedDataBoxes, value);
+        const removed = targets.get("dataBoxId");
+        return (
+          list.success &&
+          removed !== undefined &&
+          !list.output.boxIds.includes(removed)
+        );
+      },
+    },
     "matter-members": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
     },

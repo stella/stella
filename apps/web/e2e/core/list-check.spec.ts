@@ -103,7 +103,9 @@ test(
       await signInWithEmailOtp(api, fixture.email);
       const active = await api.post(
         `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
-        { data: { organizationId: fixture.organizationId } },
+        {
+          data: { organizationId: fixture.organizationId },
+        },
       );
       expect(active.ok(), await active.text()).toBe(true);
 
