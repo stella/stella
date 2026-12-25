@@ -57,6 +57,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   copyThreadArtefactTitle,
+  THREAD_ARTEFACT_PROVENANCE_FORK_DISPOSITION,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
 import { NO_STORED_CHAT_RUN_TARGET } from "@/api/lib/chat/run-target";
@@ -166,7 +167,7 @@ const FORK_THREAD_COLUMN_DISPOSITION = {
     reason: "A fork starts without the source thread's initial skill binding.",
   },
   title: { kind: "copied" },
-  generationProvenance: { kind: "copied" },
+  ...THREAD_ARTEFACT_PROVENANCE_FORK_DISPOSITION,
   titleSource: { kind: "copied" },
   rollbackToken: {
     kind: "not-copied",

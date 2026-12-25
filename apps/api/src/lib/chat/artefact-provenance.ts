@@ -84,6 +84,10 @@ export const THREAD_ARTEFACT_PROVENANCE_COLUMNS = Object.freeze({
   generationProvenance: true,
 } as const);
 
+export const THREAD_ARTEFACT_PROVENANCE_FORK_DISPOSITION = Object.freeze({
+  generationProvenance: Object.freeze({ kind: "copied" } as const),
+} as const);
+
 export class ArtefactProvenanceDecodeError extends TaggedError(
   "ArtefactProvenanceDecodeError",
 )<{
