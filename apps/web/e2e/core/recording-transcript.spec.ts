@@ -182,6 +182,11 @@ test(
     await composer.getByRole("button", { name: "Send message" }).click(ready);
     await expect(page).toHaveURL(THREAD_ROUTE, ready);
     const thread = new URL(page.url()).pathname;
+    // The page moves to the chat before the server has stored it. The finished
+    // answer carries Retry; from then on the chat can be read.
+    await expect(
+      page.getByRole("log").getByRole("button", { exact: true, name: "Retry" }),
+    ).toBeVisible(ready);
     await expectSavedTextTurns(request, thread, [dictated]);
 
     await page.reload({ waitUntil: "domcontentloaded" });
