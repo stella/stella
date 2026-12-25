@@ -1,12 +1,22 @@
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { afterEach, describe, expect, mock } from "bun:test";
 
+import {
+  RESOURCE_TYPE,
+  resourceSetUpdatedRealtimeEvent,
+} from "@stll/api-contract";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 import { deferred, waitFor } from "@stll/test-kit";
 
 import { APIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { getWorkspaceRealtimeQueryActions } from "@/lib/workspace-realtime";
+import { applyWorkspaceRealtimeQueryActions } from "@/lib/workspace-sse";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 
 const originalFetch = globalThis.fetch;
@@ -40,8 +50,10 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
     preconnect: originalFetch.preconnect,
   });
 
-  const { documentReviewPartiesOptions } =
-    await import("./document-review-queries");
+  const {
+    documentReviewCachedPartiesOptions,
+    documentReviewPartiesDetectOptions,
+  } = await import("./document-review-queries");
   const queryClient = new QueryClient();
   const target = {
     workspaceId: "matter",
@@ -50,7 +62,7 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
   };
 
   const cachedAnswer = await queryClient.query(
-    documentReviewPartiesOptions(target, "cached"),
+    documentReviewCachedPartiesOptions(target),
   );
   expect(cachedAnswer.type).toBe("not-detected");
   expect(requestBodies).toEqual([
@@ -61,13 +73,15 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
   ]);
 
   const detectedAnswer = await queryClient.query(
-    documentReviewPartiesOptions(target, "detect"),
+    documentReviewPartiesDetectOptions(target, queryClient),
   );
   expect(detectedAnswer.type).toBe("cached");
   expect(
     detectedAnswer.type === "cached" ? detectedAnswer.parties : [],
   ).toEqual([{ role: "Buyer", name: "Buyer Ltd." }]);
-  await queryClient.query(documentReviewPartiesOptions(target, "detect"));
+  await queryClient.query(
+    documentReviewPartiesDetectOptions(target, queryClient),
+  );
 
   expect(requestBodies).toHaveLength(2);
   expect(requestBodies.at(1)).toEqual({
@@ -78,9 +92,9 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
 
   const failedDetection = await rejectionOf(
     queryClient.query(
-      documentReviewPartiesOptions(
+      documentReviewPartiesDetectOptions(
         { ...target, entityId: "document-with-error" },
-        "detect",
+        queryClient,
       ),
     ),
   );
@@ -117,8 +131,10 @@ test("the launcher reuses a positive cached read and still detects after not-det
     preconnect: originalFetch.preconnect,
   });
 
-  const { documentReviewPartiesDetectOptions, documentReviewPartiesOptions } =
-    await import("./document-review-queries");
+  const {
+    documentReviewCachedPartiesOptions,
+    documentReviewPartiesDetectOptions,
+  } = await import("./document-review-queries");
   const queryClient = new QueryClient();
   const positive = {
     workspaceId: "matter",
@@ -127,8 +143,8 @@ test("the launcher reuses a positive cached read and still detects after not-det
   };
   const negative = { ...positive, entityId: "fresh-doc" };
 
-  await queryClient.query(documentReviewPartiesOptions(positive, "cached"));
-  await queryClient.query(documentReviewPartiesOptions(negative, "cached"));
+  await queryClient.query(documentReviewCachedPartiesOptions(positive));
+  await queryClient.query(documentReviewCachedPartiesOptions(negative));
   expect(requestBodies).toHaveLength(2);
 
   const reused = await queryClient.query(
@@ -162,12 +178,12 @@ test("returning to a detection left running shows its answer", async () => {
   globalThis.fetch = Object.assign(fetchMock, {
     preconnect: originalFetch.preconnect,
   });
-  const { documentReviewPartiesOptions } =
+  const { documentReviewPartiesDetectOptions } =
     await import("./document-review-queries");
   const queryClient = new QueryClient();
-  const detection = documentReviewPartiesOptions(
+  const detection = documentReviewPartiesDetectOptions(
     { workspaceId: "matter", entityId: "left-doc", fileFieldId: "file" },
-    "detect",
+    queryClient,
   );
 
   const leave = new QueryObserver(queryClient, detection).subscribe(
@@ -450,4 +466,53 @@ test("the open review history stays as it is for a run read already ended", asyn
   expect(server.historyReads()).toBe(1);
   history.unsubscribe();
   queryClient.clear();
+});
+
+test("a document added to the matter is offered as a reference in the open picker", async () => {
+  let names = ["Lease draft"];
+  globalThis.fetch = Object.assign(
+    mock(async () =>
+      Response.json({
+        items: names.map((name) => ({ entityId: name, name })),
+        nextCursor: null,
+      }),
+    ),
+    { preconnect: originalFetch.preconnect },
+  );
+  const { documentReviewSourcesOptions } =
+    await import("./document-review-queries");
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const workspaceId = reviewedDocument.workspaceId;
+  const picker = new InfiniteQueryObserver(
+    queryClient,
+    documentReviewSourcesOptions({ workspaceId, q: "" }),
+  );
+  const close = picker.subscribe(() => undefined);
+  const offered = async (expectedLength: number) =>
+    await waitFor(
+      () => {
+        const items = picker
+          .getCurrentResult()
+          .data?.pages.flatMap((page) => page.items.map(({ name }) => name));
+        return items?.length === expectedLength ? items : undefined;
+      },
+      { description: `${expectedLength} offered documents` },
+    );
+  try {
+    expect(await offered(1)).toEqual(["Lease draft"]);
+    names = ["Lease draft", "Lease, signed"];
+    applyWorkspaceRealtimeQueryActions(
+      queryClient,
+      getWorkspaceRealtimeQueryActions(
+        resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.ENTITY),
+        { workspaceId, queryClient },
+      ),
+    );
+    expect(await offered(2)).toEqual(["Lease draft", "Lease, signed"]);
+  } finally {
+    close();
+    queryClient.clear();
+  }
 });

@@ -11,7 +11,7 @@ afterAll(async () => {
 });
 
 const { QueryClient } = await import("@tanstack/react-query");
-const { documentReviewPartiesOptions, documentReviewRunsOptions } =
+const { documentReviewCachedPartiesOptions, documentReviewRunsOptions } =
   await import("@/components/ai-suggestions/document-review-queries");
 const { forgetDocxDocuments, writeDocxDocument } =
   await import("@/components/docx/docx-document-cache");
@@ -85,7 +85,7 @@ for (const pane of [undefined, "margin", "review"]) {
         mcpConnectorsOptions(organizationId).queryKey,
       );
       for (const key of [
-        documentReviewPartiesOptions(target, "cached").queryKey,
+        documentReviewCachedPartiesOptions(target).queryKey,
         documentReviewRunsOptions(target).queryKey,
       ]) {
         if (pane === undefined) {
