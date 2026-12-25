@@ -32,6 +32,7 @@ const tags = {
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
   newDocument: "@core-document-new",
+  markdownSave: "@core-markdown-save",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -205,6 +206,13 @@ export const documentsArea = {
       "versions",
       "download",
     ],
+    [tags.markdownSave]: [
+      "save-text",
+      "navigation",
+      "versions",
+      "download",
+      "download",
+    ],
   },
   writes: {
     "create-document": {
@@ -216,6 +224,20 @@ export const documentsArea = {
           "entityId" satisfies keyof ApiOk<
             "v1/entities/:workspaceId/blank-document",
             "put"
+          >,
+        ),
+      },
+    },
+    // The form body names the document; the reply names the stored version.
+    "save-text": {
+      pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/upload-version$/u,
+      domain: "entities",
+      creates: {
+        target: "versionId",
+        id: responseId(
+          "versionId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/upload-version",
+            "post"
           >,
         ),
       },
