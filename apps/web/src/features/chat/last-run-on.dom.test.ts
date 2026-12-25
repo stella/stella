@@ -194,7 +194,10 @@ test("a hand-over that failed is reported, and tried again beside the next chat,
   expect(remembered()).toContain(organization);
 
   for (const open of [openThread, openDraft]) {
+    // Each has a hand-over of its own that failed on this page.
     remember(organization);
+    serve({ takesChoice: async () => await Promise.resolve(false) });
+    await openDraft(organization);
     const taken = Promise.withResolvers<boolean>();
     const asked = serve({ takesChoice: async () => await taken.promise });
     // Opens while the server still holds the hand-over's answer.
@@ -206,6 +209,24 @@ test("a hand-over that failed is reported, and tried again beside the next chat,
     await waitFor(() => expect(remembered()).toBeNull());
     expect(asked).toContainEqual(HANDED_OVER);
   }
+});
+
+test("a chat waits again for a hand-over that failed before the page was opened", async () => {
+  const organization = Bun.randomUUIDv7();
+  browserStorage("local")?.setItem(
+    userStorageKey(BROWSER_CHOICES_KEY),
+    JSON.stringify({
+      state: {
+        byOrganization: { [organization]: CLOUD },
+        handOverFailedAt: { [organization]: performance.timeOrigin - 1 },
+      },
+      version: 1,
+    }),
+  );
+  const asked = serve();
+  await openDraft(organization);
+  expect(asked).toEqual([HANDED_OVER, "read"]);
+  expect(remembered()).toBeNull();
 });
 
 test("a hand-over that failed keeps no other organization's or member's chat from waiting for its own", async () => {
