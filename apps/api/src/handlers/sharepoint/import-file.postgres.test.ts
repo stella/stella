@@ -732,7 +732,7 @@ describe("importing a SharePoint file into a matter (database)", () => {
       events
         .filter(
           ({ metadata }) =>
-            metadata?.["operation"] === "sharepoint_link_status_changed",
+            metadata?.operation === "sharepoint_link_status_changed",
         )
         .map(({ metadata }) => [metadata?.["from"], metadata?.["to"]]),
     ).toEqual([
