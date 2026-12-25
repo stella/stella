@@ -13,6 +13,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
 import {
   aiAvailableResponse,
@@ -211,7 +212,10 @@ const serve = ({
   if (!holdTurns) {
     turnsFinish.resolve(undefined);
   }
+  const firstSend = Promise.withResolvers<undefined>();
   const state = {
+    /** Settles with the first turn a client asks for. */
+    sent: firstSend.promise,
     finishTurns: () => {
       turnsFinish.resolve(undefined);
     },
@@ -293,6 +297,7 @@ const serve = ({
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
         state.sends.push(body);
+        firstSend.resolve(undefined);
         const runId =
           typeof body === "object" &&
           body !== null &&
@@ -699,10 +704,13 @@ test.each([
 ])(
   "a message sent before the page knows where the chat starts waits, and goes to $place",
   async ({ start }) => {
-    const read = Promise.withResolvers<"read">();
+    // Only the row's read waits: the one a send makes for its thread page
+    // answers at once, and must not let the message out before the row knows.
+    const rowRead = Promise.withResolvers<"read">();
+    const reads = [rowRead.promise];
     const server = serve({
       start,
-      answerReads: async () => await read.promise,
+      answerReads: async () => await (reads.shift() ?? "read"),
     });
     const { ui } = await openNewChat(createClient());
     await testing.waitFor(() => expect(server.threadIds.size).toBe(1));
@@ -714,11 +722,19 @@ test.each([
     await testing.act(async () => {
       testing.fireEvent.click(send);
     });
-    await testing.waitFor(() => expect(server.sends).toEqual([]));
+    // Nothing leaves while the row's read is open.
+    expect(
+      await rejectionOf(
+        settledWithin(server.sent, {
+          timeoutMs: 500,
+          description: "a send before the row's read",
+        }),
+      ),
+    ).toBeInstanceOf(WaitTimeoutError);
 
     await testing.act(async () => {
-      read.resolve("read");
-      await read.promise;
+      rowRead.resolve("read");
+      await rowRead.promise;
     });
     await testing.waitFor(() => expect(server.sends).toHaveLength(1));
     expect(server.sends.at(0)).toMatchObject({
