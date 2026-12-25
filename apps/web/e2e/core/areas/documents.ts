@@ -29,6 +29,7 @@ const tags = {
   rename: "@core-file-rename",
   organizeFiles: "@core-file-organize",
   scanToText: "@core-scan-to-text",
+  filePdfCopy: "@core-file-pdf-copy",
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
   playbookLibrary: "@core-playbook-library",
@@ -73,6 +74,7 @@ export const documentsArea = {
     [tags.playbookCatalogue]: { screens: ["/knowledge/playbooks/catalogue"] },
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
     [tags.scanToText]: { queues: ["document-processing"] },
+    [tags.filePdfCopy]: { queues: ["file-derivatives"] },
     [tags.fileNewDocuments]: {
       queues: ["document-naming", "document-descriptions"],
     },
@@ -236,6 +238,15 @@ export const documentsArea = {
       "tree",
       "navigation",
       "tree",
+    ],
+    [tags.filePdfCopy]: [
+      "upload",
+      "navigation",
+      "tree",
+      "entity",
+      "navigation",
+      "entity",
+      "download",
     ],
     [tags.scanToText]: [
       "read-scan",

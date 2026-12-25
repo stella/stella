@@ -1,7 +1,6 @@
 {
   "queue:account-deletion-cleanup": "access",
   "queue:bilingual-translation-runs": "documents",
-  "queue:file-derivatives": "documents",
   "queue:push-notifications": "access",
   "queue:recording-transcriptions": "chat",
   "queue:skill-blind-tests": "chat",

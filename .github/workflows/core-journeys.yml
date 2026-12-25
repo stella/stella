@@ -54,10 +54,11 @@ jobs:
           - part: 3
             select: --project=chromium --project=core --shard=3/3
             services: mail features legal ocr
-          # What the production build leaves out, in a build of its own.
+          # What the production build leaves out, in a build of its own, and what
+          # needs the PDF converter, so that only one part starts it.
           - part: 4
             select: --project=core-flagged
-            services: features collab usage
+            services: features collab usage pdf
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
