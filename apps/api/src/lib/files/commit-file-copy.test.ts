@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
 
+import { readFailureBrand } from "@stll/errors";
+
 import { toSafeDbError } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -137,22 +139,23 @@ test.each([
 });
 
 test.each([
-  ["a closed connection", connectionClosed()],
-  ["a server shutdown", serverError("57P01")],
-  ["an unknown completion", serverError("40003")],
-  ["an unknown resolution", serverError("08007")],
-  ["a full disk", serverError("53100")],
-  ["a failed disk", serverError("58030")],
-  ["an internal error", serverError("XX000")],
+  ["a closed connection", "pg_connection_lifecycle", connectionClosed()],
+  ["a server shutdown", "pg_connection_lifecycle", serverError("57P01")],
+  ["an unknown completion", "copy_outcome_unknown", serverError("40003")],
+  ["an unknown resolution", "copy_outcome_unknown", serverError("08007")],
+  ["a full disk", "copy_outcome_unknown", serverError("53100")],
+  ["a failed disk", "copy_outcome_unknown", serverError("58030")],
+  ["an internal error", "copy_outcome_unknown", serverError("XX000")],
 ])(
   "a commit that ends in %s is not repeated and keeps the files",
-  async (_name, commit) => {
+  async (_name, reason, commit) => {
     const { deletions, error, started } = await copyOver(
       [finishes(commit)],
       true,
     );
     expect(started).toBe(1);
     expect(error).toMatchObject({ code: "copy_outcome_unknown", status: 500 });
+    expect(readFailureBrand(error)?.reason).toBe(reason);
     expect(deletions).toBe(0);
   },
 );

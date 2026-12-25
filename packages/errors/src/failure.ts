@@ -179,6 +179,9 @@ export const FAILURE_REASON_GRADE = {
   email_unsubscribe_write_failed: "defect",
   // parser-output-unchanged: the notification preference write grade classifies telemetry only.
   notification_preference_write_failed: "defect",
+  // parser-output-unchanged: the file copy outcome grade classifies telemetry only.
+  // The database failed as a copy was committed, so the copy may be stored.
+  copy_outcome_unknown: "defect",
   // parser-output-unchanged: the blind test queue grade classifies telemetry only.
   skill_blind_test_enqueue_failed: "defect",
   visual_preview_unavailable: "defect",
