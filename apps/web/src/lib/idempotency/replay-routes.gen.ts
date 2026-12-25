@@ -138,6 +138,8 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/rate-cards/:rateTableId/entries" },
   { method: "PUT", path: "/v1/rates/:workspaceId" },
   { method: "PUT", path: "/v1/rates/:workspaceId/:rateTableId/entries" },
+  { method: "PUT", path: "/v1/style-sets" },
+  { method: "PUT", path: "/v1/style-sets/editor" },
   { method: "PUT", path: "/v1/tasks/:workspaceId" },
   { method: "PUT", path: "/v1/template-categories" },
   { method: "PUT", path: "/v1/template-recipes" },
@@ -146,6 +148,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/templates/style-set" },
   { method: "PUT", path: "/v1/time-entries/:workspaceId" },
   { method: "PUT", path: "/v1/view-templates/:workspaceId" },
+  { method: "PUT", path: "/v1/views/:workspaceId" },
   { method: "PUT", path: "/v1/workspaces" },
   {
     method: "PUT",
