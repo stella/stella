@@ -346,6 +346,10 @@
       "needsYou": "Čaká na vás",
       "openHint": "Otvorí konverzáciu"
     },
+    "runOn": {
+      "chipLabel": "Kde beží: {place}",
+      "localPlace": "Váš počítač, {harness}"
+    },
     "runsLoadFailed": "Nepodarilo sa zistiť, ktoré konverzácie na vás čakajú.",
     "scanDocument": "Naskenovať dokument",
     "search": "Hľadať konverzácie",

@@ -346,6 +346,10 @@
       "needsYou": "Waiting for you",
       "openHint": "Opens the conversation"
     },
+    "runOn": {
+      "chipLabel": "Runs on: {place}",
+      "localPlace": "Your computer, {harness}"
+    },
     "runsLoadFailed": "Could not check which conversations are waiting for you.",
     "scanDocument": "Scan a document",
     "search": "Search chats",

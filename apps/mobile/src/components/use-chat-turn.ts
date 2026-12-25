@@ -44,6 +44,7 @@ import type {
   PendingInput,
   RequestAnswerDelivery,
 } from "@/state/chat-pending-input";
+import { type ChatPlace, messageTarget } from "@/state/chat-place";
 import { queueChatMessage, queuesInstead } from "@/state/chat-queue";
 import type { QueuedChatItem } from "@/state/chat-queue";
 import { createTurnRecovery } from "@/state/chat-recovery";
@@ -201,6 +202,7 @@ export const useChatTurn = ({
   matterId,
   onDraftAccepted,
   onSettled,
+  place,
   source,
   threadId,
 }: {
@@ -214,6 +216,8 @@ export const useChatTurn = ({
   matterId: string | undefined;
   onDraftAccepted: () => void;
   onSettled: () => Promise<boolean>;
+  /** Where the thread's next message runs, as it says above the box. */
+  place: ChatPlace;
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -279,6 +283,7 @@ export const useChatTurn = ({
             onDraftAccepted();
           },
           runId: randomUUID(),
+          runTarget: await messageTarget(place),
           signal: opened.controller.signal,
         }),
       (failure) => {

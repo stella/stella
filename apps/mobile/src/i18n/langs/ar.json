@@ -346,6 +346,10 @@
       "needsYou": "بانتظارك",
       "openHint": "يفتح المحادثة"
     },
+    "runOn": {
+      "chipLabel": "مكان التشغيل: {place}",
+      "localPlace": "حاسوبك، {harness}"
+    },
     "runsLoadFailed": "تعذّر التحقق من المحادثات التي بانتظارك.",
     "scanDocument": "مسح مستند ضوئيًا",
     "search": "البحث في الدردشات",

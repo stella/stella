@@ -45,6 +45,7 @@ import {
   chatLocalRunSteerOutcomeSchema,
   type ChatLocalRunSteerRequest,
   type ChatLocalRunSteerSource,
+  type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING_EVENT,
@@ -591,6 +592,7 @@ export const chatSendBody = ({
   matterId,
   messageId,
   runId,
+  runTarget,
   text,
   threadId,
 }: {
@@ -601,11 +603,14 @@ export const chatSendBody = ({
   readonly matterId: string | undefined;
   readonly messageId: string;
   readonly runId: string;
+  /** Where the turn runs; unnamed, where the thread does. */
+  readonly runTarget?: ChatRunTarget | undefined;
   readonly text: string;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(runTarget === undefined ? {} : { runTarget }),
     message: userMessage({ files, messageId, text }),
   };
   return {
@@ -1272,7 +1277,7 @@ const scopeQuery = (matterId: string | undefined) =>
 /** A message the member said, which the server starts a turn with or queues. */
 export type SaidMessage = Omit<
   Parameters<typeof chatSendBody>[0],
-  "messageId" | "runId"
+  "messageId" | "runId" | "runTarget"
 >;
 
 /**
@@ -1297,8 +1302,9 @@ export const sayMessage = async (
 
 /**
  * Sends one message, with any files attached to it, and streams the answer to
- * it. A lost response is sent again under the id of the message's command, and
- * a replay of an earlier attempt names that attempt's turn.
+ * it. A lost response is sent again under the id of the message's command,
+ * wherever that try would run, and a replay of an earlier attempt names that
+ * attempt's turn.
  */
 export const sendChatMessage = async ({
   commands,
@@ -1308,6 +1314,7 @@ export const sendChatMessage = async ({
   onMessageId,
   onTurn,
   runId,
+  runTarget,
   signal,
   source,
   wait,
@@ -1322,6 +1329,7 @@ export const sendChatMessage = async ({
   readonly onMessageId: (messageId: string) => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
+  readonly runTarget?: ChatRunTarget | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly wait?: HedgeWait | undefined;
@@ -1333,7 +1341,9 @@ export const sendChatMessage = async ({
   const { id: messageId } = command.value;
   onMessageId(messageId);
   return await readChatStream({
-    body: JSON.stringify(chatSendBody({ ...said, messageId, runId })),
+    body: JSON.stringify(
+      chatSendBody({ ...said, messageId, runId, runTarget }),
+    ),
     command: command.value,
     fetch,
     method: "POST",

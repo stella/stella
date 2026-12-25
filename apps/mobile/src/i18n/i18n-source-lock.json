@@ -303,6 +303,8 @@
   "chat.runBanner.finished": "Finished",
   "chat.runBanner.needsYou": "Waiting for you",
   "chat.runBanner.openHint": "Opens the conversation",
+  "chat.runOn.chipLabel": "Runs on: {place}",
+  "chat.runOn.localPlace": "Your computer, {harness}",
   "chat.runsLoadFailed": "Could not check which conversations are waiting for you.",
   "chat.scanDocument": "Scan a document",
   "chat.search": "Search chats",

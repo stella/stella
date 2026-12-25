@@ -346,6 +346,10 @@
       "needsYou": "Laukia jūsų",
       "openHint": "Atveria pokalbį"
     },
+    "runOn": {
+      "chipLabel": "Kur veikia: {place}",
+      "localPlace": "Jūsų kompiuteris, {harness}"
+    },
     "runsLoadFailed": "Nepavyko patikrinti, kurie pokalbiai laukia jūsų.",
     "scanDocument": "Nuskenuoti dokumentą",
     "search": "Ieškoti pokalbių",

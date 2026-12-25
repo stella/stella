@@ -346,6 +346,10 @@
       "needsYou": "En attente de votre réponse",
       "openHint": "Ouvre la conversation"
     },
+    "runOn": {
+      "chipLabel": "Exécution : {place}",
+      "localPlace": "Votre ordinateur, {harness}"
+    },
     "runsLoadFailed": "Impossible de vérifier quelles conversations attendent votre réponse.",
     "scanDocument": "Numériser un document",
     "search": "Rechercher des conversations",

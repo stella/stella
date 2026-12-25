@@ -346,6 +346,10 @@
       "needsYou": "Gaida jūs",
       "openHint": "Atver sarunu"
     },
+    "runOn": {
+      "chipLabel": "Darbojas: {place}",
+      "localPlace": "Jūsu dators, {harness}"
+    },
     "runsLoadFailed": "Neizdevās pārbaudīt, kuras sarunas gaida jūs.",
     "scanDocument": "Skenēt dokumentu",
     "search": "Meklēt tērzēšanas",

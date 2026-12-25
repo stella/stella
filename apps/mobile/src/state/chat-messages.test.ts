@@ -634,8 +634,53 @@ describe("reading a thread", () => {
     ).toBe("not_steerable");
   });
 
+  test("says where the next message runs, and whether the thread stores it", async () => {
+    const read = async (place: object) => {
+      const fetch: Fetch = async () =>
+        Response.json({
+          messages: [],
+          olderCursor: null,
+          ...OWN_THREAD,
+          ...place,
+        });
+      const page = await readChatThread({
+        fetch,
+        matterId: undefined,
+        source: sourceFor(fetch),
+        threadId: "t1",
+      });
+      return page.unwrap().place;
+    };
+    const runTarget = {
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    } as const;
+    expect(await read({ runTarget, runTargetSource: "available" })).toEqual({
+      type: "read",
+      runTarget,
+      source: "available",
+    });
+    // A place this build cannot read is not named back.
+    expect(
+      await read({
+        runTarget: { ...runTarget, harness: "new-agent" },
+        runTargetSource: "available",
+      }),
+    ).toEqual({
+      type: "read",
+      runTarget: { kind: "cloud", approvals: "ask" },
+      source: "chat",
+    });
+  });
+
   test("a global thread is read without a matter", () => {
     expect(messagesQuery({ matterId: undefined })).toBe("");
+    expect(
+      messagesQuery({ allowMissingThread: true, matterId: "matter 1" }),
+    ).toBe("?allowMissingThread=true&workspaceId=matter%201");
     expect(messagesQuery({ before: "c", matterId: undefined })).toBe(
       "?before=c",
     );

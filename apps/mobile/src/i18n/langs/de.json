@@ -346,6 +346,10 @@
       "needsYou": "Wartet auf Sie",
       "openHint": "Öffnet die Unterhaltung"
     },
+    "runOn": {
+      "chipLabel": "Läuft auf: {place}",
+      "localPlace": "Ihr Computer, {harness}"
+    },
     "runsLoadFailed": "Es konnte nicht geprüft werden, welche Unterhaltungen auf Sie warten.",
     "scanDocument": "Dokument scannen",
     "search": "Chats durchsuchen",

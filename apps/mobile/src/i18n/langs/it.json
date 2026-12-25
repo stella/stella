@@ -346,6 +346,10 @@
       "needsYou": "In attesa di te",
       "openHint": "Apre la conversazione"
     },
+    "runOn": {
+      "chipLabel": "Esegui su: {place}",
+      "localPlace": "Il tuo computer, {harness}"
+    },
     "runsLoadFailed": "Non è stato possibile verificare quali conversazioni sono in attesa di te.",
     "scanDocument": "Scansiona un documento",
     "search": "Cerca nelle chat",

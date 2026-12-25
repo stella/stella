@@ -346,6 +346,10 @@
       "needsYou": "Espera su respuesta",
       "openHint": "Abre la conversación"
     },
+    "runOn": {
+      "chipLabel": "Se ejecuta en: {place}",
+      "localPlace": "Tu ordenador, {harness}"
+    },
     "runsLoadFailed": "No se pudo comprobar qué conversaciones esperan su respuesta.",
     "scanDocument": "Escanear un documento",
     "search": "Buscar chats",

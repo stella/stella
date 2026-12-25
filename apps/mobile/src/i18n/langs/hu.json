@@ -346,6 +346,10 @@
       "needsYou": "Önre vár",
       "openHint": "Megnyitja a beszélgetést"
     },
+    "runOn": {
+      "chipLabel": "Futás helye: {place}",
+      "localPlace": "Az Ön számítógépe, {harness}"
+    },
     "runsLoadFailed": "Nem sikerült ellenőrizni, mely beszélgetések várnak Önre.",
     "scanDocument": "Dokumentum szkennelése",
     "search": "Csevegések keresése",

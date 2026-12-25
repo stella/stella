@@ -346,6 +346,10 @@
       "needsYou": "Ootab teid",
       "openHint": "Avab vestluse"
     },
+    "runOn": {
+      "chipLabel": "Töötab: {place}",
+      "localPlace": "Teie arvuti, {harness}"
+    },
     "runsLoadFailed": "Ei õnnestunud kontrollida, millised vestlused teid ootavad.",
     "scanDocument": "Skanni dokument",
     "search": "Otsi vestlusi",

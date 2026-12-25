@@ -346,6 +346,10 @@
       "needsYou": "Czeka na Ciebie",
       "openHint": "Otwiera rozmowę"
     },
+    "runOn": {
+      "chipLabel": "Gdzie działa: {place}",
+      "localPlace": "Twój komputer, {harness}"
+    },
     "runsLoadFailed": "Nie udało się sprawdzić, które rozmowy czekają na Ciebie.",
     "scanDocument": "Zeskanuj dokument",
     "search": "Szukaj czatów",

@@ -346,6 +346,10 @@
       "needsYou": "Aguardando você",
       "openHint": "Abre a conversa"
     },
+    "runOn": {
+      "chipLabel": "Executa em: {place}",
+      "localPlace": "Seu computador, {harness}"
+    },
     "runsLoadFailed": "Não foi possível verificar quais conversas aguardam você.",
     "scanDocument": "Digitalizar um documento",
     "search": "Pesquisar conversas",
