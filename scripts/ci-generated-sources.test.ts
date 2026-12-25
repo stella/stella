@@ -617,6 +617,7 @@ test("generated-source production remains required in every result gate", () => 
 // A cache hit skips the producer script, so the entry must come from a run
 // that passed its tracking guard, and every consumer restore repeats it.
 test("every producer and restore path proves MCP outputs untracked", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- running the script generates the sources of the whole checkout
   const producer = readFileSync(
     new URL("ci-generated-sources.ts", import.meta.url),
     "utf-8",
@@ -638,6 +639,7 @@ test("every producer and restore path proves MCP outputs untracked", () => {
 });
 
 test("CLI runtime determinism remains a fresh generation proof", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- running the script generates the sources of the whole checkout
   const source = readFileSync(
     new URL("check-cli-runtime-generation.ts", import.meta.url),
     "utf-8",
@@ -759,6 +761,7 @@ test("every preparation command resolves a real generator file or package script
       [],
     );
   }
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- running the script generates the sources of the whole checkout
   const producer = readFileSync(
     new URL("ci-generated-sources.ts", import.meta.url),
     "utf-8",

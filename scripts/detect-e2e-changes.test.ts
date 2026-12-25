@@ -1471,6 +1471,7 @@ describe("detect-e2e-changes", () => {
     expect(command).toBe(
       "bun --bun playwright test --config e2e/playwright.config.ts --project landing",
     );
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- Playwright loads the config with its own settings for a browser run
     const config = readFileSync(
       path.join(
         import.meta.dirname,

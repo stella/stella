@@ -43,6 +43,7 @@ test("every committed baseline file is enumerated", () => {
 const PRODUCER_DOC = /\/\*\* (?<doc>[^*]+) \*\//gu;
 
 test("every enumerated baseline names a producer that exists", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a baseline names its producer only in the comment above it
   const source = readFileSync(
     path.join(import.meta.dir, "baseline-paths.ts"),
     "utf-8",

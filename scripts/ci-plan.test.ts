@@ -3039,6 +3039,7 @@ const missingFullTestShards = (source: string) => {
   );
 };
 test("UI playground scope covers the component directories rendered by its table bench", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the component folders the bench renders
   const bench = readFileSync(
     new URL(
       "../apps/web/src/routes/dev/-components/workspace-table-playground.tsx",
@@ -3052,6 +3053,7 @@ test("UI playground scope covers the component directories rendered by its table
     'from "@/features/case-law/components/decision-table"',
   );
 
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the component folders the bench renders
   const tableModule = readFileSync(
     new URL(tableModulePath, import.meta.url),
     "utf-8",

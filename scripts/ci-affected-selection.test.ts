@@ -235,6 +235,7 @@ test("merge batch selection equals the union of each constituent selection", () 
 });
 
 test("admission to the test matrix has one graph owner and no independent path filter", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the planner plans the whole checkout with Turbo when it runs
   const planner = readFileSync(
     path.join(root, "scripts/ci-api-test-plan.ts"),
     "utf-8",

@@ -1611,6 +1611,7 @@ describe("API deployment health receipt", () => {
   test("gates API releases on readiness", async () => {
     const [deploymentScript, releaseWorkflow, publishWorkflow] =
       await Promise.all([
+        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the check polls the live service when it runs
         Bun.file(new URL("check-api-deployment.ts", import.meta.url)).text(),
         Bun.file(
           new URL("../.github/workflows/release.yml", import.meta.url),
@@ -2016,6 +2017,7 @@ test("journey reports upload from the directory the journey run writes", () => {
   expect(isRecord(runEnv) ? runEnv["E2E_OUTPUT_DIR"] : undefined).toBe(
     githubExpression("steps.source.outputs.output-dir"),
   );
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the config reads its settings from the environment as it loads, for a run against a live stack
   const config = readFileSync(
     new URL("../apps/web/e2e/playwright.journeys.config.ts", import.meta.url),
     "utf-8",

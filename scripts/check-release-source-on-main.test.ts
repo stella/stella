@@ -275,6 +275,7 @@ describe("release branch name", () => {
   });
 
   test("the release cut creates the branch through the shared name", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the script opens a release branch when it runs
     const source = readFileSync(
       path.join(import.meta.dir, "prepare-maintenance-release.ts"),
       "utf-8",

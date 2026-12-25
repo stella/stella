@@ -713,6 +713,7 @@ test("a relocated contributor read retains its original budget without permittin
 test("production grouped lateral reads use the bounded owner without fixed-limit allowances", () => {
   const productionFile =
     "apps/api/src/lib/billing/invoice-prefill-operation.ts";
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the file is the input the guard is tried on, as it is and with a limit added
   const source = readFileSync(
     new URL(
       "../apps/api/src/lib/billing/invoice-prefill-operation.ts",

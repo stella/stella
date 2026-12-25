@@ -16,6 +16,7 @@ import {
 } from "./check-npm-publish-lag";
 import { checkPublishedVersions } from "./check-published-versions";
 import type { GitRunner } from "./promoted-cli-target";
+import { selectPublishPackages } from "./publish-package-selection";
 import { ALL_PACKAGE_ORDER } from "./publish-packages";
 
 const NOW = 2_000_000_000;
@@ -391,20 +392,28 @@ const run = async ({
 
 describe("published registry versions", () => {
   test("checks the same complete package set the publisher selects", async () => {
-    const selection = await Bun.file(
-      new URL("publish-package-selection.ts", import.meta.url),
-    ).text();
-    expect(selection).toMatch(
-      /import\s*\{[^}]*ALL_PACKAGE_ORDER[^}]*\}\s*from "\.\/publish-packages"/u,
-    );
-    const checker = await Bun.file(
-      new URL("check-published-versions.ts", import.meta.url),
-    ).text();
-    expect(checker).toMatch(
-      /import\s*\{[^}]*ALL_PACKAGE_ORDER[^}]*\}\s*from "\.\/publish-packages"/u,
-    );
-    expect(selection).toMatch(
-      /if \(manualPackage === "all"\)\s*\{\s*return ALL_PACKAGE_ORDER;\s*\}/u,
+    const manifests: string[] = [];
+    await checkPublishedVersions({
+      ref: "main",
+      registry: "https://registry.invalid",
+      timeoutMs: 50,
+      now: NOW,
+      gitRunner: (args) => {
+        manifests.push(args.join(" "));
+        return { exitCode: 1, stdout: "", stderr: "" };
+      },
+      promotionFetch: async () => Response.json([]),
+      registryFetch: async () => Response.json({}),
+      log: () => undefined,
+    });
+    expect(manifests.toSorted(compareCodeUnit)).toEqual(
+      selectPublishPackages({
+        eventName: "workflow_dispatch",
+        manualPackage: "all",
+        changedPaths: [],
+      })
+        .map((directory) => `show main:packages/${directory}/package.json`)
+        .toSorted(compareCodeUnit),
     );
     const workflow = await Bun.file(
       new URL("../.github/workflows/publish-npm.yml", import.meta.url),

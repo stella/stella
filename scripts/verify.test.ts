@@ -59,6 +59,7 @@ const unmarkedFixtureJobs = [
   .join("");
 
 test("host executable census is guarded by the isolated entry paths", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the commands the module looks up; it exports no list
   const source = readFileSync(
     path.join(root, "scripts/verify-admission.ts"),
     "utf-8",

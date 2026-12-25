@@ -15,6 +15,7 @@ const ROOT_PREFIX = "$TURBO_ROOT$/";
 
 const registeredLocalPlugins = (): string[] =>
   [
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the config names its plugins by path; loading it gives the plugins, not the paths
     ...read(CONFIG_PATH).matchAll(
       /["'](\.\/\.oxlint-plugins\/[^"']+\.[cm]?ts)["']/gu,
     ),

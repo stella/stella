@@ -13,6 +13,8 @@ import * as v from "valibot";
 
 import { createSha256 } from "@stll/sha256/node";
 
+import { schemaEntries } from "./schema-import-changes";
+
 const script = path.join(
   import.meta.dirname,
   "detect-security-workflow-changes.sh",
@@ -206,21 +208,8 @@ test("CodeQL selects code, workflow configuration and dependency inputs", () => 
 });
 
 test("migration coverage includes schema, runtime and check inputs and excludes unrelated code", () => {
-  const config = readFileSync(
-    new URL("../apps/api/drizzle.config.ts", import.meta.url),
-    "utf-8",
-  );
-  const schemaSources = [...config.matchAll(/"(\.\/src\/db\/[^"\n]+)"/gu)].map(
-    (match) => match[1],
-  );
-  expect(schemaSources.length).toBeGreaterThan(0);
-  for (const source of schemaSources) {
-    if (source === undefined) {
-      panic("Schema source did not match");
-    }
-    expect(detect("migrations", [`apps/api/${source.slice(2)}`]), source).toBe(
-      "true",
-    );
+  for (const source of schemaEntries(path.resolve(import.meta.dir, ".."))) {
+    expect(detect("migrations", [source]), source).toBe("true");
   }
   for (const file of [
     "apps/api/drizzle/20261001/migration.sql",
@@ -360,6 +349,7 @@ test("migration jobs use the CI plan selector and fail open on detector errors",
   const selector = plan.steps.find(({ id }) => id === "changed-files")?.run;
   expect(selector).toBe("bun scripts/ci-plan-scope.ts");
   // The scope module runs the same detector and widens on its failure.
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the module plans the current checkout when it runs
   const scope = readFileSync(
     new URL("ci-plan-scope.ts", import.meta.url),
     "utf-8",
