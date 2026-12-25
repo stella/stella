@@ -8,6 +8,10 @@ import * as v from "valibot";
  * the editor returned. The stream names the call and never its content.
  */
 
+/** Custom stream event: a run's call waits for a page with the document open. */
+export const CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT =
+  "stella.local-run.document-call";
+
 export const CHAT_LOCAL_RUN_DOCUMENT_CALL_STATES = [
   "open",
   "claimed",
@@ -34,6 +38,11 @@ export const CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS = 15_000;
 export const CHAT_LOCAL_RUN_DOCUMENT_CALL_ANSWER_MS = 20_000;
 
 /**
+ * How long after it first asked for a call a page may still place the change.
+ * A page held back for longer places nothing and says so.
+ */
+export const CHAT_LOCAL_RUN_DOCUMENT_CALL_PLACE_MS = 10_000;
+/**
  * How long after its claim a call without an answer counts as left behind: a
  * page has placed the change and ended every retry of storing it by then
  * (three requests of 30 seconds each and the pauses between them).
@@ -48,6 +57,14 @@ export const chatLocalRunDocumentSchema = v.strictObject({
 });
 export type ChatLocalRunDocument = v.InferOutput<
   typeof chatLocalRunDocumentSchema
+>;
+
+export const chatLocalRunDocumentCallEventSchema = v.strictObject({
+  callId: v.pipe(v.string(), v.uuid()),
+  document: chatLocalRunDocumentSchema,
+});
+export type ChatLocalRunDocumentCallEvent = v.InferOutput<
+  typeof chatLocalRunDocumentCallEventSchema
 >;
 
 /**
