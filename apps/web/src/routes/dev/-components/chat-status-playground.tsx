@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/chat-step-ledger";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { RotateCcwIcon } from "@stll/ui/icons";
 
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
@@ -311,25 +312,25 @@ export function ChatStatusPlayground() {
             </Button>
           </div>
           <section className="flex flex-col gap-2" data-testid="live-folded">
-            <h2 className="text-muted-foreground text-xs font-medium">
+            <Heading level={2} tone="muted" variant="note">
               Live turn, steps folded (default)
-            </h2>
+            </Heading>
             <div className={THREAD_FRAME_CLASS}>
               {thread(`folded-${run}`, frame, false)}
             </div>
           </section>
           <section className="flex flex-col gap-2" data-testid="live-open">
-            <h2 className="text-muted-foreground text-xs font-medium">
+            <Heading level={2} tone="muted" variant="note">
               Live turn, steps open
-            </h2>
+            </Heading>
             <div className={THREAD_FRAME_CLASS}>
               {thread(`open-${run}`, frame, true)}
             </div>
           </section>
           <section className="flex flex-col gap-2" data-testid="settled">
-            <h2 className="text-muted-foreground text-xs font-medium">
+            <Heading level={2} tone="muted" variant="note">
               Reloaded thread
-            </h2>
+            </Heading>
             <div className={THREAD_FRAME_CLASS}>
               {thread("settled", FRAMES[LAST_FRAME] ?? frame, true)}
             </div>
@@ -338,9 +339,9 @@ export function ChatStatusPlayground() {
             className="flex flex-col gap-2"
             data-testid="terminal-failure"
           >
-            <h2 className="text-muted-foreground text-xs font-medium">
+            <Heading level={2} tone="muted" variant="note">
               Turn ended at a failed step
-            </h2>
+            </Heading>
             <div className={THREAD_FRAME_CLASS}>
               {thread("ended-at-failure", ENDED_AT_FAILURE_FRAME, true)}
             </div>
@@ -349,9 +350,9 @@ export function ChatStatusPlayground() {
             className="flex flex-col gap-2"
             data-testid="failed-code-step"
           >
-            <h2 className="text-muted-foreground text-xs font-medium">
+            <Heading level={2} tone="muted" variant="note">
               Turn ended at a code step whose search failed
-            </h2>
+            </Heading>
             <div className={THREAD_FRAME_CLASS}>
               {thread(
                 "ended-at-failed-code-step",
