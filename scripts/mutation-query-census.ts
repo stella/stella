@@ -444,6 +444,7 @@ const RESOURCE_QUERY_HOOK = {
  *  second (`apps/web/src/lib/react-query.ts`). The census and the
  *  invalidation check both read options from this one list. */
 export const ROUTE_READER_HELPERS: ReadonlySet<string> = new Set([
+  "ensureCriticalQueryData",
   "ensureRouteQueryData",
   "ensureRouteInfiniteQueryData",
   "fetchRouteQuery",
