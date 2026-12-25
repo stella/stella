@@ -29,6 +29,7 @@ import type { BlockGestureKind } from "@/features/knowledge/views/templates/dire
 
 import {
   applyStudioChange,
+  caretOutsideMarkers,
   type StudioChange,
   studioDirectives,
 } from "./template-studio-edits";
@@ -1668,14 +1669,12 @@ const TemplateStudioSurface = ({
       const view = editorViewRef.current;
       const { selected } = studio.getState();
       if (view && selected) {
-        // A caret anywhere inside (or at the edge of) the marker would make
-        // syncSelection re-derive the same face; park it just past the range.
-        const pos = Math.min(selected.to + 1, view.state.doc.content.size);
-        view.dispatch(
-          view.state.tr.setSelection(
-            TextSelection.near(view.state.doc.resolve(pos), 1),
-          ),
-        );
+        // A caret in or at the edge of any marker would make syncSelection
+        // open that marker's face instead of the list.
+        const caret = caretOutsideMarkers(view.state, selected);
+        if (caret !== null) {
+          view.dispatch(view.state.tr.setSelection(caret));
+        }
       }
       setSelected(null);
     },
