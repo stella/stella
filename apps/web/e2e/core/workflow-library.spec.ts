@@ -21,7 +21,7 @@ const readWorkflows = async (request: APIRequestContext) =>
 test(
   "a workflow started from an example is saved once, keeps a change made elsewhere, and can be deleted",
   { tag: CORE_WORKFLOW.workflowLibrary },
-  async ({ page, request }) => {
+  async ({ browserErrors, page, request }) => {
     const openWorkflows = async () =>
       await page.goto("/knowledge/workflows", { waitUntil: "commit" });
     const row = page.getByRole("listitem").filter({ hasText: NAME });
@@ -98,6 +98,7 @@ test(
       },
     });
     await prompt.fill(PROMPT, ready);
+    browserErrors.expectCaptured(/status of 409 \(Conflict\).*\/v1\/flows\//u);
     await save.click(ready);
     await page
       .getByRole("alert")
