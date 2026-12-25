@@ -25,10 +25,6 @@ import { createEntityWithReceipt } from "@/api/lib/entities/create-entity-with-r
 import { validateParentId } from "@/api/lib/entities/validate-parent-id";
 import { HandlerError, unreachable } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import {
-  OrganizationFileUsageError,
-  organizationFileUsageHandlerError,
-} from "@/api/lib/files/organization-file-usage";
 import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -166,16 +162,12 @@ export const createBlankDocument = async ({
 
 const toHandlerError = (
   error:
-    | OrganizationFileUsageError
     | { _tag: "DocumentTooLargeError" }
     | { _tag: "EntityLimitError" }
     | { _tag: "InvalidParentError"; message: string }
     | { _tag: "MissingFilePropertyError" }
     | DocumentWriteRefusedError,
 ): HandlerError => {
-  if (error instanceof OrganizationFileUsageError) {
-    return organizationFileUsageHandlerError(error);
-  }
   if (DocumentWriteRefusedError.is(error)) {
     return documentWriteRefusalHandlerError(error);
   }
