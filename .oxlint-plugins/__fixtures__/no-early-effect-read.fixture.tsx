@@ -52,6 +52,7 @@ export const readsWhenThere = async () => {
   };
   seen = [];
   render(<Page room="one" />);
+  // expect-clean: no-early-effect-read/no-early-effect-read
   await waitFor(() => expect(seen).toEqual(["one"]));
   expect(painted).toEqual(["one"]);
 };
