@@ -62,11 +62,11 @@ const overlappingControls = (crumb: Element) => {
   );
 };
 
-/** A tap beside the sheet closes it: it leaves the page peeking past it. */
+/** The sheet fills the phone; its Back returns to the page. */
 const closePhoneSheet = async (page: Page) => {
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();
-  await page.mouse.click(10, 400);
+  await sheet.getByRole("button", { exact: true, name: "Back" }).click();
   await expect(sheet).toBeHidden();
 };
 
