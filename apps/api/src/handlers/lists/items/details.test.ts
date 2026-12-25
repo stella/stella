@@ -128,12 +128,14 @@ describe("list activity verification details follow caller access", () => {
   for (const operation of [
     LEGAL_LIST_ITEM_OPERATION.factDetailsSet,
     LEGAL_LIST_ITEM_OPERATION.sourceVerificationChanged,
-    "item_updated",
+    LEGAL_LIST_ITEM_OPERATION.itemUpdated,
     null,
   ]) {
     for (const enrolled of [false, true]) {
       const visible =
-        enrolled || operation === "item_updated" || operation === null;
+        enrolled ||
+        operation === LEGAL_LIST_ITEM_OPERATION.itemUpdated ||
+        operation === null;
       test(`activity ${String(operation)} follows invitation ${enrolled}`, async () => {
         const f = fixture(snapshot(enrolled), operation);
         const result = await readActivity.handler(
