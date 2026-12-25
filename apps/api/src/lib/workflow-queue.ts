@@ -1225,6 +1225,12 @@ export const startWaitingWorkflows = async (
     workspaceId,
     waitingStarts: extractionRuns.waitingStarts,
     announce: () => broadcastWorkflowStatus(workspaceId),
+    releaseMatter: async ({ id }) => {
+      await getRootWorkflowRunStateStore().endRun({
+        requestId: id,
+        workspaceId,
+      });
+    },
     aiSettingsOf: requesterAISettings,
     requesterOf: (waiting) =>
       createRootRunActor(

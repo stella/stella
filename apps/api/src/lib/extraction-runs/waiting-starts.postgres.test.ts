@@ -203,6 +203,7 @@ const runnerOf = (
   waitingStarts: storeOf(client).waitingStarts,
   aiSettingsOf: async () => await Promise.resolve(extractionOrgSettings),
   announce: () => undefined,
+  releaseMatter: async () => await Promise.resolve(),
   requesterOf: ({ id, userId }: WaitingStart) =>
     createRootRunActor(
       { organizationId, workspaceId, userId, runId: id },
