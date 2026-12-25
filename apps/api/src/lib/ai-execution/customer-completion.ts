@@ -41,7 +41,10 @@ import {
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
-import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
+import {
+  DESKTOP_RUNNER_OPEN_RUN_STATES,
+  type DesktopRunnerLostReason,
+} from "@/api/lib/desktop-runner/states";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -250,6 +253,20 @@ type RunView = NonNullable<
 const isOpenRun = ({ state }: RunView) =>
   DESKTOP_RUNNER_OPEN_RUN_STATES.some((open) => open === state);
 
+/**
+ * What the reason a lost run ended with says about the computer. A member who
+ * turned their agents off reads that rather than that the computer stopped
+ * answering; an unlinked computer reports `lost` so the copy stays true when
+ * another computer is still connected.
+ */
+const LOST_RUN_GAP = {
+  not_reached: { type: "not_reached" },
+  computer_relinked: { type: "lost" },
+  turned_off_by_member: { type: "feature_off" },
+  access_removed: { type: "lost" },
+  computer_unlinked: { type: "lost" },
+} as const satisfies Record<DesktopRunnerLostReason, ComputerGap>;
+
 /** Why a finished or refused run gave no answer; null while it may still. */
 const endedGap = (run: RunView): ComputerGap | null => {
   switch (run.state) {
@@ -302,9 +319,9 @@ const endedGap = (run: RunView): ComputerGap | null => {
           return panic("Unknown desktop runner reject reason");
       }
     case "lost":
-      return {
-        type: run.lostReason === "not_reached" ? "not_reached" : "lost",
-      };
+      return run.lostReason === null
+        ? { type: "lost" }
+        : LOST_RUN_GAP[run.lostReason];
     case "assigned":
     case "running":
     case "waiting_for_computer":
@@ -857,15 +874,40 @@ const generateCustomerTextOnce = async (
 };
 
 /**
- * The recorded reasons that end a computer's part in a request: it refused,
- * its harness hit its limit, or it stopped answering. A busy computer or one
- * answer that did not fit the schema ends only that call.
+ * Whether a computer gap ends the computer's part in a shared request session.
+ * Every gap type is decided here so a new gap cannot be forgotten:
+ * - It does when the member turned agents off, or the computer refused, hit its
+ *   limit or stopped answering. `lost` counts too, also for an unlinked
+ *   computer: a `CompletionSession` keeps the one computer it chose, so asking
+ *   it again would only fail.
+ * - It does not when the gap may be this call's alone: its input or action, a
+ *   model or harness only it needs, a busy computer, or an answer that did not
+ *   fit the schema.
  */
-const STOPS_THE_COMPUTER: ReadonlySet<ReturnType<typeof recordedReason>> =
-  new Set(["desktop_refused", "harness_limited", "desktop_not_connected"]);
+const GAP_STOPS_COMPUTER = {
+  no_desktop_path: false,
+  no_acting_member: false,
+  not_text: false,
+  organization_off: false,
+  feature_off: true,
+  policy_unreadable: false,
+  computers_unreadable: true,
+  not_connected: true,
+  busy: false,
+  needs_login: false,
+  limited: true,
+  harness_unavailable: false,
+  went_away: true,
+  not_reached: true,
+  lost: true,
+  failed: true,
+  too_large: true,
+  timed_out: true,
+  invalid_answer: false,
+} as const satisfies Record<ComputerGap["type"], boolean>;
 
 const stopOnGap = (deps: CustomerCompletionDeps, gap: ComputerGap) => {
-  if (STOPS_THE_COMPUTER.has(recordedReason(gap))) {
+  if (GAP_STOPS_COMPUTER[gap.type]) {
     deps.session?.stop(gap);
   }
 };

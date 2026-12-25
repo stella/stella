@@ -19,6 +19,9 @@ import { defineLifecycle } from "@/api/lib/db/transitions";
  *   refused; → `lost` when the desktop comes back without an accepted run,
  *   or never comes back within the abandon window.
  *
+ * Any open run → `lost` when its account, its member's switch or its
+ * computer's credential no longer lets it run (`run-access.ts`).
+ *
  * A run never moves to another desktop, so no edge leaves the final states.
  */
 export const DESKTOP_RUNNER_RUN_TRANSITIONS = defineLifecycle({

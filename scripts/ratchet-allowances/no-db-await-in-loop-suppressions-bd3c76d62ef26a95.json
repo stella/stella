@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/desktop-runner/gateway.ts",
+  "delta": 1,
+  "reason": "createAccessRounds runs one isolated aggregate-locked transaction per account so one account failure does not block others"
+}

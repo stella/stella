@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   ne,
   notInArray,
@@ -131,12 +132,21 @@ const tookCheckpoint = (runId: SQLWrapper) =>
   sql<boolean>`exists (select 1 from ${events} where ${events.runId} = ${runId} and ${events.type} = 'run.event' and ${events.message} -> 'chunk' ->> 'type' = 'CUSTOM' and ${events.message} -> 'chunk' ->> 'name' = ${DESKTOP_RUNNER_CHECKPOINT_EVENT} and ${events.message} -> 'chunk' -> 'value' ->> 'status' = 'taken')`;
 
 /**
+ * A run its computer may have started: not one that was lost for a reason
+ * before its `run.start` was written to a socket.
+ */
+export const mayHaveReachedComputer = or(
+  isNull(runs.lostReason),
+  and(ne(runs.lostReason, "not_reached"), isNotNull(runs.deliveredAt)),
+);
+
+/**
  * A run that may have worked in its folder: one the computer refused, or
  * lost before it reached the computer, never touched it.
  */
 const mayHaveTouchedFolder = and(
   ne(runs.state, "rejected"),
-  or(isNull(runs.lostReason), ne(runs.lostReason, "not_reached")),
+  mayHaveReachedComputer,
 );
 
 type ThreadOf = { owner: RunOwner; threadId: SafeId<"chatThread"> };
