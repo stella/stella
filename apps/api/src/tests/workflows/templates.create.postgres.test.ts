@@ -14,10 +14,10 @@ testPostgresWriteWorkflow(
   create,
   "an uploaded document becomes one template, even when it is sent twice, with the fields its markers declare",
   async (verify, databaseUrl) => {
-    const bytes = await createDocx(
-      createEmptyDocument({ initialText: "Between {{party}} and the firm" }),
-    );
     await withPostgresActor(databaseUrl, async (fixture) => {
+      const bytes = await createDocx(
+        createEmptyDocument({ initialText: "Between {{party}} and the firm" }),
+      );
       await withTemplateCreation(
         fixture,
         async ({ context, read, creates }) => {

@@ -118,6 +118,7 @@ const createStyleSet = async (
     file: packageFile("první styl"),
     recordAuditEvent: faulty?.insideWrite ?? (async () => undefined),
     enqueueCleanup,
+    requestReceipt: undefined,
   });
 };
 

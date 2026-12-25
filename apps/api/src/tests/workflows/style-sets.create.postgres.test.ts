@@ -18,10 +18,10 @@ testPostgresWriteWorkflow(
   create,
   "an imported document sent twice becomes one style set with its stored package",
   async (verify, databaseUrl) => {
-    const source = await createDocx(
-      createEmptyDocument({ preset: createStellaStyleDocumentPreset() }),
-    );
     await withPostgresActor(databaseUrl, async (fixture) => {
+      const source = await createDocx(
+        createEmptyDocument({ preset: createStellaStyleDocumentPreset() }),
+      );
       await withStyleSetCreation(fixture, async ({ context, creates }) => {
         const input = (role: "intern" | "owner") =>
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({

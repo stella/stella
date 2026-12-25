@@ -12,8 +12,8 @@ testPostgresWriteWorkflow(
   create,
   "a style built in the editor sent twice becomes one style set with its stored package",
   async (verify, databaseUrl) => {
-    const { settings } = createStellaStyleEditorPreset();
     await withPostgresActor(databaseUrl, async (fixture) => {
+      const { settings } = createStellaStyleEditorPreset();
       await withStyleSetCreation(fixture, async ({ context, creates }) => {
         const input = (role: "intern" | "owner") =>
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({
