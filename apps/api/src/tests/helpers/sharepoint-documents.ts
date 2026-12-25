@@ -224,6 +224,18 @@ export const currentDocumentFile = async (
   };
 };
 
+/** The document's current version, whether or not it holds a file. */
+export const currentVersionIdOf = async (
+  { testDb }: Pick<SharepointDocumentFixture, "testDb">,
+  entityId: SafeId<"entity">,
+): Promise<SafeId<"entityVersion">> =>
+  (
+    await testDb
+      .select({ versionId: entities.currentVersionId })
+      .from(entities)
+      .where(eq(entities.id, entityId))
+  ).at(0)?.versionId ?? panic(`Document ${entityId} has no version`);
+
 export const documentVersionCount = async (
   { testDb }: SharepointDocumentFixture,
   entityId: SafeId<"entity">,

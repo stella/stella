@@ -94,12 +94,13 @@ const mount = (
 ) => {
   const pushes: string[] = [];
   const keys: (string | null)[] = [];
+  const bodies: unknown[] = [];
   let linkReads = 0;
   const writeRuns = sharepointWriteRunServer();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { headers, url } = new Request(input, init);
-      const { pathname } = new URL(url);
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
       const ended = writeRuns.read(pathname);
       if (ended !== null) {
         return ended;
@@ -129,7 +130,8 @@ const mount = (
       }
       if (pathname.endsWith("/push")) {
         pushes.push(pathname);
-        keys.push(headers.get("Idempotency-Key"));
+        keys.push(request.headers.get("Idempotency-Key"));
+        bodies.push(await request.json());
         if (reply) {
           const write = await reply();
           return writeRuns.start(
@@ -190,7 +192,7 @@ const mount = (
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { pushes, keys, linkReads: () => linkReads, queryClient };
+  return { pushes, keys, bodies, linkReads: () => linkReads, queryClient };
 };
 
 /** Publishes, then lets the push plan and any push it starts settle. */
@@ -271,6 +273,11 @@ test("a version sent again after a lost answer asks for the first run", async ()
     expect(again).toBe(first);
     expect(next).toEqual(expect.any(String));
     expect(next).not.toBe(first);
+    expect(server.bodies).toEqual([
+      { versionId: FIRST_VERSION },
+      { versionId: FIRST_VERSION },
+      { versionId: SECOND_VERSION },
+    ]);
   } finally {
     toasts.mockRestore();
   }
@@ -331,6 +338,44 @@ test("a superseded automatic publish reports that the version was not saved", as
     ]);
     expect(server.pushes).toHaveLength(1);
   } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a version overtaken by the next one in line is left to that one's answer", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  const release = Promise.withResolvers<undefined>();
+  let version = FIRST_VERSION;
+  let answered = 0;
+  try {
+    const server = mount(
+      WRITE_GRANT,
+      async () => {
+        answered += 1;
+        if (answered > 1) {
+          return { outcome: "pushed", link: linkedFile };
+        }
+        await release.promise;
+        return { outcome: "superseded", link: linkedFile };
+      },
+      () => version,
+    );
+    const button = screen.getByRole("button", { name: PUBLISH });
+    fireEvent.click(button);
+    await waitFor(() => expect(server.bodies).toHaveLength(1));
+    version = SECOND_VERSION;
+    fireEvent.click(button);
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(2));
+    release.resolve(undefined);
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+
+    expect(server.bodies).toEqual([
+      { versionId: FIRST_VERSION },
+      { versionId: SECOND_VERSION },
+    ]);
+    expect(toasts).not.toHaveBeenCalled();
+  } finally {
+    release.resolve(undefined);
     toasts.mockRestore();
   }
 });

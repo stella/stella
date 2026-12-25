@@ -79,6 +79,60 @@ type PushVersionOptions = {
   onResult?: (result: PushedOutcome) => void;
 };
 
+type PushStanding = {
+  /** False once the member left the page or signed out. */
+  stillCurrent: () => boolean;
+  /** Whether this tab has another push of the document waiting. */
+  overtaken: () => boolean;
+};
+
+type QueuePushOptions = {
+  queryClient: QueryClient;
+  owner: NonNullable<ReturnType<typeof captureSessionQueryOwner>>;
+  document: SharepointDocumentRef;
+  run: (standing: PushStanding) => Promise<void>;
+};
+
+/**
+ * Runs one member's pushes of a document one after another. A concurrent push
+ * returns superseded while the first upload owns the link. The caller's plan
+ * is queued too: the first answer cancels older link reads.
+ */
+const queuePush = async ({
+  queryClient,
+  owner,
+  document: { workspaceId, entityId },
+  run,
+}: QueuePushOptions) => {
+  const mutations = queryClient.getMutationCache();
+  const scope = {
+    id: JSON.stringify([
+      "sharepoint-push",
+      owner.userId,
+      owner.organizationId,
+      workspaceId,
+      entityId,
+    ]),
+  };
+  const queued = mutations.build(queryClient, {
+    scope,
+    retry: false,
+    gcTime: 0,
+    mutationFn: async (): Promise<void> =>
+      await run({
+        stillCurrent: () => isCurrentSessionQueryOwner(queryClient, owner),
+        overtaken: () =>
+          mutations
+            .findAll({ status: "pending" })
+            .some(
+              (other) =>
+                other !== queued && other.options.scope?.id === scope.id,
+            ),
+      }),
+  });
+  await queued.execute(undefined);
+};
+
 type SharepointPush = SharepointDocumentRef & {
   versionId: string;
   /** Taken at the press, so a repeated press finds the first one's run. */
@@ -113,13 +167,13 @@ const createSharepointPush = (
           submit.run({
             ...pushSubmission({ workspaceId, entityId, versionId }),
             request,
-            send: async (_submitted, replay) =>
+            send: async (submitted, replay) =>
               await invokeCapability(
                 "sharepoint.links.push",
                 async (capability) => {
                   const { data, error } = await api.sharepoint
                     .links({ workspaceId })({ entityId })
-                    .push.post(undefined, {
+                    .push.post(submitted, {
                       ...capability,
                       headers: {
                         "Idempotency-Key": replay.headers["Idempotency-Key"],
@@ -225,7 +279,7 @@ export const useSharepointPushAfterPublish = (
       onConflict,
       onResult,
     }: PushVersionOptions & Pick<SharepointPush, "request">,
-    stillCurrent: () => boolean,
+    { stillCurrent, overtaken }: PushStanding,
   ) => {
     if (member === null || !stillCurrent()) {
       return;
@@ -276,6 +330,13 @@ export const useSharepointPushAfterPublish = (
         case SHAREPOINT_WRITE_WAIT.ended:
           if (write.outcome === SHAREPOINT_WRITE_RUN_OUTCOME.created) {
             notifyUnconfirmed();
+            return;
+          }
+          // The newer version's own push says how the document stands.
+          if (
+            write.outcome === SHAREPOINT_WRITE_RUN_OUTCOME.superseded &&
+            overtaken()
+          ) {
             return;
           }
           onResult?.(write.outcome);
@@ -332,28 +393,15 @@ export const useSharepointPushAfterPublish = (
     }
 
     const request = preparePush(options.versionId);
-    // A concurrent push returns superseded while the first upload owns
-    // the link. Queue the plan too: the first answer cancels older link
-    // reads. Capture the document here even if the editor unmounts.
-    const queued = queryClient.getMutationCache().build(queryClient, {
-      scope: {
-        id: JSON.stringify([
-          "sharepoint-push",
-          owner.userId,
-          owner.organizationId,
-          document.workspaceId,
-          document.entityId,
-        ]),
-      },
-      retry: false,
-      gcTime: 0,
-      mutationFn: async () =>
-        await pushVersionNow({ ...options, request }, () =>
-          isCurrentSessionQueryOwner(queryClient, owner),
-        ),
-    });
     const release = holdSharepointSave(document.entityId);
-    await queued.execute(undefined).finally(release);
+    // Takes the document here, even if the editor unmounts.
+    await queuePush({
+      queryClient,
+      owner,
+      document,
+      run: async (standing) =>
+        await pushVersionNow({ ...options, request }, standing),
+    }).finally(release);
   };
 
   return {

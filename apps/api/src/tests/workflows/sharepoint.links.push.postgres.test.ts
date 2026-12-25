@@ -89,7 +89,10 @@ testPostgresWriteWorkflow(
         };
         // The Graph double tags a file by the write that stored it.
         const eTag = '"{01LEASE},write-1"';
-        const push = ({ id }: Pick<typeof target, "id">) =>
+        const push = ({
+          id,
+          currentVersionId,
+        }: Pick<typeof target, "id" | "currentVersionId">) =>
           createTestHandlerContext<
             Parameters<typeof pushSharepointLink.handler>[0]
           >({
@@ -98,6 +101,7 @@ testPostgresWriteWorkflow(
               "/v1/sharepoint/links/:workspaceId/:entityId/push",
             ),
             params: { workspaceId, entityId: id },
+            body: { versionId: currentVersionId },
           });
         const after = {
           ...initial,

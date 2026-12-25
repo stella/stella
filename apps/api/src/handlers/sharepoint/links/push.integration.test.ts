@@ -93,6 +93,7 @@ import {
 import {
   connectSharepointMember,
   currentDocumentFile,
+  currentVersionIdOf,
   documentVersionCount,
   importSharepointDocument,
   openCollabRoom,
@@ -263,7 +264,7 @@ const callAsA1 = (
   params: { workspaceId: ids.wsA1, entityId },
 });
 
-/** The push endpoint inside the caller's fetch scope. */
+/** The push endpoint, for the current version, inside the caller's fetch scope. */
 const pushCall = async (
   entityId: SafeId<"entity">,
   workspaceStatus: WorkspaceStatus = WORKSPACE_STATUS.active,
@@ -273,7 +274,10 @@ const pushCall = async (
     await pushSharepointLink.handler(
       createTestHandlerContext<
         Parameters<typeof pushSharepointLink.handler>[0]
-      >(callAsA1(entityId, workspaceStatus)),
+      >({
+        ...callAsA1(entityId, workspaceStatus),
+        body: { versionId: await currentVersionIdOf(fixture, entityId) },
+      }),
     ),
     signal,
   );
@@ -614,11 +618,22 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+type StartPushOptions = {
+  entityId: SafeId<"entity">;
+  versionId: SafeId<"entityVersion">;
+  idempotencyKey: string;
+};
+
 /** Starts a push as one submission; its worker is not run. */
-const startPush = async (entityId: SafeId<"entity">, idempotencyKey: string) =>
+const startPush = async ({
+  entityId,
+  versionId,
+  idempotencyKey,
+}: StartPushOptions) =>
   await pushSharepointLink.handler(
     createTestHandlerContext<Parameters<typeof pushSharepointLink.handler>[0]>({
       ...callAsA1(entityId),
+      body: { versionId },
       request: new Request("https://example.test/push", {
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey },
@@ -631,17 +646,57 @@ const startPush = async (entityId: SafeId<"entity">, idempotencyKey: string) =>
 describe("pushing a document to its file", () => {
   test("one submission sent twice starts one run, and the next one its own", async () => {
     const entityId = await seedUnpushedDocument();
-    const key = Bun.randomUUIDv7();
+    const versionId = await currentVersionIdOf(fixture, entityId);
+    const pressed = { entityId, versionId, idempotencyKey: Bun.randomUUIDv7() };
 
-    const first = startedWrite(await startPush(entityId, key));
-    expect(await replayedWrite(await startPush(entityId, key))).toEqual(first);
+    const first = startedWrite(await startPush(pressed));
+    expect(await replayedWrite(await startPush(pressed))).toEqual(first);
     expect(await writeRunIdsOf({ testDb }, entityId)).toEqual([first.run.id]);
 
-    const next = startedWrite(await startPush(entityId, Bun.randomUUIDv7()));
+    const next = startedWrite(
+      await startPush({ ...pressed, idempotencyKey: Bun.randomUUIDv7() }),
+    );
     expect(await writeRunIdsOf({ testDb }, entityId)).toEqual([
       first.run.id,
       next.run.id,
     ]);
+  });
+
+  test("a version overtaken before its request arrives is not written, and the newer one is written once", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const overtaken = await currentVersionIdOf(fixture, entityId);
+    await writeLocalVersion(fixture, entityId);
+    const newer = await currentVersionIdOf(fixture, entityId);
+    const send = async (versionId: SafeId<"entityVersion">) =>
+      await withOutboundTestFetch(
+        graph.fetch,
+        async () =>
+          await finish(
+            startedWrite(
+              await startPush({
+                entityId,
+                versionId,
+                idempotencyKey: Bun.randomUUIDv7(),
+              }),
+            ),
+          ),
+      );
+
+    expect(await send(overtaken)).toMatchObject({ result: "superseded" });
+    expect(graph.writes()).toBe(0);
+    expect(await send(newer)).toMatchObject({
+      result: "pushed",
+      link: { syncedVersionId: newer },
+    });
+    // Sent once more, the overtaken version still replaces nothing.
+    expect(await send(overtaken)).toMatchObject({ result: "superseded" });
+
+    expect(graph.writes()).toBe(1);
+    expect(await storedLink(entityId)).toMatchObject({
+      syncedVersionId: newer,
+    });
+    expect(await conflictsOf(entityId)).toEqual([]);
   });
 
   test("without a write grant it is refused before any Graph call, with the step that allows it", async () => {

@@ -60,6 +60,7 @@ import {
 import {
   connectSharepointMember,
   currentDocumentFile,
+  currentVersionIdOf,
   importSharepointDocument,
 } from "@/api/tests/helpers/sharepoint-documents";
 import {
@@ -216,6 +217,7 @@ const push = async (entityId: SafeId<"entity">) =>
           >({
             ...handlerContext(memberA1()),
             params: { workspaceId: ids.wsA1, entityId },
+            body: { versionId: await currentVersionIdOf(fixture, entityId) },
           }),
         ),
       ),

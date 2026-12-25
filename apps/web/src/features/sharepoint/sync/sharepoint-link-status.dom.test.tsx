@@ -195,7 +195,10 @@ const mount = (
             link: current === "not-linked" ? null : current,
           });
         }
-        const body = request.method === "PATCH" ? await request.json() : null;
+        const body =
+          request.method === "PATCH" || pathname.endsWith("/push")
+            ? await request.json()
+            : null;
         writes.push({ method: request.method, path: pathname, body });
         if (
           accessPolicy === SHAREPOINT_ACCESS_POLICY.warn &&
@@ -463,7 +466,7 @@ test("a version uploaded here says it is not in SharePoint yet, and sends it on 
       {
         method: "POST",
         path: `/v1/sharepoint/links/${WORKSPACE_ID}/${ENTITY_ID}/push`,
-        body: null,
+        body: { versionId: UPLOADED_VERSION },
       },
     ]);
     expect(screen.queryByRole("button", { name: link.send })).toBeNull();

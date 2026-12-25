@@ -30,9 +30,11 @@ const config = {
       "Starts a background write of the document version's file; the answer returns no stored-file bytes.",
   },
   description:
-    "Start writing a linked document's current version to its SharePoint or " +
+    "Start writing the named version of a linked document to its SharePoint or " +
     "OneDrive file with the caller's own Microsoft account, which must have " +
-    "granted file write access. The write runs in the background: poll " +
+    "granted file write access. Only the document's current version is " +
+    "written: an older one ends as superseded and the file keeps what it " +
+    "holds. The write runs in the background: poll " +
     "sharepoint.write-runs.get with the returned run id until it ends. The " +
     "upload opens only on the file as the document last took it: a file that " +
     "changed in SharePoint before then is refused. The outcome pushed means " +
@@ -57,6 +59,14 @@ const config = {
     workspaceId: resourceIdSchema("workspace"),
     entityId: resourceIdSchema("entity"),
   }),
+  body: v.strictObject({
+    versionId: v.pipe(
+      resourceIdSchema("entityVersion"),
+      v.description(
+        "The version to write: currentVersionId from entities.versions.list",
+      ),
+    ),
+  }),
   aggregateMutation: {
     type: "independent",
     reason:
@@ -67,6 +77,7 @@ const config = {
 const pushSharepointLink = createSafeHandler(
   config,
   async function* ({
+    body,
     getWorkspaceAccess,
     params: { entityId },
     safeDb,
@@ -86,12 +97,14 @@ const pushSharepointLink = createSafeHandler(
         ),
       );
     }
+    // A version overtaken since the member sent it still gets its run: the
+    // worker writes the current version only and ends this one as superseded.
     const { versionId } = yield* Result.await(
       readPushTarget({
         safeDb,
         workspaceId,
         entityId,
-        version: { type: "current" },
+        version: { type: "chosen", id: body.versionId },
       }),
     );
     return await startSharepointWriteRun({
