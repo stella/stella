@@ -45,7 +45,9 @@ export const accessArea = {
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
     [tags.firmIdentity]: { screens: ["/settings/organization/audit-logs"] },
-    [tags.dictationWords]: { screens: ["/settings/organization/dictation"] },
+    [tags.dictationWords]: {
+      screens: ["/admin/dictation", "/settings/organization/dictation"],
+    },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
     [tags.notifications]: {
       screens: ["/settings/account/notifications"],

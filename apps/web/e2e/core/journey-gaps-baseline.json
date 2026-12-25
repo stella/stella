@@ -16,7 +16,6 @@
   "screen:/admin/billing": "access",
   "screen:/admin/catalogue": "access",
   "screen:/admin/connections": "access",
-  "screen:/admin/dictation": "access",
   "screen:/admin/document-types": "access",
   "screen:/admin/general": "access",
   "screen:/admin/members": "access",

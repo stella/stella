@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { apiGet } from "../helpers/api";
+import { loseFirstReply } from "../helpers/lost-reply";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
@@ -9,6 +10,7 @@ import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
 
+const SETTINGS = "/settings/organization/dictation";
 const WORDS_PATH = "/organization-settings/dictation-vocabulary";
 const FIRST = "Quillfeather";
 const IMPORTED = ["Brackenwold", "Tamsinford"] as const;
@@ -23,11 +25,6 @@ test(
         ApiOk<"v1/organization-settings/dictation-vocabulary", "get">
       >(request, WORDS_PATH);
       return list.items.map(({ term }) => term).toSorted();
-    };
-    const open = async () => {
-      await page.goto("/settings/organization/dictation", {
-        waitUntil: "commit",
-      });
     };
     const saved = async (
       method: "POST" | "DELETE",
@@ -49,22 +46,38 @@ test(
       page.getByRole("checkbox", { name: `Select ${term}`, exact: true });
     const empty = page.getByText(
       "Add a word above, or add many from a list or a file.",
-      { exact: true },
+      {
+        exact: true,
+      },
     );
 
-    // 1. One word, typed in.
-    await open();
-    await expect(empty).toBeVisible(ready);
-    await page
-      .getByRole("textbox", { name: "Add a word or name", exact: true })
-      .fill(FIRST, ready);
-    await saved(
-      "POST",
-      async () =>
-        await page
-          .getByRole("button", { name: "Add", exact: true })
-          .click(ready),
+    // 1. The old address leads to the same page.
+    await page.goto("/admin/dictation", { waitUntil: "commit" });
+    await expect(page).toHaveURL(
+      ({ pathname }) => pathname === SETTINGS,
+      ready,
     );
+    await expect(empty).toBeVisible(ready);
+
+    // The first word is saved, but the page never hears of it: the word stays
+    // in the field, and adding it again does not list it twice.
+    const field = page.getByRole("textbox", {
+      name: "Add a word or name",
+      exact: true,
+    });
+    const add = page.getByRole("button", { name: "Add", exact: true });
+    const sent = await loseFirstReply(page, {
+      method: "POST",
+      path: `/v1${WORDS_PATH}`,
+    });
+    await field.fill(FIRST, ready);
+    await add.click(ready);
+    await expect.poll(storedWords, ready).toEqual([FIRST]);
+    await expect(add).toBeEnabled(ready);
+    await expect(field).toHaveValue(FIRST);
+    await saved("POST", async () => await add.click(ready));
+    await expect(field).toHaveValue("", ready);
+    expect(sent).toHaveLength(2);
     await page.reload({ waitUntil: "commit" });
     await expect(
       word(FIRST),
@@ -153,7 +166,10 @@ test(
     );
     await page.reload({ waitUntil: "commit" });
     for (const term of IMPORTED) {
-      await expect(word(term)).toBeVisible(ready);
+      await expect(
+        word(term),
+        "the words nobody removed stay in the list",
+      ).toBeVisible(ready);
     }
     await expect(
       word(FIRST),
