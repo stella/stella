@@ -45,7 +45,7 @@ Object.assign(document, {
 const React = await import("react");
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider, useTranslations } = await import("use-intl");
 const { useInspectorTabsStore } = await import("./inspector-tabs-store");
@@ -102,7 +102,8 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { hasMarkdownDraft } = await import("./markdown-drafts");
+const { hasMarkdownDraft, keepMarkdownDraft, markdownDraft } =
+  await import("./markdown-drafts");
 const { useMarkdownFileDraft } = await import("./use-markdown-file-draft");
 const { MarkdownFileViewer, MarkdownDraftActions } =
   await import("./markdown-file-viewer");
@@ -626,4 +627,31 @@ test("a panel mounted again during the upload cannot save a second time", async 
   restoreRealTimersWithPendingRequest();
   await publish(view.client);
   expect(hasMarkdownDraft("field")).toBe(false);
+});
+
+test("text typed during the upload stays unsaved over the new version", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  act(() => keepMarkdownDraft("field", "Draft C"));
+  restoreRealTimersWithPendingRequest();
+  await publish(view.client);
+  expect(hasMarkdownDraft("field")).toBe(false);
+  expect(markdownDraft("next-field")).toBe("Draft C");
+});
+
+test("a save without a connection is sent at once instead of waiting", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  onlineManager.setOnline(false);
+  try {
+    fireEvent.click(view.getByRole("button", { name: "Save" }));
+    await startTransport();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  restoreRealTimersWithPendingRequest();
 });

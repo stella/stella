@@ -11,8 +11,11 @@ const useMarkdownDrafts = create<Readonly<Record<string, string>>>(() => ({}));
 export const useMarkdownDraft = (tabId: string): string | undefined =>
   useMarkdownDrafts((drafts) => drafts[tabId]);
 
+export const markdownDraft = (tabId: string): string | undefined =>
+  useMarkdownDrafts.getState()[tabId];
+
 export const hasMarkdownDraft = (tabId: string): boolean =>
-  Object.hasOwn(useMarkdownDrafts.getState(), tabId);
+  markdownDraft(tabId) !== undefined;
 
 export const useMarkdownDraftTabIds = (): readonly string[] =>
   useMarkdownDrafts(useShallow((drafts) => Object.keys(drafts)));

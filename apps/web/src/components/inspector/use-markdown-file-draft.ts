@@ -18,6 +18,7 @@ import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import {
   dropMarkdownDraft,
   keepMarkdownDraft,
+  markdownDraft,
   useMarkdownDraft,
 } from "@/components/inspector/markdown-drafts";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -68,6 +69,8 @@ export const useMarkdownFileDraft = ({
   const isSaving = useIsMutating({ mutationKey: saveKey }) > 0;
   const { mutate: saveDraft } = useMutation({
     mutationKey: saveKey,
+    // A paused save would lock the text until the connection is back.
+    networkMode: "always",
     mutationFn: async ({
       entityId,
       fileName,
@@ -96,6 +99,7 @@ export const useMarkdownFileDraft = ({
       return unwrapApiResponse(response);
     },
     onSuccess: async (response, variables) => {
+      const latest = markdownDraft(variables.fieldId);
       dropMarkdownDraft(variables.fieldId);
       replaceFileFieldId(variables.fieldId, {
         id: response.fieldId,
@@ -103,6 +107,13 @@ export const useMarkdownFileDraft = ({
         pdfFileId: null,
         ...(variables.propertyId ? { propertyId: variables.propertyId } : {}),
       });
+      const isOpen = useInspectorTabsStore
+        .getState()
+        .tabs.some(({ id }) => id === response.fieldId);
+      if (isOpen && latest !== undefined && latest !== variables.text) {
+        // Typed during the upload, over the version just saved.
+        keepMarkdownDraft(response.fieldId, latest);
+      }
       stellaToast.add({
         title: t("workspaces.files.versionUploaded"),
         type: "success",

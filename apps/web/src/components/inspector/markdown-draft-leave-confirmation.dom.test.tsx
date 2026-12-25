@@ -200,6 +200,27 @@ test.each<[string, () => void]>([
   expect(hasMarkdownDraft("first")).toBe(false);
 });
 
+test("a version chosen beside a tab with unsaved text is shown each time", async () => {
+  await mount();
+  act(() => {
+    store().setActive("first");
+    keepMarkdownDraft("first", "Typed");
+  });
+  const { type: _type, ...tab } = fileTab("first");
+  const openVersion = () =>
+    act(() => store().openFileForEntity({ ...tab, id: "first-v1" }));
+  openVersion();
+  expect(store().activeId).toBe("first-v1");
+  act(() => store().setActive("first"));
+  openVersion();
+  expect(store().activeId).toBe("first-v1");
+
+  // Another file keeps the focus.
+  act(() => store().setActive("second"));
+  openVersion();
+  expect(store().activeId).toBe("second");
+});
+
 test("a matter closed to the member takes its unsaved text along", async () => {
   const view = await mount();
   act(() => keepMarkdownDraft("first", "Typed"));
