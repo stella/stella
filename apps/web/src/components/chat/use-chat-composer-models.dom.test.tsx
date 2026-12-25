@@ -33,6 +33,7 @@ const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const { localRunnersOptions } = await import("@/features/chat/queries");
 const { queryView } = await import("@/lib/query-view.logic");
+const { stellaToast } = await import("@stll/ui/toast");
 const { useChatComposerModels } = await import("./use-chat-composer-models");
 const desktopBridge = await import("@/lib/desktop-bridge");
 const { getDesktopLaunch } = await import("@/features/chat/desktop-launch");
@@ -452,6 +453,7 @@ test("a send before the first read waits for it, and goes where it says", async 
 });
 
 test("a send whose chat's start could not be read is held until its place is shown", async () => {
+  const told = spyOn(stellaToast, "add").mockReturnValue("notice");
   for (const start of [CODEX, IN_CLOUD]) {
     serve({ computers: codexReady });
     const { queryKey, result, unmount } = renderComposer(
@@ -467,10 +469,16 @@ test("a send whose chat's start could not be read is held until its place is sho
       expect(result.current.models.state.type).toBe("failed"),
     );
 
-    // The send that reads it says where; only the next one goes there.
+    // The read that failed again was said once.
+    expect(told).toHaveBeenCalledTimes(1);
+    told.mockClear();
+
+    // The send that reads it shows where, which is all it says; only the next
+    // one goes there.
     storedReads.set(queryKey[2], Promise.resolve(startsOn(start)));
     expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
     await waitFor(() => expect(result.current.runTarget).toEqual(start));
+    expect(told).not.toHaveBeenCalled();
     expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(start);
     unmount();
   }

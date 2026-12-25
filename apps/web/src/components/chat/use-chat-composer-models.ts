@@ -135,7 +135,8 @@ export type ChatComposerModels = {
    * stored. `isAvailable` says whether a turn can run there; it is asked again
    * when the member picks another place meanwhile. `null` holds the message
    * back, and why was shown. After a failed first read the message only reads
-   * it again: the member sees the place before anything goes there.
+   * it again: the place then shown is the answer, and only the next one goes
+   * there.
    */
   awaitRunTarget: (
     isAvailable: (target: ChatRunTarget) => Promise<boolean>,
@@ -449,10 +450,7 @@ type ChatSendWaitOptions = {
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
   threadRef: ChatThreadRef;
   runOn: ComposerRunOn;
-  /**
-   * Says that the start was not read when the message was sent, a read since
-   * included; `null` when it took too long.
-   */
+  /** Says that the start could not be read; `null` when it took too long. */
   startUnread: (read: Result<void, UnhandledException> | null) => void;
   thread: ThreadChoice;
 };
@@ -535,7 +533,6 @@ const chatSendWait = ({
         return null;
       }
       if (isUnreadableShown) {
-        startUnread(Result.ok());
         return null;
       }
       if (Result.isError(await owner.settled())) {
