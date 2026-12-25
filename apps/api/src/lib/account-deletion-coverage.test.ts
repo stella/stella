@@ -581,13 +581,7 @@ describe("account deletion FK coverage", () => {
     expect(unpurged).toEqual([]);
   });
 
-  test("every manual table has exactly one declared user ownership path", () => {
-    expect(manualOwnershipProblems(ACCOUNT_DELETION_NON_FK_OWNERSHIP)).toEqual(
-      [],
-    );
-  });
-
-  test("every non-FK ownership declaration is required", () => {
+  test("every manual table has exactly one declared user ownership path, and every declaration is needed", () => {
     expect(manualOwnershipProblems(ACCOUNT_DELETION_NON_FK_OWNERSHIP)).toEqual(
       [],
     );
