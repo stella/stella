@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { CORRESPONDENCE_DROP_REASONS } from "@stll/api-contract/correspondence";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -40,9 +41,9 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
-import { recordCorrespondenceAnnouncements } from "@/api/tests/helpers/correspondence-announcements";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createFakeSqsQueue } from "@/api/tests/helpers/fake-sqs";
+import { recordMatterAnnouncements } from "@/api/tests/helpers/matter-announcements";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -126,7 +127,7 @@ const drops = async () =>
         .where(eq(correspondenceDropLogs.organizationId, organizationId)),
   );
 
-let announcements: ReturnType<typeof recordCorrespondenceAnnouncements>;
+let announcements: ReturnType<typeof recordMatterAnnouncements>;
 
 type DrainHarnessOptions = {
   beforeDelete?: () => Promise<void>;
@@ -220,7 +221,7 @@ if (!databaseUrl || !runPostgresTests) {
 
     beforeAll(async () => {
       s3 = startFakeS3();
-      announcements = recordCorrespondenceAnnouncements();
+      announcements = recordMatterAnnouncements(RESOURCE_TYPE.CORRESPONDENCE);
       await db.insert(user).values({
         id: memberId,
         name: "Member",

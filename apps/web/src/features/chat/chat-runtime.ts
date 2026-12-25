@@ -858,7 +858,7 @@ const requestChatTurnStop = async ({
         .threads({ threadId: toSafeId<"chatThread">(threadId) })
         .turns({ turnId })
         .cancel.post(undefined, {
-          fetch: { signal: AbortSignal.timeout(STOP_REQUEST_TIMEOUT_MS) },
+          fetch: { timeoutMs: STOP_REQUEST_TIMEOUT_MS },
         });
       if (error) {
         return Result.err(toAPIError(error));

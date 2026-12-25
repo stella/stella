@@ -10,7 +10,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
 import {
-  ensureCriticalQueryData,
   ensureRouteInfiniteQueryData,
   ensureRouteQueryData,
   fetchRouteQuery,
@@ -45,9 +44,6 @@ const PendingComponent = () => {
 export const Route = createFileRoute("/__fixture")({
   pendingComponent: PendingComponent,
   loader: async ({ context: { queryClient } }) => {
-    // oxlint-disable-next-line no-raw-route-query-client/no-raw-route-query-client
-    await ensureCriticalQueryData(queryClient, options);
-
     // oxlint-disable-next-line no-raw-route-query-client/no-raw-route-query-client
     await prefetchNonCriticalQuery(queryClient, options, () => undefined);
 

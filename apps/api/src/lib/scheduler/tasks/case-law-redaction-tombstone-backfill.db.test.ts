@@ -20,6 +20,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { analysisSentinel } from "@/api/lib/case-law/stored-analysis";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { lockCitationGraphGate } from "@/api/lib/db/aggregate-lock";
 import { errorTag } from "@/api/lib/errors/error-tag";
@@ -120,6 +121,10 @@ if (!databaseUrl || !runPostgresTests) {
       const [decision] = await db
         .insert(caseLawDecisions)
         .values({
+          analysis: analysisSentinel(
+            "f".repeat(64),
+            new Date("2026-09-01T12:00:00.000Z"),
+          ),
           caseNumber: `redaction-backfill-${suffix}`,
           country: "CZE",
           court: "Test court",
@@ -207,9 +212,15 @@ if (!databaseUrl || !runPostgresTests) {
       expect(
         await db.query.caseLawDecisions.findFirst({
           where: { id: { eq: decision.id } },
-          columns: { fulltext: true, redactedAt: true, sourceRaw: true },
+          columns: {
+            analysis: true,
+            fulltext: true,
+            redactedAt: true,
+            sourceRaw: true,
+          },
         }),
       ).toMatchObject({
+        analysis: null,
         fulltext: null,
         redactedAt: expect.any(Date),
         sourceRaw: null,

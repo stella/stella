@@ -1315,8 +1315,8 @@ jobs:
             : > "$RUNNER_TEMP/api-test-files"
             {
               echo 'ci_tests_required=true'
-              echo 'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","rest","web"]}'
-              echo 'api_test_shards=8'
+              echo 'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","api-9","api-10","api-11","api-12","rest","web"]}'
+              echo 'api_test_shards=12'
               echo 'test_scope='
               echo 'api_test_files_encoded='
             } >> "$GITHUB_OUTPUT"
@@ -4672,7 +4672,7 @@ jobs:
         id: test-services
         timeout-minutes: 6
         env:
-          POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres || 'docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328' }}
+          POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres || 'docker.io/library/postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579' }}
           REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis || 'docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53' }}
         run: bash scripts/ci/start-service-containers.sh
 

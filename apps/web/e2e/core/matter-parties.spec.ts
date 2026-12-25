@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import { apiGet, apiWrite } from "../helpers/api";
+import { openMatterInfo } from "../helpers/matter-page";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -57,15 +58,13 @@ test(
           has: page.getByRole("button", { name: "Remove party", exact: true }),
         })
         .filter({ hasText: name });
-    const openMatterInfo = async () => {
-      await page
-        .getByRole("button", { name: "Matter info", exact: true })
-        .click(ready);
+    const openParties = async () => {
+      await openMatterInfo(page, ready);
       await expect(row(WITNESS)).toContainText("Witness", ready);
     };
     const matterPage = `/workspaces/${matter.id}/${matter.viewId}`;
     await page.goto(matterPage, { waitUntil: "commit" });
-    await openMatterInfo();
+    await openParties();
 
     await page
       .getByRole("button", { name: "Add party", exact: true })
@@ -121,7 +120,7 @@ test(
     );
 
     await page.reload({ waitUntil: "commit" });
-    await openMatterInfo();
+    await openParties();
     await expect(row(OPPONENT)).toHaveCount(1);
     await expect(row(OPPONENT)).toContainText("Opposing party");
     expect(await parties()).toEqual(bothParties);
@@ -135,7 +134,7 @@ test(
     await expect(matterOnContact).toContainText("Opposing party", ready);
 
     await page.goto(matterPage, { waitUntil: "commit" });
-    await openMatterInfo();
+    await openParties();
     await row(OPPONENT)
       .getByRole("button", { name: "Remove party", exact: true })
       .click(ready);
@@ -155,7 +154,7 @@ test(
     ]);
 
     await page.reload({ waitUntil: "commit" });
-    await openMatterInfo();
+    await openParties();
     await expect(row(OPPONENT)).toHaveCount(0);
     expect(await parties()).toEqual([[WITNESS, "witness"]]);
     const contact = await apiGet<Contact>(request, `/contacts/${opponentId}`);

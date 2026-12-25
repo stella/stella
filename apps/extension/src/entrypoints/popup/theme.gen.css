@@ -11,7 +11,7 @@
   --border: color-mix(in oklab, #000 10%, transparent);
   --secondary: color-mix(in oklab, #000 12%, transparent);
   --secondary-foreground: oklch(20.5% 0 none);
-  --status-connected: oklch(50.8% 0.118 165.612);
+  --status-connected: #215e29;
   --status-idle: color-mix(in srgb, oklch(55.6% 0 none) 90%, #000);
   --status-warning: oklch(55.5% 0.163 48.998);
 }
@@ -26,7 +26,7 @@
     --border: color-mix(in oklab, #fff 8%, transparent);
     --secondary: color-mix(in oklab, #fff 10%, transparent);
     --secondary-foreground: oklch(97% 0 none);
-    --status-connected: oklch(76.5% 0.177 163.223);
+    --status-connected: #84d48a;
     --status-idle: color-mix(in srgb, oklch(70.8% 0 none) 90%, #fff);
     --status-warning: oklch(82.8% 0.189 84.429);
   }

@@ -23,6 +23,7 @@ import {
   agentSkillCitations as citations,
   agentSkillLawJobs,
   legislationWorkChanges as changes,
+  organizationSettings,
 } from "@/api/db/schema";
 import {
   lawChangeDedupeKey,
@@ -30,11 +31,16 @@ import {
 } from "@/api/lib/agent-skills/law-change-key";
 import { readSkillLawChanges } from "@/api/lib/agent-skills/law-history";
 import { runSkillLawProposal } from "@/api/lib/agent-skills/law-proposals";
+import { lawSuggestionsRun } from "@/api/lib/agent-skills/law-suggestions";
 import {
   lockSkillCitation,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
-import { readCapped, readLeading } from "@/api/lib/db/read-bounded";
+import {
+  readBounded,
+  readCapped,
+  readLeading,
+} from "@/api/lib/db/read-bounded";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
@@ -55,8 +61,23 @@ type OrganizationProposals = {
   jobs: Map<string, Pick<LawJob, "skillId" | "citationId">>;
 };
 
-const workMatch = (work: Work) =>
+/** The citations of organizations that take law suggestions now. */
+const watchedCitation = (db: Pick<SchedulerDb, "select">) =>
+  exists(
+    db
+      .select({ id: organizationSettings.id })
+      .from(organizationSettings)
+      .where(
+        and(
+          eq(organizationSettings.organizationId, citations.organizationId),
+          lawSuggestionsRun(),
+        ),
+      ),
+  );
+
+const workMatch = (db: SchedulerDb, work: Work) =>
   and(
+    watchedCitation(db),
     eq(citations.country, work.country),
     eq(citations.eli, work.eli),
     work.skillCursor === null
@@ -94,6 +115,7 @@ export const watchSkillLawChanges = async (db: SchedulerDb) => {
                   and(
                     eq(citations.country, changes.country),
                     eq(citations.eli, changes.eli),
+                    watchedCitation(tx),
                   ),
                 ),
             ).mapWith(Boolean),
@@ -126,7 +148,7 @@ export const processSkillLawChange = async (
     db
       .select()
       .from(citations)
-      .where(workMatch(work))
+      .where(workMatch(db, work))
       .orderBy(asc(citations.id)),
     CITATION_PAGE,
   );
@@ -180,6 +202,35 @@ export const processSkillLawChange = async (
     if (!claimed) {
       return { acknowledged: 0, inserted, deferred: 0 };
     }
+    // Read again: the switch may have been turned off during the corpus reads.
+    const organizationIds = [
+      ...new Set(
+        [...observations.values()].map(
+          ({ citation }) => citation.organizationId,
+        ),
+      ),
+    ];
+    const enabled = await readBounded(
+      tx
+        .select({
+          organizationId: organizationSettings.organizationId,
+          since: organizationSettings.lawSuggestionsEnabledAt,
+        })
+        .from(organizationSettings)
+        .where(
+          and(
+            inArray(organizationSettings.organizationId, organizationIds),
+            lawSuggestionsRun(),
+          ),
+        ),
+      CITATION_PAGE,
+    );
+    if (enabled.type === "overflow") {
+      return panic("An organization has more than one settings row");
+    }
+    const windows = new Map(
+      enabled.rows.map((row) => [row.organizationId, row.since] as const),
+    );
     const pending: LawJob[] = [];
     const proposals = new Map<
       Citation["organizationId"],
@@ -192,11 +243,17 @@ export const processSkillLawChange = async (
         deferred = true;
         break;
       }
-      if (!result.value.items.length) {
-        continue;
-      }
       const { organizationId, skillId, provision, anchor, country, eli } =
         citation;
+      const since = windows.get(organizationId) ?? null;
+      // Only what the law changed from the day the switch was turned on.
+      const items = result.value.items.filter(
+        ({ recordedAt }) =>
+          since !== null && (recordedAt ?? work.changedAt) >= since,
+      );
+      if (!items.length) {
+        continue;
+      }
       // Coalescing an edit can keep the revision id. Only the exact citation
       // row survives if the body stayed current during the corpus reads.
       // db-await-in-loop: lock each observed parent before publishing its evidence
@@ -225,7 +282,7 @@ export const processSkillLawChange = async (
         jobs: new Map(),
       };
       proposals.set(organizationId, proposed);
-      for (const change of result.value.items) {
+      for (const change of items) {
         const dedupeKey = lawChangeDedupeKey(citation, change.versionKey);
         proposed.jobs.set(dedupeKey, { skillId, citationId: citation.id });
         proposed.signals.push({
@@ -245,7 +302,11 @@ export const processSkillLawChange = async (
             proposalId: null,
             provision,
             passageCount: passages.total,
-            ...change,
+            previously: change.previously,
+            now: change.now,
+            inForce: change.inForce,
+            transitional: change.transitional,
+            versionKey: change.versionKey,
           },
           dedupeKey,
         });

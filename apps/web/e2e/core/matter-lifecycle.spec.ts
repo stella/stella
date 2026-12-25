@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost, apiStatus } from "../helpers/api";
 import { createBilledClient } from "../helpers/billing";
+import { matterActions, openMatterInfo } from "../helpers/matter-page";
 import { newMatterButton } from "../helpers/new-matter-button";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -98,7 +99,7 @@ test(
       );
 
     // Edit matter name and reference number in Matter info.
-    await page.getByRole("button", { name: "Matter info" }).click(ready);
+    await openMatterInfo(page, ready);
     const nameInput = page.getByRole("textbox", { name: "Name", exact: true });
     await expect(nameInput).toHaveValue(INITIAL_NAME, ready);
     await nameInput.fill(EDITED_NAME);
@@ -178,9 +179,7 @@ test(
     ).toBeHidden(ready);
 
     await page.reload({ waitUntil: "commit" });
-    await expect(page.getByRole("button", { name: "Matter info" })).toBeVisible(
-      ready,
-    );
+    await expect(matterActions(page)).toBeVisible(ready);
     const restoredStored = await readMatter();
     expect(
       restoredStored.status,
@@ -209,7 +208,7 @@ test(
       .toBe(true);
 
     // Delete the matter and confirm it is gone from lists and search while the contact stays.
-    await page.getByRole("button", { name: "Matter info" }).click(ready);
+    await openMatterInfo(page, ready);
     await page
       .getByRole("button", { name: "Delete matter", exact: true })
       .click(ready);

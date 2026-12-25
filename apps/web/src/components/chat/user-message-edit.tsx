@@ -968,6 +968,7 @@ const UserMessageEditForm = ({
           <Button
             disabled={!canSend}
             disabledReason={t(sendDisabledKey({ sending, isGenerating }))}
+            enterSends
             onClick={() => {
               submitFrom(editor);
             }}

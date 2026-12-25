@@ -159,13 +159,9 @@ const colourExemptions = [
   },
   {
     reason:
-      "Colour choices offered to the user: preset swatches and the picker's " +
-      "spectrum are the values a user picks from and are stored as data.",
-    files: [
-      "packages/ui/src/components/color-picker.tsx",
-      "packages/ui/src/components/hex-color-picker.tsx",
-      "apps/desktop/src/clipboard/clipboard-style.ts",
-    ],
+      "A clip group stores its colour as a hex, so the palette is written " +
+      "out; scripts/sky-palette.test.ts binds it to the theme.",
+    files: ["apps/desktop/src/clipboard/clipboard-style.ts"],
   },
   {
     reason:
@@ -879,6 +875,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-dom-node-poll-assertion.fixture.tsx", [
     "no-dom-node-poll-assertion/no-dom-node-poll-assertion",
+  ]),
+  fixtureRuleOverride("no-early-effect-read.fixture.tsx", [
+    "no-early-effect-read/no-early-effect-read",
   ]),
   fixtureRuleOverride("review-decision-map-owner.fixture.ts", [
     "review-decision-map-owner/review-decision-map-owner",
@@ -2685,6 +2684,7 @@ const config = {
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
+    "./.oxlint-plugins/no-early-effect-read.ts",
     "./.oxlint-plugins/review-decision-map-owner.ts",
     "./.oxlint-plugins/due-rows-in-laps.ts",
     "./.oxlint-plugins/stored-cursor-owner.ts",
@@ -3429,7 +3429,6 @@ const config = {
         "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx",
         "apps/web/src/components/workspaces/cell-metadata-flags.tsx",
-        "packages/ui/src/components/hex-color-picker.tsx",
       ],
       rules: {
         "react/exhaustive-effect-dependencies": "off",
@@ -5563,7 +5562,6 @@ const config = {
         "packages/ui/src/components/fluted-glass.shared.ts",
         "packages/ui/src/components/fluted-glass.tsx",
         "packages/ui/src/components/color-picker.tsx",
-        "packages/ui/src/components/hex-color-picker.tsx",
         "**/*.test.{ts,tsx}",
       ],
       rules: {
@@ -5649,6 +5647,18 @@ const config = {
       ],
       rules: {
         "no-dom-node-poll-assertion/no-dom-node-poll-assertion": "error",
+      },
+    },
+    {
+      // A page shows a state before its passive effects have run, so what an
+      // effect writes is read in a wait.
+      files: [
+        "apps/*/src/**/*.test.{ts,tsx}",
+        "packages/*/src/**/*.test.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-early-effect-read.fixture.tsx",
+      ],
+      rules: {
+        "no-early-effect-read/no-early-effect-read": "error",
       },
     },
     {
@@ -7015,10 +7025,7 @@ const config = {
     },
     {
       // Color picker presets and gradients are color data, not theme-dependent chrome.
-      files: [
-        "packages/ui/src/**/color-picker.tsx",
-        "packages/ui/src/**/hex-color-picker.tsx",
-      ],
+      files: ["packages/ui/src/**/color-picker.tsx"],
       rules: {
         "no-inline-style-colors/no-inline-style-colors": "off",
         "no-raw-colors/no-raw-colors": "off",

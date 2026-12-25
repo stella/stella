@@ -5,13 +5,12 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMatch } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
 } from "@stll/ui/entity-actions";
-import { CogIcon, PanelRightIcon, PinIcon, PinOffIcon } from "@stll/ui/icons";
+import { PanelRightIcon } from "@stll/ui/icons";
 import {
   InspectorDock,
   resolveInspectorDockWidth,
@@ -42,7 +41,6 @@ import "@/features/statutes/statute-inspector-registration";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { AppBreadcrumbs } from "@/components/breadcrumbs/app-breadcrumbs";
-import { useTrailEndsAtMatter } from "@/components/breadcrumbs/use-trail-ends-at-matter";
 import { ChatEditorProvider } from "@/components/chat-editor-provider";
 import { ChatMentionProviders } from "@/components/chat-mention-providers";
 import { DocxEditorHost } from "@/components/docx/docx-editor-host";
@@ -90,15 +88,11 @@ import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActionsSlot } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
-import { usePinnedStore } from "@/lib/pinned-store";
 import { queryView } from "@/lib/query-view.logic";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useUserEventRefreshes } from "@/lib/user-events-sse";
-import {
-  workspaceOptions,
-  workspacesNavigationOptions,
-} from "@/lib/workspaces/queries";
+import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import { useForgetEndedMatters } from "@/lib/workspaces/use-matter-access";
 import { shouldForceSidebarCollapsed } from "@/routes/-inspector-pane-width";
 import { ChatMenuContent } from "@/routes/-protected-app/-components/chat-menu-content";
@@ -374,15 +368,11 @@ function GlobalChatMentionRegistration() {
 function ProtectedContent() {
   const t = useTranslations();
   const { isMobile } = useSidebar();
-  const togglePin = usePinnedStore((s) => s.togglePin);
-  const pinnedIds = usePinnedStore((s) => s.pinnedIds);
   const projectMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId",
     shouldThrow: false,
   });
   const workspaceId = projectMatch?.params.workspaceId;
-  const showMatterActions = useTrailEndsAtMatter();
-  const isPinned = workspaceId ? pinnedIds.has(workspaceId) : false;
   // Not mounting the bell is the whole gate: it is the only consumer of the
   // notifications query and of the user event stream.
   const inboxPreviewEnabled = useInboxPreviewEnabled();
@@ -396,7 +386,6 @@ function ProtectedContent() {
   const inspectorMinimized = useInspectorTabsStore((s) => s.minimized);
   const inspectorTabsCount = useInspectorTabsStore((s) => s.tabs.length);
   const openInspectorChat = useInspectorTabsStore((s) => s.openChat);
-  const openMatterInspector = useInspectorTabsStore((s) => s.openMatter);
   const handleInspectorButtonClick = () => {
     if (inspectorTabsCount === 0) {
       // No tabs yet — open a new chat. With a matter context the
@@ -456,53 +445,14 @@ function ProtectedContent() {
     setChatMenuOpen(false);
   };
 
-  const workspaceView = queryView(
-    useChromeQuery({
-      ...workspaceOptions(workspaceId ?? ""),
-      enabled: !!workspaceId,
-    }),
-  );
-  useQueryViewError(workspaceView, "ProtectedContent:query");
-  const workspace =
-    workspaceView.type === "items" ? workspaceView.items : undefined;
   const chromeActions = (
     <ContextMenuSurface onOpenContextMenu={handleIconRowContextMenu}>
       <div className="ms-auto flex shrink-0 items-center gap-0.5">
-        {workspaceId && showMatterActions && (
-          <>
-            {/* A phone's bar leaves the matter's crumb too little room with
-              this beside it; the matter's menu and inspector still pin. */}
-            {!isMobile && (
-              <Button
-                onClick={() => togglePin(workspaceId)}
-                size="icon-sm"
-                title={isPinned ? t("common.unpin") : t("common.pin")}
-                variant="ghost"
-              >
-                {isPinned ? (
-                  <PinOffIcon className="size-4" />
-                ) : (
-                  <PinIcon className="size-4" />
-                )}
-              </Button>
-            )}
-            <Button
-              onClick={() => {
-                openMatterInspector({
-                  workspaceId,
-                  label: workspace?.name ?? t("workspaces.matterInfo"),
-                  color: workspace?.color ?? null,
-                });
-              }}
-              size="icon-sm"
-              title={t("workspaces.matterInfo")}
-              variant="ghost"
-            >
-              <CogIcon className="size-4" />
-            </Button>
-          </>
-        )}
         <GlobalTimer />
+        {/* Routes publish their actions (a matter's upload and menu, a chat's
+            threads and + New chat) here via a portal, so they close the row
+            without this shell importing any of their slices. */}
+        <ChromeHeaderActionsSlot />
       </div>
     </ContextMenuSurface>
   );
@@ -523,11 +473,6 @@ function ProtectedContent() {
         )}
         <AppBreadcrumbs />
         {chromeActions}
-        {/* Chat routes publish their actions (move-to-side, threads, + New
-            chat) here via a portal, so they land at the far end after the
-            shell's own pin/matter/inspector icons without this shell importing
-            any chat slice. */}
-        <ChromeHeaderActionsSlot />
         {/* Mobile has no rails: the inspector toggle closes the row at the
             inline end as the sidebar trigger opens it at the start, and each
             opens its panel as a sheet from its own edge. Desktop keeps the
