@@ -6,7 +6,10 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { apiDownloadFileField, apiUploadDocx, apiWrite } from "../helpers/api";
 import { runApiScript } from "../helpers/api-script";
 import { readDocumentHistory } from "../helpers/docx";
-import { openGlobalSearch } from "../helpers/global-search";
+import {
+  globalSearchOptions,
+  openGlobalSearch,
+} from "../helpers/global-search";
 import { closeNotice } from "../helpers/notice";
 import { test } from "../helpers/own-organization-test";
 import { imagePdf, readPdfPages } from "../helpers/pdf";
@@ -204,11 +207,7 @@ test(
 
     const input = await openGlobalSearch(page);
     await input.fill(RARE_WORD, ready);
-    const found = page
-      .getByRole("dialog")
-      .filter({ has: input })
-      .getByRole("option")
-      .filter({ hasText: FILE_NAME });
+    const found = globalSearchOptions(page).filter({ hasText: FILE_NAME });
     await expect(found.locator("mark")).toHaveText(RARE_WORD, ready);
     await found.click(ready);
     await expect(page).toHaveURL(

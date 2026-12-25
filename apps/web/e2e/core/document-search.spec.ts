@@ -7,7 +7,12 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { apiPost, apiUploadDocx } from "../helpers/api";
 import { readEntity } from "../helpers/docx";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
-import { openGlobalSearch, searchTitles } from "../helpers/global-search";
+import {
+  globalSearchDialog,
+  globalSearchOptions,
+  openGlobalSearch,
+  searchTitles,
+} from "../helpers/global-search";
 import {
   dropNativeFiles,
   waitForStoredUploads,
@@ -38,7 +43,7 @@ const findWord = async (request: APIRequestContext) =>
 const openSearch = async (page: Page) => {
   const input = await openGlobalSearch(page);
   await input.fill(RARE_WORD);
-  return page.getByRole("dialog").filter({ has: input });
+  return globalSearchDialog(page);
 };
 
 test(
@@ -129,7 +134,7 @@ test(
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(row(NEW_NAME)).toBeVisible(ready);
     const search = await openSearch(page);
-    const found = search.getByRole("option").filter({
+    const found = globalSearchOptions(page).filter({
       hasText: `${NEW_NAME}.docx`,
     });
     await expect(found).toHaveCount(1, ready);
@@ -177,7 +182,7 @@ test(
     await page.reload({ waitUntil: "domcontentloaded" });
     const again = await openSearch(page);
     await expect(
-      again.getByRole("option").filter({ hasText: SHARED }),
+      globalSearchOptions(page).filter({ hasText: SHARED }),
     ).toHaveCount(1, ready);
     await expect(again.getByText(NEW_NAME)).toHaveCount(0);
   },
