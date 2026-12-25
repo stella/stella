@@ -596,22 +596,38 @@
       "checkRate": "Confira a taxa horária e a moeda."
     },
     "timeReport": {
-      "billableHours": "Horas faturáveis",
-      "billableShare": "Percentual faturável",
-      "change": "Variação: {value}",
-      "changePoints": "Variação em pontos percentuais: {value}",
+      "billableShare": "{share} faturável",
+      "buckets": {
+        "month": "Meses",
+        "week": "Semanas"
+      },
       "collapse": "Recolher {name}",
-      "empty": "Registre horas para preencher este relatório.",
+      "columns": "Mostrar o tempo por",
+      "comparison": {
+        "custom": {
+          "less": "{duration} a menos que nos dias anteriores",
+          "more": "{duration} a mais que nos dias anteriores"
+        },
+        "week": {
+          "less": "{duration} a menos que na semana anterior",
+          "more": "{duration} a mais que na semana anterior"
+        }
+      },
+      "empty": "Ninguém registrou horas neste período.",
       "expand": "Expandir {name}",
+      "groupBy": "Agrupar o tempo por",
       "internal": "Interno",
-      "pendingEntries": "Aguardando aprovação",
+      "notInvoiced": "ainda não faturado",
       "period": "Período",
-      "privacy": "Este relatório usa somente lançamentos de horas registrados. A atividade no computador permanece em cada dispositivo.",
+      "privacy": "Somente o tempo registrado é exibido. A atividade do aplicativo para computador permanece no computador de cada pessoa.",
+      "recordedBy": "{count, plural, one {registrado por # pessoa} many {registrado por # pessoas} other {registrado por # pessoas}}",
+      "review": "{count, plural, one {Revisar # lançamento pendente} many {Revisar # lançamentos pendentes} other {Revisar # lançamentos pendentes}}",
       "title": "Relatório de horas da equipe",
       "tooLargeToLoad": "Este relatório é grande demais para ser carregado. Encurte o período ou mostre semanas ou meses como colunas.",
       "tooManyCells": "Este relatório é grande demais para ser exibido aqui. Encurte o período, mostre semanas ou meses como colunas ou exporte-o como CSV.",
       "total": "Total geral",
-      "unbilledValue": "Valor faturável não faturado"
+      "waiting": "{count, plural, one {# lançamento aguarda aprovação} many {# lançamentos aguardam aprovação} other {# lançamentos aguardam aprovação}}",
+      "waitingForOthers": "{count, plural, one {# lançamento aguarda a aprovação de outra pessoa} many {# lançamentos aguardam a aprovação de outra pessoa} other {# lançamentos aguardam a aprovação de outra pessoa}}"
     },
     "timerActive": "Temporizador em execução",
     "timesheets": "Planilhas de horas",

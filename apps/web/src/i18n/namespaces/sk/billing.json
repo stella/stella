@@ -596,22 +596,38 @@
       "checkRate": "Skontrolujte hodinovú sadzbu a menu."
     },
     "timeReport": {
-      "billableHours": "Fakturovateľné hodiny",
-      "billableShare": "Podiel fakturovateľného času",
-      "change": "Zmena: {value}",
-      "changePoints": "Zmena v percentuálnych bodoch: {value}",
+      "billableShare": "{share} fakturovateľného času",
+      "buckets": {
+        "month": "Mesiace",
+        "week": "Týždne"
+      },
       "collapse": "Zbaliť {name}",
-      "empty": "Zaznamenávajte čas, aby sa prehľad naplnil.",
+      "columns": "Zobrazenie času",
+      "comparison": {
+        "custom": {
+          "less": "O {duration} menej ako v predchádzajúcich dňoch",
+          "more": "O {duration} viac ako v predchádzajúcich dňoch"
+        },
+        "week": {
+          "less": "O {duration} menej ako predchádzajúci týždeň",
+          "more": "O {duration} viac ako predchádzajúci týždeň"
+        }
+      },
+      "empty": "V tomto období nikto nezaznamenal žiadny čas.",
       "expand": "Rozbaliť {name}",
+      "groupBy": "Zoskupiť čas podľa",
       "internal": "Interné",
-      "pendingEntries": "Čaká na schválenie",
+      "notInvoiced": "zatiaľ nevyfakturované",
       "period": "Obdobie",
-      "privacy": "Tento prehľad zahŕňa iba zaznamenané časové záznamy. Aktivita na počítači zostáva v zariadení.",
+      "privacy": "Zobrazuje sa iba zaznamenaný čas. Aktivita z desktopovej aplikácie zostáva v počítači každého používateľa.",
+      "recordedBy": "{count, plural, one {zaznamenal # človek} few {zaznamenali # ľudia} many {zaznamenalo # človeka} other {zaznamenalo # ľudí}}",
+      "review": "{count, plural, one {Skontrolovať # čakajúci záznam} few {Skontrolovať # čakajúce záznamy} many {Skontrolovať # čakajúceho záznamu} other {Skontrolovať # čakajúcich záznamov}}",
       "title": "Prehľad času tímu",
       "tooLargeToLoad": "Prehľad je príliš veľký na načítanie. Skráťte obdobie alebo zobrazte v stĺpcoch týždne či mesiace.",
       "tooManyCells": "Prehľad je príliš veľký, aby sa tu zobrazil. Skráťte obdobie, zobrazte v stĺpcoch týždne alebo mesiace, alebo ho exportujte do CSV.",
       "total": "Spolu",
-      "unbilledValue": "Nevyfakturovaná fakturovateľná suma"
+      "waiting": "{count, plural, one {# záznam čaká na schválenie} few {# záznamy čakajú na schválenie} many {# záznamu čaká na schválenie} other {# záznamov čaká na schválenie}}",
+      "waitingForOthers": "{count, plural, one {# záznam čaká na schválenie niekým iným} few {# záznamy čakajú na schválenie niekým iným} many {# záznamu čaká na schválenie niekým iným} other {# záznamov čaká na schválenie niekým iným}}"
     },
     "timerActive": "Časovač beží",
     "timesheets": "Výkaz práce",

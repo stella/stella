@@ -596,22 +596,38 @@
       "checkRate": "Sprawdź stawkę godzinową i walutę."
     },
     "timeReport": {
-      "billableHours": "Godziny podlegające rozliczeniu",
-      "billableShare": "Udział godzin podlegających rozliczeniu",
-      "change": "Zmiana: {value}",
-      "changePoints": "Zmiana w punktach procentowych: {value}",
+      "billableShare": "{share} do rozliczenia",
+      "buckets": {
+        "month": "Miesiące",
+        "week": "Tygodnie"
+      },
       "collapse": "Zwiń {name}",
-      "empty": "Rejestruj czas, aby wypełnić ten raport.",
+      "columns": "Podział czasu",
+      "comparison": {
+        "custom": {
+          "less": "{duration} mniej niż w poprzednich dniach",
+          "more": "{duration} więcej niż w poprzednich dniach"
+        },
+        "week": {
+          "less": "{duration} mniej niż w poprzednim tygodniu",
+          "more": "{duration} więcej niż w poprzednim tygodniu"
+        }
+      },
+      "empty": "W tym okresie nikt nie zarejestrował czasu.",
       "expand": "Rozwiń {name}",
+      "groupBy": "Grupuj czas według",
       "internal": "Wewnętrzne",
-      "pendingEntries": "Oczekuje na zatwierdzenie",
+      "notInvoiced": "jeszcze niezafakturowane",
       "period": "Okres",
-      "privacy": "Ten raport obejmuje tylko zarejestrowane wpisy czasu. Aktywność na komputerze pozostaje na każdym urządzeniu.",
+      "privacy": "Widoczny jest tylko zarejestrowany czas. Aktywność z aplikacji komputerowej pozostaje na komputerze każdej osoby.",
+      "recordedBy": "{count, plural, one {zarejestrowała # osoba} few {zarejestrowały # osoby} many {zarejestrowało # osób} other {zarejestrowało # osoby}}",
+      "review": "{count, plural, one {Sprawdź # oczekujący wpis} few {Sprawdź # oczekujące wpisy} many {Sprawdź # oczekujących wpisów} other {Sprawdź # oczekującego wpisu}}",
       "title": "Raport czasu zespołu",
       "tooLargeToLoad": "Ten raport jest zbyt duży, aby go wczytać. Skróć zakres albo pokaż tygodnie lub miesiące jako kolumny.",
       "tooManyCells": "Ten raport jest zbyt duży, aby go tu wyświetlić. Skróć zakres, pokaż tygodnie lub miesiące jako kolumny albo wyeksportuj go do CSV.",
       "total": "Razem",
-      "unbilledValue": "Nierozliczona wartość godzin podlegających rozliczeniu"
+      "waiting": "{count, plural, one {# wpis czeka na zatwierdzenie} few {# wpisy czekają na zatwierdzenie} many {# wpisów czeka na zatwierdzenie} other {# wpisu czeka na zatwierdzenie}}",
+      "waitingForOthers": "{count, plural, one {# wpis czeka na zatwierdzenie przez inną osobę} few {# wpisy czekają na zatwierdzenie przez inną osobę} many {# wpisów czeka na zatwierdzenie przez inną osobę} other {# wpisu czeka na zatwierdzenie przez inną osobę}}"
     },
     "timerActive": "Timer uruchomiony",
     "timesheets": "Karta czasu pracy",
