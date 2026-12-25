@@ -895,7 +895,8 @@ export const ChatThreadPage = ({
                         )}
                         {/* They stand below the suggestions, which would
                             push them down when they arrive. */}
-                        {(activeSkill || suggestions.type !== "pending") && (
+                        {(Boolean(activeSkill) ||
+                          suggestions.type !== "pending") && (
                           <>
                             <OrganizationSetupNudge />
                             <GuideNudge />
