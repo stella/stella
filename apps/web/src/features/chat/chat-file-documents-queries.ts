@@ -38,8 +38,18 @@ export const chatFileDocumentsOptions = ({
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ENTITY],
-      scope: { type: "organization", organizationId: activeOrganizationId },
+      // A deleted or moved document leaves the list, and so does one in a
+      // matter that is gone, renamed or closed to the member.
+      resources: [
+        RESOURCE_TYPE.CHAT_THREAD,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
+      scope: {
+        type: "organization",
+        organizationId: activeOrganizationId,
+        userId,
+      },
     },
   );
 
