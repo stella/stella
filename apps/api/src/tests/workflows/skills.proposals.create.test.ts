@@ -17,7 +17,7 @@ import {
 
 testRlsWriteWorkflow(
   proposeChange,
-  "a rule a lawyer submits waits for review added to the skill's text while the skill stays as it was, and one without a reason is refused",
+  "a rule a lawyer submits, also twice, waits once for review added to the skill's text while the skill stays as it was, and one without a reason is refused",
   async (verify, fixture) => {
     const actors = await rlsActors(fixture);
     const { people, request } = actors;
@@ -51,7 +51,9 @@ testRlsWriteWorkflow(
           message: "To submit a rule, include a summary and omit body.",
         },
       },
-      retry: input("lawyer"),
+      retry: () => input("lawyer"),
+      replay: "stored-response",
+
       seededIds: [skill.skillId, skill.revisionId],
       created: (id) => ({
         ...skill.before,

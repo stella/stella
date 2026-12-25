@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
-import { SKILL_PROPOSAL_COMMENTS_MAX } from "@stll/api-contract/agent-skills";
+import {
+  SKILL_PROPOSAL_COMMENTS_MAX,
+  SKILL_PROPOSAL_GENERATION_TIMEOUT_MS,
+} from "@stll/api-contract/agent-skills";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
 import { resultTx } from "@/api/db/safe-db";
@@ -12,6 +15,7 @@ import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { authorizeSkillWrite } from "@/api/lib/agent-skills/replay-authorization";
 import {
   loadLatestSkillRevision,
   lockSkillForAnchor,
@@ -39,6 +43,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -46,7 +51,6 @@ import { preservesFrontmatter } from "../frontmatter-guard";
 
 const INSTRUCTIONS_MAX_CHARS = 2000;
 const SUMMARY_MAX_CHARS = 600;
-const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
 
 const fromCommentsParamsSchema = v.object({
@@ -78,6 +82,7 @@ const fromCommentsBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay", commit: "handler" },
   actionAdmission: {
     type: "handler",
     actionKind: "skills.propose-from-comments",
@@ -301,6 +306,7 @@ export const createCreateProposalFromComments = (
       session,
       user,
       getOrgAISettings,
+      requestReceipt,
     }) {
       const {
         managedAIResidency,
@@ -336,7 +342,7 @@ export const createCreateProposalFromComments = (
               userId: user.id,
               dataClass: "customer",
               admission: configuredModelAdmission({ modelAdmission }),
-              deadlineMs: GENERATION_TIMEOUT_MS,
+              deadlineMs: SKILL_PROPOSAL_GENERATION_TIMEOUT_MS,
               maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
               task: "short-text",
               serviceTier: "flex",
@@ -468,15 +474,23 @@ export const createCreateProposalFromComments = (
             },
           });
 
-          return Result.ok(row);
+          const answer = {
+            id: row.id,
+            summary,
+            ranOn: ranOnOf(generation.value.execution),
+          } satisfies OwnedResult<{ id: typeof row.id; summary: string }>;
+          const completed = await completeHandlerReceipt(tx, {
+            requestReceipt,
+            body: answer,
+          });
+          return completed.isErr() ? completed : Result.ok(answer);
         }),
       );
 
-      return Result.ok({
-        id: created.id,
-        summary,
-        ranOn: ranOnOf(generation.value.execution),
-      } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
+      return Result.ok(created);
+    },
+    {
+      authorize: authorizeSkillWrite,
     },
   );
 

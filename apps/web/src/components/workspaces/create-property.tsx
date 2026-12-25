@@ -61,7 +61,6 @@ import {
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import {
   CapabilityAction,
@@ -765,9 +764,6 @@ const PropertyComposerBody = ({
             }
             onClose();
           },
-          onError: (error) => {
-            notifyUserError(error, t("errors.actionFailed"));
-          },
         },
       );
       return;
@@ -830,9 +826,6 @@ const PropertyComposerBody = ({
           onClose();
           onCreated?.(result);
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -873,9 +866,6 @@ const PropertyComposerBody = ({
               },
             ],
           });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("workspaces.properties.autoPromptFailed"));
         },
       },
     );
