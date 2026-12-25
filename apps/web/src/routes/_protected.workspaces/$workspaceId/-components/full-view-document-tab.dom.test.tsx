@@ -14,9 +14,10 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { StrictMode } = await import("react");
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, render, waitFor } =
+  await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
-const { followOpenedDocument } =
+const { followOpenedDocument, takeOpenedDocument } =
   await import("@/components/inspector/opened-document");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
@@ -30,6 +31,7 @@ const LETTER = at("letter");
 const CONTRACT = at("contract");
 
 let file: "loading" | "ready" = "ready";
+let endFollowing = (): void => undefined;
 
 const DocumentPage = () => {
   const { entity, field } = router.useSearch({
@@ -53,14 +55,9 @@ const DocumentPage = () => {
   );
 };
 
-/** A window that loads this address; strict mode mounts each page twice. */
-const loadWindow = async (type: NavigationTimingType, address: string) => {
-  cleanup();
-  spyOn(performance, "getEntriesByType").mockReturnValue([
-    Object.assign(performance.mark(address), { type }),
-  ]);
+const createWindowRouter = (address: string) => {
   const root = router.createRootRoute({ component: router.Outlet });
-  const appRouter = router.createRouter({
+  return router.createRouter({
     history: router.createMemoryHistory({ initialEntries: [address] }),
     isServer: false,
     routeTree: root.addChildren([
@@ -76,7 +73,16 @@ const loadWindow = async (type: NavigationTimingType, address: string) => {
       }),
     ]),
   });
-  followOpenedDocument(appRouter);
+};
+
+/** A window that loads this address; strict mode mounts each page twice. */
+const loadWindow = async (type: NavigationTimingType, address: string) => {
+  cleanup();
+  spyOn(performance, "getEntriesByType").mockReturnValue([
+    Object.assign(performance.mark(address), { type }),
+  ]);
+  const appRouter = createWindowRouter(address);
+  endFollowing = followOpenedDocument(appRouter);
   await appRouter.load();
   await act(async () => {
     render(
@@ -85,11 +91,12 @@ const loadWindow = async (type: NavigationTimingType, address: string) => {
       </StrictMode>,
     );
   });
-  return async (href: string) => {
+  const open = async (href: string) => {
     await act(async () => {
       await appRouter.navigate({ href });
     });
   };
+  return { appRouter, open };
 };
 
 const activeTab = () => useInspectorTabsStore.getState().activeId;
@@ -103,12 +110,13 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  endFollowing();
   mock.restore();
 });
 afterAll(unregisterDomEnvironment);
 
 test("opening a document brings the tab it already has forward", async () => {
-  const open = await loadWindow("navigate", LETTER);
+  const { open } = await loadWindow("navigate", LETTER);
   await open(CONTRACT);
   expect(activeTab()).toBe("contract-v1");
   await open(LETTER);
@@ -122,14 +130,14 @@ test("opening a document brings the tab it already has forward", async () => {
 });
 
 test("a new page load opens its document", async () => {
-  const open = await loadWindow("navigate", LETTER);
+  const { open } = await loadWindow("navigate", LETTER);
   await open(CONTRACT);
   await loadWindow("navigate", LETTER);
   expect(activeTab()).toBe("letter-v1");
 });
 
 test("a reload keeps the tab beside the document", async () => {
-  const open = await loadWindow("navigate", CONTRACT);
+  const { open } = await loadWindow("navigate", CONTRACT);
   await open(LETTER);
   choose("contract-v1");
   await loadWindow("reload", LETTER);
@@ -137,12 +145,12 @@ test("a reload keeps the tab beside the document", async () => {
 });
 
 test("a document left before its file is there opens again after a reload", async () => {
-  const openFirst = await loadWindow("navigate", CONTRACT);
+  const { open: openFirst } = await loadWindow("navigate", CONTRACT);
   await openFirst(LETTER);
   choose("contract-v1");
 
   file = "loading";
-  const open = await loadWindow("reload", LETTER);
+  const { open } = await loadWindow("reload", LETTER);
   await open(MATTER);
   file = "ready";
   await open(LETTER);
@@ -150,9 +158,48 @@ test("a document left before its file is there opens again after a reload", asyn
 });
 
 test("a new file of the open document keeps the tab beside it", async () => {
-  const open = await loadWindow("navigate", CONTRACT);
+  const { open } = await loadWindow("navigate", CONTRACT);
   await open(LETTER);
   choose("contract-v1");
   await open(at("letter", "letter-v2"));
   expect(activeTab()).toBe("contract-v1");
+});
+
+test("an opening the reader cancels leaves the document it was on", async () => {
+  const { appRouter, open } = await loadWindow("navigate", CONTRACT);
+  const { history } = appRouter;
+  await open(LETTER);
+  choose("contract-v1");
+
+  const asked = mock(() => true);
+  const allow = history.block({ blockerFn: asked });
+  act(() => {
+    history.push(CONTRACT);
+  });
+  await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+  allow();
+  expect(history.location.href).toBe(LETTER);
+
+  // Still the same letter: its new file leaves the chosen tab alone.
+  await open(at("letter", "letter-v2"));
+  expect(activeTab()).toBe("contract-v1");
+  await open(CONTRACT);
+  await open(LETTER);
+  expect(activeTab()).toBe("letter-v1");
+});
+
+test("only the router followed last says what is open, until its end", async () => {
+  const former = createWindowRouter(MATTER);
+  followOpenedDocument(former);
+  const current = createWindowRouter(MATTER);
+  endFollowing = followOpenedDocument(current);
+
+  former.history.push(LETTER);
+  await former.load();
+  expect(takeOpenedDocument("letter")).toBe(false);
+
+  current.history.push(LETTER);
+  await current.load();
+  endFollowing();
+  expect(takeOpenedDocument("letter")).toBe(false);
 });

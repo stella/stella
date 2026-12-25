@@ -19,24 +19,38 @@ const isReload = (): boolean => {
 };
 
 let opened: string | null = null;
+let endFollowing = (): void => undefined;
 
 type FollowedRouter = {
   history: Pick<RouterHistory, "location">;
   subscribe: RegisteredRouter["subscribe"];
 };
 
-/** Follows the router from the page load on, whether or not a page mounts. */
-export const followOpenedDocument = (router: FollowedRouter): void => {
+/**
+ * Follows the window's one router from the page load on, whether or not a page
+ * mounts; a navigation the reader cancels never reaches it. Returns its end.
+ */
+export const followOpenedDocument = (router: FollowedRouter): (() => void) => {
+  endFollowing();
   const { pathname, search } = router.history.location;
   let current = documentIn(pathname, search);
   opened = isReload() ? null : current;
-  router.subscribe("onBeforeNavigate", ({ toLocation }) => {
+  const unsubscribe = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
     const next = documentIn(toLocation.pathname, toLocation.searchStr);
     if (next !== current) {
       current = next;
       opened = next;
     }
   });
+  const end = (): void => {
+    unsubscribe();
+    if (endFollowing === end) {
+      opened = null;
+      endFollowing = () => undefined;
+    }
+  };
+  endFollowing = end;
+  return end;
 };
 
 /** Whether the document was just opened; true once for each opening. */
