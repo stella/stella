@@ -107,12 +107,12 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
 };
 
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 const confirmations = () =>
   events.filter(
     ({ metadata }) =>
-      metadata?.["operation"] === "sharepoint_access_warning_confirmed",
+      metadata?.operation === "sharepoint_access_warning_confirmed",
   );
 
 testState.beforeAll(async () => {

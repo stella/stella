@@ -12,8 +12,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
-import { labelPdfForModel } from "@/api/lib/files/darkline-page-editor";
 import { createFileKey } from "@/api/lib/files/utils";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { readS3BytesBounded } from "@/api/lib/s3";
 import { extractOfficeDocumentTextResult } from "@/api/lib/search/extract-content";
@@ -64,7 +64,7 @@ export type PreparedPdfFile = {
   kind: "pdf";
   fileFieldId: SafeId<"field">;
   fileId: string;
-  content: Uint8Array;
+  content: ModelPdf;
   pageCount: number;
   mimeType: typeof PDF_MIME_TYPE;
   simplifiedName: string;
@@ -163,7 +163,14 @@ export const fetchAndPrepareFiles = async (
         key: fileKey,
         maxBytes: FILE_SIZE_LIMIT_BYTES.document,
       });
-      const preparedPdf = await labelPdfForModel(fileBuffer, (pageIndex) =>
+      const modelPdf = await ModelPdf.read(fileBuffer);
+      if (modelPdf.isErr()) {
+        throw new WorkflowIntegrationError({
+          message: "Failed to prepare a PDF for AI review",
+          cause: modelPdf.error,
+        });
+      }
+      const preparedPdf = await modelPdf.value.labelled((pageIndex) =>
         batesStamp(simplifiedName, pageIndex),
       );
       return {

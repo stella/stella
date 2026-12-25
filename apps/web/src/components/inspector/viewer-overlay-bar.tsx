@@ -40,3 +40,9 @@ export const ViewerOverlayBar = ({
  * its own.
  */
 export const VIEWER_OVERLAY_BAR_TOP_CLEARANCE = "pt-12";
+
+/**
+ * Inline-end space beside the bar with a PDF's zoom and colour controls, for
+ * a row above the pages that starts at the same edge as the bar.
+ */
+export const VIEWER_OVERLAY_BAR_END_CLEARANCE = "pe-34";

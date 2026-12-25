@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { styleSets } from "@/api/db/schema";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import * as cleanup from "@/api/lib/style-set-package-cleanup-queue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   libraryActor,
@@ -38,7 +39,12 @@ export const withStyleSetCreation = async (
   const enqueue = spyOn(
     cleanup,
     "enqueueStyleSetPackageCleanup",
-  ).mockResolvedValue(undefined);
+  ).mockImplementation(
+    committedEnqueue(
+      "enqueueStyleSetPackageCleanup",
+      async () => await Promise.resolve(),
+    ),
+  );
   try {
     await run({
       ...actor,

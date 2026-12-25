@@ -21,6 +21,7 @@ import createFolderFromSelection from "@/api/handlers/entities/folder-from-selec
 import listFolders from "@/api/handlers/entities/folders/list";
 import createFromLegalSource from "@/api/handlers/entities/from-legal-source/create";
 import readEntityById from "@/api/handlers/entities/get";
+import readHiddenText from "@/api/handlers/entities/hidden-text/get";
 import joinFolioCollabRoom from "@/api/handlers/entities/join-folio-collab-room";
 import placeEntityLegalHold from "@/api/handlers/entities/legal-holds/place";
 import releaseEntityLegalHold from "@/api/handlers/entities/legal-holds/release";
@@ -136,6 +137,7 @@ const entities = routes({
     DELETE: deleteVersion,
   },
   "/entity/:entityId/field/:fieldId/file": { GET: readFieldFile },
+  "/entity/:entityId/field/:fieldId/hidden-text": { GET: readHiddenText },
   "/entity/:entityId/field/:fieldId/annotations": {
     GET: listDocumentAnnotations,
     POST: createDocumentAnnotation,

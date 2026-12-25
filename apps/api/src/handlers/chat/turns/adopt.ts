@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -38,9 +38,11 @@ import {
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
 import { computerSideModels } from "@/api/handlers/chat/turn-place";
+import { releasedTurnHistory } from "@/api/handlers/chat/turns/released-history";
 import {
   type CompletedTurnFollowUps,
   loadStoredTurnSettlement,
+  persistReleasedTurn,
   persistStreamedTurn,
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
@@ -552,11 +554,7 @@ const adoptChatTurn = async ({
     answerSoFar: "released",
     // A harness answered the turn: no turn model, no reasoning provenance.
     stampAnswer: (message) => message,
-    storedHistory: {
-      rewrittenOnAcceptance: [],
-      // A local run's source drops snapshots (`LOCAL_RUN_EVENT_DISPOSITION`).
-      loadServed: () => panic("A local run carries no messages snapshot"),
-    },
+    storedHistory: releasedTurnHistory(context),
     visualOrigin,
     passageStamper: knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
     answerQuoteChecker:
@@ -587,6 +585,7 @@ const adoptChatTurn = async ({
             steps: dependencies.followUps ?? ADOPTED_TURN_FOLLOW_UP_STEPS,
           }),
       }),
+    onRelease: async (event) => await persistReleasedTurn({ context, event }),
   });
   await run.pump(production.output, production.durability);
   return { type: "adopted" };

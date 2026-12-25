@@ -217,6 +217,11 @@ export type StoredHistory = {
    */
   rewrittenOnAcceptance: readonly ClientMessage[];
   /**
+   * Those messages of a turn this stream did not start: the stream that did
+   * opened with them, so this one only keeps them in its snapshots.
+   */
+  rewrittenBefore?: readonly SafeId<"chatMessage">[] | undefined;
+  /**
    * Every stored message the run was handed except the one it continues, by
    * id, as served. Read at the first snapshot: only a snapshot repeats the
    * history, and most runs carry none. The page already holds each of these,
@@ -333,7 +338,7 @@ const withoutServedHistory = ({
  * @yields Each chunk of `source`, its snapshots without the stored history.
  */
 export const presentStoredHistory = async function* ({
-  history: { loadServed, rewrittenOnAcceptance },
+  history: { loadServed, rewrittenBefore = [], rewrittenOnAcceptance },
   source,
 }: {
   history: StoredHistory;
@@ -347,9 +352,10 @@ export const presentStoredHistory = async function* ({
           messages: rewrittenOnAcceptance.map(servedSnapshotMessage),
           timestamp: Temporal.Now.instant().epochMilliseconds,
         };
-  const rewritten: ReadonlySet<string> = new Set(
-    rewrittenOnAcceptance.map(({ id }) => id),
-  );
+  const rewritten: ReadonlySet<string> = new Set([
+    ...rewrittenOnAcceptance.map(({ id }) => id),
+    ...rewrittenBefore,
+  ]);
   let served: ReadonlyMap<string, ClientMessage> | undefined;
   for await (const chunk of source) {
     if (opening !== undefined && chunk.type !== EventType.RUN_STARTED) {

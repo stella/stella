@@ -29,6 +29,7 @@ import { useCopyControl } from "@/components/copy-control";
 import { DocumentCitations } from "@/components/inspector/document-citations";
 import { DocumentPropertiesSection } from "@/components/inspector/document-properties-section";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
+import { HiddenTextSection } from "@/components/inspector/hidden-text-section";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
@@ -601,6 +602,12 @@ const EntityMetadataContent = ({
             </SectionHeading>
             <DocumentPropertiesSection
               fileFieldId={fileFieldId}
+              workspaceId={workspaceId}
+            />
+            <HiddenTextSection
+              entityId={entity.entityId}
+              fieldId={fileFieldId}
+              heading={(title) => <SectionHeading>{title}</SectionHeading>}
               workspaceId={workspaceId}
             />
             <Suspense fallback={null}>

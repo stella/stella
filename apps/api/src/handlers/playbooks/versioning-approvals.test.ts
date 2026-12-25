@@ -10,7 +10,7 @@ import {
 import { eq } from "drizzle-orm";
 
 import { playbookDefinitions } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import approvePlaybookDefinition from "@/api/handlers/playbooks/approve";
 import createPlaybookDefinition from "@/api/handlers/playbooks/create";
 import updatePlaybookDefinition from "@/api/handlers/playbooks/update";
@@ -65,6 +65,7 @@ const createOrgContext = (
     request: new Request("https://example.test/playbooks"),
     route: "/v1/playbooks" satisfies ApiRoutePath,
     safeDb,
+    scopedDb: createScopedDb(testDb, [], organizationId, userId),
     session: { activeOrganizationId: organizationId },
     user: { id: userId },
   };

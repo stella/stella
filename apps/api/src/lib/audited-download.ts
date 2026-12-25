@@ -2,7 +2,7 @@ import type { Transaction } from "@/api/db/types";
 import type {
   AuditAction,
   AuditRecorder,
-  AuditResourceType,
+  UnnamedOperationAuditResourceType,
 } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -42,7 +42,7 @@ type AuditedGrantTarget =
     }
   | {
       resourceType: Exclude<
-        AuditResourceType,
+        UnnamedOperationAuditResourceType,
         typeof AUDIT_RESOURCE_TYPE.ENTITY
       >;
       resourceId: string;

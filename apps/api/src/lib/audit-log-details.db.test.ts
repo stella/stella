@@ -2,6 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
@@ -116,6 +117,19 @@ testState.beforeAll(async () => {
             ...event,
             resourceType,
             changes: changes === null ? null : {},
+          });
+          return;
+        }
+        if (resourceType === AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM) {
+          const operation =
+            Object.values(LEGAL_LIST_ITEM_OPERATION).find(
+              (known) => known === metadata?.operation,
+            ) ?? LEGAL_LIST_ITEM_OPERATION.itemUpdated;
+          await recordAuditEvent(tx, {
+            ...event,
+            resourceType,
+            metadata: { operation },
+            changes: changes === null ? null : SAMPLE_CHANGES,
           });
           return;
         }

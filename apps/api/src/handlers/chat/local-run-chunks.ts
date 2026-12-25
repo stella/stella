@@ -127,6 +127,7 @@ import {
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { chatMcpAppForTool } from "@/api/lib/chat/mcp-app-catalog";
+import { getCompleteRefTextPrefixLength } from "@/api/lib/chat/ref-registry";
 import type {
   PublicChunkOfType,
   PublicStreamChunk,
@@ -2254,9 +2255,50 @@ const waitWakers = (abortSignal: AbortSignal, handOverSignal: AbortSignal) =>
 const releaseGate = (handOverSignal: AbortSignal) => {
   const holding = new Set<string>();
   const questions = new Set<string>();
+  // Incomplete `#stella-` ref/marker suffix held per open text/reasoning block;
+  // cleared once the block's text so far has only complete refs, or ends.
+  const openText = new Map<string, string>();
+  const observeText = (key: string, delta: string) => {
+    const next = `${openText.get(key) ?? ""}${delta}`;
+    const completePrefix = getCompleteRefTextPrefixLength(next);
+    if (completePrefix === next.length) {
+      openText.delete(key);
+    } else {
+      openText.set(key, next.slice(completePrefix));
+    }
+  };
   return {
     observe: (chunk: StreamChunk) => {
+      if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+        observeText(`text:${chunk.messageId}`, chunk.delta);
+        return;
+      }
+      if (chunk.type === EventType.TEXT_MESSAGE_CHUNK) {
+        if (chunk.delta !== undefined) {
+          observeText(`text:${chunk.messageId ?? ""}`, chunk.delta);
+        }
+        return;
+      }
+      if (chunk.type === EventType.TEXT_MESSAGE_END) {
+        openText.delete(`text:${chunk.messageId}`);
+        return;
+      }
+      if (chunk.type === EventType.REASONING_MESSAGE_CONTENT) {
+        observeText(`reasoning:${chunk.messageId}`, chunk.delta);
+        return;
+      }
+      if (chunk.type === EventType.REASONING_MESSAGE_CHUNK) {
+        if (chunk.delta !== undefined) {
+          observeText(`reasoning:${chunk.messageId ?? ""}`, chunk.delta);
+        }
+        return;
+      }
+      if (chunk.type === EventType.REASONING_MESSAGE_END) {
+        openText.delete(`reasoning:${chunk.messageId}`);
+        return;
+      }
       if (chunk.type === EventType.TOOL_CALL_START) {
+        openText.clear();
         holding.add(chunk.toolCallId);
         if (chunk.toolCallName === CHAT_LOCAL_RUN_QUESTION_TOOL) {
           questions.add(chunk.toolCallId);
@@ -2269,9 +2311,13 @@ const releaseGate = (handOverSignal: AbortSignal) => {
       ) {
         holding.delete(chunk.toolCallId);
       }
+      if (chunk.type === EventType.RUN_FINISHED) {
+        openText.clear();
+      }
     },
     /** A question's interrupt was read: its request now holds it. */
     asked: (interrupts: readonly { toolCallId?: string | undefined }[]) => {
+      openText.clear();
       for (const { toolCallId } of interrupts) {
         if (toolCallId !== undefined && questions.has(toolCallId)) {
           holding.delete(toolCallId);
@@ -2279,7 +2325,10 @@ const releaseGate = (handOverSignal: AbortSignal) => {
       }
     },
     open: (finished: boolean) =>
-      handOverSignal.aborted && !finished && holding.size === 0,
+      handOverSignal.aborted &&
+      !finished &&
+      holding.size === 0 &&
+      openText.size === 0,
   };
 };
 
@@ -2492,6 +2541,74 @@ const unshownApprovals = (
   };
 };
 
+/**
+ * Once a page of stored events is exhausted, check the run's state: fail if
+ * the gateway ended it, read again if more arrived, or wait for the next bell.
+ * Returns `"done"` when the read has ended and `"continue"` to read again.
+ */
+async function* stepCaughtUpRun({
+  abortSignal,
+  computer,
+  context,
+  handOverSignal,
+  listener,
+  lost,
+  releaseRun,
+  rewrite,
+  runnerRunId,
+  start,
+  stopRun,
+}: {
+  abortSignal: AbortSignal;
+  computer: ReturnType<typeof computerStatusChunks>;
+  context: LocalRunContext;
+  handOverSignal: AbortSignal;
+  listener: ReturnType<LocalRunContext["runBell"]["listen"]>;
+  lost: () => Generator<PublicStreamChunk>;
+  releaseRun: () => void;
+  rewrite: RewriteContext;
+  runnerRunId: string;
+  start: () => Generator<PublicStreamChunk>;
+  stopRun: () => Promise<void>;
+}): AsyncGenerator<PublicStreamChunk, "continue" | "done"> {
+  const run = await context.control.readRun({
+    owner: context.owner,
+    runId: runnerRunId,
+  });
+  if (run.isErr()) {
+    await stopRun();
+    yield* lost();
+    yield* start();
+    yield* storeUnavailable(run.error, rewrite);
+    return "done";
+  }
+  const step = caughtUpStep(run.value);
+  switch (step.type) {
+    case "fail":
+      // The gateway already ended the run: rejected, lost, or gone.
+      releaseRun();
+      logger.info("chat.local_run.ended", {
+        runId: runnerRunId,
+        ending: step.code,
+      });
+      yield* lost();
+      yield* afterStart(start, runErrorChunks(failureOf(step.code), rewrite));
+      return "done";
+    case "read":
+      return "continue";
+    case "wait":
+      yield* computer(step.computer);
+      await listener.wait({
+        timeoutMs: context.pollMs ?? DEFAULT_POLL_MS,
+        signal: waitWakers(abortSignal, handOverSignal),
+      });
+      return "continue";
+    default:
+      step satisfies never;
+      return panic("Unknown caught-up step");
+  }
+}
+
 async function* readRunChunks({
   context,
   runnerRunId,
@@ -2524,11 +2641,6 @@ async function* readRunChunks({
    * longer be answered, and the member reads it so before the failure.
    */
   const lost = () => afterStart(start, lostRunChunks(runRequests, runNotices));
-  const fail = function* (code: LocalRunFailure): Generator<PublicStreamChunk> {
-    logger.info("chat.local_run.ended", { runId: runnerRunId, ending: code });
-    yield* lost();
-    yield* afterStart(start, runErrorChunks(failureOf(code), rewrite));
-  };
   /** Record the read position; the resumed turn continues after it. */
   const pause = async () =>
     await control.recordChatReadSeq({
@@ -2678,36 +2790,29 @@ async function* readRunChunks({
           }
         }
       }
+      if (gate.open(finished)) {
+        yield* release();
+        return;
+      }
       if (page.value.nextAfterSeq !== null) {
         continue;
       }
-      const run = await control.readRun({ owner, runId: runnerRunId });
-      if (run.isErr()) {
-        await stopRun();
-        yield* lost();
-        yield* start();
-        yield* storeUnavailable(run.error, rewrite);
+      if (
+        (yield* stepCaughtUpRun({
+          abortSignal,
+          computer,
+          context,
+          handOverSignal,
+          listener,
+          lost,
+          releaseRun,
+          rewrite,
+          runnerRunId,
+          start,
+          stopRun,
+        })) === "done"
+      ) {
         return;
-      }
-      const step = caughtUpStep(run.value);
-      switch (step.type) {
-        case "fail":
-          // The gateway already ended the run: rejected, lost, or gone.
-          releaseRun();
-          yield* fail(step.code);
-          return;
-        case "read":
-          continue;
-        case "wait":
-          yield* computer(step.computer);
-          await listener.wait({
-            timeoutMs: context.pollMs ?? DEFAULT_POLL_MS,
-            signal: waitWakers(abortSignal, handOverSignal),
-          });
-          continue;
-        default:
-          step satisfies never;
-          panic("Unknown caught-up step");
       }
     }
   } finally {
