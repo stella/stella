@@ -66,10 +66,7 @@ import {
   playbookRunUse,
 } from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
-import {
-  PLAYBOOK_RUN_START_OUTCOME,
-  playbookRunStartOutcome,
-} from "@/api/lib/document-review/playbook-run-start";
+import { playbookRunStartError } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { withoutLibraryEditor } from "@/api/lib/library/last-editor";
@@ -86,6 +83,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import {
   positionSourceEntityIds,
   positionSources,
@@ -1789,6 +1787,26 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
   );
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
 
+  // The columns are filled by an extraction, so the right to start one comes
+  // before the first column.
+  const authorized = await (
+    context.testDependencies?.authorizeExtractionStart ??
+    authorizeExtractionStart
+  )({
+    db: context.scopedDb,
+    getOrgAISettings: async () => await loadOrgSettings(context),
+    organizationId,
+    serviceTier: "standard",
+    userId: context.userId,
+    workspaceId,
+  });
+  if (Result.isError(authorized)) {
+    return internalFailureResult(
+      authorized.error.answer,
+      "mcp.handleRunPlaybookTool.start_not_allowed",
+    );
+  }
+
   // Mirror the HTTP run handler by calling exactly what it calls: pin the
   // playbook's approved snapshot, materialize its columns, and open one
   // durable review run per document, in one transaction. Usage is metered
@@ -1865,12 +1883,11 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
   const started = await Result.tryPromise({
     try: async () =>
       await (context.testDependencies?.startWorkflow ?? startWorkflow)({
-        workspaceId,
-        organizationId,
-        userId: context.userId,
+        authority: authorized.value,
         scopedDb: context.scopedDb,
         propertyIds: outcome.materializedPropertyIds,
         extractionRunStore: requestExtractionRunStore,
+        recordAuditEvent,
       }),
     catch: (cause) => cause,
   });
@@ -1886,11 +1903,14 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
   // The queue reports an enqueue failure in band (having already captured the
   // cause), so a success envelope here would promise an agent a review nothing
   // drives.
-  if (
-    playbookRunStartOutcome(started.value.status) ===
-    PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED
-  ) {
-    return workflowStartFailureResult();
+  const startError = playbookRunStartError(started.value.status);
+  if (startError !== null) {
+    return startError.status === 409
+      ? internalFailureResult(
+          startError,
+          "mcp.handleRunPlaybookTool.start_refused",
+        )
+      : workflowStartFailureResult();
   }
 
   // Counted once the review is started, as the HTTP route counts it.
