@@ -33,6 +33,7 @@ const tags = {
   translateDocument: "@core-document-translate",
   newDocument: "@core-document-new",
   markdownSave: "@core-markdown-save",
+  clauseRestore: "@core-clause-restore",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -61,6 +62,9 @@ export const documentsArea = {
     },
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
     [tags.scanToText]: { queues: ["document-processing"] },
+    [tags.clauseRestore]: {
+      screens: ["/knowledge/clauses", "/knowledge/templates"],
+    },
   },
   required: {
     [tags.close]: published,
@@ -213,8 +217,27 @@ export const documentsArea = {
       "download",
       "download",
     ],
+    // The first restore request is cut on purpose; the repeated one counts.
+    [tags.clauseRestore]: [
+      "restore-clause",
+      "clause",
+      "navigation",
+      "sync-outdated-clauses",
+      "navigation",
+      "template-clauses",
+      "download",
+    ],
   },
   writes: {
+    "restore-clause": {
+      pattern:
+        /^POST \/v1\/clauses\/(?<clauseId>[^/]+)\/versions\/[^/]+\/restore$/u,
+      domain: "clauses",
+    },
+    "sync-outdated-clauses": {
+      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/sync$/u,
+      domain: "templates",
+    },
     "create-document": {
       pattern: /^PUT \/v1\/entities\/(?<workspaceId>[^/]+)\/blank-document$/u,
       domain: "entities",
@@ -342,6 +365,10 @@ export const documentsArea = {
   },
   asks: {},
   reads: {
+    clause: { pattern: /^GET \/v1\/clauses\/(?<clauseId>[^/]+)$/u },
+    "template-clauses": {
+      pattern: /^GET \/v1\/templates\/(?<templateId>[^/]+)\/clauses$/u,
+    },
     translation: {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,
