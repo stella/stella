@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 
 import type { SkillDraft, SkillDraftName } from "./make-skill-review.logic";
 
@@ -96,21 +97,29 @@ export const useMakeSkillReviewStore = create<MakeSkillReviewStore>()(
   }),
 );
 
+type SaveSkillDraftInput = {
+  draft: SkillDraft;
+  approvedNames: readonly string[];
+};
+
 /**
  * Store a reviewed draft. The server checks it for names again and answers
  * `review` with any its author has not approved, `saved` with the skill.
  */
 export const saveSkillDraft = async (
-  draft: SkillDraft,
-  approvedNames: readonly string[],
+  { approvedNames, draft }: SaveSkillDraftInput,
+  request: IdempotentRequest,
 ) =>
   await invokeAppOnlyWrite("skills.save-draft.create", async () =>
     unwrapApiResponse(
-      await api.skills["save-draft"].post({
-        markdown: draft.markdown,
-        resources: draft.resources,
-        approvedNames: [...approvedNames],
-      }),
+      await api.skills["save-draft"].post(
+        {
+          markdown: draft.markdown,
+          resources: draft.resources,
+          approvedNames: [...approvedNames],
+        },
+        request,
+      ),
     ),
   );
 

@@ -25,6 +25,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { displayNameSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { checkSkillCapacityForInsert } from "@/api/lib/skills/install";
@@ -53,6 +54,7 @@ const createSkillBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description:
     "Author an agent skill from text: name, description, instruction body, " +
     "an optional slash command, and an optional invocation (`auto`, the " +
@@ -243,6 +245,7 @@ const createSkill = createSafeRootHandler(
     }
     return Result.ok({ id: insertResult.value.id });
   },
+  { authorize: authorizeOrganizationReplay },
 );
 
 export default createSkill;

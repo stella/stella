@@ -12,6 +12,7 @@ import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { authorizeSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
 import {
   loadLatestSkillRevision,
   lockSkillForAnchor,
@@ -39,6 +40,8 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -78,6 +81,7 @@ const fromCommentsBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay", commit: "handler" },
   actionAdmission: {
     type: "handler",
     actionKind: "skills.propose-from-comments",
@@ -301,6 +305,7 @@ export const createCreateProposalFromComments = (
       session,
       user,
       getOrgAISettings,
+      requestReceipt,
     }) {
       const {
         managedAIResidency,
@@ -468,15 +473,24 @@ export const createCreateProposalFromComments = (
             },
           });
 
-          return Result.ok(row);
+          const answer = {
+            id: row.id,
+            summary,
+            ranOn: ranOnOf(generation.value.execution),
+          } satisfies OwnedResult<{ id: typeof row.id; summary: string }>;
+          const completed = await completeHandlerReceipt(tx, {
+            requestReceipt,
+            body: answer,
+          });
+          return completed.isErr() ? completed : Result.ok(answer);
         }),
       );
 
-      return Result.ok({
-        id: created.id,
-        summary,
-        ranOn: ranOnOf(generation.value.execution),
-      } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
+      return Result.ok(created);
+    },
+    {
+      authorize: authorizeOrganizationReplay,
+      authorizeReplay: authorizeSkillReplay,
     },
   );
 

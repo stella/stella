@@ -11,6 +11,7 @@ import {
 } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import { authorizeSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
 import { lockSkillForAnchor } from "@/api/lib/agent-skills/revisions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -18,6 +19,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 
 import { validateCommentRange } from "./range";
@@ -41,6 +43,7 @@ const createSkillCommentBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description:
     "Comment on a character range of one revision of an agent skill, or of a " +
     "proposal's body. Pass exactly one of revisionId and proposalId; a " +
@@ -260,6 +263,10 @@ const createSkillComment = createSafeRootHandler(
     );
 
     return Result.ok({ id: created.id });
+  },
+  {
+    authorize: authorizeOrganizationReplay,
+    authorizeReplay: authorizeSkillReplay,
   },
 );
 

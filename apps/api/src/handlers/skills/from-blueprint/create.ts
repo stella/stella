@@ -19,6 +19,7 @@ import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { installSkill } from "@/api/lib/skills/install";
 import type { ParsedSkillPackage } from "@/api/lib/skills/skill-package";
 
@@ -35,6 +36,7 @@ const fromBlueprintBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   contentDelivery: {
     type: "none",
     reason:
@@ -158,6 +160,7 @@ const fromBlueprint = createSafeRootHandler(
 
     return Result.ok(installed);
   },
+  { authorize: authorizeOrganizationReplay },
 );
 
 export default fromBlueprint;
