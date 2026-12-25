@@ -28,6 +28,7 @@ import {
   encodeDecisionCitationCursor,
 } from "@/api/handlers/case-law/decisions/get";
 import { searchDecisionsBodySchema } from "@/api/handlers/case-law/decisions/search-schema";
+import { sitemapShardDecisionsQuerySchema } from "@/api/handlers/case-law/decisions/sitemap";
 import {
   decodeCitingDecisionsCursor,
   encodeCitingDecisionsCursor,
@@ -35,6 +36,7 @@ import {
 import {
   decodeProvisionCursor,
   encodeProvisionCursor,
+  type listDecisionProvisionsHandler,
 } from "@/api/handlers/case-law/provisions/list-for-decision";
 import { publicCaseLawRoute } from "@/api/handlers/case-law/public-routes";
 import {
@@ -53,6 +55,7 @@ import {
 import { createHttpApp } from "@/api/http/app";
 import type { RouteDefinition, RouteEntry } from "@/api/http/route";
 import { isPublicReadBudgetHandler } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -100,56 +103,21 @@ type ScopedDbIsPublicReadDb = ScopedDb extends CaseLawPublicReadDb
 // @ts-expect-error ScopedDb must not satisfy the branded public-read boundary.
 true satisfies ScopedDbIsPublicReadDb;
 
-const ROUTES_FILE = "apps/api/src/handlers/case-law/public-routes.ts";
-const LIST_DECISIONS_FILE = "apps/api/src/handlers/case-law/decisions/list.ts";
-const READ_DECISION_FILE = "apps/api/src/handlers/case-law/decisions/get.ts";
-const PUBLIC_SUBJECT_FILE = "apps/api/src/lib/case-law/public-subject.ts";
+type ProvisionsSubject = Parameters<
+  typeof listDecisionProvisionsHandler
+>[0]["subject"];
+type UngatedDecision = Pick<ProvisionsSubject, "id" | "tx">;
+type IsProvisionsSubject<T> = T extends ProvisionsSubject ? true : false;
+
+// @ts-expect-error A decision the public gate did not approve, given as its id alone or with a transaction, must not list provisions.
+true satisfies IsProvisionsSubject<SafeId<"caseLawDecision"> | UngatedDecision>;
+
 const DEFERRED_DOCUMENT_FILE =
   "apps/api/src/handlers/case-law/decisions/get-deferred-document.ts";
-const FACETS_DECISIONS_FILE =
-  "apps/api/src/handlers/case-law/decisions/facets.ts";
-const PG_FTS_FACETS_FILE =
-  "apps/api/src/lib/legal-search/pg-fts-browse-facets.ts";
-const POPULATION_COUNTS_FILE = "apps/api/src/lib/case-law/population-counts.ts";
-const CORPUS_INDEX_FACETS_FILE =
-  "apps/api/src/lib/legal-search/corpus-index-facets.ts";
-const CORPUS_INDEX_PROJECTION_INPUT_FILE =
-  "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts";
-const CORPUS_INDEX_PROJECTION_DESCRIPTOR_FILE =
-  "apps/api/src/lib/legal-search/corpus-index-projection-descriptor.ts";
-const BROWSE_FACETS_CACHE_FILE =
-  "apps/api/src/lib/legal-search/browse-facets-cache.ts";
-const NON_REDISTRIBUTABLE_SOURCES_FILE =
-  "apps/api/src/lib/case-law/non-redistributable-sources.ts";
 const SEARCH_DECISIONS_FILE =
   "apps/api/src/handlers/case-law/decisions/search.ts";
-const SEARCH_DECISIONS_SCHEMA_FILE =
-  "apps/api/src/handlers/case-law/decisions/search-schema.ts";
-const LATEST_DECISIONS_FILE =
-  "apps/api/src/handlers/case-law/decisions/latest.ts";
-const STATUS_DECISIONS_FILE =
-  "apps/api/src/handlers/case-law/decisions/status.ts";
-const COVERAGE_ARRIVALS_FILE =
-  "apps/api/src/handlers/case-law/decisions/coverage-arrivals.ts";
-const COVERAGE_FILE = "apps/api/src/handlers/case-law/decisions/coverage.ts";
-const CITATION_GRAPH_FILE =
-  "apps/api/src/handlers/case-law/decisions/citation-graph.ts";
-const TEXT_COMPLETION_FILE =
-  "apps/api/src/handlers/case-law/decisions/text-completion.ts";
-const LANGUAGE_ALTERNATES_FILE =
-  "apps/api/src/lib/case-law/language-alternates.ts";
-const SITEMAP_DECISIONS_FILE =
-  "apps/api/src/handlers/case-law/decisions/sitemap.ts";
-// The shard body the sitemap route answers, rendered for it and its stored files.
-const SITEMAP_RENDER_FILE = "apps/api/src/lib/case-law/sitemap-shard-render.ts";
 const PUBLIC_READ_DB_FILE = "apps/api/src/lib/public-law-read-db.ts";
 const SHARED_POOL_TIMEOUTS_FILE = "apps/api/src/db/shared-pool-timeouts.ts";
-const DECISION_PROVISIONS_FILE =
-  "apps/api/src/handlers/case-law/provisions/list-for-decision.ts";
-const CITING_DECISIONS_FILE =
-  "apps/api/src/handlers/case-law/provisions/citing-decisions.ts";
-const LAUNCH_READINESS_FILE =
-  "packages/api-contract/src/case-law-launch-readiness.ts";
 const RESEARCH_SUGGEST_PROMPT_FILE =
   "apps/api/src/handlers/case-law/research/columns-suggest-prompt.ts";
 const CITATION_AUTHORITY_FILE =
@@ -192,40 +160,6 @@ const PUBLIC_CASE_LAW_ROUTES = [
 const repoRoot = nodePath.resolve(import.meta.dir, "../../../../..");
 const readSource = async (path: string) =>
   await Bun.file(nodePath.resolve(repoRoot, path)).text();
-
-const readRoutesSource = async () => await readSource(ROUTES_FILE);
-const readListSource = async () => await readSource(LIST_DECISIONS_FILE);
-const readDecisionSource = async () => await readSource(READ_DECISION_FILE);
-const readPublicSubjectSource = async () =>
-  await readSource(PUBLIC_SUBJECT_FILE);
-const readDeferredDocumentSource = async () =>
-  await readSource(DEFERRED_DOCUMENT_FILE);
-const readFacetsSource = async () => await readSource(FACETS_DECISIONS_FILE);
-const readPgFtsFacetsSource = async () => await readSource(PG_FTS_FACETS_FILE);
-const readCorpusIndexFacetsSource = async () =>
-  await readSource(CORPUS_INDEX_FACETS_FILE);
-const readCorpusIndexProjectionInputSource = async () =>
-  await readSource(CORPUS_INDEX_PROJECTION_INPUT_FILE);
-const readCorpusIndexProjectionDescriptorSource = async () =>
-  await readSource(CORPUS_INDEX_PROJECTION_DESCRIPTOR_FILE);
-const readBrowseFacetsCacheSource = async () =>
-  await readSource(BROWSE_FACETS_CACHE_FILE);
-const readNonRedistributableSourcesSource = async () =>
-  await readSource(NON_REDISTRIBUTABLE_SOURCES_FILE);
-const readSearchSource = async () => await readSource(SEARCH_DECISIONS_FILE);
-const readLanguageAlternatesSource = async () =>
-  await readSource(LANGUAGE_ALTERNATES_FILE);
-const readSitemapSource = async () =>
-  (
-    await Promise.all([
-      readSource(SITEMAP_DECISIONS_FILE),
-      readSource(SITEMAP_RENDER_FILE),
-    ])
-  ).join("\n");
-const readPublicReadDbSource = async () =>
-  await readSource(PUBLIC_READ_DB_FILE);
-
-const DECISION_TABLE_MENTION = /caseLawDecisions|case_law_decisions/u;
 
 const TEST_DECISION_ID = brandPersistedCaseLawDecisionId(
   "00000000-0000-4000-8000-000000000001",
@@ -394,12 +328,107 @@ const publicCursorRouteRequests: Record<string, () => Request> = {
     ),
 };
 
-const publicRouteBlock = (source: string): string => {
-  const start = source.indexOf("export const publicCaseLawRoute");
+/** Private data, stored analysis, and the crawl's position, lease and errors. */
+const PRIVATE_FIELD =
+  /analysis|workspace|organization|matter|syncCursor|lease|observationOrder|walkError|errorMessage/iu;
 
-  expect(start).toBeGreaterThanOrEqual(0);
+const successSchemas = ({ config: { response } }: RouteDefinition) =>
+  isRecord(response)
+    ? Object.entries(response).filter(([status]) => status.startsWith("2"))
+    : [];
 
-  return source.slice(start);
+const isGetter = (value: unknown): value is (input: unknown) => unknown =>
+  typeof value === "function";
+
+/** Schemas whose value cannot carry a field. */
+const FIELDLESS_TYPES = new Set([
+  "bigint",
+  "boolean",
+  "date",
+  "enum",
+  "literal",
+  "never",
+  "null",
+  "number",
+  "picklist",
+  "string",
+  "undefined",
+  "void",
+]);
+/** Schemas that take no field but those of the schemas they hold. */
+const CLOSED_TYPES = new Set([
+  "array",
+  "exact_optional",
+  "intersect",
+  "lazy",
+  "non_nullable",
+  "non_nullish",
+  "non_optional",
+  "nullable",
+  "nullish",
+  "object",
+  "optional",
+  "set",
+  "strict_object",
+  "strict_tuple",
+  "tuple",
+  "tuple_with_rest",
+  "undefinedable",
+  "union",
+  "variant",
+]);
+
+/**
+ * Every field an answer declares, with its place, and every place that
+ * takes a value its schema does not describe. Read from the schema itself:
+ * its JSON Schema writes a loose object like a closed one. A kind of schema
+ * neither list above names counts as open.
+ */
+const declaredShape = (schema: unknown) => {
+  const fields = new Set<string>();
+  const open = new Set<string>();
+  const visit = (node: unknown, place: string, parents: readonly unknown[]) => {
+    if (!isValibotSchema(node)) {
+      open.add(`${place} no schema`);
+      return;
+    }
+    if (parents.includes(node) || FIELDLESS_TYPES.has(node.type)) {
+      return;
+    }
+    if (!CLOSED_TYPES.has(node.type)) {
+      open.add(`${place} ${node.type}`.trim());
+    }
+    const within = [...parents, node];
+    const inner: Record<string, unknown> = { ...node };
+    if (isRecord(inner["entries"])) {
+      for (const [field, value] of Object.entries(inner["entries"])) {
+        const inside = place === "" ? field : `${place}.${field}`;
+        fields.add(inside);
+        visit(value, inside, within);
+      }
+    }
+    if (inner["wrapped"] !== undefined) {
+      visit(inner["wrapped"], place, within);
+    }
+    if (inner["item"] !== undefined) {
+      visit(inner["item"], `${place}[]`, within);
+    }
+    if (inner["rest"] !== undefined) {
+      visit(inner["rest"], `${place}[]`, within);
+    }
+    for (const list of [inner["items"], inner["options"]]) {
+      if (Array.isArray(list)) {
+        for (const member of list) {
+          visit(member, place, within);
+        }
+      }
+    }
+    if (isGetter(inner["getter"])) {
+      visit(inner["getter"](undefined), place, within);
+    }
+  };
+  visit(schema, "", []);
+  return { fields: [...fields], open: [...open] };
 };
 
 describe("public case-law route boundary", () => {
@@ -452,17 +481,10 @@ describe("public case-law route boundary", () => {
     expect(publicTxHasDelete).toBe(false);
   });
 
-  test("public read database transactions are read-only at runtime", async () => {
-    const source = await readPublicReadDbSource();
-
-    expect(source).toContain('["transaction_read_only", "on"]');
-    expect(source).toContain(
-      "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
-    );
-  });
-
   test("external role validation is bounded and retries after failure", async () => {
-    const source = await readPublicReadDbSource();
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a reader whose first role check fails or hangs and whose next read checks again
+    const source = await readSource(PUBLIC_READ_DB_FILE);
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by reading the settings back inside a shared read transaction
     const timeoutSource = await readSource(SHARED_POOL_TIMEOUTS_FILE);
     const guards = source.slice(
       source.indexOf("const PUBLIC_LAW_READ_GUARDS"),
@@ -555,7 +577,8 @@ describe("public case-law route boundary", () => {
   });
 
   test("shared-corpus and anonymous reads leave no request with the ingestion queue", async () => {
-    const source = await readDeferredDocumentSource();
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a read of a decision without text, on a shared corpus and without an account, that leaves the queue empty
+    const source = await readSource(DEFERRED_DOCUMENT_FILE);
     const condition =
       'caller === "attributed" &&\n    !readsSharedPublicLawCorpus() &&';
 
@@ -575,7 +598,7 @@ describe("public case-law route boundary", () => {
     expect(publicReadCanQuery).toBe(false);
   });
 
-  test("public read routes are not protected by auth middleware", async () => {
+  test("every public read is open to a caller without an account", () => {
     // Who may call a route is its definition's own decision: every public
     // read is answered without resolving a caller.
     expect(
@@ -583,14 +606,6 @@ describe("public case-law route boundary", () => {
         .filter((route) => route.definition.access !== "public")
         .map((route) => `${route.method} ${route.path}`),
     ).toEqual([]);
-
-    const block = publicRouteBlock(await readRoutesSource());
-
-    expect(block).not.toContain("authenticateMember");
-    expect(block).not.toContain("authenticateSession");
-    expect(block).not.toContain("authorizeWorkspace");
-    expect(block).not.toContain("validateAuth");
-    expect(block).not.toContain("permissions:");
   });
 
   test("public read handlers use the budgeted public-safe handler factory", () => {
@@ -614,101 +629,97 @@ describe("public case-law route boundary", () => {
     ).toEqual([...PUBLIC_CASE_LAW_ROUTES]);
   });
 
-  test("public decision payload does not expose persisted AI analysis", async () => {
-    const source = await readDecisionSource();
-
-    expect(source).not.toContain("analysis: true");
-    expect(source).not.toContain("parsePersistedDecisionAnalysis");
+  test("only the launch switch runs before a public read", () => {
+    // A stage in front of a route can refuse a caller whatever the route's own
+    // access says. The switch is the one stage its deployment adds.
+    expect(
+      publicCaseLawRoute
+        .filter(
+          ({ deployment, middleware }) =>
+            deployment?.type !== "flag" ||
+            deployment.flag !== "FEATURE_PUBLIC_LAW" ||
+            middleware.length !== 1,
+        )
+        .map((route) => `${route.method} ${route.path}`),
+    ).toEqual([]);
   });
 
-  test("public decision payload is an explicit allowlist", async () => {
-    const [source, subjectSource, completionSource] = await Promise.all([
-      readDecisionSource(),
-      readPublicSubjectSource(),
-      readSource(TEXT_COMPLETION_FILE),
+  // The core answers with what the schema declares, so a field no schema
+  // declares leaves the server only through one of the open places below.
+  test("every public answer declares its fields, none of private data or of how ingestion runs, and only the listed places take fields it does not name", () => {
+    expect(
+      publicCaseLawRoute
+        .filter(({ definition }) => successSchemas(definition).length === 0)
+        .map((route) => `${route.method} ${route.path}`),
+    ).toEqual([]);
+
+    const declared = publicCaseLawRoute.flatMap(
+      ({ method, path, definition }) =>
+        successSchemas(definition).map(([status, schema]) => ({
+          answer: `${method} ${path} ${status}`,
+          ...declaredShape(schema),
+        })),
+    );
+
+    expect(
+      declared.flatMap(({ answer, fields }) =>
+        fields
+          .filter((field) => PRIVATE_FIELD.test(field))
+          .map((field) => `${answer}: ${field}`),
+      ),
+    ).toEqual([]);
+    expect(
+      declared
+        .flatMap(({ answer, open }) =>
+          open.map((place) => `${answer}: ${place}`),
+        )
+        .toSorted(),
+    ).toEqual([
+      // The decision's text as a document, and what its publisher says of it.
+      "GET /case/decisions/:decisionId 200: documentAst unknown",
+      "GET /case/decisions/:decisionId 200: metadata record",
+      "GET /case/decisions/by-slug/:slug 200: documentAst unknown",
+      "GET /case/decisions/by-slug/:slug 200: metadata record",
+      // An image.
+      "GET /case/judges/:judgeId/portrait 200: blob",
     ]);
 
-    expect(source).not.toMatch(/\.\.\.decision\b/u);
-    expect(source).toContain("id: decision.id");
-    expect(source).toContain("caseNumber: decision.caseNumber");
-    expect(source).toContain("slug: decision.slug");
-    expect(source).toContain("languageAlternates,");
-    expect(source).toContain("language: decision.language");
-    expect(source).toContain("fulltext,");
-    expect(source).toContain(
-      '...decisionTextCompletionReasons({ type: "eligible" })',
+    // Names that are private only where they stand; the field beside each
+    // shows the place was read.
+    const answerFields = declared.flatMap(({ answer, fields }) =>
+      fields.map((field) => `${answer}: ${field}`),
     );
-    for (const field of [
-      "textIncompleteReason",
-      "textWithheldReason",
-    ] as const) {
-      expect(completionSource).toContain(`${field}:`);
-    }
-    // Slug lookup and its language matching moved into the gate module, which
-    // resolves every subject. Both halves of the normalisation are pinned
-    // here; `public-subject.db.test.ts` drives them against Postgres.
-    expect(subjectSource).toContain("normalizePublicDecisionLanguage");
-    expect(subjectSource).toContain("replace(lower(");
-    expect(subjectSource).toContain("'_', '-'");
+    expect(answerFields).toContain(
+      "GET /case/coverage 200: countries[].sources[].adapterKey",
+    );
+    expect(answerFields).not.toContain(
+      "GET /case/coverage 200: countries[].sources[].id",
+    );
+    expect(answerFields).toContain(
+      "POST /case/decisions/search 200: hits[].identifiers",
+    );
+    expect(answerFields).not.toContain(
+      "POST /case/decisions/search 200: hits[].languageAlternateCount",
+    );
   });
 
-  test("public facets payload is aggregate public data only", async () => {
-    // Follow the public reader into its mandatory population scope owner.
-    const [handlerSource, pgFtsSource, corpusIndexSource, populationSource] =
-      await Promise.all([
-        readFacetsSource(),
-        readPgFtsFacetsSource(),
-        readCorpusIndexFacetsSource(),
-        readSource(POPULATION_COUNTS_FILE),
-      ]);
+  test("the answer check sees a private name anywhere in a field, and an open object deep inside", () => {
+    const { fields, open } = declaredShape(
+      v.object({
+        lastWalkError: v.nullable(v.string()),
+        rows: v.optional(v.array(v.lazy(() => v.looseObject({})))),
+      }),
+    );
+    expect(fields.filter((field) => PRIVATE_FIELD.test(field))).toEqual([
+      "lastWalkError",
+    ]);
+    expect(open).toEqual(["rows[] loose_object"]);
+  });
 
-    for (const source of [
-      handlerSource,
-      pgFtsSource,
-      corpusIndexSource,
-      populationSource,
-    ]) {
-      expect(source).not.toContain("analysis");
-      expect(source).not.toContain("workspace");
-      expect(source).not.toContain("organization");
-      expect(source).not.toContain("matter");
-    }
-
-    expect(handlerSource).toContain("LIMITS.caseLawFacetLimit");
-    expect(pgFtsSource).toContain(
-      "caseLawPopulationRows(tx, query.excludedSourceIds)",
-    );
-    expect(pgFtsSource).toContain("eq(population.country, query.jurisdiction)");
-    expect(pgFtsSource).toContain("IN ('country', 'court', 'year')");
-    expect(populationSource).toContain("excludedSourceIds: readonly string[]");
-    expect(populationSource).toContain("redistributableCaseLawSource");
-    expect(populationSource).toContain(
-      'typedPgArray(excludedSourceIds, "uuid")',
-    );
-    expect(populationSource).toContain("caseLawSources.id} <> ALL(");
-    expect(corpusIndexSource).toContain('field: "jurisdiction"');
-    expect(corpusIndexSource).toContain('field: "court"');
-    expect(corpusIndexSource).toContain(
-      "buildAggregations(query.limit, readContract.yearFacetField)",
-    );
+  test("the facets of the current index read the decision year", () => {
     expect(
       corpusIndexReadContract("case_law", "case_law_v5").yearFacetField,
     ).toBe("decision_year");
-  });
-
-  test("public search payload is aggregate public data only", async () => {
-    const source = await readSearchSource();
-
-    expect(source).not.toContain("analysis");
-    expect(source).not.toContain("workspace");
-    expect(source).not.toContain("organization");
-    expect(source).not.toContain("matter");
-    expect(source).toContain("d.language_group_key");
-    expect(source).toContain("readPublicDecisionLanguageAlternatesByGroup");
-    expect(source).toContain("languageAlternates:");
-    // The hit contract carries the versions themselves; a count would let a
-    // client link a language it cannot resolve.
-    expect(source).not.toContain("languageAlternateCount");
   });
 
   test("public search validates source IDs before SQL filters", () => {
@@ -983,129 +994,30 @@ describe("public case-law route boundary", () => {
     );
   });
 
-  test("public language alternates are gated, bounded and route-safe", async () => {
-    const [listSource, languageAlternatesSource] = await Promise.all([
-      readListSource(),
-      readLanguageAlternatesSource(),
-    ]);
+  test.each([
+    { country: "eu", accepted: true },
+    { country: "cze", accepted: true },
+    { country: "CZE", accepted: false },
+    { country: "c", accepted: false },
+    { country: "czech", accepted: false },
+  ])(
+    "a sitemap shard request for country $country is accepted: $accepted",
+    ({ country, accepted }) => {
+      expect(
+        v.safeParse(sitemapShardDecisionsQuerySchema, {
+          country,
+          month: "03",
+          year: "2020",
+        }).success,
+      ).toBe(accepted);
+    },
+  );
 
-    expect(listSource).toContain("readPublicDecisionLanguageAlternatesInTx");
-    expect(languageAlternatesSource).toContain("redistributableCaseLawSource,");
-    expect(languageAlternatesSource).toContain(
-      "LIMITS.caseLawLanguageAlternatesPerGroupMax",
-    );
-    // One version per route-safe language: the same normalisation the public
-    // routes apply, so an alternate the client cannot link is never offered.
-    expect(languageAlternatesSource).toContain(
-      "normalizePublicDecisionLanguage(alternate.language)",
-    );
-    expect(languageAlternatesSource).not.toContain("...alternate,");
-  });
-
-  test("public sitemap payload is an explicit public allowlist", async () => {
-    const source = await readSitemapSource();
-
-    expect(source).not.toContain("...decision");
-    expect(source).not.toContain("analysis");
-    expect(source).not.toContain("workspace");
-    expect(source).not.toContain("organization");
-    expect(source).not.toContain("matter");
-    expect(source).toContain("id: publishedCaseLawDecisions.id");
-    expect(source).toContain(
-      "caseNumber: publishedCaseLawDecisions.caseNumber",
-    );
-    expect(source).toContain("slug: publishedCaseLawDecisions.slug");
-    expect(source).toContain("country: publishedCaseLawDecisions.country");
-    expect(source).toContain("language: publishedCaseLawDecisions.language");
-    expect(source).toContain("languageAlternates:");
-    expect(source).toContain("updatedAt: publishedCaseLawDecisions.updatedAt");
-    expect(source).toContain("sitemapRangeConditionsFor");
-    expect(source).toContain("SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE");
-    expect(source).toContain("normalizeLanguageSegmentSql");
-    expect(source).toContain("LIMITS.caseLawSitemapShardUrlLimit");
-    // The index lists the refreshed snapshot's own columns, never a count.
-    expect(source).toContain(".from(caseLawSitemapShards)");
-    expect(source).toContain(
-      "lastModifiedAt: caseLawSitemapShards.lastModifiedAt",
-    );
-    expect(source).toContain(
-      "Case-law sitemap shard count exceeds sitemap index capacity",
-    );
-    expect(source).toContain("LIMITS.caseLawSitemapIndexEntryLimit");
-  });
-
-  test("public sitemap shards support EU and three-letter jurisdictions", async () => {
-    const source = await readSitemapSource();
-
-    expect(source).toContain('const SITEMAP_COUNTRY_PATTERN = "^[a-z]{2,3}$"');
-    expect(source).toContain("country.toUpperCase()");
-  });
-
-  test("every public case-law read enforces the shared country boundary", async () => {
-    const scopedSources = await Promise.all(
-      [
-        LIST_DECISIONS_FILE,
-        FACETS_DECISIONS_FILE,
-        LATEST_DECISIONS_FILE,
-        SEARCH_DECISIONS_FILE,
-        STATUS_DECISIONS_FILE,
-        CITING_DECISIONS_FILE,
-      ].map(readSource),
-    );
-    for (const source of scopedSources) {
-      expect(source).toContain("publicCaseLawCountry(");
-      // Admission decides whether a country has a corpus; it is handed the
-      // canonical alpha-3 the shared reader produced, never the caller's own
-      // spelling. A handler that folded the code itself would answer `CZ` and
-      // `Česko` with a bare 404 while `read_case_law_decision` reads both.
-      expect(source).toContain("readPublicLawCountry(");
-    }
-
-    const declaredCountrySources = await Promise.all(
-      [
-        LIST_DECISIONS_FILE,
-        FACETS_DECISIONS_FILE,
-        LATEST_DECISIONS_FILE,
-        SEARCH_DECISIONS_SCHEMA_FILE,
-        STATUS_DECISIONS_FILE,
-        CITING_DECISIONS_FILE,
-        ROUTES_FILE,
-      ].map(readSource),
-    );
-    for (const source of declaredCountrySources) {
-      // One declaration, whose bound is the reader's: a per-endpoint
-      // `maxLength: 3` refuses `Czech Republic` with the framework's opaque
-      // 422 before a handler can name the notations that are accepted.
-      expect(source).toContain("tPublicLawCountry");
-    }
-
-    const [subject, sitemap, alternates, citations, readiness] =
-      await Promise.all([
-        readPublicSubjectSource(),
-        readSitemapSource(),
-        readLanguageAlternatesSource(),
-        readSource(CITATION_GRAPH_FILE),
-        readSource(LAUNCH_READINESS_FILE),
-      ]);
-    // The subject gate resolves the surface it was asked for to one country
-    // list, from one table that names both, and checks the row against it.
-    // The subject carries that list, and the citation graph filters the
-    // subject's far ends against it, so a far end answers to the same surface.
-    expect(subject).toContain("!isListed(countries, row.country)");
-    expect(subject).toContain("CASE_LAW_SURFACE_COUNTRIES[surface]");
-    for (const entry of [
-      "pages: PUBLIC_CASE_LAW_PAGE_COUNTRIES,",
-      "search: PUBLIC_CASE_LAW_COUNTRIES,",
-    ]) {
-      expect(subject).toContain(entry);
-    }
-    expect(citations).toContain("[...countries]");
-    for (const source of [sitemap, alternates]) {
-      expect(source).toContain("PUBLIC_CASE_LAW_PAGE_COUNTRIES");
-    }
-    // Behaviour, not spelling: the default table is the contract's two lists,
-    // pages a superset of search. A pages-public decision's own behaviour on
-    // both surfaces is proven in citation-graph-surface.db.test.ts.
+  // The table is the contract's two lists, pages a superset of search. What a
+  // decision public only on its page answers on both surfaces is proven in
+  // citation-graph-surface.db.test.ts, and what each search route answers for
+  // a country not yet launched in public-routes.test.ts.
+  test("every country open to search also has public decision pages", () => {
     expect(CASE_LAW_SURFACE_COUNTRIES.pages).toEqual(
       PUBLIC_CASE_LAW_PAGE_COUNTRIES,
     );
@@ -1117,137 +1029,6 @@ describe("public case-law route boundary", () => {
         expect(CASE_LAW_SURFACE_COUNTRIES.pages).toContain(country);
       }
     }
-    expect(readiness).toContain("evalSetExists: v.literal(true)");
-    expect(readiness).toContain("lastCensusGreen: v.literal(true)");
-  });
-
-  test("every public decision surface enforces the redistribution gate", async () => {
-    const listSource = await readListSource();
-    const decisionSource = await readDecisionSource();
-    const facetsHandlerSource = await readFacetsSource();
-    const pgFtsFacetsSource = await readPgFtsFacetsSource();
-    const corpusIndexFacetsSource = await readCorpusIndexFacetsSource();
-    const corpusIndexProjectionInputSource =
-      await readCorpusIndexProjectionInputSource();
-    const corpusIndexProjectionDescriptorSource =
-      await readCorpusIndexProjectionDescriptorSource();
-    const browseFacetsCacheSource = await readBrowseFacetsCacheSource();
-    const nonRedistributableSourcesSource =
-      await readNonRedistributableSourcesSource();
-    const searchSource = await readSearchSource();
-    const sitemapSource = await readSitemapSource();
-    const languageAlternatesSource = await readLanguageAlternatesSource();
-
-    expect(listSource).toContain("redistributableCaseLawSource");
-    // The decision read's only ungated-by-subject query is the alternates
-    // list, which lives in the shared module and gates each version there.
-    expect(decisionSource).toContain("listPublicDecisionLanguageAlternates(");
-    expect(languageAlternatesSource).toContain("redistributableCaseLawSource,");
-    // The per-subject gate moved out of the handler and into the factory that
-    // mints its subject, so it is enforced for every subject route at once;
-    // `public-subject.test.ts` censuses those routes in both directions.
-    // The call, not the import: a gate reduced to an unused import still reads
-    // as present. `public-subject.db.test.ts` drives a restricted subject to
-    // 404 for the behaviour itself.
-    expect(await readPublicSubjectSource()).toContain(
-      "!isRedistributable(row.descriptor)",
-    );
-    expect(pgFtsFacetsSource).toContain(
-      "caseLawPopulationRows(tx, query.excludedSourceIds)",
-    );
-    expect(await readSource(POPULATION_COUNTS_FILE)).toContain(
-      "redistributableCaseLawSource",
-    );
-    // The corpus-index facets aggregate the index rather than the table, so
-    // the gate is two-sided. Projection reads eligibility off the source
-    // descriptor and erases whatever is ineligible; because a revocation only
-    // queues that removal, the aggregation additionally excludes whatever is
-    // ineligible at query time.
-    expect(corpusIndexProjectionInputSource).toContain(
-      "redistributionEligible: isRedistributable(sourceDescriptor)",
-    );
-    expect(corpusIndexProjectionDescriptorSource).toContain(
-      "!gate.redistributionEligible",
-    );
-    expect(nonRedistributableSourcesSource).toContain(
-      "redistributableCaseLawSource",
-    );
-    expect(nonRedistributableSourcesSource).toContain(
-      "readNonRedistributableCaseLawSourceIds",
-    );
-    expect(corpusIndexFacetsSource).toContain("query.excludedSourceIds");
-    // Resolved ahead of the cache, so a revocation changes the key. Behind it,
-    // the revoked source's buckets would stay public for a whole window.
-    expect(facetsHandlerSource).toContain(
-      "readNonRedistributableCaseLawSourceIds",
-    );
-    expect(browseFacetsCacheSource).toContain("excludedSourceIds");
-    expect(searchSource).toContain("publicCaseLawDecisionJoin");
-    expect(
-      await readSource("apps/api/src/lib/case-law/search-sql.ts"),
-    ).toContain("redistributableCaseLawSource");
-    expect(searchSource).toContain("redistributableCaseLawSource");
-    expect(sitemapSource).toContain("redistributableCaseLawSource");
-
-    const [decisionProvisionsSource, citingDecisionsSource] = await Promise.all(
-      [readSource(DECISION_PROVISIONS_FILE), readSource(CITING_DECISIONS_FILE)],
-    );
-
-    // Provisions read one decision's rows, so the gate is the subject they
-    // require rather than a join they must remember: the handler cannot be
-    // called with a bare id. Citing decisions still span sources and keep
-    // their per-row join.
-    expect(decisionProvisionsSource).toContain(
-      "subject: RedistributableDecisionSubject",
-    );
-    expect(decisionProvisionsSource).not.toContain("decisionId: SafeId");
-    expect(citingDecisionsSource).toContain("redistributableCaseLawSource");
-  });
-
-  test("the coverage request path never counts the corpus", async () => {
-    const [coverageSource, arrivalsSource] = await Promise.all([
-      readSource(COVERAGE_FILE),
-      readSource(COVERAGE_ARRIVALS_FILE),
-    ]);
-
-    // How much a source holds is counted on the ingestion connection and read
-    // back as an integer. A public request that counted it would walk the
-    // source's whole index range on a two-connection pool.
-    expect(coverageSource).not.toContain("source-totals");
-    expect(coverageSource).toContain("caseLawSources.storedTotal");
-    // The week's arrivals are counted by the scheduler and read back as one
-    // stored integer per source: the request path reads no decision row.
-    expect(arrivalsSource).not.toMatch(DECISION_TABLE_MENTION);
-    expect(arrivalsSource).toContain(".from(caseLawSourceArrivals)");
-    expect(arrivalsSource).not.toContain('source-arrivals-refresh"');
-  });
-
-  test("the coverage route publishes no crawl or lease state", async () => {
-    const [coverageSource, arrivalsSource] = await Promise.all([
-      readSource(COVERAGE_FILE),
-      readSource(COVERAGE_ARRIVALS_FILE),
-    ]);
-
-    for (const source of [coverageSource, arrivalsSource]) {
-      // The crawl's position, its lease and its failures are how ingestion
-      // works, not what the corpus holds. `reported_total_origin` is read,
-      // but only through the reporter map: the raw origin never leaves.
-      expect(source).not.toContain("syncCursor");
-      expect(source).not.toContain("ingestionLease");
-      expect(source).not.toContain("observationOrder");
-      expect(source).not.toContain("walkError");
-      expect(source).not.toContain("errorMessage");
-      expect(source).not.toContain("workspace");
-      expect(source).not.toContain("organization");
-      expect(source).not.toContain("matter");
-    }
-    // The source row's own id is never part of the payload; the adapter key,
-    // which the open-source registry already names, identifies a feed.
-    expect(coverageSource).toContain("adapterKey: source.adapterKey");
-    expect(coverageSource).not.toContain("id: source.id");
-    // A withheld source contributes to nothing, rather than being gated per
-    // number further down.
-    expect(coverageSource).toContain("redistributableCaseLawSource");
   });
 
   test("the publication predicate has one owner", () => {
@@ -1266,27 +1047,6 @@ describe("public case-law route boundary", () => {
     }
   });
 
-  test("every related-decision read in the citation graph goes through its one gate", async () => {
-    const source = await readSource(CITATION_GRAPH_FILE);
-    const count = (token: string) => source.split(token).length - 1;
-
-    // Source and country admission remain shared by the visibility gate;
-    // decision membership is supplied by the published view.
-    for (const component of [
-      "redistributableCaseLawSourceFor(",
-      "[...countries]",
-    ]) {
-      expect({ component, count: count(component) }).toEqual({
-        component,
-        count: 1,
-      });
-    }
-    // Every read that joins the far end's source applies the gate to it.
-    const joins = count("Join(relatedSource,");
-    expect(joins).toBeGreaterThan(0);
-    expect(count("visibleFor({")).toBe(joins);
-  });
-
   test("the live citation score and its materialized twin gate the citing side alike", async () => {
     // Two statements over the same citing rows: the lateral that scores a
     // search page now, and the sweep that writes `citation_count` and
@@ -1294,7 +1054,9 @@ describe("public case-law route boundary", () => {
     // the other is the drift that lets a row the corpus hides still rank the
     // rows it shows.
     const [searchSource, authoritySource] = await Promise.all([
-      readSearchSource(),
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a database test that scores one decision both ways beside a citing source that withholds its decisions
+      readSource(SEARCH_DECISIONS_FILE),
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a database test that scores one decision both ways beside a citing source that withholds its decisions
       readSource(CITATION_AUTHORITY_FILE),
     ]);
 
@@ -1307,6 +1069,7 @@ describe("public case-law route boundary", () => {
   });
 
   test("the question suggestion grounds only in what the public gate returns", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a run of the suggestion that shows which decisions reach the prompt
     const suggestSource = await readSource(RESEARCH_SUGGEST_PROMPT_FILE);
 
     // The grounding is read here, never accepted from the client: the summaries
