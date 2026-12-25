@@ -30,6 +30,7 @@ export const mapSsoManagementError = (
         code: error.reason,
         message: error.message,
       });
+    case "provider_already_exists":
     case "domain_already_exists":
     case "domain_verified_elsewhere":
       return new HandlerError({
