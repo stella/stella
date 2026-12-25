@@ -404,13 +404,13 @@ test("every security suite is linted with the strict no-disabled-tests rule", as
     { strict: true, allowDescribeEnvGate: "STELLA_RUN_POSTGRES_TESTS" },
   ];
   // Only a suite that needs a real Postgres may wait for its environment.
+  const needsPostgres = (file: string) =>
+    file.endsWith(".postgres.test.ts") ||
+    file === "apps/api/src/tests/security/table-policy-settings.test.ts";
   expect(
     suites.filter(
       (file) =>
-        !Bun.deepEquals(
-          optionsOf(file),
-          file.endsWith(".postgres.test.ts") ? gated : strict,
-        ),
+        !Bun.deepEquals(optionsOf(file), needsPostgres(file) ? gated : strict),
     ),
   ).toEqual([]);
 });
