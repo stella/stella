@@ -1,11 +1,16 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiGet } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
+
+const { lawSuggestions } = messages.settings.organization;
 
 const PROTECTED_TERM = "Kestrel Holdings";
 const VERIFIED_REPLY = "Anonymized request verified with no protected name.";
@@ -15,6 +20,33 @@ test(
   { tag: CORE_WORKFLOW.aiSettings },
   async ({ page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+
+    // Law suggestions need the organization's own AI key: without one the
+    // switch says so and the server refuses to turn it on.
+    await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+    const lawSwitch = page.getByRole("switch", { name: lawSuggestions.title });
+    await expect(lawSwitch).toBeVisible(ready);
+    await expect(lawSwitch).toBeDisabled();
+    await expect(
+      page.getByText(lawSuggestions.unavailable, { exact: true }),
+    ).toBeVisible();
+    expectRefused({
+      call: "turning on law suggestions without a key",
+      answer: await apiAnswer(request, {
+        method: "POST",
+        path: "/organization-settings/law-suggestions",
+        data: { enabled: true },
+      }),
+      status: 403,
+    });
+    const aiConfig = await apiGet<
+      ApiOk<"v1/organization-settings/ai-config", "get">
+    >(request, "/organization-settings/ai-config");
+    expect(aiConfig.lawSuggestions).toEqual({
+      enabled: false,
+      available: false,
+      usedUpToday: null,
+    });
 
     await page.goto("/settings/organization/anonymization", {
       waitUntil: "commit",

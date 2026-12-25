@@ -19,7 +19,7 @@ import {
   ArrowUpIcon,
   MinusIcon,
 } from "@stll/ui/icons";
-import type { OptionColor } from "@stll/ui/option-color";
+import { emptyColor } from "@stll/ui/option-color";
 import {
   TASK_STATUS_COLORS,
   TASK_STATUS_ICONS,
@@ -49,13 +49,16 @@ export const ITEM_TYPE_TRANSLATION_KEYS = {
   task: "search.kinds.task",
 } as const satisfies Record<ListItemType, TranslationKey>;
 
-export const TASK_STATUS_OPTION_COLORS = {
-  open: "gray",
-  in_progress: "blue",
-  in_review: "amber",
-  done: "green",
-  cancelled: "red",
-} as const satisfies Record<TaskStatus, OptionColor>;
+/** The dot of a stage on the board, in the calendar and in the view preview.
+ * Open is an empty ring (`colorDotStyle`), done is green and cancelled is quiet:
+ * red would ask for attention that a dropped task does not need. */
+export const TASK_STATUS_DOT_COLORS = {
+  open: emptyColor.color,
+  in_progress: "var(--sky-day-main)",
+  in_review: "var(--sky-golden-main)",
+  done: "var(--success)",
+  cancelled: "var(--option-gray)",
+} as const satisfies Record<TaskStatus, string>;
 
 // The glyphs live in the shared package so the published feature previews
 // draw tasks exactly as the app does; binding them to the API's status union

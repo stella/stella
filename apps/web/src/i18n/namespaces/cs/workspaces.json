@@ -252,6 +252,7 @@
     "showVersionList": "Zobrazit historii verzí",
     "uploadDate": "Datum nahrání",
     "uploadNewVersion": "Nahrát novou verzi",
+    "uploadedAs": "Nahráno jako {name}",
     "uploadedBy": "Nahrál/a",
     "versionHistory": "Historie verzí",
     "viewVersionHistory": "Zobrazit detail a historii",
@@ -343,7 +344,6 @@
         "assignedOnly": "Otevřít ho mohou pouze lidé přiřazení k tomuto spisu."
       },
       "description": "Soubory zde budou moci číst všichni, kdo mohou otevřít tento spis, i lidé, kterým je SharePoint otevřít nedovolí.",
-      "more": "a {count, plural, one {# další osoba} few {# další osoby} many {# další osoby} other {# dalších osob}}",
       "readers": "Kromě vás:",
       "title": "Kdo bude moci tyto soubory číst?"
     },
@@ -562,6 +562,7 @@
     "hardDeadlineOverdue": "Pevná lhůta překročena",
     "linkEntity": "Propojit položku",
     "linkedEntities": "Propojené položky",
+    "markDone": "Označit jako hotový",
     "myTasksTitle": "Moje úkoly",
     "myWorkTitle": "Moje práce",
     "newDeadline": "Nová lhůta",
@@ -688,7 +689,9 @@
       "operation": "Operace",
       "rootFolder": "(Kořenová složka)",
       "sourceChanged": "Položka se během přesunu změnila. Zkuste to znovu.",
+      "sourceFolderHoldsListItems": "Tato složka obsahuje položky, které patří do seznamu. Vyjměte je ze složky a pak ji přesuňte znovu.",
       "sourceInUse": "Položka se právě používá. Dokončete zpracování, úpravy, spolupráci nebo podepisování a zkuste to znovu.",
+      "sourceListItem": "Tato položka patří do seznamu, proto ji nelze zkopírovat ani přesunout. Vytvořte ji v seznamu, kde ji potřebujete.",
       "sourceReferenced": "Tato položka je propojena s časovými záznamy nebo výdaji a nelze ji přesunout.",
       "sourceVersionLimit": "Tato položka má příliš mnoho verzí nebo hodnot polí a nelze ji přesunout.",
       "targetFolder": "Cílová složka (volitelné)",
@@ -1100,6 +1103,7 @@
         "title": "Co chcete sledovat?"
       }
     },
+    "matterActions": "Akce se spisem",
     "matterInfo": "Informace o spisu",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisů} many {# spisu}}",
     "members": {
@@ -1176,9 +1180,7 @@
           "team": "Tým"
         },
         "list": {
-          "actor": "Aktér",
-          "dateTime": "Datum a čas",
-          "provenance": "Původ"
+          "actor": "Aktér"
         },
         "loading": "Načítání…",
         "provenance": {
@@ -1232,13 +1234,12 @@
       "askAboutMatter": "Zeptat se na spis",
       "matterDetails": "Podrobnosti spisu",
       "membersCount": "{count, plural, one {# člen} few {# členové} other {# členů} many {# člena}}",
-      "nextDeadline": "Další termín",
+      "noRecentDocuments": "V poslední době se nezměnil žádný dokument",
       "noUpcomingTasks": "Žádné nadcházející úkoly",
-      "openTasks": "Otevřená agenda",
       "recentActivity": "Nedávná aktivita",
+      "runningWorkflows": "{count, plural, one {# běžící pracovní postup} few {# běžící pracovní postupy} many {# běžícího pracovního postupu} other {# běžících pracovních postupů}}",
       "timeAndTeam": "Čas a tým",
       "timeThisWeek": "Čas tento týden",
-      "totalDocuments": "Celkem dokumentů",
       "totalItems": "Položky",
       "totalThisWeek": "Celkem tento týden",
       "upcomingTasks": "Nadcházející agenda"

@@ -210,7 +210,7 @@ const RunDetailContent = ({
       </div>
 
       {run.error && (
-        <div className="rounded-lg bg-[var(--option-red-bg)] px-3 py-2 text-sm text-[var(--option-red-fg)]">
+        <div className="bg-destructive/12 text-destructive-foreground rounded-lg px-3 py-2 text-sm">
           {run.error}
         </div>
       )}
@@ -286,7 +286,7 @@ const StepRunCard = ({
       </div>
 
       {stepRun.error && (
-        <p className="text-xs text-[var(--option-red-fg)]">{stepRun.error}</p>
+        <p className="text-destructive-foreground text-xs">{stepRun.error}</p>
       )}
 
       <StepRunOutput output={stepRun.output} workspaceId={workspaceId} />
@@ -422,7 +422,7 @@ const ReviewGateCard = ({
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--option-amber-fg)]/40 bg-[var(--option-amber-bg)]/40 p-4">
+    <div className="border-warning-foreground/40 bg-warning/5 space-y-3 rounded-lg border p-4">
       <div>
         <Heading level={2} variant="label">
           {t("flows.runs.review.title")}

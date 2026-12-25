@@ -320,7 +320,7 @@ export const finalizeEntityVersion = async function* ({
         source: UPLOAD_DOCUMENT_SOURCE,
         writePolicy: { type: "replace-current-file" },
         scanWarnings,
-        afterWrite: async ({ versionNumber }) => {
+        afterWrite: async ({ fileName: storedFileName, versionNumber }) => {
           await lockObjectCleanupIntentsForWriter(tx, [
             promoted.value.intentId,
           ]);
@@ -330,7 +330,7 @@ export const finalizeEntityVersion = async function* ({
             entityVersionId,
             versionNumber,
             fileId,
-            fileName,
+            fileName: storedFileName,
           };
           // audit: skip — FSM bookkeeping; entity/version events are recorded
           // by writeFileVersion in this same transaction.

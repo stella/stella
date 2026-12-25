@@ -21,13 +21,15 @@ import {
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
-import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
   createRootMembershipSafeDb,
   createRootMembershipScopedDb,
 } from "@/api/lib/root-scoped-db";
-import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import {
+  type DispatchCheck,
+  generateTanStackObjectForTask,
+} from "@/api/lib/tanstack-ai-generate";
 
 const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
@@ -54,25 +56,31 @@ type Member = {
   signal?: AbortSignal | undefined;
 };
 
-type ModelInput = Member & { prompt: string; system: string };
+/** Counts one model call before it starts; false when none may start now. */
+type StartCall = () => Promise<boolean>;
+
+type ModelInput = Member & {
+  prompt: string;
+  system: string;
+  /** Counts one model request right before it leaves, or refuses it. */
+  beforeEachDispatch: DispatchCheck;
+};
 export type GenerateLawRevision = (input: ModelInput) => Promise<unknown>;
 
 type DraftOptions = Member & {
   body: string;
   passages: readonly string[];
   evidence: Evidence;
+  startCall: StartCall;
 };
 
-type Draft = {
-  body: string;
-  summary: string;
-  execution: AIExecutionRecord | null;
-};
+type Draft = { body: string; summary: string };
 
 class SkillLawDraftError extends TaggedError("SkillLawDraftError")<{
   message: string;
   reason:
     | "stale_passage"
+    | "held"
     | "generation_failed"
     | "invalid_output"
     | "unchanged"
@@ -91,12 +99,41 @@ const refused = (reason: SkillLawDraftError["reason"]) =>
     }),
   );
 
+const isHeld = (error: unknown) =>
+  SkillLawDraftError.is(error) && error.reason === "held";
+
+/**
+ * Counts every model request of a draft right before it leaves: the first
+ * one, a repeat, a repair and a fallback model. A request that may not start
+ * is refused, and the draft ends there.
+ */
+export const countRequests = (startCall: StartCall) => {
+  let sent = 0;
+  let held = false;
+  const check: DispatchCheck = async () => {
+    if (await startCall()) {
+      sent += 1;
+      return Result.ok();
+    }
+    held = true;
+    return refused("held");
+  };
+  return { check, sent: () => sent, held: () => held };
+};
+
+/**
+ * Asks the organization's own provider, with its own key. The request goes
+ * through the shared completion owner without an acting member, and therefore
+ * never to a computer: the setting names the key these drafts use, and each
+ * request is counted against its day.
+ */
 const generateRevision = async ({
   organizationId,
   userId,
   signal,
   prompt,
   system,
+  beforeEachDispatch,
 }: ModelInput) => {
   const member = { organizationId, userId };
   const db = createRootMembershipScopedDb(member);
@@ -106,6 +143,10 @@ const generateRevision = async ({
   }
   const { orgAIConfig, managedAIResidency, promptCachingEnabled } =
     settings.value;
+  // Without the key nothing else runs the draft; it waits for the key.
+  if (orgAIConfig === null) {
+    return refused("held");
+  }
   const safeDb = createRootMembershipSafeDb(member);
   // A new proposal is a distinct action. No interactive chat paid for this run.
   const admitted = await createModelActionAdmitter({
@@ -118,11 +159,14 @@ const generateRevision = async ({
       await generateArtefact({
         generator: "apps/api/src/lib/agent-skills/law-proposal-draft.ts",
         sources: { decisionIds: [], inputs: [] },
-        generate: async () =>
-          await generateCustomerObject(
+        generate: async () => {
+          const { object } = await generateCustomerObject(
             {
-              ...member,
-              admission,
+              organizationId,
+              // Nobody asked for the draft: the watch starts it. The member is
+              // admitted and metered, but does not act.
+              userId: null,
+              admission: { ...admission, userId: null },
               dataClass: "customer",
               task: "short-text",
               serviceTier: "flex",
@@ -156,6 +200,7 @@ const generateRevision = async ({
               outputSchema: lawRevisionSchema,
               deadlineMs: GENERATION_TIMEOUT_MS,
               maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+              beforeEachDispatch,
               abortSignal:
                 signal === undefined ? lease : AbortSignal.any([signal, lease]),
             },
@@ -164,7 +209,9 @@ const generateRevision = async ({
               generateObject: async (cloud) =>
                 await generateTanStackObjectForTask(cloud),
             },
-          ),
+          );
+          return object;
+        },
       }),
   );
   if (admitted.isErr()) {
@@ -240,7 +287,15 @@ const citationKeys = (mentions: ReturnType<typeof locateLawCitations>) =>
   );
 
 export const draftSkillLawProposal = async (
-  { body, passages, evidence, signal, organizationId, userId }: DraftOptions,
+  {
+    body,
+    passages,
+    evidence,
+    signal,
+    organizationId,
+    userId,
+    startCall,
+  }: DraftOptions,
   generate?: GenerateLawRevision,
 ): Promise<Result<Draft, SkillLawDraftError>> => {
   if (signal?.aborted) {
@@ -252,10 +307,12 @@ export const draftSkillLawProposal = async (
   }
   const { lines, targets, selected } = affected;
   const { previously, now, inForce, provision, transitional } = evidence;
+  const requests = countRequests(startCall);
   const input = {
     organizationId,
     userId,
     signal,
+    beforeEachDispatch: requests.check,
     system: SYSTEM,
     prompt: JSON.stringify({
       provision,
@@ -268,16 +325,21 @@ export const draftSkillLawProposal = async (
   const response = await Result.tryPromise(async () =>
     generate === undefined
       ? await generateRevision(input)
-      : Result.ok({ object: await generate(input), execution: null }),
+      : Result.ok(await generate(input)),
   );
   if (signal?.aborted) {
     return refused("cancelled");
   }
-  if (response.isErr() || response.value.isErr()) {
-    return refused("generation_failed");
+  const generated = Result.flatten(response);
+  if (generated.isErr()) {
+    // Held before anything was sent, the draft keeps its try.
+    return refused(
+      requests.sent() === 0 && (requests.held() || isHeld(generated.error))
+        ? "held"
+        : "generation_failed",
+    );
   }
-  const { object, execution } = response.value.value;
-  const parsed = v.safeParse(lawRevisionSchema, object);
+  const parsed = v.safeParse(lawRevisionSchema, generated.value);
   if (!parsed.success || parsed.output.replacements.length !== targets.length) {
     return refused("invalid_output");
   }
@@ -315,5 +377,5 @@ export const draftSkillLawProposal = async (
   ) {
     return refused("invalid_output");
   }
-  return Result.ok({ body: revised, summary: summary.trim(), execution });
+  return Result.ok({ body: revised, summary: summary.trim() });
 };
