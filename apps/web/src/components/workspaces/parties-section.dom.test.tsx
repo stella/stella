@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -33,7 +34,7 @@ type ContactRead = NonNullable<
   >
 >;
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000001";
-const ORGANIZATION_ID = "organization-parties-test";
+const ORGANIZATION_ID = toSafeId<"organization">("organization-parties-test");
 const TEST_USER = {
   activeOrganizationId: ORGANIZATION_ID,
   id: "user-parties-test",
@@ -504,8 +505,11 @@ test("a matter's parties show a contact's new name after it is saved", async () 
   });
   clients.push(client);
   client.setQueryData(sessionOptions.queryKey, {
-    user: { id: TEST_USER.id },
-    session: { activeOrganizationId: ORGANIZATION_ID },
+    user: { ...MEMBER_SESSION.user, id: TEST_USER.id },
+    session: {
+      ...MEMBER_SESSION.session,
+      activeOrganizationId: ORGANIZATION_ID,
+    },
   });
   const router = createRouter({
     routeTree: createRootRoute({

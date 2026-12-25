@@ -4,6 +4,8 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+
 import type { FactDetails, ListItem } from "./types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -545,8 +547,11 @@ test("a fact renamed elsewhere in the matter shows its new name", async () => {
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "owner");
   client.setQueryData(sessionOptions.queryKey, {
-    user: { id: user.id },
-    session: { activeOrganizationId: user.activeOrganizationId },
+    user: { ...MEMBER_SESSION.user, id: user.id },
+    session: {
+      ...MEMBER_SESSION.session,
+      activeOrganizationId: user.activeOrganizationId,
+    },
   });
   const served = serveRenamedFact();
   render(
