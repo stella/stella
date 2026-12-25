@@ -1216,7 +1216,12 @@ const mergeProviderRow = ({
             : edit.models,
       };
     }
-    default: {
+    case "anthropic":
+    case "bedrock":
+    case "google":
+    case "mistral":
+    case "openai":
+    case "openrouter": {
       if ("endpoint" in base || "endpoint" in stored) {
         return panic("Provider rows of different providers cannot be merged");
       }
@@ -1231,6 +1236,9 @@ const mergeProviderRow = ({
             : edit.anthropicWorkspaceId,
       };
     }
+    default:
+      edit satisfies never;
+      return panic("Unhandled provider row");
   }
 };
 
@@ -1248,8 +1256,16 @@ const asUnsavedRow = (
       return { ...edit, ...key, savedDeployments: "unsaved" };
     case "openai_compatible":
       return { ...edit, ...key, savedModels: "unsaved" };
-    default:
+    case "anthropic":
+    case "bedrock":
+    case "google":
+    case "mistral":
+    case "openai":
+    case "openrouter":
       return { ...edit, ...key };
+    default:
+      edit satisfies never;
+      return panic("Unhandled provider row");
   }
 };
 

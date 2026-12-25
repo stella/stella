@@ -1817,7 +1817,7 @@ describe("two admins editing one provider", () => {
     ).toBe(true);
   });
 
-  test("a save changes only the fields this admin changed", () => {
+  test("a rebased AI configuration save changes only the member's own fields", () => {
     assertProperty(
       "a rebased AI configuration save changes only the member's own fields",
       fc.property(serverRow, rowEdit, rowEdit, (first, mine, theirs) => {
