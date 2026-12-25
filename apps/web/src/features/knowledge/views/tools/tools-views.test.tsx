@@ -1,9 +1,12 @@
+import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
+import { CatalogueRow } from "@/components/catalogue/catalogue-row";
 import { ToolDetailPanelView } from "@/features/knowledge/views/tools/tool-detail-panel-view";
 import { ToolsCatalogueView } from "@/features/knowledge/views/tools/tools-catalogue-view";
 import type {
@@ -70,7 +73,65 @@ describe("tools catalogue", () => {
   });
 });
 
+describe("tools catalogue filters", () => {
+  test("the practice-area and jurisdiction filters are closed disclosures before hydration", () => {
+    const html = catalogue([{ ...TOOL, tags: ["commercial"] }]);
+    // An early click is replayed only on a control that says it opens one.
+    for (const name of [
+      messages.publicTools.practiceArea,
+      messages.onboarding.stepJurisdiction,
+    ]) {
+      const trigger = new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`, "u")
+        .exec(html)
+        ?.at(0);
+      expect(trigger).toContain('aria-expanded="false"');
+    }
+  });
+
+  test("a row that links to its tool's page is a link, not a toggle", () => {
+    const html = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CatalogueRow
+          display={TOOL}
+          link={createElement("a", { href: "/knowledge/tools/registry" })}
+        />
+      </QueryClientProvider>,
+    );
+    const link = /<a[^>]*href="\/knowledge\/tools\/registry"[^>]*>/u
+      .exec(html)
+      ?.at(0);
+    expect(link).toBeDefined();
+    expect(link).not.toContain("aria-pressed");
+    expect(html).toContain(TOOL.displayName);
+  });
+});
+
 describe("tool detail panel", () => {
+  test("names the tool once, at the level its place gives it", () => {
+    const titled = (titleElement?: "h1") =>
+      render(
+        <ToolDetailPanelView
+          onClose={() => undefined}
+          titleElement={titleElement}
+          tool={DETAIL}
+        />,
+      );
+    expect(titled()).toMatch(/<h2[^>]*>.*Registry.*<\/h2>/u);
+    expect(titled()).not.toContain("<h1");
+    expect(titled("h1")).toMatch(/<h1[^>]*>.*Registry.*<\/h1>/u);
+  });
+
+  test("lists the practice areas by name", () => {
+    expect(
+      render(
+        <ToolDetailPanelView
+          onClose={() => undefined}
+          tool={{ ...DETAIL, tags: ["data-protection"] }}
+        />,
+      ),
+    ).toContain(messages.publicTools.practiceAreas.dataProtection);
+  });
+
   test("shows long-form content and the footer only when given", () => {
     const bare = render(
       <ToolDetailPanelView onClose={() => undefined} tool={DETAIL} />,

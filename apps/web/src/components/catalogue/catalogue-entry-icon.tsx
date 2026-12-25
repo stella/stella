@@ -64,7 +64,7 @@ const KIND_ICONS = {
   "native-tool": McpIcon,
 } as const satisfies Record<CatalogueKind, unknown>;
 
-export const hasBuiltInCatalogueIcon = (
+const hasBuiltInCatalogueIcon = (
   slug: string,
 ): slug is keyof typeof BUILT_IN_ICONS => Object.hasOwn(BUILT_IN_ICONS, slug);
 

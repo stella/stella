@@ -59,7 +59,6 @@ import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { HOTKEYS } from "@/lib/hotkeys";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
-import { isPublicToolsRouteEnabled } from "@/lib/public-tools-launch";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 
 const SignInDialog = lazy(async () => {
@@ -109,7 +108,7 @@ type PublicWorkspaceShellProps = {
 
 /**
  * Shared chrome for the public, selectively-SSR'd surfaces (`/law`,
- * `/tools`). Owns the sidebar, the anonymous inspector rail, the
+ * `/knowledge`). Owns the sidebar, the anonymous inspector rail, the
  * sign-in round-trip, and the authenticated-user context; each surface
  * supplies its own breadcrumb `topBar`.
  */
@@ -260,7 +259,6 @@ const PublicSidebar = ({
   const primaryNavItems = getWorkspacePrimaryNavItems({
     includeInbox: inboxEntryEnabled,
     includePublicLaw: isPublicLawEnabled(),
-    includePublicTools: isPublicToolsRouteEnabled(),
     includeTimesheets: false,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });

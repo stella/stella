@@ -25,8 +25,16 @@ describe("public tools sitemap", () => {
       publicToolsIndexingEnabled: true,
     });
 
-    expect(xml).toContain("<loc>http://localhost:3000/tools</loc>");
-    expect(xml).toContain("<loc>http://localhost:3000/tools/contribute</loc>");
+    expect(xml).toContain(
+      "<loc>http://localhost:3000/knowledge/tools/catalogue</loc>",
+    );
+    expect(xml).toContain(
+      "<loc>http://localhost:3000/knowledge/tools/contribute</loc>",
+    );
+    // An organization's own page beside the list is never published.
+    expect(xml).not.toContain(
+      "<loc>http://localhost:3000/knowledge/tools</loc>",
+    );
     expect(xml).not.toContain("organization");
     expect(xml).not.toContain("workspace");
   });

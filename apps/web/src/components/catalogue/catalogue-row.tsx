@@ -14,7 +14,6 @@ import {
   ListItemContent,
   ListItemDescription,
   ListItemMedia,
-  type ListItemSurface,
 } from "@stll/ui/list";
 
 import {
@@ -54,31 +53,27 @@ export type CatalogueRowDisplay = {
   isRecommended?: boolean | undefined;
 };
 
-type CatalogueRowProps = {
+/** A row either selects its entry on this page or links to the entry's own. */
+type CatalogueRowOpening =
+  | {
+      focused: boolean;
+      onFocus: () => void;
+      link?: undefined;
+    }
+  | {
+      link: React.ReactElement;
+      focused?: undefined;
+      onFocus?: undefined;
+    };
+
+type CatalogueRowProps = CatalogueRowOpening & {
   display: CatalogueRowDisplay;
-  focused: boolean;
-  onFocus: () => void;
   /** The entry's state or its one direct action, such as Add. */
   actions?: React.ReactNode;
   /** What else can be done with the entry: its "…" button and right-click. */
   menuActions?: readonly EntityAction[];
   /** A short line under the description, such as why chat hides a skill. */
   notice?: string | undefined;
-  /** Marks a chosen entry that is not the focused one (setup). */
-  accentWhenUnfocused?: boolean;
-};
-
-const rowSurface = ({
-  accentWhenUnfocused,
-  focused,
-}: {
-  accentWhenUnfocused: boolean;
-  focused: boolean;
-}): ListItemSurface => {
-  if (focused) {
-    return "current";
-  }
-  return accentWhenUnfocused ? "chosen" : "pressable";
 };
 
 const EMPTY_MENU_ACTIONS: readonly EntityAction[] = [];
@@ -86,12 +81,12 @@ const EMPTY_MENU_ACTIONS: readonly EntityAction[] = [];
 /** One tool or skill in a `List`: what it is, then its state or action. */
 export const CatalogueRow = ({
   display,
-  focused,
+  focused = false,
   onFocus,
+  link,
   actions,
   menuActions = EMPTY_MENU_ACTIONS,
   notice,
-  accentWhenUnfocused = false,
 }: CatalogueRowProps) => {
   const t = useTranslations();
   const isFirstParty = display.author === "stella";
@@ -122,7 +117,7 @@ export const CatalogueRow = ({
         className="relative"
         layout="wrap"
         role="group"
-        surface={rowSurface({ accentWhenUnfocused, focused })}
+        surface={focused ? "current" : "pressable"}
       >
         <ListItemMedia>
           <CatalogueEntryIcon
@@ -137,9 +132,10 @@ export const CatalogueRow = ({
         <ListItemContent>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <Button
-              aria-pressed={focused}
+              aria-pressed={link === undefined ? focused : undefined}
               className="static min-w-0 after:absolute after:inset-0"
               onClick={onFocus}
+              render={link}
               variant="plain"
             >
               <span className="text-sm font-medium" dir="auto" id={nameId}>

@@ -5,11 +5,12 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { EU_MEMBER_STATES } from "@stll/catalogue";
+import type { PracticeArea } from "@stll/catalogue";
 import { compareByLocale } from "@stll/collation";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { TabsFace } from "@stll/ui/control-face";
-import { CheckIcon, GlobeIcon, SearchIcon } from "@stll/ui/icons";
+import { CheckIcon, GlobeIcon, SearchIcon, TagsIcon } from "@stll/ui/icons";
 import {
   InputGroup,
   InputGroupAddon,
@@ -51,6 +52,7 @@ import {
 } from "@/features/knowledge/views/tools/tools-catalogue-kinds.logic";
 import { filterToolsCatalogueEntries } from "@/features/knowledge/views/tools/tools-catalogue-search.logic";
 import {
+  PracticeAreaSummary,
   TOOLS_TOOLBAR_SLOT,
   ToolsCatalogueBody,
   ToolsKindLabel,
@@ -63,6 +65,7 @@ import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { keysOf } from "@/lib/arrays";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
+import { PRACTICE_AREA_LABEL_KEY } from "@/lib/tools-catalogue";
 
 export type ToolsCatalogueKind = (typeof TOOLS_CATALOGUE_KINDS)[number];
 
@@ -138,50 +141,49 @@ const initialJurisdictions = (
   return initial;
 };
 
-const toggled = (codes: ReadonlySet<string>, code: string): Set<string> => {
-  const next = new Set(codes);
-  if (!next.delete(code)) {
-    next.add(code);
+const toggled = <TValue extends string>(
+  values: ReadonlySet<TValue>,
+  value: TValue,
+): Set<TValue> => {
+  const next = new Set(values);
+  if (!next.delete(value)) {
+    next.add(value);
   }
   return next;
 };
 
-type JurisdictionFilterProps = {
-  codes: readonly string[];
-  onChange: (selected: Set<string>) => void;
-  selected: ReadonlySet<string>;
+type FacetOption<TValue extends string> = { label: string; value: TValue };
+
+type FacetFilterProps<TValue extends string> = {
+  icon: ReactElement;
+  /** What the choices are, for the trigger's name. */
+  label: string;
+  onChange: (selected: Set<TValue>) => void;
+  options: readonly FacetOption<TValue>[];
+  selected: ReadonlySet<TValue>;
+  /** What is chosen, as the trigger shows it. */
+  summary: ReactNode;
 };
 
-/** Which countries' tools show; none chosen means all of them. */
-const JurisdictionFilter = ({
-  codes,
+/** Which tools show by one of their facets; none chosen means all of them. */
+const FacetFilter = <TValue extends string>({
+  icon,
+  label,
   onChange,
+  options,
   selected,
-}: JurisdictionFilterProps) => {
+  summary,
+}: FacetFilterProps<TValue>) => {
   const t = useTranslations();
   const [query, setQuery] = useState("");
   const fieldRef = useRef<HTMLInputElement>(null);
   return (
     <Popover>
       <PopoverTrigger
-        render={
-          <Button
-            aria-label={t("onboarding.stepJurisdiction")}
-            size="xs"
-            variant="ghost"
-          />
-        }
+        render={<Button aria-label={label} size="xs" variant="ghost" />}
       >
-        <GlobeIcon />
-        <CollectionMenuTriggerContent
-          label={
-            <bdi>
-              {selected.size === 0
-                ? t("common.all")
-                : [...selected].toSorted().join(", ")}
-            </bdi>
-          }
-        />
+        {icon}
+        <CollectionMenuTriggerContent label={summary} />
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-60" side="bottom">
         <div className="border-border border-b p-2">
@@ -228,9 +230,9 @@ const JurisdictionFilter = ({
           )}
           {(() => {
             const matches = filterBySearchQuery({
-              items: codes,
+              items: options,
               query,
-              fields: (code) => [code],
+              fields: (option) => [option.label],
             });
             if (matches.length === 0) {
               return (
@@ -249,13 +251,13 @@ const JurisdictionFilter = ({
                 </div>
               );
             }
-            return matches.map((code) => {
-              const active = selected.has(code);
+            return matches.map((option) => {
+              const active = selected.has(option.value);
               return (
                 <Button
                   aria-pressed={active}
-                  key={code}
-                  onClick={() => onChange(toggled(selected, code))}
+                  key={option.value}
+                  onClick={() => onChange(toggled(selected, option.value))}
                   size="row"
                   variant="ghost"
                 >
@@ -267,7 +269,7 @@ const JurisdictionFilter = ({
                   >
                     {active && <CheckIcon className="text-background size-3" />}
                   </span>
-                  <span className="text-foreground">{code}</span>
+                  <span className="text-foreground">{option.label}</span>
                 </Button>
               );
             });
@@ -299,6 +301,14 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
   const [jurisdictionFilter, setJurisdictionFilter] = useState<Set<string>>(
     () => initialJurisdictions(practiceJurisdictions),
   );
+  const [practiceAreaFilter, setPracticeAreaFilter] = useState<
+    ReadonlySet<PracticeArea>
+  >(new Set());
+  const clearFilters = () => {
+    setJurisdictionFilter(new Set());
+    setPracticeAreaFilter(new Set());
+    setFilter("all");
+  };
 
   const entries = source.entries;
 
@@ -321,19 +331,22 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
       jurisdictionFilter,
       localizedDescription,
       localizedName,
+      practiceAreaFilter,
       query,
     });
   const filtered = entriesOfKind(filter);
 
-  const allJurisdictionCodes = (() => {
-    const set = new Set<string>();
-    for (const entry of entries) {
-      for (const code of entry.jurisdictions) {
-        set.add(code);
-      }
-    }
-    return [...set].toSorted();
-  })();
+  const jurisdictionOptions = [
+    ...new Set(entries.flatMap((entry) => entry.jurisdictions)),
+  ]
+    .toSorted()
+    .map((code) => ({ label: code, value: code }));
+  const compareLabel = compareByLocale(locale);
+  const practiceAreaOptions = [
+    ...new Set(entries.flatMap((entry) => entry.tags)),
+  ]
+    .map((area) => ({ label: t(PRACTICE_AREA_LABEL_KEY[area]), value: area }))
+    .toSorted((left, right) => compareLabel(left.label, right.label));
 
   // Recommended tools already lead the list, so they lead their group.
   const groups = keysOf(USE_GROUPS)
@@ -448,11 +461,39 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
           />
         }
         view={
-          <JurisdictionFilter
-            codes={allJurisdictionCodes}
-            onChange={setJurisdictionFilter}
-            selected={jurisdictionFilter}
-          />
+          <>
+            <FacetFilter
+              icon={<TagsIcon />}
+              label={t("publicTools.practiceArea")}
+              onChange={setPracticeAreaFilter}
+              options={practiceAreaOptions}
+              selected={practiceAreaFilter}
+              summary={
+                <PracticeAreaSummary
+                  chosen={
+                    practiceAreaFilter.size === 0
+                      ? null
+                      : format.number(practiceAreaFilter.size)
+                  }
+                  label={t("publicTools.practiceArea")}
+                />
+              }
+            />
+            <FacetFilter
+              icon={<GlobeIcon />}
+              label={t("onboarding.stepJurisdiction")}
+              onChange={setJurisdictionFilter}
+              options={jurisdictionOptions}
+              selected={jurisdictionFilter}
+              summary={
+                <bdi>
+                  {jurisdictionFilter.size === 0
+                    ? t("common.all")
+                    : [...jurisdictionFilter].toSorted().join(", ")}
+                </bdi>
+              }
+            />
+          </>
         }
       />
 
@@ -462,11 +503,11 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
             <List>
               <CollectionEmpty
                 filters={{
-                  active: jurisdictionFilter.size > 0 || filter !== "all",
-                  onClear: () => {
-                    setJurisdictionFilter(new Set());
-                    setFilter("all");
-                  },
+                  active:
+                    jurisdictionFilter.size > 0 ||
+                    practiceAreaFilter.size > 0 ||
+                    filter !== "all",
+                  onClear: clearFilters,
                 }}
                 layout="list"
                 noRecords={t("catalogue.empty")}
@@ -513,8 +554,7 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
               <Button
                 onClick={() => {
                   setQuery("");
-                  setJurisdictionFilter(new Set());
-                  setFilter("all");
+                  clearFilters();
                 }}
                 size="sm"
                 type="button"

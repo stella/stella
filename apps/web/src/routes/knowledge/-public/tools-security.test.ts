@@ -4,19 +4,16 @@ import nodePath from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
-const repoRoot = nodePath.resolve(import.meta.dir, "../../../../..");
+const repoRoot = nodePath.resolve(import.meta.dir, "../../../../../..");
 const webSrc = nodePath.resolve(repoRoot, "apps/web/src");
 
-// SSR entry modules under /tools. Each is server-rendered for anonymous
+// SSR entry modules of the published tools. Each is server-rendered for anonymous
 // visitors; the walker below follows their static imports transitively
 // and asserts the reachable graph never pulls an authed query module,
-// the auth client, or the install path into SSR module scope.
+// the auth client, or the install path into SSR module scope. Their parent,
+// `routes/knowledge/route.tsx`, resolves the audience and serves members too,
+// so it holds the session guard and is not one of them.
 const SSR_ENTRY_MODULES = [
-  "apps/web/src/routes/tools/route.tsx",
-  "apps/web/src/routes/tools/index.tsx",
-  "apps/web/src/routes/tools/$slug.tsx",
-  "apps/web/src/routes/tools/contribute.tsx",
-  "apps/web/src/routes/tools/$slug_.download.ts",
   "apps/web/src/routes/knowledge/tools_.$entry.tsx",
   "apps/web/src/routes/knowledge/tools_.$entry_.download.ts",
   "apps/web/src/routes/knowledge/tools_.contribute.tsx",
@@ -24,6 +21,8 @@ const SSR_ENTRY_MODULES = [
   "apps/web/src/routes/knowledge/tools_.catalogue.tsx",
   "apps/web/src/routes/knowledge/-public/tools-catalogue.page.tsx",
   "apps/web/src/routes/knowledge/-public/tool-entry.page.tsx",
+  "apps/web/src/routes/knowledge/-public/public-tool-detail.tsx",
+  "apps/web/src/routes/knowledge/-public/tool-contribute.page.tsx",
   "apps/web/src/lib/public-tools-data.ts",
   "apps/web/src/lib/public-tools-github-content.ts",
   "apps/web/src/lib/public-tools-sitemap.ts",
@@ -193,13 +192,16 @@ describe("public tools security invariants", () => {
   test.each(["@/styles/app.css", "@/i18n/langs/en.json"])(
     "treats %s as a non-script asset",
     (specifier) => {
-      const file = nodePath.resolve(webSrc, "routes/tools/index.tsx");
+      const file = nodePath.resolve(
+        webSrc,
+        "routes/knowledge/tools_.$entry.tsx",
+      );
       expect(existsSync(nodePath.resolve(webSrc, specifier.slice(2)))).toBe(
         true,
       );
       expect(resolveLocalImport(specifier, file)).toBeNull();
       expect(resolveLocalImport("./route", file)).toBe(
-        nodePath.resolve(webSrc, "routes/tools/route.tsx"),
+        nodePath.resolve(webSrc, "routes/knowledge/route.tsx"),
       );
     },
   );
@@ -225,35 +227,38 @@ describe("public tools security invariants", () => {
     ).toEqual([]);
   });
 
-  test.each([
-    "apps/web/src/routes/tools/-detail.page.tsx",
-    "apps/web/src/routes/knowledge/-public/public-tool-detail.tsx",
-  ])(
-    "the install affordance in %s is a client-only lazy import, never static",
-    (path) => {
-      const source = readFileSync(nodePath.resolve(repoRoot, path), "utf-8");
-
-      // Loaded via dynamic import() so its auth/install deps never enter
-      // the SSR-reachable module graph.
-      expect(source).toContain(
-        'import("@/features/knowledge/public/tools/add-to-stella")',
-      );
-      expect(source).toContain("<ClientOnly");
-      expect(source).not.toContain(
-        'from "@/features/knowledge/public/tools/add-to-stella"',
-      );
-    },
-  );
-
-  test("unknown tool slugs use the route-specific not-found boundary", () => {
+  test("the install affordance is a client-only lazy import, never static", () => {
     const source = readFileSync(
-      nodePath.resolve(repoRoot, "apps/web/src/routes/tools/$slug.tsx"),
+      nodePath.resolve(
+        repoRoot,
+        "apps/web/src/routes/knowledge/-public/public-tool-detail.tsx",
+      ),
       "utf-8",
     );
 
-    expect(source).toContain("throw notFound()");
-    expect(source).toContain("notFoundComponent: PublicToolNotFound");
-    expect(source).toContain('from="/tools/$slug"');
+    // Loaded via dynamic import() so its auth/install deps never enter
+    // the SSR-reachable module graph.
+    expect(source).toContain(
+      'import("@/features/knowledge/public/tools/add-to-stella")',
+    );
+    expect(source).toContain("<ClientOnly");
+    expect(source).not.toContain(
+      'from "@/features/knowledge/public/tools/add-to-stella"',
+    );
+  });
+
+  test("unknown tool slugs use the route-specific not-found boundary", () => {
+    const source = readFileSync(
+      nodePath.resolve(
+        repoRoot,
+        "apps/web/src/routes/knowledge/tools_.$entry.tsx",
+      ),
+      "utf-8",
+    );
+
+    expect(source).toContain("notFound({ throw: true })");
+    expect(source).toContain("notFoundComponent: ToolEntryNotFound");
+    expect(source).toContain('createFileRoute("/knowledge/tools_/$entry")');
   });
 
   test("the install path lives only in the lazy client component", async () => {
@@ -269,21 +274,7 @@ describe("public tools security invariants", () => {
     expect(addToStella).toContain("useClientAuthStatus");
   });
 
-  test("the download server route gates on the launch flag", async () => {
-    const source = readFileSync(
-      nodePath.resolve(
-        repoRoot,
-        "apps/web/src/routes/tools/$slug_.download.ts",
-      ),
-      "utf-8",
-    );
-
-    expect(source).toContain("legacyToolsRoutesServed()");
-    expect(source).toContain("return publicToolNotFoundResponse()");
-    expect(source).not.toContain("-queries");
-  });
-
-  test("the Knowledge download serves catalogue slugs only, behind its flag", () => {
+  test("the download serves catalogue slugs only, behind the Knowledge flag", () => {
     const source = readFileSync(
       nodePath.resolve(
         repoRoot,

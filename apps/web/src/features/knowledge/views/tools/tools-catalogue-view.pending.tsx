@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, SearchFieldFace, TabsFace } from "@stll/ui/control-face";
-import { GlobeIcon } from "@stll/ui/icons";
+import { GlobeIcon, TagsIcon } from "@stll/ui/icons";
 import {
   List,
   ListGroup,
@@ -71,6 +71,21 @@ export const ToolsKindLabel = ({
       {quietLabel}
     </span>
   </span>
+);
+
+/** The practice-area filter's trigger: its name where the row has room, and
+ *  how many areas are chosen (formatted by the caller). */
+export const PracticeAreaSummary = ({
+  chosen,
+  label,
+}: {
+  chosen: ReactNode;
+  label: ReactNode;
+}) => (
+  <>
+    <span className="hidden sm:inline">{label}</span>
+    {chosen}
+  </>
 );
 
 const PENDING_ROWS = 6;
@@ -143,12 +158,30 @@ export const ToolsCataloguePending = ({
         tabs={tabsFace}
         tabsMeasure={tabsFace}
         view={
-          <ButtonFace size="xs" variant="ghost">
-            <GlobeIcon />
-            <CollectionMenuTriggerContent
-              label={<InlineSkeleton className="h-3 w-8" />}
-            />
-          </ButtonFace>
+          <>
+            <ButtonFace size="xs" variant="ghost">
+              <TagsIcon />
+              <CollectionMenuTriggerContent
+                label={
+                  <PracticeAreaSummary
+                    chosen={null}
+                    label={
+                      <PendingText
+                        barClassName="w-20"
+                        id="publicTools.practiceArea"
+                      />
+                    }
+                  />
+                }
+              />
+            </ButtonFace>
+            <ButtonFace size="xs" variant="ghost">
+              <GlobeIcon />
+              <CollectionMenuTriggerContent
+                label={<InlineSkeleton className="h-3 w-8" />}
+              />
+            </ButtonFace>
+          </>
         }
       />
       <div aria-hidden="true" className="min-h-0 flex-1 overflow-hidden">

@@ -218,11 +218,6 @@ const PARAM_EXEMPTIONS = [
       "This retired opaque table URL is a redirect-only compatibility leaf.",
   },
   {
-    path: "/tools/$slug",
-    reason:
-      "Public tool slugs resolve from a static registry and have a dedicated leaf not-found component.",
-  },
-  {
     path: "/knowledge/library_/$workId/$editionId",
     reason:
       "Internal library reader resolves work and edition inside its member-only query and renders not-found feedback inline.",

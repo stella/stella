@@ -68,8 +68,6 @@ export const MemberSidebarLoading = () => {
   const items = getWorkspacePrimaryNavItems({
     includeInbox: usePublicShellInboxEntryEnabled(),
     includePublicLaw: isPublicLawEnabled(),
-    // The app sidebar never lists the public tools catalogue.
-    includePublicTools: false,
     includeTimesheets: prefs.timeBillingHint,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });

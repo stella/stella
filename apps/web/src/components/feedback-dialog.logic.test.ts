@@ -134,7 +134,6 @@ describe("feedback area for the current route", () => {
     ["/settings/organization/members", "web_app"],
     ["/admin/members", "web_app"],
     ["/settings/account/desktop", "desktop"],
-    ["/tools/anonymize", "web_app"],
     ["/onboarding", "web_app"],
     ["/mcp/oauth-callback", "mcp_cli"],
   ] as const satisfies readonly (readonly [string, FeedbackArea])[])(

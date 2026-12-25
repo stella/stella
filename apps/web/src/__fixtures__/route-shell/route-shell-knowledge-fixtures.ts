@@ -320,7 +320,7 @@ export const knowledgeFixtureReadyText = (
   if (routeId === "/knowledge/company-formats/$registry/$companyId") {
     return companyName;
   }
-  if (routeId === "/knowledge/tools_/$entry" || routeId === "/tools/$slug") {
+  if (routeId === "/knowledge/tools_/$entry") {
     return toolDetail.displayName;
   }
   if (
@@ -333,7 +333,7 @@ export const knowledgeFixtureReadyText = (
 };
 
 export const knowledgeFixtureLoaderData = (routeId: string) => {
-  if (routeId === "/knowledge/tools_/$entry" || routeId === "/tools/$slug") {
+  if (routeId === "/knowledge/tools_/$entry") {
     return toolDetail;
   }
   if (routeId === "/knowledge/templates_/catalogue/$packId/$templateId") {

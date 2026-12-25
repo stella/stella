@@ -1,4 +1,8 @@
-import type { CatalogueCost, CatalogueSetup } from "@stll/catalogue";
+import type {
+  CatalogueCost,
+  CatalogueSetup,
+  PracticeArea,
+} from "@stll/catalogue";
 
 type CatalogueInstallState = "installed" | "available" | "unavailable";
 
@@ -18,7 +22,7 @@ type CommonFields = {
   iconUrl?: string | undefined;
   /** Bundled icon — data URL (PNG/ICO base64) or inline SVG text. */
   icon: string | null;
-  tags: string[];
+  tags: readonly PracticeArea[];
   jurisdictions: string[];
   isRecommendedForOrg: boolean;
   installState: CatalogueInstallState;

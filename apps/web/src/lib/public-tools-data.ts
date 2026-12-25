@@ -1,20 +1,5 @@
 import { loadCatalogue, type LoadedCatalogueEntry } from "@stll/catalogue";
 
-import {
-  collectJurisdictions,
-  collectPracticeAreas,
-} from "@/lib/tools-catalogue";
-
-export const loadPublicToolsIndexData = () => {
-  const entries = loadCatalogue();
-
-  return {
-    entries,
-    practiceAreas: collectPracticeAreas(entries),
-    jurisdictions: collectJurisdictions(entries),
-  };
-};
-
 const findEntryBySlug = (slug: string): LoadedCatalogueEntry | undefined =>
   loadCatalogue().find((entry) => entry.slug === slug);
 

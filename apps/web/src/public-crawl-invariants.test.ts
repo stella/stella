@@ -82,7 +82,6 @@ const robots = parseRobots(
   createRobotsTxt({
     publicKnowledgeCrawlAllowed: false,
     publicLawCrawlAllowed: true,
-    publicToolsCrawlAllowed: false,
     seoIndexable: true,
   }),
 );

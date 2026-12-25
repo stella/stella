@@ -72,11 +72,10 @@ Object.assign(import.meta.env, {
   DEV: false,
   VITE_DOCUMENTS_BUCKET: "documents",
   VITE_DOCUMENTS_ENDPOINT: "https://objects.stella.test",
-  VITE_PUBLIC_TOOLS_ENABLED: "true",
+  VITE_PUBLIC_KNOWLEDGE_ENABLED: "true",
   // An indexable deployment, so the tools catalogue is a shareable document.
-  VITE_PUBLIC_TOOLS_INDEXING_ENABLED: "true",
+  VITE_PUBLIC_KNOWLEDGE_INDEXING_ENABLED: "true",
   VITE_SEO_INDEXABLE: "true",
-  VITE_PUBLIC_KNOWLEDGE_ENABLED: "false",
 });
 // Unsplit client-only leaf modules read browser globals during import.
 // Remove them before creating the router so the real render runs as SSR.
@@ -362,7 +361,7 @@ for (const [pathname, shared] of [
 // The anonymous catalogue is a document a shared cache may store; a member's
 // page is private and keeps the per-response nonce.
 for (const [pathname, shared] of [
-  ["/tools", true],
+  ["/knowledge/tools/catalogue", true],
   ["/chat/new", false],
 ] as const) {
   test(`production ${pathname}: every inline SSR script is admitted by the response policy`, async () => {

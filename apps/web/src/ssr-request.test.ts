@@ -14,28 +14,25 @@ import {
 } from "./ssr-request";
 
 test("tool downloads bypass the SSR deadline even with document Accept headers", () => {
-  for (const publicKnowledge of [false, true]) {
-    for (const slug of [
-      "contract-review-example",
-      "legal-research",
-      "translated%20tool",
-    ]) {
-      const path = publicToolDownloadPath(slug, { publicKnowledge });
-      for (const suffix of ["", "/", "?download=1"]) {
-        const request = new Request(`https://stella.test${path}${suffix}`, {
-          headers: { Accept: "text/html" },
-        });
-        expect(isSsrDocumentRequest(request)).toBe(false);
-      }
-      expect(
-        isSsrDocumentRequest(
-          new Request(
-            `https://stella.test${publicToolPath(slug, { publicKnowledge })}`,
-            { headers: { Accept: "text/html" } },
-          ),
-        ),
-      ).toBe(true);
+  for (const slug of [
+    "contract-review-example",
+    "legal-research",
+    "translated%20tool",
+  ]) {
+    const path = publicToolDownloadPath(slug);
+    for (const suffix of ["", "/", "?download=1"]) {
+      const request = new Request(`https://stella.test${path}${suffix}`, {
+        headers: { Accept: "text/html" },
+      });
+      expect(isSsrDocumentRequest(request)).toBe(false);
     }
+    expect(
+      isSsrDocumentRequest(
+        new Request(`https://stella.test${publicToolPath(slug)}`, {
+          headers: { Accept: "text/html" },
+        }),
+      ),
+    ).toBe(true);
   }
 });
 
@@ -153,13 +150,11 @@ test("every page GET or HEAD takes a render slot, whatever it accepts; other met
       new Request("https://stella.test/_serverFn/fixture?payload=1"),
     ),
   ).toBe(false);
-  for (const publicKnowledge of [false, true]) {
-    expect(
-      isServerRenderRequest(
-        new Request(
-          `https://stella.test${publicToolDownloadPath("legal-research", { publicKnowledge })}`,
-        ),
+  expect(
+    isServerRenderRequest(
+      new Request(
+        `https://stella.test${publicToolDownloadPath("legal-research")}`,
       ),
-    ).toBe(false);
-  }
+    ),
+  ).toBe(false);
 });

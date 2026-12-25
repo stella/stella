@@ -182,7 +182,7 @@ for (const path of new Bun.Glob("**/*.tsx").scanSync({
 test("every signed-in route family is found by its route id", () => {
   expect(familiesWithoutId).toEqual([]);
   expect(families).toEqual(
-    expect.arrayContaining(["/_protected", "/knowledge", "/law", "/tools"]),
+    expect.arrayContaining(["/_protected", "/knowledge", "/law"]),
   );
 });
 

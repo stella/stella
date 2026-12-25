@@ -15,6 +15,7 @@ import {
   LinkIcon,
   type LucideIcon,
   TagIcon,
+  TagsIcon,
   UserIcon,
   XIcon,
 } from "@stll/ui/icons";
@@ -30,10 +31,13 @@ import {
   ToolDetailSection,
 } from "@/features/knowledge/views/tools/tool-detail-panel.pending";
 import type { KnowledgeToolDetail } from "@/features/knowledge/views/tools/tools-seam";
+import { PRACTICE_AREA_LABEL_KEY } from "@/lib/tools-catalogue";
 
 type ToolDetailPanelViewProps = {
   tool: KnowledgeToolDetail;
   onClose: () => void;
+  /** `h1` where the tool is the page, not a panel beside one. */
+  titleElement?: "h1" | "h2" | undefined;
   /** Long-form content after the summary, e.g. a tool's full documentation. */
   body?: ReactNode;
   /** The panel's actions; the footer bar renders only when given. */
@@ -45,6 +49,7 @@ type ToolDetailPanelViewProps = {
 export const ToolDetailPanelView = ({
   tool,
   onClose,
+  titleElement: Title = "h2",
   body,
   footer,
   children,
@@ -128,6 +133,15 @@ export const ToolDetailPanelView = ({
                   value={t(`catalogue.setup.${setupKey(tool.setup)}`)}
                 />
               </div>
+              {tool.tags.length > 0 && (
+                <ChipRow
+                  ariaLabel={t("publicTools.practiceArea")}
+                  icon={TagsIcon}
+                  values={tool.tags.map((area) =>
+                    t(PRACTICE_AREA_LABEL_KEY[area]),
+                  )}
+                />
+              )}
               {tool.jurisdictions.length > 0 && (
                 <ChipRow
                   ariaLabel={t("onboarding.catalogueDetailJurisdictions")}
@@ -143,14 +157,14 @@ export const ToolDetailPanelView = ({
       footer={footer}
       header={
         <>
-          <h2
+          <Title
             className="text-foreground min-w-0 text-sm font-semibold"
             dir="auto"
           >
             <TruncatedText>
               {labelKey ? t(labelKey) : tool.displayName}
             </TruncatedText>
-          </h2>
+          </Title>
           {homepageUrl && (
             <a
               aria-label={t("catalogue.openHomepage")}

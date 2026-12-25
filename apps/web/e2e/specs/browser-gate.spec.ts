@@ -54,7 +54,9 @@ test("a public page keeps its content under the banner and starts no app", async
   page,
 }) => {
   // The page is parsed by then; the banner, not `load`, says the gate ran.
-  await page.goto("/tools", { waitUntil: "domcontentloaded" });
+  await page.goto("/knowledge/tools/catalogue", {
+    waitUntil: "domcontentloaded",
+  });
   const banner = page.locator(
     '[data-browser-gate="unsupported"][role="status"]',
   );

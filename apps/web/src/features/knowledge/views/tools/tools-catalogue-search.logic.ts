@@ -3,11 +3,13 @@ import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matc
 import type { ToolsCatalogueKind } from "@/features/knowledge/views/tools/tools-catalogue-view";
 
 type SearchableTool = {
+  author: string;
   description: string;
   displayName: string;
   isRecommendedForOrg?: boolean | undefined;
   jurisdictions: readonly string[];
   kind: string;
+  slug: string;
   tags: readonly string[];
 };
 
@@ -18,8 +20,17 @@ type FilterToolsCatalogueOptions<T extends SearchableTool> = {
   jurisdictionFilter: ReadonlySet<string>;
   localizedDescription: (entry: T) => string;
   localizedName: (entry: T) => string;
+  practiceAreaFilter: ReadonlySet<string>;
   query: string;
 };
+
+/** One matcher per word, so a query may name a tool by its author, area and
+ *  country at once; a blank query has none and keeps everything. */
+const createWordMatchers = (query: string) =>
+  query
+    .split(/\s+/u)
+    .filter((word) => word !== "")
+    .map((word) => createSearchQueryMatcher(word));
 
 export const filterToolsCatalogueEntries = <T extends SearchableTool>({
   compareName,
@@ -28,9 +39,10 @@ export const filterToolsCatalogueEntries = <T extends SearchableTool>({
   jurisdictionFilter,
   localizedDescription,
   localizedName,
+  practiceAreaFilter,
   query,
 }: FilterToolsCatalogueOptions<T>): T[] => {
-  const matches = createSearchQueryMatcher(query);
+  const wordMatchers = createWordMatchers(query);
   const subset = entries.filter((entry) => {
     if (filter !== "all" && entry.kind !== filter) {
       return false;
@@ -42,13 +54,23 @@ export const filterToolsCatalogueEntries = <T extends SearchableTool>({
     ) {
       return false;
     }
-    return (
-      matches(entry.displayName) ||
-      matches(localizedName(entry)) ||
-      matches(entry.description) ||
-      matches(localizedDescription(entry)) ||
-      entry.tags.some(matches)
-    );
+    if (
+      practiceAreaFilter.size > 0 &&
+      !entry.tags.some((area) => practiceAreaFilter.has(area))
+    ) {
+      return false;
+    }
+    const fields = [
+      entry.displayName,
+      localizedName(entry),
+      entry.description,
+      localizedDescription(entry),
+      entry.author,
+      entry.slug,
+      ...entry.tags,
+      ...entry.jurisdictions,
+    ];
+    return wordMatchers.every((matches) => fields.some(matches));
   });
   return [...subset].toSorted((left, right) => {
     if (left.isRecommendedForOrg !== right.isRecommendedForOrg) {

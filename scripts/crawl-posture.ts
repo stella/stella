@@ -602,20 +602,10 @@ const checkMixed = (appDir: string, app: string): Violation[] => {
     });
   }
 
-  const crawlRules = [
-    ...createPublicCrawlRules({
-      publicKnowledgeCrawlAllowed: true,
-      publicLawCrawlAllowed: true,
-      publicToolsCrawlAllowed: true,
-      toolsBasePath: "/tools",
-    }),
-    ...createPublicCrawlRules({
-      publicKnowledgeCrawlAllowed: true,
-      publicLawCrawlAllowed: true,
-      publicToolsCrawlAllowed: true,
-      toolsBasePath: "/knowledge/tools",
-    }),
-  ];
+  const crawlRules = createPublicCrawlRules({
+    publicKnowledgeCrawlAllowed: true,
+    publicLawCrawlAllowed: true,
+  });
   const allowedPaths = new Set(
     crawlRules.flatMap(({ path: crawlPath, scope }) =>
       scope === "exact"

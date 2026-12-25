@@ -53,7 +53,7 @@ for (const path of [
   "/law/zzz/cases",
   "/law/cze/courts/none",
   "/law/cases/none",
-  "/tools/none/none/none",
+  "/knowledge/tools/none/none/none",
 ]) {
   test(`the unmatched public path ${path} is a not-found document`, async ({
     request,

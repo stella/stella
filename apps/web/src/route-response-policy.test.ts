@@ -16,8 +16,6 @@ import {
 const crawl = {
   publicKnowledgeCrawlAllowed: true,
   publicLawCrawlAllowed: true,
-  publicToolsCrawlAllowed: true,
-  toolsBasePath: "/tools",
 } as const satisfies PublicCrawlOptions;
 
 test("each declared route applies its document policy", () => {
@@ -55,27 +53,25 @@ test("each declared route applies its document policy", () => {
 });
 
 test("published catalogue documents require indexing permission", () => {
-  for (const publicToolsCrawlAllowed of [false, true]) {
+  for (const publicKnowledgeCrawlAllowed of [false, true]) {
     for (const [pathname, fullPath] of [
-      ["/tools", "/tools/"],
-      ["/tools/contract-review-anthropic", "/tools/$slug"],
-      ["/tools/contribute", "/tools/contribute"],
+      ["/knowledge/tools/catalogue", "/knowledge/tools/catalogue"],
+      ["/knowledge/tools/contract-review-anthropic", "/knowledge/tools/$entry"],
+      ["/knowledge/tools/contribute", "/knowledge/tools/contribute"],
     ] as const) {
       expect(
         documentResponsePolicyHeaders({
           match: { fullPath, pathname, status: "success", ssr: true },
-          crawl: { ...crawl, publicToolsCrawlAllowed },
+          crawl: { ...crawl, publicKnowledgeCrawlAllowed },
         })[SSR_CACHE_CLASS_HEADER],
-      ).toBe(publicToolsCrawlAllowed ? "public-indexable" : "private-no-store");
+      ).toBe(
+        publicKnowledgeCrawlAllowed ? "public-indexable" : "private-no-store",
+      );
     }
   }
 });
 
 test("an organization's Knowledge pages stay private beside their public catalogues", () => {
-  const knowledgeCrawl = {
-    ...crawl,
-    toolsBasePath: "/knowledge/tools",
-  } as const;
   const cases = [
     ["/knowledge/templates", "/knowledge/templates", "private-no-store"],
     ["/knowledge/playbooks", "/knowledge/playbooks", "private-no-store"],
@@ -111,7 +107,7 @@ test("an organization's Knowledge pages stay private beside their public catalog
     expect(
       documentResponsePolicyHeaders({
         match: { fullPath, pathname, status: "success", ssr: true },
-        crawl: knowledgeCrawl,
+        crawl,
       })[SSR_CACHE_CLASS_HEADER],
     ).toBe(expected);
   }

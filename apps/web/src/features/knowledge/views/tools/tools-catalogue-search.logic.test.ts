@@ -35,6 +35,11 @@ const searchTextArbitrary = fc
   .map((parts) => parts.join(""));
 const compareName = compareByLocale("en");
 
+const words = (query: string) =>
+  query
+    .trim()
+    .split(/\s+/u)
+    .filter((word) => word !== "");
 const matchesFolded = (field: string, query: string) =>
   foldSearchMatchText(field.toWellFormed()).includes(
     foldSearchMatchText(query.trim().toWellFormed()),
@@ -42,6 +47,7 @@ const matchesFolded = (field: string, query: string) =>
 
 const entries = [
   {
+    author: "Registry Office",
     description: "Consult the legal source",
     displayName: "Source",
     isRecommendedForOrg: false,
@@ -51,6 +57,7 @@ const entries = [
     tags: ["law"],
   },
   {
+    author: "Adrian",
     description: "A contract skill",
     displayName: "Skill",
     isRecommendedForOrg: true,
@@ -60,6 +67,7 @@ const entries = [
     tags: ["review"],
   },
   {
+    author: "stella",
     description: "Universal source",
     displayName: "Universal",
     isRecommendedForOrg: false,
@@ -70,7 +78,11 @@ const entries = [
   },
 ] as const;
 
-const filter = (query: string, jurisdictionFilter = new Set<string>()) =>
+const filter = (
+  query: string,
+  jurisdictionFilter = new Set<string>(),
+  practiceAreaFilter = new Set<string>(),
+) =>
   filterToolsCatalogueEntries({
     compareName,
     entries,
@@ -78,6 +90,7 @@ const filter = (query: string, jurisdictionFilter = new Set<string>()) =>
     jurisdictionFilter,
     localizedDescription: (entry) => entry.description,
     localizedName: (entry) => entry.displayName,
+    practiceAreaFilter,
     query,
   });
 
@@ -100,6 +113,7 @@ describe("knowledge tool catalogue filtering", () => {
       localizedDescription: (entry) =>
         entry.slug === "source" ? "Vyhledávání v rejstříku" : entry.description,
       localizedName: (entry) => entry.displayName,
+      practiceAreaFilter: new Set(),
       query: "rejstřík",
     });
     expect(matches.map(({ slug }) => slug)).toEqual(["source"]);
@@ -117,23 +131,47 @@ describe("knowledge tool catalogue filtering", () => {
     ]);
   });
 
+  test("finds an entry when every word is somewhere in it, in any order", () => {
+    const slugs = (query: string) => filter(query).map(({ slug }) => slug);
+    // Author, tag and jurisdiction together; no single field holds them all.
+    expect(slugs("adrian EU review")).toEqual(["skill"]);
+    expect(slugs("review  adrian")).toEqual(["skill"]);
+    expect(slugs("registry CZ")).toEqual(["source"]);
+    expect(slugs("adrian CZ")).toEqual([]);
+  });
+
+  test("a practice area keeps only the entries tagged with it", () => {
+    const slugs = (areas: string[], query = "", codes: string[] = []) =>
+      filter(query, new Set(codes), new Set(areas)).map(({ slug }) => slug);
+    expect(slugs(["review"])).toEqual(["skill", "universal"]);
+    expect(slugs(["review", "law"])).toEqual(["skill", "source", "universal"]);
+    expect(slugs(["tax"])).toEqual([]);
+    // Every filter and the search narrow together.
+    expect(slugs(["review"], "", ["CZ"])).toEqual(["universal"]);
+    expect(slugs(["review"], "contract")).toEqual(["skill"]);
+  });
+
   test("keeps punctuation literal while ignoring case and accents", () => {
     expect(
       filterToolsCatalogueEntries({
         compareName,
         entries: [
           {
+            author: "",
             description: "A+B clause",
             displayName: "Punctuation",
             jurisdictions: [],
             kind: "mcp",
+            slug: "",
             tags: [],
           },
           {
+            author: "",
             description: "Café",
             displayName: "Accented",
             jurisdictions: [],
             kind: "mcp",
+            slug: "",
             tags: [],
           },
         ],
@@ -141,6 +179,7 @@ describe("knowledge tool catalogue filtering", () => {
         jurisdictionFilter: new Set(),
         localizedDescription: (entry) => entry.description,
         localizedName: (entry) => entry.displayName,
+        practiceAreaFilter: new Set(),
         query: "+",
       }).map(({ displayName }) => displayName),
     ).toEqual(["Punctuation"]);
@@ -149,10 +188,12 @@ describe("knowledge tool catalogue filtering", () => {
         compareName,
         entries: [
           {
+            author: "",
             description: "Café Straße",
             displayName: "Accented",
             jurisdictions: [],
             kind: "mcp",
+            slug: "",
             tags: [],
           },
         ],
@@ -160,6 +201,7 @@ describe("knowledge tool catalogue filtering", () => {
         jurisdictionFilter: new Set(),
         localizedDescription: (entry) => entry.description,
         localizedName: (entry) => entry.displayName,
+        practiceAreaFilter: new Set(),
         query: "cafe strasse",
       }).map(({ displayName }) => displayName),
     ).toEqual(["Accented"]);
@@ -168,19 +210,23 @@ describe("knowledge tool catalogue filtering", () => {
   test("matches malformed surrogates as replacement characters and rejects half-astral queries", () => {
     const malformedEntries = [
       {
+        author: "",
         description: "",
         displayName: "broken\ud800text",
         jurisdictions: [],
         kind: "mcp",
+        slug: "",
         tags: [],
       },
     ];
     const astralEntries = [
       {
+        author: "",
         description: "",
         displayName: "😀",
         jurisdictions: [],
         kind: "mcp",
+        slug: "",
         tags: [],
       },
     ];
@@ -192,6 +238,7 @@ describe("knowledge tool catalogue filtering", () => {
         jurisdictionFilter: new Set(),
         localizedDescription: (entry) => entry.description,
         localizedName: (entry) => entry.displayName,
+        practiceAreaFilter: new Set(),
         query,
       });
     expect(filterEntries(malformedEntries, "\ufffd")).toEqual(malformedEntries);
@@ -205,6 +252,7 @@ describe("knowledge tool catalogue filtering", () => {
       fc.property(
         fc.array(
           fc.record({
+            author: searchTextArbitrary,
             description: searchTextArbitrary,
             displayName: searchTextArbitrary,
             isRecommendedForOrg: fc.oneof(fc.constant(undefined), fc.boolean()),
@@ -225,10 +273,20 @@ describe("knowledge tool catalogue filtering", () => {
         fc.array(searchTextArbitrary, {
           maxLength: PROPERTY_MAX_METADATA_VALUES,
         }),
-        (generatedEntries, filterKind, query, jurisdictionCodes) => {
+        fc.array(searchTextArbitrary, {
+          maxLength: PROPERTY_MAX_METADATA_VALUES,
+        }),
+        (
+          generatedEntries,
+          filterKind,
+          query,
+          jurisdictionCodes,
+          practiceAreas,
+        ) => {
           const localizedName = (entry: (typeof generatedEntries)[number]) =>
             entry.localizedName;
           const jurisdictionFilter = new Set(jurisdictionCodes);
+          const practiceAreaFilter = new Set(practiceAreas);
           const subset = generatedEntries.filter((entry) => {
             if (filterKind !== "all" && entry.kind !== filterKind) {
               return false;
@@ -240,11 +298,21 @@ describe("knowledge tool catalogue filtering", () => {
             ) {
               return false;
             }
-            return (
-              matchesFolded(entry.displayName, query) ||
-              matchesFolded(localizedName(entry), query) ||
-              matchesFolded(entry.description, query) ||
-              entry.tags.some((tag) => matchesFolded(tag, query))
+            if (
+              practiceAreaFilter.size > 0 &&
+              !entry.tags.some((area) => practiceAreaFilter.has(area))
+            ) {
+              return false;
+            }
+            return words(query).every(
+              (word) =>
+                matchesFolded(entry.displayName, word) ||
+                matchesFolded(localizedName(entry), word) ||
+                matchesFolded(entry.description, word) ||
+                matchesFolded(entry.author, word) ||
+                matchesFolded(entry.slug, word) ||
+                entry.tags.some((tag) => matchesFolded(tag, word)) ||
+                entry.jurisdictions.some((code) => matchesFolded(code, word)),
             );
           });
           const expected = [...subset].toSorted((left, right) => {
@@ -261,6 +329,7 @@ describe("knowledge tool catalogue filtering", () => {
               jurisdictionFilter,
               localizedDescription: (entry) => entry.description,
               localizedName,
+              practiceAreaFilter,
               query,
             }),
           ).toEqual(expected);

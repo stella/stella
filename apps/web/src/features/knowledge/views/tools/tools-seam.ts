@@ -1,3 +1,5 @@
+import type { PracticeArea } from "@stll/catalogue";
+
 import type { CatalogueRowDisplay } from "@/components/catalogue/catalogue-row";
 
 /**
@@ -6,7 +8,8 @@ import type { CatalogueRowDisplay } from "@/components/catalogue/catalogue-row";
  * there is an organization; elsewhere it is absent and nothing is ranked.
  */
 export type KnowledgeTool = CatalogueRowDisplay & {
-  tags: readonly string[];
+  /** The practice areas it is for. */
+  tags: readonly PracticeArea[];
   isRecommendedForOrg?: boolean | undefined;
 };
 

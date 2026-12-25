@@ -768,7 +768,6 @@ export const RESULT_CONVENTION_OPT_OUTS = [
   { reason: "unreviewed", unit: "apps/web/src/routes/auth" },
   { reason: "unreviewed", unit: "apps/web/src/routes/law" },
   { reason: "unreviewed", unit: "apps/web/src/routes/onboarding" },
-  { reason: "unreviewed", unit: "apps/web/src/routes/tools" },
   { reason: "unreviewed", unit: "packages/agent-engine/src" },
   { reason: "unreviewed", unit: "packages/anonymize-chat/src" },
   { reason: "unreviewed", unit: "packages/api-contract/src" },

@@ -10,7 +10,9 @@ import { readDownload } from "./evidence";
 import { CORE_WORKFLOW } from "./workflows";
 
 const TOOL_SLUG = "contract-review-anthropic";
+const TOOL_PATH = `/knowledge/tools/${TOOL_SLUG}`;
 const TOOL_HEADING = "Contract Review";
+const OTHER_TOOL_HEADING = "Companies House";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -25,29 +27,34 @@ test(
     expect(session.ok()).toBe(true);
     expect(await session.json()).toBeNull();
 
-    await page.goto("/tools", { waitUntil: "domcontentloaded" });
+    await page.goto("/knowledge/tools/catalogue", {
+      waitUntil: "domcontentloaded",
+    });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible(ready);
+    const tool = page.getByRole("link", {
+      name: new RegExp(TOOL_HEADING, "u"),
+    });
+    const otherTool = page.getByRole("link", {
+      name: new RegExp(OTHER_TOOL_HEADING, "u"),
+    });
+    await expect(tool).toBeVisible(ready);
+    await expect(otherTool).toBeVisible(ready);
 
     // Search for a published tool and open it.
     const search = page.getByRole("searchbox", {
-      name: "What do you need to do?",
+      name: "Search skills and tools",
     });
     await expect(search).toBeVisible(ready);
     await expect(async () => {
       await search.fill("");
       await search.fill(TOOL_HEADING);
-      await expect(page.getByText("1 result", { exact: true })).toBeVisible({
+      await expect(otherTool).toHaveCount(0, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS,
       });
     }).toPass({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS });
 
-    await page
-      .getByRole("link", { name: new RegExp(TOOL_HEADING, "u") })
-      .click(ready);
-    await expect(page).toHaveURL(
-      new RegExp(`/tools/${TOOL_SLUG}$`, "u"),
-      ready,
-    );
+    await tool.click(ready);
+    await expect(page).toHaveURL(new RegExp(`${TOOL_PATH}$`, "u"), ready);
     await expect(
       page.getByRole("heading", { level: 1, name: TOOL_HEADING, exact: true }),
     ).toBeVisible(ready);
@@ -72,7 +79,7 @@ test(
 
     // Independent readback of the public tool document without any session cookie.
     const bytes = await readDownload(
-      async () => await request.get(`${e2eEnv.webOrigin}/tools/${TOOL_SLUG}`),
+      async () => await request.get(`${e2eEnv.webOrigin}${TOOL_PATH}`),
     );
     const html = bytes.toString("utf-8");
     expect(html).toContain("<main");
