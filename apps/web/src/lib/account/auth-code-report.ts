@@ -4,6 +4,7 @@ import type { ScopedResponse } from "@stll/api-client";
 import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
 
 import {
+  isPageRefusal,
   isSessionRefusal,
   isTypedCodeRefusal,
   toAPIError,
@@ -44,9 +45,10 @@ const isPasswordSignInRefusal = (
 const isSignInCodeUnavailable = (error: AuthErrorValue): boolean =>
   error.code === AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE;
 
-// A refused code, a session that has ended and a code with a message of its own
-// each have an outcome in the web client. Any other server-declared auth code is
-// unexpected and must not disappear into the SDK's console-only error handling.
+// A refused code, a session that has ended or shows another member, and a code
+// with a message of its own each have an outcome in the web client. Any other
+// server-declared auth code is unexpected and must not disappear into the SDK's
+// console-only error handling.
 export const reportUnhandledAuthClientError = (
   error: AuthErrorValue,
   report: UserVisibleReporter,
@@ -57,6 +59,7 @@ export const reportUnhandledAuthClientError = (
     isAuthClientErrorCode(error.code) ||
     isTypedCodeRefusal(error) ||
     isSessionRefusal(error) ||
+    isPageRefusal(error) ||
     isSocialLinkHintRequest(requestUrl) ||
     isPasswordSignInRefusal(error, requestUrl) ||
     isSignInCodeUnavailable(error)
@@ -95,7 +98,8 @@ export const reportUnhandledMeResponse = async (
     value === null ||
     !("code" in value) ||
     typeof value.code !== "string" ||
-    isSessionRefusal({ code: value.code, status: response.status })
+    isSessionRefusal({ code: value.code, status: response.status }) ||
+    isPageRefusal({ code: value.code })
   ) {
     return;
   }

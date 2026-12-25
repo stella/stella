@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
@@ -11,6 +12,8 @@ import { assertProperty } from "@stll/property-testing";
 
 import readAgain from "@/api/handlers/library/editions/readings/create";
 import importFiles from "@/api/handlers/library/imports/create";
+import { toSafeId } from "@/api/lib/branded-types";
+import { IngestMarkdownError } from "@/api/lib/library/ingest-markdown";
 import * as processRevision from "@/api/lib/library/process-revision";
 import {
   LIBRARY_BOOK_ORIGINS as ORIGINS,
@@ -163,6 +166,75 @@ describe("adding a file to a book", () => {
           names.filter((_, index) => "parseStatus" in (answers[index] ?? {})),
         ),
       );
+    });
+  });
+
+  test("a file waits until a new book has been read, and is then added", async () => {
+    await withLibrary(async ({ add, importBook, editionBeingRead, read }) => {
+      const readFile = processRevision.ingestLibrarySourceFile;
+      const answers: unknown[] = [];
+      const reading = spyOn(
+        processRevision,
+        "ingestLibrarySourceFile",
+      ).mockImplementation(async (...file) => {
+        if (answers.length === 0) {
+          answers.push(null);
+          answers[0] = await add(
+            "direct",
+            await editionBeingRead(),
+            fileOf("mraky", ["Mraky"]),
+          );
+        }
+        return await readFile(...file);
+      });
+      try {
+        const { editionId } = v.parse(
+          v.object({ editionId: v.string(), parseStatus: v.literal("ready") }),
+          await importBook(fileOf("louky", ["Louky"])),
+        );
+        expect(answers).toMatchObject([
+          { code: 409, response: { code: LIBRARY_EDITION_BEING_READ_CODE } },
+        ]);
+        const book = toSafeId<"libraryEdition">(editionId);
+        expect(await read(book)).toEqual({
+          titles: ["Louky"],
+          files: ["louky.md"],
+        });
+        await add("direct", book, fileOf("mraky", ["Mraky"]));
+        expect((await read(book)).titles).toEqual(["Louky", "Mraky"]);
+      } finally {
+        reading.mockRestore();
+      }
+    });
+  });
+
+  test("a file that cannot be read is kept with its reason, and the text stays", async () => {
+    await withLibrary(async ({ add, create, latest, read }) => {
+      const editionId = await create("import", fileOf("louky", ["Louky"]));
+      const failure = new IngestMarkdownError({ message: "No document part" });
+      const reading = spyOn(
+        processRevision,
+        "ingestLibrarySourceFile",
+      ).mockResolvedValue({
+        result: Result.err(failure),
+        processorVersion: 1,
+        errorCode: "markdown_parse_failed",
+      });
+      try {
+        expect(
+          await add("direct", editionId, fileOf("mraky", ["Mraky"])),
+        ).toMatchObject({ parseStatus: "failed", parseError: failure.message });
+      } finally {
+        reading.mockRestore();
+      }
+      expect(await latest(editionId)).toEqual({
+        status: "failed",
+        job: "failed",
+        attempts: 1,
+        errorCode: "markdown_parse_failed",
+        files: ["louky.md", "mraky.md"],
+      });
+      expect((await read(editionId)).titles).toEqual(["Louky"]);
     });
   });
 

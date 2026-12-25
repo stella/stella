@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
+import {
+  AUDIT_CHANGES_STATUS,
+  LEGAL_LIST_ITEM_OPERATION,
+} from "@stll/api-contract/audit-log";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -19,7 +22,6 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
-import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -124,13 +126,16 @@ const fixture = (
 };
 describe("list activity verification details follow caller access", () => {
   for (const operation of [
-    ...Object.values(LIST_VERIFICATION_ITEM_OPERATION),
-    "item_updated",
+    LEGAL_LIST_ITEM_OPERATION.factDetailsSet,
+    LEGAL_LIST_ITEM_OPERATION.sourceVerificationChanged,
+    LEGAL_LIST_ITEM_OPERATION.itemUpdated,
     null,
   ]) {
     for (const enrolled of [false, true]) {
       const visible =
-        enrolled || operation === "item_updated" || operation === null;
+        enrolled ||
+        operation === LEGAL_LIST_ITEM_OPERATION.itemUpdated ||
+        operation === null;
       test(`activity ${String(operation)} follows invitation ${enrolled}`, async () => {
         const f = fixture(snapshot(enrolled), operation);
         const result = await readActivity.handler(

@@ -10,6 +10,10 @@ import {
   test,
 } from "bun:test";
 
+import {
+  RESOURCE_TYPE,
+  resourceSetUpdatedRealtimeEvent,
+} from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { VerificationGraphPage } from "@/features/avt/types";
@@ -50,6 +54,10 @@ const {
 } = await import("./graph.test-fixtures");
 const { EMPTY_CLAIM_REVIEW } =
   await import("@/features/avt/claim-review.logic");
+const { getWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 const workspaceId = "019b0000-0000-7000-8000-000000000001";
@@ -125,6 +133,7 @@ const mount = async (
       </FormattingProvider>
     </IntlProvider>,
   );
+  return client;
 };
 
 const canvas = () => screen.getByTestId("avt-graph-canvas");
@@ -474,4 +483,41 @@ test("a chronology row's claim chip opens that claim", async () => {
   expect(
     within(dialog).getAllByText(GRAPH_TEXT.payment).length,
   ).toBeGreaterThan(0);
+});
+
+test("a renamed source stands in the open graph under its new name", async () => {
+  const page = graphPage();
+  const client = await mount("graph", page);
+  const renamed = {
+    ...page,
+    sources: page.sources.map((source) =>
+      source.id === sourceId(1)
+        ? { ...source, name: "Zápis z jednání.pdf" }
+        : source,
+    ),
+  };
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => Response.json(renamed), {
+      preconnect: () => undefined,
+    }),
+  );
+  // The test client reads nothing on its own; the open graph is a live reader.
+  const unsubscribe = new InfiniteQueryObserver(client, {
+    ...verificationGraphOptions({ workspaceId, listId: page.listId }),
+    enabled: true,
+    staleTime: Infinity,
+  }).subscribe(() => undefined);
+  const names = () => canvas().textContent;
+  expect(names()).toContain("Board minutes.pdf");
+  await act(async () => {
+    applyWorkspaceRealtimeQueryActions(
+      client,
+      getWorkspaceRealtimeQueryActions(
+        resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.ENTITY),
+        { workspaceId, queryClient: client },
+      ),
+    );
+  });
+  await waitFor(() => expect(names()).toContain("Zápis z jednání.pdf"));
+  unsubscribe();
 });

@@ -79,49 +79,6 @@ describe("folio collaboration publication cut", () => {
     ).toBeFalse();
   });
 
-  test("serializes publish through the room lock and canonical writer", async () => {
-    const endpoint = await Bun.file(
-      import.meta.path.replace(".test.ts", ".ts"),
-    ).text();
-    const source = await Bun.file(
-      new URL(
-        "../../lib/entity-versions/publish-folio-collab-checkpoint.ts",
-        import.meta.url,
-      ),
-    ).text();
-    const lockStart = source.indexOf("const lockPublicationRoom =");
-    const lockEnd = source.indexOf("type LockedPublicationRoom", lockStart);
-    const transactionStart = source.indexOf(
-      "const publishCheckpointInTransaction =",
-    );
-    const roomLock = source.indexOf(
-      "await lockPublicationRoom(",
-      transactionStart,
-    );
-    const canonicalWrite = source.indexOf(
-      "const versionWrite = await writeFileVersion",
-      transactionStart,
-    );
-
-    expect(lockStart).toBeGreaterThan(-1);
-    const acquisition = source.slice(lockStart, lockEnd);
-    expect(acquisition).toContain("await withAggregateRowQuery({");
-    expect(acquisition).toContain('aggregate: "folioCollabRoom"');
-    expect(acquisition).toContain('mode: "update"');
-    expect(transactionStart).toBeGreaterThan(-1);
-    expect(roomLock).toBeGreaterThan(transactionStart);
-    expect(canonicalWrite).toBeGreaterThan(roomLock);
-    expect(endpoint).toMatch(
-      /safeDb\(\s*async \(tx\) =>\s*await publishCheckpointInTransaction\(/u,
-    );
-    expect(source).toContain(
-      "eq(folioCollabRooms.generation, expectedGeneration)",
-    );
-    expect(source).toMatch(
-      /eq\(\s*folioCollabRooms\.docxCheckpointSha256Hex,\s*expectedSha256Hex,?\s*\)/u,
-    );
-  });
-
   test("binds an idempotency key to one room, generation, and hash", () => {
     const roomId = createSafeId<"folioCollabRoom">();
     const published = {

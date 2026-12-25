@@ -3,7 +3,9 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
+import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { getCoreTranslator } from "@/i18n/translator";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -134,10 +136,12 @@ export const useReturnTimeEntries = () => {
 };
 
 /**
- * How a write that prices time reports its failure. A missing rate is left to
- * the caller, whose form or row says what this person can do about it.
+ * The one report of a failed time write, in the words of its refusal; a caller
+ * adds no notice of its own. Only a missing rate is left to the caller, whose
+ * form or row says what this person can do about it.
  */
-const usePricedTimeFailure = (fingerprintKey: ExceptionFingerprintKey) => {
+const useTimeWriteFailure = (fingerprintKey: ExceptionFingerprintKey) => {
+  const t = useTranslations();
   const analytics = useAnalytics();
   return (error: unknown) => {
     analytics.captureError(error, {
@@ -145,7 +149,7 @@ const usePricedTimeFailure = (fingerprintKey: ExceptionFingerprintKey) => {
       scope: { type: "handler", handlerId: fingerprintKey },
     });
     if (!isTimeEntryRateRequired(error)) {
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, t(quickEntryRefusalKey(error)));
     }
   };
 };
@@ -165,7 +169,7 @@ type CreateTimeEntryVars = {
 
 export const useCreateTimeEntry = () => {
   const queryClient = useQueryClient();
-  const reportFailure = usePricedTimeFailure("useCreateTimeEntry:failure");
+  const reportFailure = useTimeWriteFailure("useCreateTimeEntry:failure");
 
   const create = resourceMutation({
     mutation: "createTimeEntry",
@@ -212,7 +216,7 @@ type UpdateTimeEntryVars = {
  * null while no entry is open, when nothing can be saved.
  */
 export const useUpdateTimeEntry = (editedId: string | null) => {
-  const reportFailure = usePricedTimeFailure("useUpdateTimeEntry:failure");
+  const reportFailure = useTimeWriteFailure("useUpdateTimeEntry:failure");
 
   return useResourceMutation({
     resource: { mutation: "updateTimeEntry" },
@@ -250,7 +254,7 @@ type DecideTimeSuggestionVars = {
 
 export const useDecideTimeSuggestion = () => {
   const queryClient = useQueryClient();
-  const reportFailure = usePricedTimeFailure("useDecideTimeSuggestion:failure");
+  const reportFailure = useTimeWriteFailure("useDecideTimeSuggestion:failure");
 
   const decide = resourceMutation({
     mutation: "decideTimeSuggestion",
@@ -275,19 +279,13 @@ type DeleteTimeEntryVars = {
 };
 
 export const useDeleteTimeEntry = () => {
-  const analytics = useAnalytics();
+  const reportFailure = useTimeWriteFailure("useDeleteTimeEntry:failure");
 
   return useResourceMutation({
     resource: { mutation: "deleteTimeEntry" },
     mutationFn: async ({ workspaceId, id }: DeleteTimeEntryVars) => {
       await deleteTimeEntry(workspaceId, id);
     },
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useDeleteTimeEntry:failure",
-        scope: { type: "handler", handlerId: "useDeleteTimeEntry:failure" },
-      });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
-    },
+    onError: reportFailure,
   });
 };

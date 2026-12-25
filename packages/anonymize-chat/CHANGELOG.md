@@ -1,5 +1,11 @@
 # @stll/anonymize-chat
 
+## 0.8.0
+
+### Minor Changes
+
+- [#12517](https://github.com/stella/stella/pull/12517) [`3c1eabd`](https://github.com/stella/stella/commit/3c1eabd91add0a00a5ad686dbd21eea9e47dcd14) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `@stll/anonymize-chat/listed-terms`: `createListedTermFinder` returns a function that finds the passages of a document's text that listed terms cover, inflected forms included.
+
 ## 0.7.0
 
 ### Minor Changes

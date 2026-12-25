@@ -65,7 +65,7 @@ test("a later anchor opens the edition and clearing its marker keeps it open", a
     act(() => {
       root.render(
         <ReaderDisclosure
-          label="Other edition"
+          label="Further text of this decision from the source"
           landingAnchorId={landingAnchorId}
         >
           <p id="o19-p-4">The motion was denied.</p>
@@ -572,8 +572,8 @@ test("each additional edition is folded intact without supplying primary headnot
       furtherEditions: editions,
     } satisfies DocumentAst;
     for (const [label, landingAnchorId] of [
-      ["Other edition", undefined],
-      ["طبعة أخرى", "opinion-72-dissent"],
+      ["Further text of this decision from the source", undefined],
+      ["نص إضافي لهذا القرار من المصدر", "opinion-72-dissent"],
     ] as const) {
       const markup = renderToStaticMarkup(
         <DecisionReaderProvider

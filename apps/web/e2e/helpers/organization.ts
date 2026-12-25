@@ -13,7 +13,7 @@ type AuditExportLatest = {
 };
 
 const organizationList = v.array(
-  v.object({ id: v.string(), name: v.string() }),
+  v.object({ id: v.string(), name: v.string(), slug: v.string() }),
 );
 
 /** The organizations of the person signed in on `api`. */

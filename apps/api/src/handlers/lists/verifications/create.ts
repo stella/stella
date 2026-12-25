@@ -12,7 +12,6 @@ import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { VERIFICATION_SCOPE_REFUSALS } from "@stll/api-contract/verification-scope";
 import type { ParagraphRange } from "@stll/legal-ast/paragraph-range";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
 import {
   ACCOUNT_ACCESS,
@@ -40,7 +39,7 @@ import {
   scopePassages,
 } from "@/api/lib/lists/verification/paragraph-scope";
 import type { ParagraphScopeRefusal } from "@/api/lib/lists/verification/paragraph-scope";
-import { failVerificationRun } from "@/api/lib/lists/verification/run-persistence";
+import { failUnqueuedVerificationRun } from "@/api/lib/lists/verification/run-persistence";
 import { enqueueListVerificationRun } from "@/api/lib/lists/verification/run-queue";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
@@ -292,21 +291,6 @@ const resolveRunScope = async ({
   });
 };
 
-/** A never-enqueued run must not hold the document's active slot. */
-const failUnqueuedRun = async (
-  safeDb: SafeDb,
-  run: Parameters<typeof failVerificationRun>[0]["run"],
-) =>
-  await safeDb(
-    async (tx) =>
-      await failVerificationRun({
-        tx,
-        run,
-        errorCode: "enqueue_failed",
-        expectedStatus: "queued",
-      }),
-  );
-
 const createVerification = createSafeHandler(
   config,
   async function* ({
@@ -485,20 +469,26 @@ const createVerification = createSafeHandler(
             catch: (cause) => cause,
           });
           if (Result.isError(enqueued)) {
-            yield* Result.await(
-              failUnqueuedRun(checked.safeDb, {
-                id: runId,
-                workspaceId: checked.workspaceId,
-                organizationId: checked.organizationId,
-              }),
+            // A never-enqueued run must not hold the document's active slot.
+            const failed = yield* Result.await(
+              checked.safeDb(
+                async (tx) =>
+                  await failUnqueuedVerificationRun(tx, {
+                    id: runId,
+                    workspaceId: checked.workspaceId,
+                    organizationId: checked.organizationId,
+                  }),
+              ),
             );
-            return Result.err(
-              new HandlerError({
-                status: 500,
-                message: "The verification could not be started.",
-                cause: enqueued.error,
-              }),
-            );
+            if (failed) {
+              return Result.err(
+                new HandlerError({
+                  status: 500,
+                  message: "The verification could not be started.",
+                  cause: enqueued.error,
+                }),
+              );
+            }
           }
 
           return Result.ok({ runId, status: "queued" as const });

@@ -914,6 +914,7 @@
     "sendErrorMessageEmpty": "Questo messaggio non contiene testo da inviare. Scrivi la tua domanda o allega un file, poi invia.",
     "sendErrorModelUnavailable": "Il modello AI configurato non è più disponibile. Chiedi all’amministratore di aggiornare il modello nelle impostazioni dell’organizzazione.",
     "sendErrorNotStarted": "La conversazione è ancora occupata. Attendi un momento e riprova.",
+    "sendErrorPdfHiddenText": "Un PDF contiene testo che non si vede e stella non è riuscita a escluderlo. Chiedi una copia pulita o invia il messaggio senza il file.",
     "sendErrorPreparationFailed": "Non è stato possibile preparare il tuo messaggio. Riapri la chat e riprova.",
     "sendErrorProviderBilling": "Il provider AI ha segnalato un problema di fatturazione. Contatta il tuo amministratore.",
     "sendErrorProviderCredentialsRejected": "Il provider AI ha rifiutato le credenziali configurate. Chiedi al tuo amministratore di verificare la chiave API nelle impostazioni dell’organizzazione.",

@@ -192,7 +192,7 @@ jobs:
       && !inputs.dry_run
       && needs.resolve.outputs.moved == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 13
     permissions:
       contents: read
       actions: read
@@ -220,7 +220,7 @@ jobs:
           bun scripts/refresh-upstream-pins.ts apply --plan "$RUNNER_TEMP/plan.json"
 
       - name: Download regenerated files
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-

@@ -55,10 +55,14 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-/** A turn that adds no names to a thread whose ledger has not started. */
-const NO_THREAD_NAMES = {
-  added: { refBindings: [], toolCallIds: [] },
-  read: EMPTY_CHAT_THREAD_NAMES_READ,
+/** An answer that adds nothing to what its thread holds, whose ledger has not
+ *  started. */
+const NOTHING_SHOWN = {
+  matters: { newWorkspaceIds: [] },
+  names: {
+    added: { refBindings: [], toolCallIds: [] },
+    read: EMPTY_CHAT_THREAD_NAMES_READ,
+  },
 };
 
 let testDb: TestDatabase;
@@ -506,7 +510,7 @@ describe("durable chat turn persistence", () => {
       await finalizeAssistantTurn({
         flushSearchRepairs: async () => await Promise.resolve(),
         acceptedSendMode: null,
-        threadNames: NO_THREAD_NAMES,
+        shown: NOTHING_SHOWN,
         existingIds: new Set([userMessageId, assistantMessageId]),
         execution,
         outcome: { error: "unknown", type: "failed" },
@@ -619,8 +623,7 @@ describe("durable chat turn persistence", () => {
     const result = await finalizeAssistantTurn({
       flushSearchRepairs: async () => await Promise.resolve(),
       acceptedSendMode: null,
-      threadNames: NO_THREAD_NAMES,
-      dataScopeExpansion: { newWorkspaceIds: [ids.wsA1] },
+      shown: { ...NOTHING_SHOWN, matters: { newWorkspaceIds: [ids.wsA1] } },
       existingIds: new Set([userMessageId]),
       execution,
       outcome: { type: "completed" },
@@ -711,8 +714,7 @@ describe("durable chat turn persistence", () => {
     const result = await finalizeAssistantTurn({
       flushSearchRepairs: async () => await Promise.resolve(),
       acceptedSendMode: null,
-      threadNames: NO_THREAD_NAMES,
-      dataScopeExpansion: { newWorkspaceIds: [ids.wsA1] },
+      shown: { ...NOTHING_SHOWN, matters: { newWorkspaceIds: [ids.wsA1] } },
       existingIds: new Set([userMessageId]),
       execution,
       outcome: { type: "completed" },
@@ -2285,7 +2287,7 @@ describe("settling a continuation reports a stored message that breaks the rules
       const result = await finalizeAssistantTurn({
         flushSearchRepairs: async () => await Promise.resolve(),
         acceptedSendMode: null,
-        threadNames: NO_THREAD_NAMES,
+        shown: NOTHING_SHOWN,
         existingIds: new Set([userMessageId, assistantMessageId]),
         execution,
         outcome: { type: "completed" },

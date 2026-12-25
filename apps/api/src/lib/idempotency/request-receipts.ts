@@ -262,6 +262,20 @@ export type HandlerRequestReceipt = {
   ) => Promise<Result<void, HandlerError>>;
 };
 
+type CompleteHandlerReceiptOptions = {
+  requestReceipt: HandlerRequestReceipt | undefined;
+  body: unknown;
+};
+
+/** Completes the receipt of a keyed request; one without a key has none. */
+export const completeHandlerReceipt = async (
+  tx: Transaction,
+  { requestReceipt, body }: CompleteHandlerReceiptOptions,
+): Promise<Result<void, HandlerError>> =>
+  requestReceipt === undefined
+    ? Result.ok(undefined)
+    : await requestReceipt.complete(tx, body);
+
 /** Well inside the two minutes after which an unlocked claim counts as abandoned. */
 const CLAIM_RENEWAL_MS = 30 * 1000;
 
@@ -349,11 +363,11 @@ const runHandlerCommitted = async <T>({
   }
 };
 
-type ReplayRequestOptions<T> = ClaimRequestReceiptOptions & {
+type ReplayRequestOptions<T, E> = ClaimRequestReceiptOptions & {
   /** Who commits: one transaction around the handler, or the handler itself. */
   commit?: "receipt" | "handler";
   claimRenewalMs?: number;
-  authorize?: () => Promise<Result<void, HandlerError>>;
+  authorize?: () => Promise<Result<void, E>>;
   /** Checked against the stored body before it is replayed. */
   authorizeReplay?: (body: unknown) => Promise<Result<void, HandlerError>>;
   /** Await idempotent convergence after commit and again on authorized retries. */
@@ -366,10 +380,10 @@ type ReplayRequestOptions<T> = ClaimRequestReceiptOptions & {
 // A replay writes the serialized transport response of the original T. Keep
 // the handler's inferred payload contract; Response is an implementation detail
 // of replaying that same JSON through HTTP, not another payload schema.
-export function runWithRequestReceipt<T>(
-  options: ReplayRequestOptions<T>,
-): Promise<Result<T, HandlerError>>;
-export async function runWithRequestReceipt<T>({
+export function runWithRequestReceipt<T, E = never>(
+  options: ReplayRequestOptions<T, E>,
+): Promise<Result<T, E | HandlerError>>;
+export async function runWithRequestReceipt<T, E>({
   authorize,
   authorizeReplay,
   reconcileReceipt,
@@ -379,7 +393,7 @@ export async function runWithRequestReceipt<T>({
   commit = "receipt",
   claimRenewalMs = CLAIM_RENEWAL_MS,
   ...options
-}: ReplayRequestOptions<T>): Promise<Result<unknown, HandlerError>> {
+}: ReplayRequestOptions<T, E>): Promise<Result<unknown, E | HandlerError>> {
   if (authorize !== undefined) {
     const authorization = await authorize();
     if (authorization.isErr()) {

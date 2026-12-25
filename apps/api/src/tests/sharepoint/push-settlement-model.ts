@@ -240,7 +240,7 @@ const createApp = async (db: GatedTestDb) => {
           .toSorted(
             (left, right) => (left.version ?? 0) - (right.version ?? 0),
           ),
-        audits: events.map(({ metadata }) => metadata?.["operation"]),
+        audits: events.map(({ metadata }) => metadata?.operation),
       };
     },
   };

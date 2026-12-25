@@ -207,6 +207,49 @@ test("courtlistener-source-attribution-rejects-injected-plain-text", () => {
   );
 });
 
+test.each([
+  "Under Plan A v B and Exhibit C to D, Party E paid Party F and G, while H and I joined J in the invented agreement of that year.",
+  "I had a dog, I had a cat, I had a horse, I had a cow, I had a goat, I had a duck, and I kept a farm.",
+  `<table>${"<tr><td>Count</td><td>Y</td><td>N</td></tr>".repeat(12)}</table>`,
+])(
+  "many one-letter words are not spaced letters, beside a heading that is: %s",
+  (body) => {
+    const result = select(
+      `<p>O P I N I O N</p>${body.startsWith("<") ? body : `<p>${body}</p>`}`,
+    );
+    expect(result).toMatchObject({ status: "parsed", sourceDefects: [] });
+  },
+);
+
+test.each([
+  // The letters of an evenly spaced line are closed up when it is read.
+  "T h e j u d g m e n t o f t h e d i s t r i c t c o u r t i s a f f i r m e d.",
+  "Th e ju d g m e nt o f th e d is t r ic t co ur t i s a f fi r m e d, a n d w e s o o r d e r.",
+])("only the block printed with spaced letters is marked: %s", (spaced) => {
+  const ordinary =
+    "The invented appellant asks this court to set aside the judgment, and J. R. R. Marlowe, Esq., answers that a new trial was never requested below.";
+  const heading = "O P I N I O N";
+  const citations =
+    "See Arbor Mills, Inc., 10 N. L. R. B. 1173 (1939); Cedar Works, 5 N. L. R. B. 807 (1938); Pine Co., 305 U. S. 197 (1938).";
+  const result = select(
+    [heading, ordinary, citations, spaced, ordinary]
+      .map((paragraph) => `<p>${paragraph}</p>`)
+      .join(""),
+  );
+  expect(result.status).toBe("parsed");
+  if (result.status !== "parsed") {
+    return;
+  }
+  const lettersOf = (text: string) => text.replace(/\s/gu, "");
+  const marked = result.text.units
+    .flatMap(({ blocks }) => [...blocks])
+    .filter(({ plainText }) => lettersOf(plainText) === lettersOf(spaced));
+  expect(marked).toHaveLength(1);
+  expect(result.sourceDefects).toEqual(
+    marked.map(({ anchorId }) => ({ type: "letter-spaced", anchorId })),
+  );
+});
+
 test("frontmatter entity literals are preserved with typed anchors", () => {
   const result = composeCourtListenerText(
     [

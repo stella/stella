@@ -371,6 +371,87 @@ describe("PRH lookup detail", () => {
   );
 });
 
+describe("French lookup detail", () => {
+  const SIREN = "407333996";
+
+  test.each([
+    { detail: "standard", expected: "not_requested" },
+    { detail: "full", expected: "ok" },
+    { detail: "full", expected: "unavailable" },
+  ] as const)(
+    "reads BODACC notices only for a full lookup ($detail, $expected)",
+    async ({ detail, expected }) => {
+      const company: unknown = await Bun.file(
+        new URL(
+          "../../../../../packages/business-registries/src/recherche-entreprises/__fixtures__/lookup-siren.json",
+          import.meta.url,
+        ),
+      ).json();
+      const hosts: string[] = [];
+      testFetchState.set(
+        Object.assign(
+          async (input: URL | Request | string) => {
+            const { host } = new URL(
+              input instanceof Request ? input.url : input,
+            );
+            hosts.push(host);
+            if (host === "recherche-entreprises.api.gouv.fr") {
+              return Response.json(company);
+            }
+            return expected === "ok"
+              ? Response.json({
+                  total_count: 1,
+                  results: [
+                    {
+                      id: "B2026000001",
+                      dateparution: "2026-12-01",
+                      familleavis: "modification",
+                      registre: [SIREN],
+                    },
+                  ],
+                })
+              : new Response(null, { status: 503 });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      try {
+        const result = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          organizationId: TEST_ORGANIZATION_ID,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH["recherche-entreprises"],
+          query: SIREN,
+          detail,
+        });
+        expect(hosts).toEqual(
+          expected === "not_requested"
+            ? ["recherche-entreprises.api.gouv.fr"]
+            : [
+                "recherche-entreprises.api.gouv.fr",
+                "bodacc-datadila.opendatasoft.com",
+              ],
+        );
+        expect(result).toMatchObject({
+          type: "lookup",
+          hit: {
+            id: SIREN,
+            details: {
+              registry: "recherche-entreprises",
+              ...(expected !== "not_requested" && {
+                full: { registrationChanges: { status: expected } },
+              }),
+            },
+          },
+        });
+      } finally {
+        testFetchState.restore();
+      }
+    },
+  );
+});
+
 describe("ORSR lookup detail", () => {
   // Minimal ORSR payloads: one search row naming the file, and an extract
   // for the same IČO (reused for the full extract).

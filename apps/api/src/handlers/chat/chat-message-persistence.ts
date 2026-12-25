@@ -138,7 +138,6 @@ type InsertMessagesProps = {
   acceptedSendMode: ChatSendMode | null;
   dataScopeExpansion?: ChatDataScopeExpansion | undefined;
   historyRewrite: HistoryRewrite | undefined;
-  threadNames?: ChatThreadNamesWrite | undefined;
   persistencePlan: Extract<MessagePersistencePlan, { type: "insert" }>;
   pings: ChatRunPings;
   recordAuditEvent: AuditRecorder;
@@ -150,29 +149,45 @@ type InsertMessagesProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-export type ChatDataScopeExpansion = {
+type ChatDataScopeExpansion = {
   newWorkspaceIds: readonly SafeId<"workspace">[];
 };
 
 /**
- * What a persisted message does to its running turn: settles it with an
- * outcome, or releases it to another task with the message as its answer so
- * far (`releaseChatTurnOnTx`).
+ * What a run's answer shows that its thread may not hold yet: the matters its
+ * readers must be able to open, and the names it adds.
  */
-type ChatTurnSettlement =
+export type ChatAnswerShown = {
+  matters: ChatDataScopeExpansion;
+  names: ChatThreadNamesWrite;
+};
+
+/**
+ * What a persisted message does to its running turn. A run's answer never
+ * comes without what it shows, whether the turn ends with it or goes on in
+ * another task, so one transaction stores both.
+ */
+type ChatTurnSettlement = {
+  assistantMessageId: SafeId<"chatMessage">;
+  execution: ChatTurnExecution;
+} & (
   | {
-      kind: "outcome";
-      assistantMessageId: SafeId<"chatMessage"> | null;
-      execution: ChatTurnExecution;
-      failureCode?: ChatTurnFailureCode | undefined;
-      failureRetryable?: boolean | undefined;
+      type: "ends-with-answer";
+      outcome: ChatTurnOutcome;
+      shown: ChatAnswerShown;
+    }
+  /** The answer is the turn's so far (`releaseChatTurnOnTx`). */
+  | { type: "released-with-answer"; shown: ChatAnswerShown }
+  /**
+   * The turn ends on what the thread already stores, or on an empty answer.
+   * The write that stored it recorded what it shows.
+   */
+  | {
+      type: "ends-as-stored";
+      failure: { code: ChatTurnFailureCode; retryable: boolean } | undefined;
       outcome: ChatTurnOutcome;
     }
-  | {
-      kind: "release";
-      assistantMessageId: SafeId<"chatMessage">;
-      execution: ChatTurnExecution;
-    };
+);
 
 /** What a persisted message's turn writes changed beyond the message. */
 type ChatTurnWrites = {
@@ -197,24 +212,36 @@ const settleOrReleaseOnTx = async ({
   result: "not-owned" | "settled" | "stop-requested";
   released: ReleasedChatTurn | undefined;
 }> => {
-  switch (settlement.kind) {
-    case "outcome":
+  const { assistantMessageId, execution } = settlement;
+  switch (settlement.type) {
+    case "ends-with-answer":
       return {
         result: await settleChatTurnOnTx({
-          assistantMessageId: settlement.assistantMessageId,
-          execution: settlement.execution,
-          failureCode: settlement.failureCode,
-          failureRetryable: settlement.failureRetryable,
+          assistantMessageId,
+          execution,
           outcome: settlement.outcome,
           pings,
           tx,
         }),
         released: undefined,
       };
-    case "release": {
+    case "ends-as-stored":
+      return {
+        result: await settleChatTurnOnTx({
+          assistantMessageId,
+          execution,
+          failureCode: settlement.failure?.code,
+          failureRetryable: settlement.failure?.retryable,
+          outcome: settlement.outcome,
+          pings,
+          tx,
+        }),
+        released: undefined,
+      };
+    case "released-with-answer": {
       const released = await releaseChatTurnOnTx({
-        assistantMessageId: settlement.assistantMessageId,
-        execution: settlement.execution,
+        assistantMessageId,
+        execution,
         pings,
         tx,
       });
@@ -224,7 +251,7 @@ const settleOrReleaseOnTx = async ({
     }
     default:
       settlement satisfies never;
-      return panic("Unhandled chat turn settlement kind");
+      return panic("Unhandled chat turn settlement");
   }
 };
 
@@ -320,28 +347,53 @@ const applyChatDataScopeExpansionOnTx = async ({
 };
 
 /** The thread's names as a request read them, and what it adds. */
-export type ChatThreadNamesWrite = {
+type ChatThreadNamesWrite = {
   added: ChatThreadNamesAdded;
   read: ChatThreadNamesRead;
 };
 
 /**
- * Appends the names a write's messages add to the thread, beside those
- * messages, so a later request never reads fewer names than the thread shows.
+ * Records what a write's message shows, beside the message: the matters an
+ * accepted message brings, or what a run's answer shows.
  */
-const applyThreadNamesOnTx = async ({
-  names,
+const applyShownOnTx = async ({
+  dataScopeExpansion,
+  recordAuditEvent,
   threadId,
+  turnSettlement,
   tx,
+  workspaceId,
 }: {
-  names: ChatThreadNamesWrite | undefined;
+  dataScopeExpansion: ChatDataScopeExpansion | undefined;
+  recordAuditEvent: AuditRecorder;
   threadId: SafeId<"chatThread">;
+  turnSettlement: ChatTurnSettlement | undefined;
   tx: Transaction;
+  workspaceId: SafeId<"workspace"> | null;
 }): Promise<void> => {
-  if (names === undefined) {
-    return;
+  const expansionTarget = { recordAuditEvent, threadId, tx, workspaceId };
+  await applyChatDataScopeExpansionOnTx({
+    ...expansionTarget,
+    expansion: dataScopeExpansion,
+  });
+  switch (turnSettlement?.type) {
+    case undefined:
+    case "ends-as-stored":
+      return;
+    case "ends-with-answer":
+    case "released-with-answer": {
+      const { matters, names } = turnSettlement.shown;
+      await applyChatDataScopeExpansionOnTx({
+        ...expansionTarget,
+        expansion: matters,
+      });
+      await recordChatThreadNamesOnTx({ ...names, threadId, tx });
+      return;
+    }
+    default:
+      turnSettlement satisfies never;
+      panic("Unhandled chat turn settlement");
   }
-  await recordChatThreadNamesOnTx({ ...names, threadId, tx });
 };
 
 const applyChatDataScopeRevisionOnTx = async ({
@@ -381,7 +433,6 @@ const applyHistoryRewriteOnTx = async ({
   persistencePlan,
   recordAuditEvent,
   threadId,
-  threadNames,
   tx,
   workspaceId,
 }: {
@@ -389,7 +440,6 @@ const applyHistoryRewriteOnTx = async ({
   persistencePlan: MessagePersistencePlan;
   recordAuditEvent: AuditRecorder;
   threadId: SafeId<"chatThread">;
-  threadNames: ChatThreadNamesWrite | undefined;
   tx: Transaction;
   workspaceId: SafeId<"workspace"> | null;
 }): Promise<void> => {
@@ -401,7 +451,6 @@ const applyHistoryRewriteOnTx = async ({
     tx,
     workspaceId,
   });
-  await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
   await historyRewrite?.removeMessages();
   await reconcileChatCompactionChainOnTx({
     deletedMessageIds:
@@ -451,7 +500,6 @@ const insertMessages = async ({
   acceptedSendMode,
   dataScopeExpansion,
   historyRewrite,
-  threadNames,
   persistencePlan,
   pings,
   recordAuditEvent,
@@ -481,10 +529,11 @@ const insertMessages = async ({
         }),
       );
     }
-    await applyChatDataScopeExpansionOnTx({
-      expansion: dataScopeExpansion,
+    await applyShownOnTx({
+      dataScopeExpansion,
       recordAuditEvent,
       threadId,
+      turnSettlement,
       tx,
       workspaceId,
     });
@@ -493,7 +542,6 @@ const insertMessages = async ({
       persistencePlan,
       recordAuditEvent,
       threadId,
-      threadNames,
       tx,
       workspaceId,
     });
@@ -546,9 +594,9 @@ export type FlushChatSearchRepairs = (
 
 export type PersistMessageProps = {
   acceptedSendMode?: ChatSendMode | null;
+  /** The matters an accepted message brings. A settled answer states what it
+   *  shows with its settlement. */
   dataScopeExpansion?: ChatDataScopeExpansion | undefined;
-  /** The names this write's messages add to the thread. */
-  threadNames?: ChatThreadNamesWrite | undefined;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
@@ -775,7 +823,8 @@ const mergeContinuationMetadata = ({
  * run produced none, and the owning metadata beneath the run's. Restoration
  * pairs accumulate because the owning text still needs the earlier ones, token
  * usage sums because the row now spans both runs, and the matters both runs
- * read join. How to read the stored refs always comes with the stored parts.
+ * read join. How to read the stored refs comes with the stored parts: a run
+ * brings its own refs whenever it brings parts, and none when it brings none.
  */
 const continueAnswer = ({
   owning,
@@ -832,8 +881,6 @@ const continueAnswer = ({
  */
 export const finalizeAssistantTurn = async ({
   acceptedSendMode,
-  dataScopeExpansion,
-  threadNames,
   existingIds,
   execution,
   outcome,
@@ -841,15 +888,13 @@ export const finalizeAssistantTurn = async ({
   recordAuditEvent,
   responseMessage,
   safeDb,
+  shown,
   threadId,
   userId,
   workspaceId,
   flushSearchRepairs,
 }: {
   acceptedSendMode: ChatSendMode | null;
-  dataScopeExpansion?: ChatDataScopeExpansion | undefined;
-  /** The names the assistant message adds to the thread. */
-  threadNames: ChatThreadNamesWrite;
   existingIds: Set<SafeId<"chatMessage">>;
   execution: ChatTurnExecution;
   outcome: ChatTurnOutcome;
@@ -857,6 +902,7 @@ export const finalizeAssistantTurn = async ({
   recordAuditEvent: AuditRecorder;
   responseMessage: PersistableChatMessage;
   safeDb: SafeDb;
+  shown: ChatAnswerShown;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
@@ -886,17 +932,16 @@ export const finalizeAssistantTurn = async ({
 
     const persisted = await persistMessage({
       acceptedSendMode,
-      dataScopeExpansion,
-      threadNames,
       persistencePlan,
       recordAuditEvent,
       safeDb,
       threadId,
       turnSettlement: {
-        kind: "outcome",
+        type: "ends-with-answer",
         assistantMessageId: settlement.message.id,
         execution,
         outcome: settlement.outcome,
+        shown,
       },
       userId,
       workspaceId,
@@ -1032,15 +1077,10 @@ const storeTerminalAssistantTurn = async ({
       safeDb,
       threadId,
       turnSettlement: {
-        kind: "outcome",
+        type: "ends-as-stored",
         assistantMessageId: settlement.message.id,
         execution,
-        ...(failure === undefined || stopped
-          ? {}
-          : {
-              failureCode: failure.code,
-              failureRetryable: failure.retryable,
-            }),
+        failure: stopped ? undefined : failure,
         outcome: settlement.outcome,
       },
       userId,
@@ -1081,27 +1121,22 @@ export const persistRestoredAwaitingTurn = async (
     unstarted: NO_UNSTARTED_APPROVALS,
   });
 
-/** How a turn released to another task was stored. */
-type HandedOverChatTurn =
-  | { type: "handed-over"; turn: ReleasedChatTurn }
-  /** The member's stop committed first: the answer so far ends the turn. */
-  | { type: "stopped"; outcome: ChatTurnOutcome };
-
 /**
  * Store a running turn's answer so far and release the turn to another task,
  * in one transaction (`releaseChatTurnOnTx`). The answer is stored as the
  * run left it: its calls still open, since the computer still runs them, and
  * no outcome, since the turn has not ended; the adopter continues it as a
- * continuation continues its owning message. A stop the member made first
- * ends the turn as that stop instead, as any settlement does.
+ * continuation continues its owning message. Refused with
+ * `ChatTurnStopRequestedError` once the member stopped the turn.
  */
-export const persistHandedOverChatTurn = async ({
+export const releaseAssistantTurn = async ({
   execution,
   flushSearchRepairs,
   owningAssistantMessage,
   recordAuditEvent,
   responseMessage,
   safeDb,
+  shown,
   threadId,
   userId,
   workspaceId,
@@ -1111,69 +1146,36 @@ export const persistHandedOverChatTurn = async ({
 > & {
   /** The released run's message as it stands. */
   responseMessage: PersistableChatMessage;
+  shown: ChatAnswerShown;
 }) => {
-  const planOf = (message: PersistableChatMessage) =>
-    owningAssistantMessage === undefined
-      ? ({ type: "insert", message } as const)
-      : ({ type: "update", messageId: message.id, message } as const);
-  return await settleHonouringStop(async (stopped) => {
-    if (stopped) {
-      const settlement = terminalSettlement({
-        outcome: USER_STOP_OUTCOME,
-        owningAssistantMessage,
-        responseMessage,
-        stopped,
-        unstarted: NO_UNSTARTED_APPROVALS,
-      });
-      const ended = await persistMessage({
-        flushSearchRepairs,
-        persistencePlan: planOf(settlement.message),
-        recordAuditEvent,
-        safeDb,
-        threadId,
-        turnSettlement: {
-          kind: "outcome",
-          assistantMessageId: settlement.message.id,
-          execution,
-          outcome: settlement.outcome,
-        },
-        userId,
-        workspaceId,
-      });
-      return Result.isError(ended)
-        ? Result.err(ended.error)
-        : Result.ok<HandedOverChatTurn>({
-            type: "stopped",
-            outcome: settlement.outcome,
-          });
-    }
-    const answer = handedOverAssistantMessage({
-      owningAssistantMessage,
-      responseMessage,
-    });
-    const released = await persistMessage({
-      flushSearchRepairs,
-      persistencePlan: planOf(answer),
-      recordAuditEvent,
-      safeDb,
-      threadId,
-      turnSettlement: {
-        kind: "release",
-        assistantMessageId: answer.id,
-        execution,
-      },
-      userId,
-      workspaceId,
-    });
-    return Result.isError(released)
-      ? Result.err(released.error)
-      : Result.ok<HandedOverChatTurn>({
-          type: "handed-over",
-          turn:
-            released.value.released ??
-            panic("A stored release names no released turn"),
-        });
+  const answer = handedOverAssistantMessage({
+    owningAssistantMessage,
+    responseMessage,
   });
+  const released = await persistMessage({
+    flushSearchRepairs,
+    persistencePlan:
+      owningAssistantMessage === undefined
+        ? { type: "insert", message: answer }
+        : { type: "update", messageId: answer.id, message: answer },
+    recordAuditEvent,
+    safeDb,
+    threadId,
+    turnSettlement: {
+      type: "released-with-answer",
+      assistantMessageId: answer.id,
+      execution,
+      shown,
+    },
+    userId,
+    workspaceId,
+  });
+  if (Result.isError(released)) {
+    return Result.err(released.error);
+  }
+  return Result.ok(
+    released.value.released ?? panic("A stored release names no released turn"),
+  );
 };
 
 /**
@@ -1306,7 +1308,6 @@ type HistoryRewrite = {
 const runPersistMessage = async ({
   acceptedSendMode = null,
   dataScopeExpansion,
-  threadNames,
   pings,
   recordAuditEvent,
   database,
@@ -1332,7 +1333,6 @@ const runPersistMessage = async ({
       acceptedSendMode,
       dataScopeExpansion,
       historyRewrite,
-      threadNames,
       persistencePlan,
       pings,
       recordAuditEvent,
@@ -1362,10 +1362,11 @@ const runPersistMessage = async ({
           }),
         );
       }
-      await applyChatDataScopeExpansionOnTx({
-        expansion: dataScopeExpansion,
+      await applyShownOnTx({
+        dataScopeExpansion,
         recordAuditEvent,
         threadId,
+        turnSettlement,
         tx,
         workspaceId,
       });
@@ -1374,7 +1375,6 @@ const runPersistMessage = async ({
         persistencePlan,
         recordAuditEvent,
         threadId,
-        threadNames,
         tx,
         workspaceId,
       });
@@ -1451,10 +1451,11 @@ const runPersistMessage = async ({
         }),
       );
     }
-    await applyChatDataScopeExpansionOnTx({
-      expansion: dataScopeExpansion,
+    await applyShownOnTx({
+      dataScopeExpansion,
       recordAuditEvent,
       threadId,
+      turnSettlement,
       tx,
       workspaceId,
     });

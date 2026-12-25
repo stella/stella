@@ -8,6 +8,17 @@ import {
   createSingleLineDocument,
 } from "./invoice-document";
 
+const DOCUMENT = {
+  documentType: "invoice",
+  number: "2026-0148",
+  issueDate: "2026-04-30",
+  dueDate: "2026-05-14",
+  currency: "CZK",
+  seller: { name: "Advokátní kancelář Hrubeš a partneři s.r.o." },
+  buyer: { name: "Stavby Lužnice a.s." },
+  notes: "Spis 14/2026",
+} as const;
+
 describe("invoice document totals", () => {
   test("checks measured lines before signing and snapshots their pricing", () => {
     const measurement = {
@@ -185,6 +196,47 @@ describe("invoice document totals", () => {
     expect(advance.totals.grossAmountMinor).toBe(cents(12_100));
     expect(credit.totals.grossAmountMinor).toBe(cents(-12_100));
     expect(credit.lines[0]?.grossAmountMinor).toBe(cents(-12_100));
+  });
+
+  test("a document keeps its own fields and what each line says", () => {
+    const line = {
+      description: "Zastoupení před Městským soudem v Praze",
+      netAmountMinor: cents(100),
+      vatRateBps: 2100,
+      vatTreatment: "domestic_vat",
+    } as const;
+    const { totals, lines, ...fields } = createInvoiceDocument({
+      ...DOCUMENT,
+      lines: [line, { ...line, vatTreatment: "reverse_charge" }],
+    }).unwrap();
+    expect(fields).toEqual(DOCUMENT);
+    expect(lines).toEqual([
+      { ...line, vatAmountMinor: cents(21), grossAmountMinor: cents(121) },
+      {
+        ...line,
+        vatTreatment: "reverse_charge",
+        vatAmountMinor: cents(0),
+        grossAmountMinor: cents(100),
+      },
+    ]);
+    expect(totals.grossAmountMinor).toBe(cents(221));
+  });
+
+  test("refuses a negative line amount and a VAT rate that is not whole basis points", () => {
+    for (const { net, vatRateBps } of [
+      { net: -1, vatRateBps: 2100 },
+      { net: 100, vatRateBps: -1 },
+      { net: 100, vatRateBps: 21.5 },
+    ]) {
+      expect(
+        createSingleLineDocument({
+          ...DOCUMENT,
+          description: "Porada",
+          netAmountMinor: cents(net),
+          vatRateBps,
+        }).isErr(),
+      ).toBe(true);
+    }
   });
 
   test("rejects documents without lines", () => {

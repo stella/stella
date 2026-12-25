@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ChoiceFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { Label } from "@stll/ui/label";
 import {
   Popover,
@@ -80,9 +81,9 @@ export const PublicLawFilterPopover = ({
 };
 
 export const FilterSectionHeading = ({ children }: { children: ReactNode }) => (
-  <h3 className="text-muted-foreground mb-2 text-xs font-medium tracking-wide uppercase">
+  <Heading className="mb-2" level={3} tone="muted" variant="note">
     {children}
-  </h3>
+  </Heading>
 );
 
 type FacetSectionProps = {

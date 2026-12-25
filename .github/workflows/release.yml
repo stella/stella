@@ -1345,7 +1345,7 @@ jobs:
   alias-manifest:
     name: Alias the proven RC artifacts
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 19
     needs: resolve
     if: ${{ success() && needs.resolve.outputs.channel == 'final' }}
     permissions:
@@ -1377,7 +1377,7 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Download released MCP surface
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/download-run-artifact.sh --name released-mcp-surface --path "$RUNNER_TEMP/released-surface"

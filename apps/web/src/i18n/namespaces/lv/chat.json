@@ -914,6 +914,7 @@
     "sendErrorMessageEmpty": "Šajā ziņā nav teksta, ko nosūtīt. Ierakstiet savu jautājumu vai pievienojiet failu un pēc tam nosūtiet ziņu.",
     "sendErrorModelUnavailable": "Konfigurētais AI modelis vairs nav pieejams. Sazinieties ar darba telpas administratoru, lai atjauninātu modeli organizācijas iestatījumos.",
     "sendErrorNotStarted": "Saruna joprojām ir aizņemta. Nedaudz uzgaidiet un mēģiniet vēlreiz.",
+    "sendErrorPdfHiddenText": "PDF failā ir teksts, kas nav redzams, un stella nevarēja to izlaist. Palūdziet tīru kopiju vai nosūtiet ziņu bez faila.",
     "sendErrorPreparationFailed": "Neizdevās sagatavot ziņojumu. Atveriet tērzēšanu vēlreiz un mēģiniet vēlreiz.",
     "sendErrorProviderBilling": "AI pakalpojumu sniedzējs ziņoja par norēķinu problēmu. Sazinieties ar darba telpas administratoru.",
     "sendErrorProviderCredentialsRejected": "AI pakalpojumu sniedzējs noraidīja konfigurētos akreditācijas datus. Sazinieties ar darba telpas administratoru, lai pārbaudītu API atslēgu organizācijas iestatījumos.",

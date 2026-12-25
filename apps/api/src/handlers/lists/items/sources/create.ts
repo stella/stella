@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { spotTargetSchema } from "@stll/api-contract/spot";
 
@@ -120,7 +121,10 @@ const createItemSource = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
           resourceId: body.itemEntityId,
-          metadata: { operation: "source_added", sourceId: id },
+          metadata: {
+            operation: LEGAL_LIST_ITEM_OPERATION.sourceAdded,
+            sourceId: id,
+          },
         });
         return id;
       }),

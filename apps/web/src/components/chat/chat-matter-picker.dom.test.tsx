@@ -1,13 +1,16 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
 Object.assign(import.meta.env, { VITE_API_URL: "https://api.example.test" });
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
@@ -18,6 +21,13 @@ const { AuthenticatedUserProvider } =
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
 const { toSafeId } = await import("@/lib/safe-id");
+const { captureSessionQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { organizationResourceQueryActions, WORKSPACE_REALTIME_QUERY_ACTION } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const { COMPOSER_LIST_VIEWPORT_CLASS_NAME } =
   await import("./composer-submenu-search");
 const { ChatMatterPicker } = await import("./chat-matter-picker");
@@ -27,11 +37,11 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const ORGANIZATION_ID = "org-matter-picker";
+const ORGANIZATION_ID = MEMBER_SESSION.session.activeOrganizationId;
 const USER = {
   activeOrganizationId: ORGANIZATION_ID,
   email: "member@example.test",
-  id: "user-matter-picker",
+  id: MEMBER_SESSION.user.id,
   image: null,
   name: "Member",
   preferredName: null,
@@ -56,6 +66,7 @@ const workspaces = Array.from({ length: MATTER_COUNT }, (_, index) => ({
   reference: `MAT-${index}`,
   status: "active" as const,
 }));
+const CLIENT_ID = toSafeId<"contact">("00000000-0000-4000-a000-000000000001");
 const firstMatter = workspaces.at(0);
 if (firstMatter === undefined) {
   throw new Error("Expected the first matter fixture");
@@ -71,8 +82,7 @@ afterEach(() => {
 
 // The rows link to their matter through the router, so the picker mounts
 // inside one.
-const renderPicker = async () => {
-  const client = new QueryClient();
+const renderPicker = async (client = new QueryClient()) => {
   client.setQueryData(
     workspacesNavigationOptions({
       organizationId: ORGANIZATION_ID,
@@ -311,5 +321,64 @@ test("a modified arrow, or one picking a composition candidate, stays with the f
       });
     });
     expect(document.activeElement === search).toBe(true);
+  }
+});
+
+test("the matters stand under their client's new name once the contact is renamed", async () => {
+  const named = (displayName: string) => ({
+    ...firstMatter,
+    client: { id: CLIENT_ID, displayName },
+    clientId: CLIENT_ID,
+  });
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () => {
+        const items = [named("Kovář & Beneš")];
+        return Response.json({
+          features: { timeBilling: false },
+          items,
+          limit: MATTER_COUNT,
+          nextCursor: null,
+          workspaces: items,
+        });
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  try {
+    await renderPicker(client);
+    act(() => {
+      client.setQueryData(
+        workspacesNavigationOptions({
+          organizationId: ORGANIZATION_ID,
+          userId: USER.id,
+        }).queryKey,
+        { workspaces: [named("Kovář")], features: { timeBilling: false } },
+      );
+    });
+    fireEvent.click(screen.getByRole("button"));
+    expect(await screen.findByText("Kovář")).toBeTruthy();
+    await act(async () => {
+      applyWorkspaceRealtimeQueryActions(
+        client,
+        organizationResourceQueryActions({
+          queryClient: client,
+          organizationId: ORGANIZATION_ID,
+          resources: [RESOURCE_TYPE.CONTACT],
+          owner: captureSessionQueryOwner(client),
+        }).map((action) => ({
+          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+          ...action,
+        })),
+      );
+    });
+    expect(await screen.findByText("Kovář & Beneš")).toBeTruthy();
+  } finally {
+    transport.mockRestore();
+    client.clear();
   }
 });

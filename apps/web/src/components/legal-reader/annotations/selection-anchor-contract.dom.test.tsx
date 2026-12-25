@@ -51,7 +51,8 @@ const messages = {
   "legalReader.annotations.highlight": "Highlight",
   "caseLaw.reader.headMatter": "Head matter",
   "caseLaw.reader.imagePlaceholder": "[Image]",
-  "caseLaw.reader.otherEdition": "Other edition",
+  "caseLaw.reader.otherEdition":
+    "Further text of this decision from the source",
   "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
   "caseLaw.notesFilter.ai": "AI",
   "common.court": "Court",

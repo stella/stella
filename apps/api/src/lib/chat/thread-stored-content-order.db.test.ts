@@ -9,10 +9,15 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { lockThreadStoredContentTransitionOnTx } from "@/api/lib/chat/thread-stored-content-egress";
 import {
   lockChatThreadForTurnOnTx,
+  lockChatThreadsBeforeMatterOnTx,
   lockChatThreadSettings,
   lockChatThreadWithLegalHoldFence,
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  lockWorkspacesForEntityCap,
+  lockWorkspacesForEntityTransfer,
+} from "@/api/lib/entity-cap-lock";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   getRlsFixture,
@@ -110,6 +115,55 @@ describe.each(ROW_LOCKS)("a chat's row locked $name", ({ lockRow }) => {
       await lockThreadStoredContentTransitionOnTx(
         tx,
         ids.chatThreadWorkspaceA1,
+      );
+    });
+  });
+});
+
+describe("a chat's row and the matter's", () => {
+  const chat = () => ids.chatThreadWorkspaceA1UserA2;
+
+  test("refuses the chat after the matter is held for update", async () => {
+    const refused = await rejectionOf(
+      db.transaction(async (tx) => {
+        await lockWorkspacesForEntityCap(tx, [ids.wsA1]);
+        await withAggregateSavepoint(tx, async (savepoint) => {
+          await lockChatThreadForTurnOnTx({ threadId: chat(), tx: savepoint });
+        });
+      }),
+    );
+    expect(refused).toMatchObject({
+      message: "Take the chat's row before the matter row",
+    });
+  });
+
+  test("refuses the chat's settings after the matter is held for update", async () => {
+    const refused = await rejectionOf(
+      db.transaction(async (tx) => {
+        await lockWorkspacesForEntityCap(tx, [ids.wsA1]);
+        await lockChatThreadSettings(tx, eq(chatThreads.id, chat()));
+      }),
+    );
+    expect(refused).toMatchObject({
+      message: "Take the chat's row before the matter row",
+    });
+  });
+
+  test("lets a held chat be locked again under the matter", async () => {
+    await db.transaction(async (tx) => {
+      await lockChatThreadsBeforeMatterOnTx({ threadIds: [chat()], tx });
+      await lockWorkspacesForEntityCap(tx, [ids.wsA1]);
+      expect(await lockChatThreadForTurnOnTx({ threadId: chat(), tx })).toBe(
+        true,
+      );
+    });
+  });
+
+  test("leaves the chat free beside a matter lock its messages pass", async () => {
+    await db.transaction(async (tx) => {
+      await lockWorkspacesForEntityTransfer(tx, [ids.wsA1]);
+      expect(await lockChatThreadForTurnOnTx({ threadId: chat(), tx })).toBe(
+        true,
       );
     });
   });

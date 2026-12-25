@@ -176,6 +176,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "user",
   "user_files",
   "user_professional_use_acceptances",
+  "waiting_extraction_starts",
   "work_obligation_events",
   "work_obligations",
   "workspace_members",

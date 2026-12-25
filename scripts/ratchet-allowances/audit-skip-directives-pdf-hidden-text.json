@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "The check's result is derived from a file whose upload is already audited, and extraction writes it again on every replay, as for the other extraction projections."
+}

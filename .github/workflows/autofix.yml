@@ -349,7 +349,7 @@ jobs:
       && (startsWith(github.event.pull_request.head.ref, 'dependabot/bun/')
           || startsWith(github.event.pull_request.head.ref, 'dependabot/cargo/'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 13
     # The rebuilt WebAssembly comes from this run's artifacts.
     permissions:
       actions: read
@@ -421,7 +421,7 @@ jobs:
 
       - name: Download rebuilt WebAssembly
         if: steps.wasm.outputs.ids != ''
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-

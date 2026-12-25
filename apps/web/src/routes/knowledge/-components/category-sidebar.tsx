@@ -593,6 +593,7 @@ const CategoryRow = ({
             <DropdownMenuTrigger
               render={
                 <Button
+                  aria-label={t("common.actions")}
                   className="invisible shrink-0 group-hover:visible pointer-coarse:visible"
                   size="icon-xs"
                   variant="ghost"

@@ -8,6 +8,7 @@ import { readerPdfPageAnchorId } from "@stll/api-contract/legal-reader-annotatio
 import { DETACHED_REASON } from "@stll/api-contract/pdf-mark-placement";
 import type { DetachedReason } from "@stll/api-contract/pdf-mark-placement";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { XIcon } from "@stll/ui/icons";
 import { ReviewCommentCard } from "@stll/ui/review-comment-card";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -170,9 +171,9 @@ export const DocumentMarksPanel = ({
         style={PANEL_TEXT_SCALE}
       >
         <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-          <h2 className="text-sm font-medium">
+          <Heading level={2} variant="label">
             {t("folio.comments.visibility")}
-          </h2>
+          </Heading>
           <Button
             aria-label={t("common.close")}
             onClick={onClose}
@@ -249,9 +250,14 @@ export const DocumentMarksPanel = ({
           )}
           {detachedMarks.length === 0 ? null : (
             <section className="border-t">
-              <h3 className="text-muted-foreground px-3 pt-2 text-xs font-medium">
+              <Heading
+                className="mx-3 mt-2"
+                level={3}
+                tone="muted"
+                variant="note"
+              >
                 {t("workspaces.pdf.annotations.detachedHeading")}
-              </h3>
+              </Heading>
               <ul className="divide-y">
                 {detachedMarks.map(({ body, mark }) => (
                   <DetachedMark

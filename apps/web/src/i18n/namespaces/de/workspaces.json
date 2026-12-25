@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Zurück zur Vorschau",
       "evidence": "Begründung",
+      "hiddenText": {
+        "heading": "Verborgener Text",
+        "hide": "Text ausblenden",
+        "noneFound": "Kein verborgener Text gefunden. Diese Prüfung sagt nichts darüber aus, ob das Dokument echt ist.",
+        "notChecked": {
+          "encrypted": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil sie durch ein Passwort geschützt ist. Laden Sie eine Kopie ohne Passwort hoch.",
+          "tooComplex": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil sie zu komplex ist. Vergleichen Sie KI-Antworten mit den Seiten selbst.",
+          "unfinished": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil die Prüfung zu lange dauerte. Vergleichen Sie KI-Antworten mit den Seiten selbst.",
+          "unreadable": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil ihr Inhalt nicht lesbar ist. Laden Sie die Datei erneut hoch oder bitten Sie um eine andere Kopie."
+        },
+        "notYetChecked": "Noch nicht auf verborgenen Text geprüft.",
+        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
+        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
+        "reasons": {
+          "clipped": "Vom Rand eines Rahmens abgeschnitten",
+          "covered": "Von etwas anderem verdeckt",
+          "layerOff": "Auf einer ausgeschalteten Ebene",
+          "noContrast": "Gleiche Farbe wie der Hintergrund",
+          "notDrawn": "In der Datei gespeichert, aber nicht auf der Seite dargestellt",
+          "outsidePage": "Außerhalb des Seitenrands",
+          "tooSmall": "Zu klein zum Lesen"
+        },
+        "unlisted": "{count, plural, one {# weitere Stelle ist nicht aufgeführt.} other {# weitere Stellen sind nicht aufgeführt.}}"
+      },
       "incorrectPassword": "Falsches Passwort. Bitte versuchen Sie es erneut.",
       "nextPage": "Nächste Seite",
       "pageEditor": {

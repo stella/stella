@@ -1792,6 +1792,24 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_DEV_SESSION_ID",
   // ci-result evaluates each independently scoped suite in folded jobs.
   "FOLDED_SUITES",
+  // The step passes the plan's outputs to scripts/ci/evaluate-outcome.sh.
+  "EVENT",
+  "RUN_REQUIRED",
+  "HEAD_REF",
+  "HEAD_REPO_ID",
+  "COVERAGE_PROFILE",
+  "QUEUE_DEPTH",
+  "THIN_JOBS",
+  "HEAVY_PROOF",
+  "ARMED_DELTA",
+  "NORMAL_SOURCE_RUN_ID",
+  "ARMED_PROOF_SOURCE_RUN_ID",
+  "PR_DEPTH_ONLY",
+  "PR_DEPTH_REUSED",
+  "PR_DEPTH_SOURCE_RUN_ID",
+  "PR_HEAVY_SUITES",
+  "PR_HEAVY_SOURCE_RUN_ID",
+  "PR_HEAVY_SOURCE_SHA",
   // CI steps export the GitHub API retry helper's path after installing it.
   "GH_RETRY_SCRIPT",
   // gh-dispatch-workflow.sh reads gh-retry.sh's final HTTP status from here.
@@ -1825,7 +1843,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "STAGING_WAKE_START_POLL_SECONDS",
   "STAGING_WAKE_READY_MINUTES",
   "STAGING_WAKE_READY_POLL_SECONDS",
-  // Run-artifact downloads: the bound of one attempt and the pauses between attempts.
+  // Run-artifact downloads: the bound of each attempt and the pauses between attempts.
   "ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS",
   "ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS",
   // The staging proof gate shares its monitor state across workflow steps.

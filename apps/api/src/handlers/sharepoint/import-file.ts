@@ -131,7 +131,7 @@ export type SharepointImportResult = {
     }
   | { status: "unchanged"; entityId: SafeId<"entity">; name: string }
   | { status: "failed"; code: string; message: string }
-  /** Not started within this request's time budget; send it again. */
+  /** Not imported before this request ended; send it again. */
   | { status: "deferred" }
 );
 
@@ -600,10 +600,10 @@ const storeItem = async ({
 };
 
 /**
- * Imports one item. Lost access or Graph throttling fails the request with
- * its own answer, so the caller regains access or waits and sends it whole
- * again; that converges, since items already copied at their current content
- * are no-ops.
+ * Imports one item. Lost access or Graph throttling is an error of its own:
+ * the request ends there, and the caller regains access or waits and sends
+ * the rest again. That converges, since items already copied at their current
+ * content are no-ops.
  */
 export const importSharepointFile = async ({
   graphAccess,

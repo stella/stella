@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./generated/darkline.js",
+    "./letters-shown": "./letters-shown.ts",
     "./lines": "./lines.ts",
     "./test-fixture": "./test-fixture.ts",
     "./editor": "./editor/generated/editor.js",
@@ -33,6 +34,7 @@
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' tests --include='*.test.ts')"
   },
   "dependencies": {
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "better-result": "catalog:"
   }

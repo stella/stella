@@ -14,7 +14,7 @@ import { withTemplateCreation } from "@/api/tests/helpers/template-creation-work
 
 testRlsWriteWorkflow(
   create,
-  "a template started from a style set stores a copy of its package",
+  "a template started from a style set stores one copy of its package even when it is sent twice",
   async (verify, fixture) => {
     const bytes = await createTemplateBuffer({ type: "stella" });
     await withTemplateCreation(
@@ -61,7 +61,8 @@ testRlsWriteWorkflow(
             code: 404,
             response: { message: "Style set not found" },
           },
-          retry: input(styleSetId),
+          retry: () => input(styleSetId),
+          replay: "stored-response",
         });
       },
     );

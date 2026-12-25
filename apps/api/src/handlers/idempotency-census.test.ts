@@ -1166,10 +1166,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/playbooks": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/playbooks": { type: "replay" },
   "POST /v1/playbooks/:playbookId/approve": {
     type: "non-replay",
     reason: "current-state",
@@ -1178,10 +1175,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/playbooks/from-run": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/playbooks/from-run": { type: "replay" },
   "POST /v1/playbooks/from-starter": {
     type: "non-replay",
     reason: "authorization-in-handler",
@@ -1201,10 +1195,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "stream",
   },
-  "POST /v1/saved-searches": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/saved-searches": { type: "replay" },
   "POST /v1/saved-time-narratives": {
     type: "replay",
   },
@@ -1271,22 +1262,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "credential",
   },
-  "POST /v1/signals/:signalId/acceptances": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/signals/:signalId/assignments": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/signals/:signalId/dismissals": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/signals/:signalId/snoozes": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/signals/:signalId/acceptances": { type: "replay" },
+  "POST /v1/signals/:signalId/assignments": { type: "replay" },
+  "POST /v1/signals/:signalId/dismissals": { type: "replay" },
+  "POST /v1/signals/:signalId/snoozes": { type: "replay" },
   "POST /v1/signals/requests": {
     type: "non-replay",
     reason: "authorization-in-handler",
@@ -1563,18 +1542,9 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "PUT /v1/clause-categories": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "PUT /v1/clauses": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "PUT /v1/clauses/:clauseId/variants": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "PUT /v1/clause-categories": { type: "replay" },
+  "PUT /v1/clauses": { type: "replay" },
+  "PUT /v1/clauses/:clauseId/variants": { type: "replay" },
   "PUT /v1/clauses/import": {
     type: "non-replay",
     reason: "external-effect",
@@ -1671,10 +1641,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "lifecycle",
   },
-  "PUT /v1/template-categories": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "PUT /v1/template-categories": { type: "replay" },
   "PUT /v1/template-recipes": {
     type: "replay",
   },
@@ -1686,14 +1653,8 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "lifecycle",
   },
-  "PUT /v1/templates/blank": {
-    type: "non-replay",
-    reason: "lifecycle",
-  },
-  "PUT /v1/templates/style-set": {
-    type: "non-replay",
-    reason: "lifecycle",
-  },
+  "PUT /v1/templates/blank": { type: "replay" },
+  "PUT /v1/templates/style-set": { type: "replay" },
   "PUT /v1/templates/styles": {
     type: "non-replay",
     reason: "lifecycle",
@@ -1769,8 +1730,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Retains native grant deduplication by subject and scope.",
   "src/handlers/entities/bilingual/create.ts":
     "Creates stored document bytes through the durable upload lifecycle.",
-  "src/handlers/entities/blank-document/create.ts":
-    "Creates stored document bytes through the durable upload lifecycle.",
   "src/handlers/entities/from-legal-source/create.ts":
     "Creates stored document bytes through the durable upload lifecycle.",
   "src/handlers/entities/ocr/create.ts":
@@ -1789,14 +1748,10 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Stores generated style-package bytes through the durable upload lifecycle.",
   "src/handlers/template-packs/installs/create.ts":
     "Retains native install deduplication while storing templates through durable uploads.",
-  "src/handlers/templates/blank/create.ts":
-    "Stores generated template bytes through the durable upload lifecycle.",
   "src/handlers/templates/create.ts":
     "Stores template bytes through the durable upload lifecycle.",
   "src/handlers/templates/fills/create.ts":
     "Creates filled document bytes through the durable upload lifecycle.",
-  "src/handlers/templates/from-style-set/create.ts":
-    "Stores generated template bytes through the durable upload lifecycle.",
   "src/handlers/templates/from-styles/create.ts":
     "Stores generated template bytes through the durable upload lifecycle.",
   "src/handlers/desktop-time-entries/create.ts":
@@ -2145,13 +2100,13 @@ test("the create census rejects replay of generated credentials", () => {
   }
 });
 
-const exceptionKeys = (source: string) => {
-  let keys: string[] | undefined;
+const inventoryEntries = (source: string, inventory: string) => {
+  let entries: { key: string; value: Expression }[] | undefined;
   walk(parse(source), (node) => {
     if (
       node.type !== "VariableDeclarator" ||
       node.id.type !== "Identifier" ||
-      node.id.name !== "IDEMPOTENCY_EXCEPTIONS" ||
+      node.id.name !== inventory ||
       !node.init
     ) {
       return;
@@ -2166,26 +2121,56 @@ const exceptionKeys = (source: string) => {
     if (object.type !== "ObjectExpression") {
       return;
     }
-    keys = object.properties.flatMap((entry) => {
-      const key =
-        entry.type === "Property" &&
-        entry.kind === "init" &&
-        !entry.method &&
-        !entry.computed
-          ? stringLiteralValue(entry.key)
-          : undefined;
-      return key === undefined ? [] : [key];
+    entries = object.properties.flatMap((entry) => {
+      if (
+        entry.type !== "Property" ||
+        entry.kind !== "init" ||
+        entry.method ||
+        entry.computed
+      ) {
+        return [];
+      }
+      const key = stringLiteralValue(entry.key);
+      return key === undefined ? [] : [{ key, value: entry.value }];
     });
   });
-  return keys;
+  if (entries === undefined) {
+    throw new TypeError("Base idempotency exception inventory is missing");
+  }
+  return entries;
 };
 
 const addedExceptions = (base: string, current: readonly string[]) => {
-  const previous = exceptionKeys(base);
-  if (previous === undefined) {
-    throw new TypeError("Base idempotency exception inventory is missing");
-  }
-  return current.filter((key) => !previous.includes(key));
+  const previous = new Set(
+    inventoryEntries(base, "IDEMPOTENCY_EXCEPTIONS").map(({ key }) => key),
+  );
+  return current.filter((key) => !previous.has(key));
+};
+
+/** The reason that names work still to do rather than another safeguard. */
+const PENDING_CONVERSION = "authorization-in-handler";
+
+const pendingConversions = (
+  dispositions: Readonly<Record<string, RootMutationDisposition>>,
+) =>
+  Object.entries(dispositions).flatMap(([route, disposition]) =>
+    disposition.type === "non-replay" &&
+    disposition.reason === PENDING_CONVERSION
+      ? [route]
+      : [],
+  );
+
+const addedPendingConversions = (base: string, current: readonly string[]) => {
+  const previous = new Set(
+    inventoryEntries(base, "ROOT_MUTATION_DISPOSITIONS").flatMap(
+      ({ key, value }) =>
+        value.type === "ObjectExpression" &&
+        stringLiteralValue(property(value, "reason")) === PENDING_CONVERSION
+          ? [key]
+          : [],
+    ),
+  );
+  return current.filter((route) => !previous.has(route));
 };
 
 // Compare one pinned tree rather than walking commit history. The first guard
@@ -2212,6 +2197,13 @@ test("the create replay exception inventory only shrinks", () => {
       Object.keys(IDEMPOTENCY_EXCEPTIONS),
     ),
   ).toEqual([]);
+  expect(
+    addedPendingConversions(
+      previous.stdout.toString(),
+      pendingConversions(ROOT_MUTATION_DISPOSITIONS),
+    ),
+    "a new root write declares replay or the safeguard it has instead",
+  ).toEqual([]);
 });
 
 test("the exception shrink guard detects new and substituted handlers", () => {
@@ -2222,6 +2214,23 @@ test("the exception shrink guard detects new and substituted handlers", () => {
   expect(addedExceptions(base, ["one", "two"])).toEqual(["two"]);
   expect(addedExceptions(base, ["two"])).toEqual(["two"]);
   expect(() => addedExceptions("export {};", [])).toThrow(
+    "Base idempotency exception inventory is missing",
+  );
+});
+
+test("the pending conversion guard detects new and downgraded routes", () => {
+  const base = `const ROOT_MUTATION_DISPOSITIONS = {
+    "PUT /v1/one": { type: "non-replay", reason: "authorization-in-handler" },
+    "PUT /v1/two": { type: "non-replay", reason: "lifecycle" },
+    "PUT /v1/three": { type: "replay" },
+  } as const satisfies Record<string, RootMutationDisposition>;`;
+  expect(addedPendingConversions(base, [])).toEqual([]);
+  expect(addedPendingConversions(base, ["PUT /v1/one"])).toEqual([]);
+  const added = ["PUT /v1/two", "PUT /v1/three", "PUT /v1/four"];
+  expect(addedPendingConversions(base, ["PUT /v1/one", ...added])).toEqual(
+    added,
+  );
+  expect(() => addedPendingConversions("export {};", [])).toThrow(
     "Base idempotency exception inventory is missing",
   );
 });

@@ -6,7 +6,7 @@ import { isReviewFlag, REVIEW_FLAG } from "@stll/api-contract";
 import type { ReviewFlag } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { useDebouncedCallback, useLayoutSyncEffect } from "@stll/ui/effects";
+import { useLayoutSyncEffect } from "@stll/ui/effects";
 import {
   CheckCircle2Icon,
   LockIcon,
@@ -39,6 +39,7 @@ import {
   useCellMetadataOverridesStore,
 } from "@/components/workspaces/cell-metadata-overrides-store";
 import { retainUntilCellRead } from "@/components/workspaces/cell-metadata-refresh";
+import { useTimedSave } from "@/hooks/use-timed-save";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -564,9 +565,11 @@ export const useCellMetadataFlags = ({
     }
   };
 
-  const flush = useDebouncedCallback((write: CellWrite) => {
-    detached(drain(write), "cell-metadata-flags.save");
-  }, 200);
+  const flush = useTimedSave({
+    save: drain,
+    waitMs: 200,
+    storesTypedText: false,
+  });
   useLayoutSyncEffect(() => () => flush.flush(), [key, flush]);
 
   const readLatest = () =>

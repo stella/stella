@@ -13,6 +13,7 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { FrameDescription, FrameTitle } from "@stll/ui/frame";
+import { Heading } from "@stll/ui/heading";
 import { DownloadIcon } from "@stll/ui/icons";
 import { OutcomeScreen } from "@stll/ui/outcome-screen";
 
@@ -225,7 +226,9 @@ export const InvoiceSummary = ({
           {invoice.payment === null ? null : (
             <section className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex flex-col gap-2">
-                <h2 className="text-sm font-medium">{invoice.payment.label}</h2>
+                <Heading level={2} variant="label">
+                  {invoice.payment.label}
+                </Heading>
                 <DetailsGrid>
                   {invoice.payment.fields.map((field) => (
                     <DetailsItem key={field.label} label={field.label}>

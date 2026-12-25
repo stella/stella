@@ -224,7 +224,7 @@ const refusalOf = (answer: unknown) => {
 const confirmations = () =>
   events.filter(
     ({ metadata }) =>
-      metadata?.["operation"] === "sharepoint_access_warning_confirmed",
+      metadata?.operation === "sharepoint_access_warning_confirmed",
   );
 
 const storedMode = async (entityId: SafeId<"entity">) =>

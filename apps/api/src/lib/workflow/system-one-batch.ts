@@ -77,7 +77,7 @@ const pdfPageSources = async (
   file: PreparedPdfFile,
 ): Promise<Result<LocatedSource[], WorkflowIntegrationError>> => {
   const pages = await readIsolatedPdfTextPages(
-    file.content,
+    file.content.bytes,
     LIMITS.extractionTimeoutMs,
   );
   if (pages.isErr()) {

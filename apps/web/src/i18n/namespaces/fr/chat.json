@@ -914,6 +914,7 @@
     "sendErrorMessageEmpty": "Ce message ne contient aucun texte à envoyer. Saisissez votre question ou joignez un fichier, puis envoyez-le.",
     "sendErrorModelUnavailable": "Le modèle d’IA configuré n’est plus disponible. Demandez à l’administrateur de l’espace de travail de le mettre à jour dans les paramètres de l’organisation.",
     "sendErrorNotStarted": "La conversation est encore occupée. Patientez un instant et réessayez.",
+    "sendErrorPdfHiddenText": "Un PDF contient du texte que vous ne pouvez pas voir, et stella n’a pas pu l’exclure. Demandez une copie propre ou envoyez votre message sans le fichier.",
     "sendErrorPreparationFailed": "Votre message n’a pas pu être préparé. Rouvrez la conversation et réessayez.",
     "sendErrorProviderBilling": "Le fournisseur d’IA a signalé un problème de facturation. Contactez l’administrateur de l’espace de travail.",
     "sendErrorProviderCredentialsRejected": "Le fournisseur d’IA a rejeté les identifiants configurés. Demandez à l’administrateur de l’espace de travail de vérifier la clé API dans les paramètres de l’organisation.",

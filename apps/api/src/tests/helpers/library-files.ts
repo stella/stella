@@ -1,6 +1,6 @@
-import { panic } from "better-result";
-import { expect } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { expect, spyOn } from "bun:test";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -8,6 +8,7 @@ import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 
 import {
   libraryEditions,
+  libraryIngestionJobs,
   libraryRevisionParts,
   libraryRevisions,
   librarySections,
@@ -25,8 +26,13 @@ import importFiles from "@/api/handlers/library/imports/create";
 import commitUploads from "@/api/handlers/library/imports/uploads/commits/create";
 import listWorks from "@/api/handlers/library/list";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import {
+  LIBRARY_MARKDOWN_WORKER_MODE,
+  markdownWorkerReplyOf,
+} from "@/api/lib/library/markdown-worker-protocol";
 import { libraryImportUploadKey } from "@/api/lib/library/source-upload";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import * as extractContent from "@/api/lib/search/extract-content";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
@@ -53,12 +59,33 @@ export const libraryFileOf = (name: string, headings: readonly string[]) =>
 
 type RlsFixture = Awaited<ReturnType<typeof getRlsFixture>>;
 
+/**
+ * Reads a book in Markdown here instead of in a process of its own, which
+ * takes a second to start for every file. `ingest-markdown.test.ts` reads
+ * books through that process.
+ */
+const readBooksInThisProcess = () => {
+  const inWorker = extractContent.runExtractionBinaryWorker;
+  return spyOn(extractContent, "runExtractionBinaryWorker").mockImplementation(
+    async (run) => {
+      const [mode, , ...readerOrigins] = run.args ?? [];
+      if (mode !== LIBRARY_MARKDOWN_WORKER_MODE) {
+        return await inWorker(run);
+      }
+      const bytes = await new Response(run.stdin).bytes();
+      const reply = markdownWorkerReplyOf(bytes, new Set(readerOrigins));
+      return Result.ok(new TextEncoder().encode(JSON.stringify(reply)));
+    },
+  );
+};
+
 /** One work whose books are imported, read and marked through the handlers. */
 export const withLibraryFiles = async (
   fixture: RlsFixture,
   run: (library: Awaited<ReturnType<typeof openLibrary>>) => Promise<void>,
 ) => {
   const store = startFakeS3();
+  const reader = readBooksInThisProcess();
   try {
     const library = await openLibrary(fixture, store);
     try {
@@ -69,6 +96,7 @@ export const withLibraryFiles = async (
         .where(eq(libraryWorks.id, library.workId));
     }
   } finally {
+    reader.mockRestore();
     store.stop();
   }
 };
@@ -191,6 +219,22 @@ const openLibrary = async (
       )
       .where(eq(libraryEditions.id, editionId))
       .orderBy(librarySections.sectionIndex);
+  const editionBeingRead = async () => {
+    const [running] = await testDb
+      .select({ editionId: libraryRevisions.editionId })
+      .from(libraryRevisions)
+      .innerJoin(
+        libraryEditions,
+        eq(libraryEditions.id, libraryRevisions.editionId),
+      )
+      .where(
+        and(
+          eq(libraryEditions.workId, workId),
+          eq(libraryRevisions.parseStatus, "processing"),
+        ),
+      );
+    return running?.editionId ?? panic("No reading is recorded");
+  };
   const readAgainInput = (
     editionId: SafeId<"libraryEdition">,
     {
@@ -347,20 +391,7 @@ const openLibrary = async (
      * whose reading is recorded as running.
      */
     askWhileRead: async () => {
-      const [running] = await testDb
-        .select({ editionId: libraryRevisions.editionId })
-        .from(libraryRevisions)
-        .innerJoin(
-          libraryEditions,
-          eq(libraryEditions.id, libraryRevisions.editionId),
-        )
-        .where(
-          and(
-            eq(libraryEditions.workId, workId),
-            eq(libraryRevisions.parseStatus, "processing"),
-          ),
-        );
-      const { editionId } = running ?? panic("No reading is recorded");
+      const editionId = await editionBeingRead();
       const asked = context({
         role: "owner",
         method: "GET",
@@ -545,6 +576,38 @@ const openLibrary = async (
     unlist: async (editionId: SafeId<"libraryEdition">, name: string) => {
       const revisionId = await revisionOf(editionId, 2);
       await unlistFile(revisionId, await listedFile(revisionId, name));
+    },
+    /** The book whose reading is recorded as running. */
+    editionBeingRead,
+    /** What the newest revision and its job say of their reading. */
+    latest: async (editionId: SafeId<"libraryEdition">) => {
+      const [newest] = await testDb
+        .select({
+          id: libraryRevisions.id,
+          status: libraryRevisions.parseStatus,
+          errorCode: libraryRevisions.errorCode,
+          job: libraryIngestionJobs.status,
+          attempts: libraryIngestionJobs.attemptCount,
+        })
+        .from(libraryRevisions)
+        .innerJoin(
+          libraryIngestionJobs,
+          eq(libraryIngestionJobs.revisionId, libraryRevisions.id),
+        )
+        .where(eq(libraryRevisions.editionId, editionId))
+        .orderBy(desc(libraryRevisions.revisionNumber))
+        .limit(1);
+      const { id, ...reading } = newest ?? panic("The book has no revision");
+      const files = await testDb
+        .select({ name: librarySourceFiles.filename })
+        .from(libraryRevisionParts)
+        .innerJoin(
+          librarySourceFiles,
+          eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
+        )
+        .where(eq(libraryRevisionParts.revisionId, id))
+        .orderBy(libraryRevisionParts.ordinal);
+      return { ...reading, files: files.map(({ name }) => name) };
     },
     /** What a reader of the edition is shown, in order. */
     read: async (editionId: SafeId<"libraryEdition">) => {

@@ -23,6 +23,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { Heading } from "@stll/ui/heading";
 import { TrashIcon, UsersIcon } from "@stll/ui/icons";
 import {
   Select,
@@ -376,9 +377,9 @@ const ChatThreadShareDialogBody = ({
           </Button>
         ) : null}
         <section className="flex flex-col">
-          <h3 className="text-muted-foreground text-sm font-medium">
+          <Heading level={3} tone="muted" variant="label">
             {t("chat.share.whoHasAccess")}
-          </h3>
+          </Heading>
           <ShareAccessList
             organizationMembers={organizationMembers}
             onRemove={removeAccess}

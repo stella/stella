@@ -19,6 +19,7 @@ import {
 import { BidiText } from "@stll/ui/bidi-text";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DocumentMark, type DocumentMarkKind } from "@stll/ui/document-mark";
+import { Heading } from "@stll/ui/heading";
 import {
   Table,
   TableBody,
@@ -229,7 +230,9 @@ const Section = ({
   title: string;
 }) => (
   <section className="space-y-2">
-    <h3 className="text-sm font-medium">{title}</h3>
+    <Heading level={3} variant="label">
+      {title}
+    </Heading>
     {children}
   </section>
 );
@@ -509,14 +512,14 @@ const InvoiceDetails = ({
             {t("eInvoice.batchPosition", { count, position })}
           </p>
         )}
-        <h2 className="text-base font-medium wrap-break-word">
+        <Heading className="wrap-break-word" level={2} variant="section">
           {invoice.number === null
             ? t(DOCUMENT_TYPE_LABELS[invoice.documentType])
             : t("eInvoice.documentTitleNumbered", {
                 documentType,
                 number: invoice.number,
               })}
-        </h2>
+        </Heading>
       </header>
       {facts.length > 0 && (
         <DetailsGrid variant="list">

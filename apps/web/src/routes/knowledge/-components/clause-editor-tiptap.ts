@@ -38,7 +38,11 @@ const directiveToNode = (p: ClauseParagraph): JSONContent => ({
 });
 
 const runsToInline = (runs: readonly ClauseRun[]): JSONContent[] =>
-  runs.map((run): JSONContent => {
+  // The editor has no empty text node: a blank paragraph has no content.
+  runs.flatMap((run): JSONContent[] => {
+    if (run.text === "") {
+      return [];
+    }
     const marks: { type: string }[] = [];
     if (run.bold) {
       marks.push({ type: "bold" });
@@ -48,12 +52,12 @@ const runsToInline = (runs: readonly ClauseRun[]): JSONContent[] =>
     }
     const node: JSONContent = {
       type: "text",
-      text: run.text || " ",
+      text: run.text,
     };
     if (marks.length > 0) {
       node.marks = marks;
     }
-    return node;
+    return [node];
   });
 
 export type ParagraphContentOverride = (

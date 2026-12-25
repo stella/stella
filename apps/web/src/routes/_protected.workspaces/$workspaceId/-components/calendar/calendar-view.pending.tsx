@@ -24,7 +24,7 @@ export const CALENDAR_MONTH_SCROLL_CLASS =
 
 /** The month view's pinned month label over the weeks. */
 export const CALENDAR_MONTH_LABEL_ROW_CLASS =
-  "bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky top-0 z-20 border-b px-4 py-1.5 backdrop-blur";
+  "bg-background sticky top-0 z-20 border-b px-4 py-1.5";
 
 /** One week of the month view: a sixth of the screen under the label row. */
 export const CALENDAR_MONTH_WEEK_CLASS =

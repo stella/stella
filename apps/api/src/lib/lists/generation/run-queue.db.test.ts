@@ -5,7 +5,7 @@
  * The document reader and the model are fakes, so nothing leaves the test.
  */
 
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { and, asc, eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -40,6 +40,7 @@ import {
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
 import type { ListGenerationProducer } from "@/api/lib/lists/generation/contract";
+import * as runPersistence from "@/api/lib/lists/generation/run-persistence";
 import { processFactExtractionRun } from "@/api/lib/lists/generation/run-queue";
 import type { FactExtractionExecutionBoundaries } from "@/api/lib/lists/generation/run-queue";
 import type { VerificationBlock } from "@/api/lib/lists/verification/document-text";
@@ -285,8 +286,21 @@ const readRun = async (runId: SafeId<"legalListGenerationRun">) =>
       .where(eq(legalListGenerationRuns.id, runId))
   ).at(0);
 
+/** The organization's counter; other runs in this file are counted in it too. */
+const readRunCounter = async () =>
+  (
+    await db
+      .select({
+        active: modelRunBudgets.activeRuns,
+        starts: modelRunBudgets.startsToday,
+      })
+      .from(modelRunBudgets)
+      .where(eq(modelRunBudgets.organizationId, organizationId))
+  ).at(0) ?? { active: 0, starts: 0 };
+
 test("a queued run stella produces leaves its facts as candidates with located sources, once", async () =>
   await withProductionPrerequisites(async () => {
+    const counted = await readRunCounter();
     const { runId, document } = await seedRun("stella");
     const reads: string[] = [];
     const dispatches: unknown[] = [];
@@ -307,17 +321,10 @@ test("a queued run stella produces leaves its facts as candidates with located s
     expect(await readRun(runId)).toEqual({ status: "review", errorCode: null });
     // The run counted against the shared list AI budget while it ran and
     // released its slot once it went to review.
-    expect(
-      (
-        await db
-          .select({
-            active: modelRunBudgets.activeRuns,
-            starts: modelRunBudgets.startsToday,
-          })
-          .from(modelRunBudgets)
-          .where(eq(modelRunBudgets.organizationId, organizationId))
-      ).at(0),
-    ).toEqual({ active: 0, starts: 1 });
+    expect(await readRunCounter()).toEqual({
+      active: counted.active,
+      starts: counted.starts + 1,
+    });
     const candidates = await db
       .select({
         id: legalListGenerationCandidates.id,
@@ -398,6 +405,25 @@ test("a queued run stella produces leaves its facts as candidates with located s
         ),
       );
     expect(audits).toHaveLength(1);
+  }));
+
+test("a run the worker cannot find is not taken for lost access", async () =>
+  await withProductionPrerequisites(async () => {
+    const runId = createSafeId<"legalListGenerationRun">();
+    const fail = spyOn(runPersistence, "failGenerationRun");
+    try {
+      await processFactExtractionRun({
+        data: { runId, organizationId, workspaceId, userId },
+        admission: testModelAdmission(organizationId),
+        actor: actorFor(runId),
+        grants,
+        execution: fakeExecution([], []),
+      });
+
+      expect(fail).not.toHaveBeenCalled();
+    } finally {
+      fail.mockRestore();
+    }
   }));
 
 test("the worker never claims a run an external client produces", async () =>

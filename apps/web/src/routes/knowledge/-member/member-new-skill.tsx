@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import type { SkillBuildMode } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { SkillIcon } from "@stll/ui/icons";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
@@ -353,9 +354,9 @@ const NewSkill = ({
     <>
       <div className="border-b px-6 py-4">
         <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-4">
-          <h1 className="text-foreground flex-1 text-xl font-semibold tracking-tight">
+          <Heading className="flex-1" level={1} variant="title">
             {t("knowledge.agentSkills.newSkill")}
-          </h1>
+          </Heading>
           <p className="text-muted-foreground text-sm">
             {skillId === undefined ? (
               tNew("privateDraft")

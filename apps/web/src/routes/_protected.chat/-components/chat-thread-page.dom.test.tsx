@@ -201,6 +201,8 @@ type ServeOptions = {
   thread?: ThreadResponse;
   /** A different release may answer with a meter outside the installed contract. */
   meterResponse?: { context: unknown };
+  /** Holds the answer of the skills read until it settles. */
+  skillsHeld?: Promise<null>;
   installed?: SkillsResponse["installed"];
   /** Whether the reader has lost the thread: its read then answers 404. */
   threadGone?: () => boolean;
@@ -228,6 +230,7 @@ const serveSavedBuilder = ({
   thread = savedThread,
   meterResponse,
   installed = [],
+  skillsHeld,
   threadGone = () => false,
   queuedBy = [],
   refuseSend,
@@ -374,6 +377,7 @@ const serveSavedBuilder = ({
         );
       }
       if (pathname.endsWith("/skills")) {
+        await skillsHeld;
         return Response.json({
           builtIn: [],
           installed,
@@ -758,6 +762,25 @@ test("an empty chat without a skill keeps the general prompts", async () => {
   for (const prompt of openingPrompts) {
     expect(ui.queryByText(prompt.name)).toBeNull();
   }
+  expect(unexpected).toEqual([]);
+});
+
+test("an empty chat shows what stands below its suggestions only once they are read", async () => {
+  const skills = Promise.withResolvers<null>();
+  serveSavedBuilder({
+    installed: [installedSkill],
+    skillsHeld: skills.promise,
+    thread: { ...savedThread, activeSkill: null },
+  });
+  const ui = await openThreadPage(createClient());
+
+  expect(ui.getByRole("textbox")).toBeDefined();
+  expect(ui.queryByText(installedSkill.name)).toBeNull();
+  expect(ui.queryByText(messages.guides.nudge.body)).toBeNull();
+
+  skills.resolve(null);
+  expect(await ui.findByText(installedSkill.name)).toBeDefined();
+  expect(ui.getByText(messages.guides.nudge.body)).toBeDefined();
   expect(unexpected).toEqual([]);
 });
 

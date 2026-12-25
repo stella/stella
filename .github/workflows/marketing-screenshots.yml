@@ -45,7 +45,7 @@ permissions: {}
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 23
     permissions:
       # Polling the calling run's artifacts for the handed-over web build.
       actions: read

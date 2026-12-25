@@ -348,58 +348,68 @@ export type ProcessedLibraryRevision = {
   citations: StoredCitations;
 };
 
-export const markRevisionParseFailed = async ({
-  safeDb,
+type RevisionInTransaction = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  revisionId: SafeId<"libraryRevision">;
+};
+
+export type RevisionParseFailure = { errorCode: string; errorMessage: string };
+
+export const recordRevisionParseFailure = async ({
+  tx,
   organizationId,
   revisionId,
   errorCode,
   errorMessage,
-}: {
-  safeDb: SafeDb;
-  organizationId: SafeId<"organization">;
-  revisionId: SafeId<"libraryRevision">;
-  errorCode: string;
-  errorMessage: string;
-}) => {
-  const failedResult = await safeDb(async (tx) => {
+}: RevisionInTransaction & RevisionParseFailure): Promise<void> => {
+  await transitionLifecycle({
+    tx,
+    spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
+    id: revisionId,
+    moves: {
+      parseStatus: { from: ["queued", "processing"], to: "failed" },
+    },
+    guard: eq(libraryRevisions.organizationId, organizationId),
+    set: {
+      errorCode,
+      errorMessage,
+      updatedAt: new Date(),
+    },
+    recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+  });
+  const jobId = await findLibraryParseJobId({
+    tx,
+    organizationId,
+    revisionId,
+  });
+  if (jobId !== null) {
     await transitionLifecycle({
       tx,
-      spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
-      id: revisionId,
+      spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+      id: jobId,
       moves: {
-        parseStatus: { from: ["queued", "processing"], to: "failed" },
+        status: { from: ["queued", "processing"], to: "failed" },
       },
-      guard: eq(libraryRevisions.organizationId, organizationId),
+      guard: eq(libraryIngestionJobs.organizationId, organizationId),
       set: {
-        errorCode,
-        errorMessage,
+        lastErrorCode: errorCode,
+        lastErrorMessage: errorMessage,
         updatedAt: new Date(),
       },
       recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
     });
-    const jobId = await findLibraryParseJobId({
-      tx,
-      organizationId,
-      revisionId,
-    });
-    if (jobId !== null) {
-      await transitionLifecycle({
-        tx,
-        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
-        id: jobId,
-        moves: {
-          status: { from: ["queued", "processing"], to: "failed" },
-        },
-        guard: eq(libraryIngestionJobs.organizationId, organizationId),
-        set: {
-          lastErrorCode: errorCode,
-          lastErrorMessage: errorMessage,
-          updatedAt: new Date(),
-        },
-        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-      });
-    }
-  });
+  }
+};
+
+export const markRevisionParseFailed = async ({
+  safeDb,
+  ...failure
+}: Omit<RevisionInTransaction, "tx"> &
+  RevisionParseFailure & { safeDb: SafeDb }) => {
+  const failedResult = await safeDb(
+    async (tx) => await recordRevisionParseFailure({ tx, ...failure }),
+  );
   if (Result.isError(failedResult)) {
     observeFailure(failedResult.error, {
       sink: LIBRARY_PARSE_FAILED_STATUS_SINK,
@@ -407,53 +417,58 @@ export const markRevisionParseFailed = async ({
   }
 };
 
-/** Marks a stored revision as being read and counts the attempt of its job. */
+/** Marks a revision as being read and counts the attempt of its job. */
+export const recordRevisionParseStart = async ({
+  tx,
+  organizationId,
+  revisionId,
+}: RevisionInTransaction): Promise<void> => {
+  await transitionLifecycle({
+    tx,
+    spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
+    id: revisionId,
+    moves: {
+      parseStatus: {
+        from: ["queued", "incomplete", "failed"],
+        to: "processing",
+      },
+    },
+    guard: eq(libraryRevisions.organizationId, organizationId),
+    set: { updatedAt: new Date() },
+    recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+  });
+  const jobId = await findLibraryParseJobId({
+    tx,
+    organizationId,
+    revisionId,
+  });
+  if (jobId !== null) {
+    await transitionLifecycle({
+      tx,
+      spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+      id: jobId,
+      moves: {
+        status: { from: ["queued", "failed"], to: "processing" },
+      },
+      guard: eq(libraryIngestionJobs.organizationId, organizationId),
+      set: {
+        attemptCount: sql`${libraryIngestionJobs.attemptCount} + 1`,
+        updatedAt: new Date(),
+      },
+      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+    });
+  }
+};
+
 export const startLibraryRevisionParse = async ({
   safeDb,
   organizationId,
   revisionId,
-}: {
-  safeDb: SafeDb;
-  organizationId: SafeId<"organization">;
-  revisionId: SafeId<"libraryRevision">;
-}) => {
-  const started = await safeDb(async (tx) => {
-    await transitionLifecycle({
-      tx,
-      spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
-      id: revisionId,
-      moves: {
-        parseStatus: {
-          from: ["queued", "incomplete", "failed"],
-          to: "processing",
-        },
-      },
-      guard: eq(libraryRevisions.organizationId, organizationId),
-      set: { updatedAt: new Date() },
-      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-    });
-    const jobId = await findLibraryParseJobId({
-      tx,
-      organizationId,
-      revisionId,
-    });
-    if (jobId !== null) {
-      await transitionLifecycle({
-        tx,
-        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
-        id: jobId,
-        moves: {
-          status: { from: ["queued", "failed"], to: "processing" },
-        },
-        guard: eq(libraryIngestionJobs.organizationId, organizationId),
-        set: {
-          attemptCount: sql`${libraryIngestionJobs.attemptCount} + 1`,
-          updatedAt: new Date(),
-        },
-        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-      });
-    }
-  });
+}: Omit<RevisionInTransaction, "tx"> & { safeDb: SafeDb }) => {
+  const started = await safeDb(
+    async (tx) =>
+      await recordRevisionParseStart({ tx, organizationId, revisionId }),
+  );
   if (Result.isError(started)) {
     await markRevisionParseFailed({
       safeDb,

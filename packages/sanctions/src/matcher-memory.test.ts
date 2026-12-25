@@ -6,7 +6,8 @@ import { MATCHER_WORKLOAD_REPORT_COUNT } from "./test-fixtures/monitoring-corpus
 
 // Worst correct peak: Darwin 500.9 MiB (Linux 421.0); mutant 593.2. Their midpoint leaves 46 MiB on either side.
 const MATCHER_MEMORY_BUDGET_BYTES = 547 * 1024 * 1024;
-const WORKLOAD_TIMEOUT_MS = 300_000;
+// timeout: 20,000 native searches take 110 to 213 s on CI, and the peak is that of one process.
+const WORKLOAD_TIMEOUT_MS = 480_000;
 
 test(
   "a compiled edition screens the monitoring corpus within its memory budget",

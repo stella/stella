@@ -914,6 +914,7 @@
     "sendErrorMessageEmpty": "Ta wiadomość nie zawiera tekstu do wysłania. Wpisz pytanie lub dołącz plik, a następnie ją wyślij.",
     "sendErrorModelUnavailable": "Skonfigurowany model AI nie jest już dostępny. Poproś administratora obszaru roboczego o zaktualizowanie modelu w ustawieniach organizacji.",
     "sendErrorNotStarted": "Rozmowa jest nadal zajęta. Poczekaj chwilę i spróbuj ponownie.",
+    "sendErrorPdfHiddenText": "Plik PDF zawiera tekst, którego nie widać, a stella nie mogła go pominąć. Poproś o czystą kopię lub wyślij wiadomość bez pliku.",
     "sendErrorPreparationFailed": "Nie udało się przygotować wiadomości. Otwórz ponownie czat i spróbuj jeszcze raz.",
     "sendErrorProviderBilling": "Dostawca AI zgłosił problem z płatnością. Skontaktuj się z administratorem obszaru roboczego.",
     "sendErrorProviderCredentialsRejected": "Dostawca AI odrzucił skonfigurowane dane uwierzytelniające. Poproś administratora obszaru roboczego o sprawdzenie klucza API w ustawieniach organizacji.",

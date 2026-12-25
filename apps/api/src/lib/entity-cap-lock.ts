@@ -48,8 +48,11 @@ import type { RowLockMode } from "@/api/lib/db/aggregate-lock";
  *     (same-workspace: locks target only) and `entities/copy.ts`
  *     (cross-workspace: locks {source, target} ascending whenever
  *     `deleteSource` also needs the source row).
+ *   - `entities/upload.ts` — takes the matter through
+ *     `lockWorkspacesForEntityTransfer`, after the chat a drafted document
+ *     comes from (`assertChatRowBeforeMatterRows`).
  *   - `entities/clip.ts`, `entities/create-from-buffer.ts`,
- *     `entities/upload.ts`, `tasks/create.ts` — single-workspace
+ *     `tasks/create.ts` — single-workspace
  *     inserts, previously unlocked (or advisory-locked under a
  *     separate `entity-cap:` domain in #1126) count-then-insert
  *     sequences.
@@ -109,6 +112,8 @@ export const lockWorkspaceForEntityCreate = async (
  * hold those locks while inserting workspace-owned rows, whose FK key-share
  * locks must remain compatible. NO KEY UPDATE still excludes cap-changing
  * inserts and workspace activity updates, without blocking those FK checks.
+ * `entities/upload.ts` takes it for the same reason: a chat it waits for may be
+ * storing a message of the matter.
  */
 export const lockWorkspacesForEntityTransfer = async (
   tx: Transaction,

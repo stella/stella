@@ -71,22 +71,33 @@ export const openBrowserOf = async ({
   };
 };
 
-export type ApiCall = {
-  method: "DELETE" | "GET" | "POST" | "PUT";
-  path: string;
-  data?: Record<string, unknown>;
+type JsonBody = { data?: Record<string, unknown>; multipart?: never };
+
+/** A form with a file, sent in place of `data`. */
+type FormBody = {
+  data?: never;
+  multipart: Record<
+    string,
+    string | { name: string; mimeType: string; buffer: Buffer }
+  >;
 };
+
+export type ApiCall = {
+  method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
+  path: string;
+} & (JsonBody | FormBody);
 
 /** The status and body of a call, whether it is refused or not. */
 export const apiAnswer = async (
   api: APIRequestContext,
-  { method, path, data }: ApiCall,
+  { method, path, data, multipart }: ApiCall,
 ) => {
   const send = async () =>
     await api.fetch(`${E2E_API_ORIGIN}/v1${path}`, {
       method,
       timeout: API_REQUEST_TIMEOUT_MS,
       ...(data === undefined ? {} : { data }),
+      ...(multipart === undefined ? {} : { multipart }),
     });
   const response =
     method === "GET" ? await withStaleSocketRetry(send) : await send();

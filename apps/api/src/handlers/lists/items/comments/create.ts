@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
 import { legalListItemComments } from "@/api/db/schema";
@@ -79,7 +80,10 @@ const createItemComment = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
           resourceId: body.itemEntityId,
-          metadata: { operation: "comment_added", commentId: id },
+          metadata: {
+            operation: LEGAL_LIST_ITEM_OPERATION.commentAdded,
+            commentId: id,
+          },
         });
         // Resolved inside the request's transaction and under the caller's
         // RLS scope, so a mention can only ever name somebody who is already

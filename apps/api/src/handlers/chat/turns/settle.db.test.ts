@@ -1,8 +1,8 @@
-import { EventType } from "@tanstack/ai";
+import { EventType, memoryStream } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { afterAll, describe, expect, test } from "bun:test";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -11,29 +11,41 @@ import {
   CREATE_DOCUMENT_TOOL_NAME,
 } from "@stll/api-contract/chat";
 import type { DraftFinding } from "@stll/api-contract/chat-draft-verification";
+import { createTestState } from "@stll/test-state";
 
-import { chatMessages, chatThreads } from "@/api/db/schema";
+import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { SnapshotSafeDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import {
+  attachTerminalTurnOutcome,
+  chatMessageContentFromMessage,
   chatMessageFromPersisted,
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
 import {
+  adoptHandedOverChatTurn,
   claimChatTurnForExecution,
   createChatTurnAcceptance,
   insertChatTurnAcceptanceOnTx,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnExecution } from "@/api/handlers/chat/chat-turn-persistence";
+import {
+  ChatTurnOwnership,
+  ChatTurnRun,
+  chatTurnRunBoundOf,
+} from "@/api/handlers/chat/chat-turn-run";
 import { findUnsettledStoredToolCalls } from "@/api/handlers/chat/chat-turn-settlement";
 import { settleDraftVerification } from "@/api/handlers/chat/draft-verification";
+import { clientMessageFromPageRow } from "@/api/handlers/chat/message-page";
 import { hydrateAssistantMessageRefs } from "@/api/handlers/chat/send-message";
 import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import { createCreateDocumentTool } from "@/api/handlers/chat/tools/create-document-tool";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import {
   loadStoredTurnSettlement,
+  persistReleasedTurn,
   persistStreamedTurn,
 } from "@/api/handlers/chat/turns/settle";
 import type { StreamedTurnSettlementContext } from "@/api/handlers/chat/turns/settle";
@@ -58,7 +70,10 @@ import { CHAT_REF_ENCODING } from "@/api/lib/chat/ref-token";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { readChatThreadNames } from "@/api/lib/chat/thread-names";
 import { isRecord } from "@/api/lib/type-guards";
+import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { processTurn } from "@/api/tests/helpers/local-turn-answer";
+import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -72,11 +87,13 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 // A turn that runs on the member's computer, settled by a task that did not
 // start it: everything the send request held comes from the turn's rows.
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 let testDb: TestDatabase;
 let ids: TestIds;
 const seededThreads: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -497,6 +514,470 @@ describe("a turn settled from its stored rows", () => {
     const { parts } = await readMessage(seeded.checkpointMessageId);
     expect(parts.slice(0, 2)).toEqual([listed, listedResult]);
     expect(parts.at(2)).toEqual(DONE);
+  });
+
+  test("released by its owner, with no task to go on with it, leaves its matters and an answer the next request reads", async () => {
+    const seeded = await seedRunningTurnWithCheckpoint();
+    // The run continues an answer an earlier run finished, which names one
+    // matter; its own part draws on another without naming it.
+    const readable = [ids.wsA1, ids.wsA2];
+    const scopedDb = driverScopedDb(
+      createScopedDb(testDb, readable, ids.orgA, ids.userA1),
+    );
+    const safeDb = toSafeDbMock(scopedDb);
+    await testDb
+      .update(chatMessages)
+      .set({
+        content: chatMessageContentFromMessage(
+          toPersistableChatMessage({
+            id: seeded.checkpointMessageId,
+            metadata: {
+              refContext: {
+                version: 2,
+                entities: [],
+                refs: [],
+                unresolvedInputs: [],
+                workspaceScope: [
+                  resourceRef({ type: RESOURCE_TYPE.WORKSPACE, id: ids.wsA1 }),
+                ],
+              },
+              refEncoding: CHAT_REF_ENCODING.PERSISTED_RESOURCE_REFS_V2,
+            },
+            parts: [
+              {
+                content: `The lease is in [Nájem Karlín](#stella-workspace=${ids.wsA1}).`,
+                type: "text",
+              },
+            ],
+            role: "assistant",
+          }),
+        ),
+      })
+      .where(eq(chatMessages.id, seeded.checkpointMessageId));
+    const loaded = await load(seeded, {
+      ...memberOf(ids.userA1, safeDb),
+      getActiveWorkspaceIds: async () => await Promise.resolve(readable),
+    });
+    if (loaded.type !== "loaded") {
+      panic(`Expected the stored turn loaded, got ${loaded.type}`);
+    }
+    const { context } = loaded;
+    const mention = context.refs.registry.toMatterMention({
+      label: "Nájem Karlín",
+      workspaceId: ids.wsA1,
+    });
+    const ws2Mention = context.refs.registry.toMatterMention({
+      label: "Prodej Dejvice",
+      workspaceId: ids.wsA2,
+    });
+    const handedAnswer = hydrateAssistantMessageRefs({
+      messages: [context.turn.owningAssistantMessage],
+      refRegistry: context.refs.registry,
+      workspaceId: context.turn.workspaceId,
+    }).at(0);
+
+    const released = await persistReleasedTurn({
+      context,
+      event: {
+        handedAnswer,
+        responseMessage: toPersistableChatMessage({
+          id: seeded.checkpointMessageId,
+          metadata: {
+            refEncoding: CHAT_REF_ENCODING.PERSISTED_RESOURCE_REFS_V2,
+          },
+          parts: [
+            { content: `The lease is in ${mention}.`, type: "text" },
+            HARNESS_CALL,
+            {
+              content: `Checking ${ws2Mention}.`,
+              type: "text",
+            },
+          ],
+          role: "assistant",
+        }),
+      },
+    });
+    expect(released.isOk() ? released.value.type : released.error).toBe(
+      "handed-over",
+    );
+    // Part 0 kept the canonical stored link (never overwritten with `${mention}`),
+    // and the complete ref in part 2 was resolved on release.
+    const releasedStored = await readMessage(seeded.checkpointMessageId);
+    expect(releasedStored.parts.at(0)).toEqual({
+      content: `The lease is in [Nájem Karlín](#stella-workspace=${ids.wsA1}).`,
+      type: "text",
+    });
+    expect(releasedStored.parts.at(2)).toEqual({
+      content: `Checking [Prodej Dejvice](#stella-workspace=${ids.wsA2}).`,
+      type: "text",
+    });
+    const readScope = async () => {
+      const { metadata } = await readMessage(seeded.checkpointMessageId);
+      const [thread] = await testDb
+        .select({ matters: chatThreads.dataWorkspaceIds })
+        .from(chatThreads)
+        .where(eq(chatThreads.id, seeded.threadId));
+      return {
+        answer: metadata?.refContext?.workspaceScope
+          .map(({ id }) => id)
+          .toSorted(),
+        thread: thread?.matters.toSorted(),
+      };
+    };
+    const matters = {
+      answer: readable.toSorted(),
+      thread: readable.toSorted(),
+    };
+    expect(await readScope()).toEqual(matters);
+
+    // No task takes the turn by its adopt-by; the member writes on.
+    await testDb
+      .update(chatTurns)
+      .set({
+        leaseExpiresAt: sql`${chatTurns.createdAt} + interval '1 microsecond'`,
+      })
+      .where(eq(chatTurns.id, seeded.execution.id));
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+      workspaceId: ids.wsA1,
+    });
+    try {
+      harness.script(seeded.threadId, [
+        { type: "step", text: "It runs until April.", toolCalls: [] },
+      ]);
+      expect(
+        await harness.send(
+          harness.sendContext({
+            message: {
+              id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+              parts: [{ content: "And until when does it run?", type: "text" }],
+              role: "user",
+            },
+            runId: Bun.randomUUIDv7(),
+            threadId: seeded.threadId,
+          }),
+        ),
+      ).toEqual({ status: "streamed" });
+    } finally {
+      await harness.close();
+    }
+    expect((await readTurn(seeded.execution.id)).status).toBe("interrupted");
+    expect(await readScope()).toEqual(matters);
+    const reapedStored = await readMessage(seeded.checkpointMessageId);
+    expect(reapedStored.parts.at(0)).toEqual({
+      content: `The lease is in [Nájem Karlín](#stella-workspace=${ids.wsA1}).`,
+      type: "text",
+    });
+    expect(reapedStored.parts.at(2)).toEqual({
+      content: `Checking [Prodej Dejvice](#stella-workspace=${ids.wsA2}).`,
+      type: "text",
+    });
+  });
+
+  test("prose ending in '#' survives historical loads", () => {
+    const historical = toPersistableChatMessage({
+      id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+      parts: [{ content: "Use C#", type: "text" }],
+      role: "assistant",
+    });
+    expect(
+      clientMessageFromPageRow(
+        {
+          content: chatMessageContentFromMessage(historical),
+          createdAt: new Date("2026-12-25T00:00:00.000Z"),
+          id: historical.id,
+          revision: 0,
+          role: "assistant",
+        },
+        new Map(),
+      ).parts,
+    ).toEqual([{ content: "Use C#", type: "text" }]);
+  });
+
+  test("settleHandOver after a committed release cannot overwrite the handed-over turn", async () => {
+    const seeded = await seedRunningTurnWithCheckpoint();
+    const context = await loadedContext(seeded);
+    const ownership = new ChatTurnOwnership();
+    const run = new ChatTurnRun({
+      bound: chatTurnRunBoundOf("local"),
+      connectors: undefined,
+      heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
+      mode: "raw",
+      ownership,
+      owner: {
+        execution: seeded.execution,
+        flushSearchRepairs: async () => {},
+        owningAssistantMessage: context.turn.owningAssistantMessage,
+        recordAuditEvent: noAudit,
+        safeDb: safeDbOf(ids.userA1, ids.wsA1),
+        threadId: seeded.threadId,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+      },
+    });
+    // Commit the release in the real DB, then simulate a lost response.
+    const committed = await persistReleasedTurn({
+      context,
+      event: {
+        handedAnswer: context.turn.owningAssistantMessage,
+        responseMessage: toPersistableChatMessage({
+          id: seeded.checkpointMessageId,
+          parts: [{ content: "Committed release.", type: "text" }],
+          role: "assistant",
+        }),
+      },
+    });
+    expect(committed.isOk()).toBe(true);
+
+    const source = (async function* (): AsyncIterable<PublicStreamChunk> {
+      await run.settleHandOver(
+        async () =>
+          await Promise.resolve(Result.err("connection lost after commit")),
+      );
+    })();
+    await run
+      .produce(
+        source,
+        memoryStream({ runId: Bun.randomUUIDv7() }),
+        HELD_TEST_STREAM_BINDING,
+      )
+      .text();
+    // Because the release already cleared execution_id, fail() is fenced and
+    // leaves the committed handed-over turn and its answer intact.
+    expect((await readTurn(seeded.execution.id)).status).toBe("handed-over");
+    expect((await readMessage(seeded.checkpointMessageId)).parts).toEqual([
+      { content: "Committed release.", type: "text" },
+    ]);
+  });
+
+  test("continued answer with a canonical link and a withheld id keeps the old part byte for byte across release, adoption, and finish", async () => {
+    const seeded = await seedRunningTurnWithCheckpoint();
+    const readable = [ids.wsA1, ids.wsA2];
+    const scopedDb = driverScopedDb(
+      createScopedDb(testDb, readable, ids.orgA, ids.userA1),
+    );
+    const safeDb = toSafeDbMock(scopedDb);
+    const originalPart: ChatPart = {
+      content: `Stored [Nájem Karlín](#stella-workspace=${ids.wsA1}) and withheld ${ids.wsA2}.`,
+      type: "text",
+    };
+    await testDb
+      .update(chatMessages)
+      .set({
+        content: chatMessageContentFromMessage(
+          toPersistableChatMessage({
+            id: seeded.checkpointMessageId,
+            metadata: {
+              refContext: {
+                version: 2,
+                entities: [],
+                refs: [],
+                unresolvedInputs: [],
+                workspaceScope: [
+                  resourceRef({ type: RESOURCE_TYPE.WORKSPACE, id: ids.wsA1 }),
+                  resourceRef({ type: RESOURCE_TYPE.WORKSPACE, id: ids.wsA2 }),
+                ],
+              },
+              refEncoding: CHAT_REF_ENCODING.PERSISTED_RESOURCE_REFS_V2,
+            },
+            parts: [originalPart],
+            role: "assistant",
+          }),
+        ),
+      })
+      .where(eq(chatMessages.id, seeded.checkpointMessageId));
+
+    const loaded = await load(seeded, {
+      ...memberOf(ids.userA1, safeDb),
+      getActiveWorkspaceIds: async () => await Promise.resolve(readable),
+    });
+    if (loaded.type !== "loaded") {
+      panic(`Expected the stored turn loaded, got ${loaded.type}`);
+    }
+    const { context } = loaded;
+    const ws2Mention = context.refs.registry.toMatterMention({
+      label: "Prodej Dejvice",
+      workspaceId: ids.wsA2,
+    });
+    const hydrated =
+      hydrateAssistantMessageRefs({
+        messages: [context.turn.owningAssistantMessage],
+        refRegistry: context.refs.registry,
+        workspaceId: context.turn.workspaceId,
+      }).at(0) ?? panic("Expected hydrated answer");
+    const handedAnswer =
+      guardModelMessages({
+        messages: [hydrated],
+        workspaceIds: matterIdsWithheldFrom(
+          { type: "local_run", scopedMatterIds: [ids.wsA1] },
+          readable,
+        ),
+      }).at(0) ?? panic("Expected guarded answer");
+    expect(JSON.stringify(handedAnswer.parts)).not.toContain(ids.wsA2);
+
+    const released = await persistReleasedTurn({
+      context,
+      event: {
+        handedAnswer,
+        responseMessage: toPersistableChatMessage({
+          id: seeded.checkpointMessageId,
+          parts: [
+            ...handedAnswer.parts,
+            { content: `Added ${ws2Mention}`, type: "text" },
+          ],
+          role: "assistant",
+        }),
+      },
+    });
+    expect(released.isOk() ? released.value.type : released.error).toBe(
+      "handed-over",
+    );
+    const afterRelease = await readMessage(seeded.checkpointMessageId);
+    expect(afterRelease.parts.at(0)).toEqual(originalPart);
+
+    // Adopt: bind a runId (normally bound when the run starts), claim the
+    // handed-over turn, and continue the answer.
+    await testDb
+      .update(chatTurns)
+      .set({ runId: Bun.randomUUIDv7() })
+      .where(eq(chatTurns.id, seeded.execution.id));
+    const claimed = await adoptHandedOverChatTurn({
+      safeDb,
+      threadId: seeded.threadId,
+      turnId: seeded.execution.id,
+    });
+    if (claimed.isErr() || claimed.value === null) {
+      panic(
+        "Expected handed-over turn to be adopted",
+        claimed.isErr() ? claimed.error : undefined,
+      );
+    }
+    const adopted = await load(
+      { ...seeded, execution: claimed.value.execution },
+      {
+        ...memberOf(ids.userA1, safeDb),
+        getActiveWorkspaceIds: async () => await Promise.resolve(readable),
+      },
+    );
+    if (adopted.type !== "loaded") {
+      panic(`Expected adopted turn loaded, got ${adopted.type}`);
+    }
+    const checkpoint = adopted.context.turn.owningAssistantMessage;
+    const grownPart = checkpoint.parts.at(1);
+    if (grownPart?.type !== "text") {
+      panic("Expected text part at index 1");
+    }
+    const finished = await persistStreamedTurn({
+      context: adopted.context,
+      event: {
+        handedAnswer: checkpoint,
+        outcome: { type: "completed" },
+        responseMessage: attachTerminalTurnOutcome({
+          message: toPersistableChatMessage({
+            id: seeded.checkpointMessageId,
+            parts: [
+              checkpoint.parts[0] ?? panic("Expected part 0"),
+              {
+                content: `${grownPart.content}.`,
+                type: "text",
+              },
+            ],
+            role: "assistant",
+          }),
+          turnOutcome: { type: "completed" },
+        }),
+      },
+    });
+    expect(finished.isOk()).toBe(true);
+    const finalStored = await readMessage(seeded.checkpointMessageId);
+    expect(finalStored.parts).toEqual([
+      originalPart,
+      {
+        content: `Added [Prodej Dejvice](#stella-workspace=${ids.wsA2}).`,
+        type: "text",
+      },
+    ]);
+  });
+
+  test("release drops repeated calls and unmatched results from stored parts and scope, and refuses a foreign call", async () => {
+    const seeded = await seedRunningTurnWithCheckpoint();
+    const readable = [ids.wsA1, ids.wsA2];
+    const scopedDb = driverScopedDb(
+      createScopedDb(testDb, readable, ids.orgA, ids.userA1),
+    );
+    const safeDb = toSafeDbMock(scopedDb);
+    await testDb
+      .update(chatThreads)
+      .set({ contextMatterIds: [ids.wsA1] })
+      .where(eq(chatThreads.id, seeded.threadId));
+    const loaded = await load(seeded, {
+      ...memberOf(ids.userA1, safeDb),
+      getActiveWorkspaceIds: async () => await Promise.resolve(readable),
+    });
+    if (loaded.type !== "loaded") {
+      panic(`Expected the stored turn loaded, got ${loaded.type}`);
+    }
+    const { context } = loaded;
+    const foreignCall: ChatPart = {
+      arguments: JSON.stringify({}),
+      id: "call_foreign_cloud",
+      input: {},
+      name: CREATE_DOCUMENT_TOOL_NAME,
+      state: "input-complete",
+      type: "tool-call",
+    };
+    const foreignRefused = await persistReleasedTurn({
+      context,
+      event: {
+        handedAnswer: context.turn.owningAssistantMessage,
+        responseMessage: toPersistableChatMessage({
+          id: seeded.checkpointMessageId,
+          parts: [foreignCall],
+          role: "assistant",
+        }),
+      },
+    });
+    expect(foreignRefused.isErr()).toBe(true);
+
+    const duplicateCall: ChatPart = {
+      ...HARNESS_CALL,
+      arguments: JSON.stringify({ workspaceId: ids.wsA2 }),
+      input: { workspaceId: ids.wsA2 },
+    };
+    const unmatchedResult: ChatPart = {
+      content: JSON.stringify({ workspaceId: ids.wsA2 }),
+      state: "complete",
+      toolCallId: "call_never_issued",
+      type: "tool-result",
+    };
+    const released = await persistReleasedTurn({
+      context,
+      event: {
+        handedAnswer: context.turn.owningAssistantMessage,
+        responseMessage: toPersistableChatMessage({
+          id: seeded.checkpointMessageId,
+          parts: [HARNESS_CALL, duplicateCall, unmatchedResult],
+          role: "assistant",
+        }),
+      },
+    });
+    expect(released.isOk() ? released.value.type : released.error).toBe(
+      "handed-over",
+    );
+    const stored = await readMessage(seeded.checkpointMessageId);
+    expect(stored.parts).toEqual([HARNESS_CALL]);
+    expect(
+      stored.metadata?.refContext?.workspaceScope.map(({ id }) => id),
+    ).toEqual([ids.wsA1]);
+    const [thread] = await testDb
+      .select({ matters: chatThreads.dataWorkspaceIds })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, seeded.threadId));
+    expect(thread?.matters).toEqual([ids.wsA1]);
   });
 
   test("finds nothing to continue without the stored answer", async () => {

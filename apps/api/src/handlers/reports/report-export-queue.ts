@@ -76,7 +76,10 @@ import { hasCurrentMemberPermission } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
-import { REPORT_EXPORT_QUEUE_NAME } from "@/api/lib/report-export-enqueue";
+import {
+  claimReportExport,
+  REPORT_EXPORT_QUEUE_NAME,
+} from "@/api/lib/report-export-enqueue";
 import type { ReportExportJobData } from "@/api/lib/report-export-enqueue";
 import { listPendingReportExportNotifications } from "@/api/lib/report-export-notification-recovery";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
@@ -346,7 +349,13 @@ export const processReportExport = async (
     return;
   }
 
-  await setExportStatus(actor, "running");
+  const claimed = await actor.writeDb(
+    async (tx) => await claimReportExport(tx, actor),
+  );
+  if (!claimed) {
+    await notifyStatus(actor);
+    return;
+  }
 
   const outcome = await Result.tryPromise({
     try: async () =>
@@ -1010,24 +1019,6 @@ const fillReportDocx = async ({
       ...generators,
     }),
   );
-};
-
-const setExportStatus = async (
-  actor: ExportActor,
-  status: "running",
-): Promise<void> => {
-  await actor.writeDb(async (tx) => {
-    // audit: skip — status bookkeeping on the already-audited export row.
-    await tx
-      .update(reportExports)
-      .set({ status })
-      .where(
-        and(
-          eq(reportExports.id, actor.exportId),
-          eq(reportExports.workspaceId, actor.workspaceId),
-        ),
-      );
-  });
 };
 
 type CompletedExportResult =

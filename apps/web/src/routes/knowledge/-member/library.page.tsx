@@ -1603,6 +1603,7 @@ const useLibraryCatalogMutations = ({
     onError: (error) => {
       notifyUserError(error, t(importFailureMessage(error)));
     },
+    meta: { showsAhead: [] },
     onMutate: (editionId) => {
       setReadingEditionIds((ids) => new Set(ids).add(editionId));
     },
@@ -1818,7 +1819,10 @@ const MemberLibraryPage = () => {
   const queryClient = useQueryClient();
 
   const collectionsQuery = useQuery(libraryCollectionsOptions(organizationId));
-  const collectionsView = queryView(collectionsQuery);
+  const collectionsView = queryView(collectionsQuery, {
+    isEmpty: ({ items }) => items.length === 0,
+  });
+  useQueryViewError(collectionsView, "MemberLibraryPage:collections");
   const canCreate = usePermissions({ libraryWork: ["create"] });
   const canUpdate = usePermissions({ libraryWork: ["update"] });
   const canDelete = usePermissions({ libraryWork: ["delete"] });
@@ -1912,9 +1916,7 @@ const MemberLibraryPage = () => {
   }
 
   const allCollections =
-    collectionsView.type === "items"
-      ? optionalArray(collectionsQuery.data?.items)
-      : [];
+    collectionsView.type === "items" ? collectionsView.items.items : [];
   const collectionById = new Map(allCollections.map((col) => [col.id, col]));
   const jurisdictions = optionalArray(counts?.jurisdictions);
 
@@ -1971,7 +1973,7 @@ const MemberLibraryPage = () => {
         <LibraryCollectionsRail
           canCreate={canCreate}
           canDelete={canDelete}
-          collections={allCollections}
+          collectionsView={collectionsView}
           highlightedCollectionIds={highlightedCollectionIds}
           onDropFiles={(files, collectionId) => {
             setDropTargetCollectionId(collectionId);

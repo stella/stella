@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { toSafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import type { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
@@ -22,6 +23,8 @@ beforeEach(() => {
   generateObjectMock.mockImplementation(generateObjectDefault);
 });
 
+const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
+
 const generateObjectDefault = async () => ({ boxes: [] as unknown[] });
 const generateObjectMock = mock(generateObjectDefault);
 // SAFETY: This suite only dispatches the bbox schema and configures outputs
@@ -31,7 +34,7 @@ const generateObjectForTest =
 
 const generate = async () =>
   await generateBBoxData({
-    pdfData: new Uint8Array([1, 2, 3]),
+    pdfData: modelPdf,
     prompt: "Which court decided this?",
     fieldContent: "Nejvyšší soud",
     justificationText: "The decision names the deciding court.",

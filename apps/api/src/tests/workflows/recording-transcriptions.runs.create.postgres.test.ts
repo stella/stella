@@ -12,6 +12,7 @@ import start from "@/api/handlers/recording-transcriptions/runs/create";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { hasUncommittedWrites } from "@/api/lib/idempotency/commit-effects";
 import * as queue from "@/api/lib/recording-transcription/run-queue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { verifyCompletedRunReplay } from "@/api/tests/helpers/completed-run-replay";
 import { withEntityWorkflow } from "@/api/tests/helpers/entity-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -61,9 +62,11 @@ testPostgresWriteWorkflow(
         const enqueue = spyOn(
           queue,
           "enqueueRecordingTranscriptionRun",
-        ).mockImplementation(async () => {
-          committedAtEnqueue.push(!hasUncommittedWrites());
-        });
+        ).mockImplementation(
+          committedEnqueue("enqueueRecordingTranscriptionRun", async () => {
+            committedAtEnqueue.push(!hasUncommittedWrites());
+          }),
+        );
         const read = async () =>
           await scopedDb(async (tx) => ({
             rows: await tx

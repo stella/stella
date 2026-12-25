@@ -56,6 +56,15 @@ describe("advance deduction allocation", () => {
     ]);
   });
 
+  test("a rate too small to share in the deduction gets no row", () => {
+    const parts = allocateAdvanceDeduction({
+      advance: ADVANCE,
+      alreadyDeducted: [],
+      amountMinor: cents(1),
+    }).unwrap();
+    expect(parts).toEqual([bucket(2100, 1, 0)]);
+  });
+
   test("the last deduction takes the remainder that earlier ones left", () => {
     const first = allocateAdvanceDeduction({
       advance: ADVANCE,
@@ -137,6 +146,23 @@ describe("advance deduction allocation", () => {
         amountMinor: cents(122),
       }).isErr(),
     ).toBe(true);
+  });
+
+  test("a rate already deducted beyond what it stated is refused, whatever the other rates have left", () => {
+    // Each row balances; the last two overdraw only the VAT or only the net.
+    for (const overdrawn of [
+      bucket(2100, 1_000_001, 210_000),
+      bucket(2100, 999_999, 210_001),
+      bucket(2100, 1_000_001, 209_999),
+    ]) {
+      expect(
+        allocateAdvanceDeduction({
+          advance: ADVANCE,
+          alreadyDeducted: [overdrawn],
+          amountMinor: cents(1),
+        }).isErr(),
+      ).toBe(true);
+    }
   });
 
   test("inconsistent amounts cannot enter the remaining balance", () => {

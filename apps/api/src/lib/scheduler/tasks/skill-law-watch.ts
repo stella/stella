@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import {
   and,
   asc,
@@ -47,6 +48,12 @@ export const WORK_PAGE = 256;
 const CITATION_PAGE = 8;
 type Work = typeof changes.$inferSelect;
 type Citation = typeof citations.$inferSelect;
+type LawJob = typeof agentSkillLawJobs.$inferInsert;
+/** One organization's signals of a run, and the job each one starts. */
+type OrganizationProposals = {
+  signals: NewSignal[];
+  jobs: Map<string, Pick<LawJob, "skillId" | "citationId">>;
+};
 
 const workMatch = (work: Work) =>
   and(
@@ -173,7 +180,11 @@ export const processSkillLawChange = async (
     if (!claimed) {
       return { acknowledged: 0, inserted, deferred: 0 };
     }
-    const pending: (typeof agentSkillLawJobs.$inferInsert)[] = [];
+    const pending: LawJob[] = [];
+    const proposals = new Map<
+      Citation["organizationId"],
+      OrganizationProposals
+    >();
     let deferred = false;
     for (const { citation, changes: result } of observations.values()) {
       if (result.isErr()) {
@@ -209,40 +220,49 @@ export const processSkillLawChange = async (
       if (passages === undefined || passages.total === 0) {
         continue;
       }
-      const proposed = result.value.items.map((change): NewSignal => ({
-        kind: SIGNAL_KIND.LAW_CHANGE,
-        scoutKey: SCOUT_KEY.LAW_CHANGE,
-        workspaceId: null,
-        severity: SIGNAL_SEVERITY.NOTICE,
-        confidence: null,
-        title: provision.slice(0, 512),
-        summary: skill.name,
-        subject: { type: "none" },
-        suggestions: [],
-        evidence: {
+      const proposed: OrganizationProposals = proposals.get(organizationId) ?? {
+        signals: [],
+        jobs: new Map(),
+      };
+      proposals.set(organizationId, proposed);
+      for (const change of result.value.items) {
+        const dedupeKey = lawChangeDedupeKey(citation, change.versionKey);
+        proposed.jobs.set(dedupeKey, { skillId, citationId: citation.id });
+        proposed.signals.push({
           kind: SIGNAL_KIND.LAW_CHANGE,
-          skillId,
-          skillName: skill.name,
-          proposalId: null,
-          provision,
-          passageCount: passages.total,
-          ...change,
-        },
-        dedupeKey: lawChangeDedupeKey(citation, change.versionKey),
-      }));
-      // db-await-in-loop: each emission belongs to one organization
+          scoutKey: SCOUT_KEY.LAW_CHANGE,
+          workspaceId: null,
+          severity: SIGNAL_SEVERITY.NOTICE,
+          confidence: null,
+          title: provision.slice(0, 512),
+          summary: skill.name,
+          subject: { type: "none" },
+          suggestions: [],
+          evidence: {
+            kind: SIGNAL_KIND.LAW_CHANGE,
+            skillId,
+            skillName: skill.name,
+            proposalId: null,
+            provision,
+            passageCount: passages.total,
+            ...change,
+          },
+          dedupeKey,
+        });
+      }
+    }
+    for (const [organizationId, proposed] of proposals) {
+      // db-await-in-loop: one emission, and one announcement, per organization
       const emitted = await emitSignals({
         tx,
         organizationId,
-        signals: proposed,
+        signals: proposed.signals,
       });
-      for (const signalId of emitted.insertedIds) {
-        pending.push({
-          signalId,
-          organizationId,
-          skillId,
-          citationId: citation.id,
-        });
+      for (const { id: signalId, dedupeKey } of emitted.inserted) {
+        const job =
+          proposed.jobs.get(dedupeKey) ??
+          panic("A law signal landed under a key the run did not propose");
+        pending.push({ signalId, organizationId, ...job });
       }
     }
     if (pending.length) {
