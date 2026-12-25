@@ -40,7 +40,6 @@
   "screen:/guidance/$guidanceId": "legal",
   "screen:/knowledge": "documents",
   "screen:/knowledge/company-formats/$registry/$companyId": "documents",
-  "screen:/knowledge/playbooks/catalogue": "documents",
   "screen:/knowledge/tools": "chat",
   "screen:/knowledge/tools/contribute": "chat",
   "screen:/knowledge/tools/skills/$skillId/changes": "chat",
@@ -63,11 +62,8 @@
   "screen:/settings/organization/sso": "access",
   "screen:/settings/organization/tools": "access",
   "screen:/settings/organization/two-factor": "access",
-  "screen:/settings/organization/usage": "access",
   "screen:/sharepoint/oauth-callback": "access",
-  "screen:/time/report": "money",
   "screen:/verify/$code": "legal",
-  "screen:/workspaces/$workspaceId/expenses": "money",
   "screen:/workspaces/$workspaceId/reports/$exportId": "matters",
   "write:case-law.analysis": "legal",
   "write:case-law.matter-links": "legal",
@@ -138,7 +134,6 @@
   "write:time-entries.internal": "money",
   "write:time-entries.me.daily-target": "money",
   "write:time-entries.members.daily-target": "money",
-  "write:time-entries.suggestions.decisions": "money",
   "write:time-timers.admin": "money",
   "write:view-templates": "matters"
 }
