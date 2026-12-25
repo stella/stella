@@ -740,7 +740,9 @@ describe("validationErrorResult", () => {
     } = JSON.parse(errorText(worded));
     expect(payload.error.code).toBe("validation_error");
     expect(payload.error.message).toBe("Missing: `name`.");
-    expect(payload.error.hint).toBe("`name`: Display name (non-empty string).");
+    expect(payload.error.hint).toBe(
+      "`name`: Display name. Type: non-empty string.",
+    );
     expect(payload.error.issues).toEqual([
       {
         path: "name",
@@ -748,6 +750,19 @@ describe("validationErrorResult", () => {
         reason: "missing",
       },
     ]);
+  });
+
+  test("isToolErrorResult does not narrow an unworded validation result", () => {
+    const schema = v.strictObject({
+      name: v.pipe(v.string(), v.minLength(LIMITS.mcpNonEmptyMin)),
+    });
+    const parsed = v.safeParse(schema, {});
+    if (parsed.success) {
+      throw new Error("expected a validation failure");
+    }
+    const unworded = validationErrorResult(parsed.issues);
+    expect(isToolErrorResult(unworded)).toBe(false);
+    expect(isToolErrorResult(wordToolValidationError(unworded, {}))).toBe(true);
   });
 });
 

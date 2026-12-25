@@ -348,14 +348,92 @@ const expectedWith = (options: CountryOptions): string => {
     : `a country code, one of ${admitted.join(", ")}`;
 };
 
-/** The spellings the reader accepts, as one clause a hint drops in. */
-const acceptedSpellings = (admitted: readonly string[] | undefined): string =>
-  admitted?.includes(SUPRANATIONAL_REGION) === true
-    ? 'an ISO 3166-1 code, or EU, alpha-3 or alpha-2 ("CZE", "CZ", "EU"); the country\'s name in English or in a language the corpus serves ("Czechia", "Česko", "Česká republika") is read as well.'
-    : 'an ISO 3166-1 code, alpha-3 or alpha-2 ("CZE", "CZ"); the country\'s name in English or in a language the corpus serves ("Czechia", "Česko", "Česká republika") is read as well.';
+const exampleCountryFor = (
+  admitted: readonly string[] | undefined,
+  spelling: CountrySpelling | undefined,
+): { alpha3: string; alpha2: string; name: string } => {
+  const firstIso = admitted?.find(
+    (code) => code !== SUPRANATIONAL_REGION && code !== COUNCIL_OF_EUROPE_CODE,
+  );
+  if (firstIso !== undefined) {
+    const value = valueOfCode(firstIso.toUpperCase(), spelling);
+    if (value !== null && value.alpha2 !== null) {
+      const display = new Intl.DisplayNames(["en"], {
+        type: "region",
+        style: "long",
+        fallback: "none",
+      });
+      const name = display.of(value.alpha2) ?? value.alpha3;
+      return { alpha3: value.alpha3, alpha2: value.alpha2, name };
+    }
+  }
+  return { alpha3: "CZE", alpha2: "CZ", name: "Czechia" };
+};
+
+const fullCountryCodePhrase = ({
+  ex,
+  includesEu,
+  spelling,
+}: {
+  ex: { alpha3: string; alpha2: string; name: string };
+  includesEu: boolean;
+  spelling: CountrySpelling | undefined;
+}): string => {
+  if (includesEu) {
+    const codes =
+      spelling === "alpha-2"
+        ? `"${ex.alpha2}", "EU"`
+        : `"${ex.alpha3}", "${ex.alpha2}", "EU"`;
+    return `an ISO 3166-1 code, or EU, alpha-3 or alpha-2 (${codes})`;
+  }
+  if (spelling === "alpha-2") {
+    return `an ISO 3166-1 alpha-2 code ("${ex.alpha2}")`;
+  }
+  return `an ISO 3166-1 code, alpha-3 or alpha-2 ("${ex.alpha3}", "${ex.alpha2}")`;
+};
+
+/**
+ * Single owner of country-spelling phrasing across `normalizeCountry` and
+ * generated schema refusals. Examples are drawn from `admitted` when given,
+ * and `"EU"` is worded separately from ISO 3166-1 country codes.
+ */
+export const countrySpellingPhrase = ({
+  admitted,
+  spelling,
+  style = "short",
+}: {
+  admitted?: readonly string[] | undefined;
+  spelling?: CountrySpelling | undefined;
+  style?: "short" | "full";
+}): string => {
+  const includesEu = admitted?.includes(SUPRANATIONAL_REGION) === true;
+  const onlyEu =
+    includesEu &&
+    admitted !== undefined &&
+    admitted.every((code) => code === SUPRANATIONAL_REGION);
+  if (onlyEu) {
+    return '"EU" (or "European Union")';
+  }
+  const ex = exampleCountryFor(admitted, spelling);
+  if (style === "full") {
+    const codePhrase = fullCountryCodePhrase({ ex, includesEu, spelling });
+    return `${codePhrase}; the country's name in English or in a language the corpus serves ("${ex.name}") is read as well.`;
+  }
+  const codePart =
+    spelling === "alpha-2"
+      ? `an ISO 3166-1 alpha-2 code ("${ex.alpha2}")`
+      : `an ISO 3166-1 code ("${ex.alpha3}" or "${ex.alpha2}")`;
+  return includesEu
+    ? `${codePart}, a name ("${ex.name}"), or EU`
+    : `${codePart} or a name ("${ex.name}")`;
+};
 
 const spellingHint = (options: CountryOptions): string =>
-  `Set ${target(options)} to ${acceptedSpellings(options.admitted)}${admittedSentence(options.admitted)}`;
+  `Set ${target(options)} to ${countrySpellingPhrase({
+    admitted: options.admitted,
+    spelling: options.spelling,
+    style: "full",
+  })}${admittedSentence(options.admitted)}`;
 
 /** What one spelling names: a country, several, or nothing this reader
  *  knows. */

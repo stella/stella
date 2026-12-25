@@ -595,6 +595,32 @@ const valibotIssueReason = (
 type ValibotIssues = readonly [v.BaseIssue<unknown>, ...v.BaseIssue<unknown>[]];
 
 /**
+ * Collect short string properties from parent objects along a Valibot issue
+ * path so `wordSchemaRefusal` can narrow discriminated `anyOf`/`oneOf`
+ * branches without ever echoing caller values.
+ */
+const activeDiscriminatorOf = (
+  issue: v.BaseIssue<unknown>,
+): Record<string, string> | undefined => {
+  const pathItems = issue.path;
+  if (pathItems === undefined || pathItems.length === 0) {
+    return undefined;
+  }
+  const entries: [string, string][] = [];
+  for (const item of pathItems) {
+    if (!isRecord(item.input)) {
+      continue;
+    }
+    for (const [key, value] of Object.entries(item.input)) {
+      if (typeof value === "string" && value.length > 0 && value.length <= 64) {
+        entries.push([key, value]);
+      }
+    }
+  }
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+};
+
+/**
  * Extract path and closed reason from Valibot issues without carrying raw
  * validator text. Only schema-declared sentences (cross-field `partial_check`
  * and `issuedCursorCheck`) keep their `declaredMessage`; every other issue is
@@ -605,16 +631,42 @@ export const extractValibotIssues = (
   pathAliases: Readonly<Record<string, string>> = {},
 ): RefusalInputIssues => {
   const toIssue = (issue: v.BaseIssue<unknown>): RefusalInputIssue => {
-    const path = v.getDotPath(issue) ?? "";
-    const [root, ...segments] = path.split(".");
-    const aliasedRoot = pathAliases[root ?? ""] ?? root;
+    const pathItems = issue.path ?? [];
+    const rawKeys = pathItems
+      .map((item) => item.key)
+      .filter(
+        (key): key is string | number =>
+          typeof key === "string" || typeof key === "number",
+      )
+      .map(String);
+    const [firstKey, ...restKeys] = rawKeys;
+    const aliasedFirst =
+      firstKey === undefined ? undefined : (pathAliases[firstKey] ?? firstKey);
+    const aliasedKeys =
+      aliasedFirst === undefined ? [] : [aliasedFirst, ...restKeys];
+    const path = aliasedKeys.join(".");
     const reason = valibotIssueReason(issue);
+    const isDeclaredCheckMessage =
+      issue.type === "check" &&
+      !issue.message.startsWith("Invalid ") &&
+      !issue.message.startsWith("Expected ");
     const keepDeclaredMessage =
-      issue.type === "partial_check" || isIssuedCursorCheck(issue);
+      issue.type === "partial_check" ||
+      isIssuedCursorCheck(issue) ||
+      isDeclaredCheckMessage;
+    const unknownKey =
+      reason === AGENT_INPUT_REFUSAL_REASON.unknownParameter
+        ? aliasedKeys.at(-1)
+        : undefined;
+    const parentPath =
+      unknownKey === undefined ? undefined : aliasedKeys.slice(0, -1).join(".");
+    const activeDiscriminator = activeDiscriminatorOf(issue);
     return {
-      path: [aliasedRoot, ...segments].filter(Boolean).join("."),
+      path,
       reason,
       ...(keepDeclaredMessage ? { declaredMessage: issue.message } : {}),
+      ...(unknownKey === undefined ? {} : { unknownKey, parentPath }),
+      ...(activeDiscriminator === undefined ? {} : { activeDiscriminator }),
     };
   };
   return [toIssue(first), ...rest.map(toIssue)];
@@ -1027,10 +1079,11 @@ export const didYouMean = (labels: readonly string[]): string => {
 export const isToolErrorResult = (
   value: unknown,
 ): value is InternalToolErrorResult =>
-  typeof value === "object" &&
-  value !== null &&
-  "status" in value &&
-  value.status === "error";
+  isRecord(value) &&
+  value["status"] === "error" &&
+  isRecord(value["error"]) &&
+  (value["error"]["type"] === "structured" ||
+    value["error"]["type"] === "text");
 
 /**
  * The one refusal for a cursor inside the issued class that does not decode:

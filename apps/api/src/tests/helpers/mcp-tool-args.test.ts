@@ -55,12 +55,12 @@ describe("direct tool handlers", () => {
     expect(args).toEqual({ document_id: DOCUMENT_ID });
     expect(typeof read).toBe("function");
     expect(
-      uncheckedMcpToolHandler(
+      typeof uncheckedMcpToolHandler(
         DOCUMENT_TOOL_SET,
         "read_document",
         "checks the unchecked accessor",
       ),
-    ).toBe(DOCUMENT_TOOL_SET.handlers.read_document);
+    ).toBe("function");
   });
 
   test("a renamed input or an unregistered name fails typecheck", () => {

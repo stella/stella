@@ -2,14 +2,13 @@ import { panic } from "better-result";
 import type * as v from "valibot";
 
 import type { ExactMcpToolArgs } from "@/api/mcp/exact-tool-args";
-import {
-  boundaryInputSchema,
-  type BoundaryTool,
-} from "@/api/mcp/opaque-cursor-markers";
+import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
 import type { UncheckedMcpToolName } from "@/api/mcp/static-tool-definitions";
 import type {
+  InternalToolErrorResult,
+  InternalToolUnwordedValidationResult,
   McpToolHandler,
-  McpToolResponse,
+  McpToolInputSchema,
   WordedMcpToolResponse,
 } from "@/api/mcp/tool-types";
 import { wordToolResponse } from "@/api/mcp/tool-utils";
@@ -72,7 +71,11 @@ const markUncheckedMcpToolName: (
 
 /** A tool set's definitions and the handlers it dispatches them to. */
 type HandledToolSet = {
-  readonly definitions: readonly (BoundaryTool & { readonly name: string })[];
+  readonly definitions: readonly {
+    readonly name: string;
+    readonly inputSchema?: McpToolInputSchema;
+    readonly inputSchemaSource?: unknown;
+  }[];
   readonly handlers: Readonly<Record<string, McpToolHandler>>;
 };
 
@@ -94,30 +97,36 @@ export type McpToolSetInput<TSet extends HandledToolSet, TName extends string> =
     ? v.InferInput<TSchema>
     : never;
 
+type WordedValue<TValue> =
+  | Exclude<TValue, InternalToolUnwordedValidationResult>
+  | (Extract<TValue, InternalToolUnwordedValidationResult> extends never
+      ? never
+      : InternalToolErrorResult);
+
 type WordedReturn<TResult> =
   TResult extends Promise<infer TValue>
-    ? Promise<
-        TValue extends McpToolResponse<infer TData>
-          ? WordedMcpToolResponse<TData>
-          : TValue
-      >
-    : Promise<
-        TResult extends McpToolResponse<infer TData>
-          ? WordedMcpToolResponse<TData>
-          : TResult
-      >;
+    ? Promise<WordedValue<TValue>>
+    : Promise<WordedValue<TResult>>;
+
+type WordedToolHandler = (call: {
+  args: Record<string, unknown>;
+  context: AuthorizedMcpRequestContext;
+}) => Promise<WordedMcpToolResponse>;
 
 const toolSetHandler = <TSet extends HandledToolSet>(
   set: TSet,
   name: ToolSetName<TSet>,
-): McpToolHandler => {
+): WordedToolHandler => {
   const handler =
     set.handlers[name] ?? panic(`The tool set registers no ${name} handler`);
   const definition = set.definitions.find((entry) => entry.name === name);
-  if (definition === undefined) {
-    return handler;
-  }
-  const schema = boundaryInputSchema(definition);
+  const schema =
+    definition?.inputSchema === undefined
+      ? {}
+      : boundaryInputSchema({
+          inputSchema: definition.inputSchema,
+          inputSchemaSource: definition.inputSchemaSource,
+        });
   return async (call) => wordToolResponse(await handler(call), schema);
 };
 
@@ -147,7 +156,7 @@ export function mcpToolHandler<
 export function mcpToolHandler(
   set: HandledToolSet,
   name: string,
-): McpToolHandler {
+): WordedToolHandler {
   return toolSetHandler(set, name);
 }
 
@@ -172,6 +181,6 @@ export function uncheckedMcpToolHandler(
   set: HandledToolSet,
   name: string,
   _reason: string,
-): McpToolHandler {
+): WordedToolHandler {
   return toolSetHandler(set, name);
 }

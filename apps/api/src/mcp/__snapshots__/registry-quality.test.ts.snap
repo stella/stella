@@ -1853,7 +1853,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": [
+                "CZE",
+                "EU",
+                "HUN",
+                "POL",
+                "SVK"
+              ]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -1899,7 +1906,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": [
+                "CZE",
+                "SVK"
+              ]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -10933,7 +10944,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": [
+                "CZE",
+                "EU",
+                "HUN",
+                "POL",
+                "SVK"
+              ]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -10979,7 +10997,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": [
+                "CZE",
+                "SVK"
+              ]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -20457,7 +20479,14 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": [
+                "CZE",
+                "EU",
+                "HUN",
+                "POL",
+                "SVK"
+              ]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -20503,7 +20532,11 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": [
+                "CZE",
+                "SVK"
+              ]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -23087,7 +23120,14 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": [
+                "CZE",
+                "EU",
+                "HUN",
+                "POL",
+                "SVK"
+              ]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -23133,7 +23173,11 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": [
+                "CZE",
+                "SVK"
+              ]
             },
             "invalidValueDisposition": "handler-owned"
           }

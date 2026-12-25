@@ -2,6 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { wordSchemaRefusal } from "@stll/agent-input";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { SKILL_FILE_NAME, SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -36,6 +37,7 @@ import {
   hasMemberPermission,
 } from "@/api/lib/permission-authorization";
 import { toTanStackValibotSchema as toTanStackToolSchema } from "@/api/lib/tanstack-ai-schema";
+import { extractValibotIssues } from "@/api/mcp/tool-utils";
 
 export const VALIDATE_SKILL_PACKAGE_TOOL_NAME = "validate_skill_package";
 export const SAVE_SKILL_PACKAGE_TOOL_NAME = "save_skill_package";
@@ -158,10 +160,11 @@ const readPackageInput = (
   // The model's arguments are read here, where the id brands.
   const parsed = v.safeParse(packageInputSchema, raw);
   if (!parsed.success) {
+    const worded = wordSchemaRefusal({}, extractValibotIssues(parsed.issues));
     return Result.err(
       new ChatToolError({
         kind: "invalid-input",
-        message: parsed.issues.map(({ message }) => message).join("; "),
+        message: `${worded.message} ${worded.hint}`,
       }),
     );
   }

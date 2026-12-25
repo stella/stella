@@ -3,12 +3,13 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { normalizeCountry } from "./country";
+import { COUNTRY_INPUT_MAX_CHARS } from "./country";
 import { AGENT_INPUT_REFUSAL_REASON } from "./normalized";
 import { wordSchemaRefusal } from "./refusal";
 import {
   AGENT_INPUT_NORMALIZATION_KEY,
   AGENT_INPUT_NORMALIZATION_KIND,
+  normalizeAgentInput,
 } from "./schema";
 
 const ADMITTED_COUNTRY_POOL = [
@@ -29,8 +30,65 @@ const FORBIDDEN_VALIDATOR_WORDS = [
   "undefined",
 ] as const;
 
+/** Validate a normalized object against a simple property JSON Schema. */
+const matchesJsonSchema = (
+  schema: Record<string, unknown>,
+  value: unknown,
+): boolean => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const props = schema["properties"];
+  if (typeof props !== "object" || props === null) {
+    return true;
+  }
+  const record = value as Record<string, unknown>;
+  for (const [key, propSchema] of Object.entries(props)) {
+    if (typeof propSchema !== "object" || propSchema === null) {
+      continue;
+    }
+    const prop = propSchema as Record<string, unknown>;
+    const entry = record[key];
+    if (Array.isArray(prop["enum"]) && !prop["enum"].includes(entry)) {
+      return false;
+    }
+    if (prop["type"] === "string") {
+      if (typeof entry !== "string") {
+        return false;
+      }
+      if (
+        typeof prop["maxLength"] === "number" &&
+        entry.length > prop["maxLength"]
+      ) {
+        return false;
+      }
+      if (
+        typeof prop["minLength"] === "number" &&
+        entry.length < prop["minLength"]
+      ) {
+        return false;
+      }
+    }
+    if (prop["type"] === "integer" || prop["type"] === "number") {
+      if (typeof entry !== "number" || !Number.isFinite(entry)) {
+        return false;
+      }
+      if (prop["type"] === "integer" && !Number.isInteger(entry)) {
+        return false;
+      }
+      if (typeof prop["minimum"] === "number" && entry < prop["minimum"]) {
+        return false;
+      }
+      if (typeof prop["maximum"] === "number" && entry > prop["maximum"]) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
 describe("wordSchemaRefusal properties", () => {
-  test("every enum value listed in a hint is accepted by the schema", () => {
+  test("every enum value listed in a hint passes normalizeAgentInput and the schema", () => {
     assertProperty(
       "agent-input.refusal.enum-values-accepted",
       fc.property(
@@ -39,7 +97,7 @@ describe("wordSchemaRefusal properties", () => {
           maxLength: 6,
         }),
         (values) => {
-          const schema = {
+          const jsonSchema = {
             type: "object",
             properties: {
               kind: {
@@ -50,7 +108,7 @@ describe("wordSchemaRefusal properties", () => {
             },
             required: ["kind"],
           };
-          const refusal = wordSchemaRefusal(schema, [
+          const refusal = wordSchemaRefusal(jsonSchema, [
             { path: "kind", reason: AGENT_INPUT_REFUSAL_REASON.unrecognized },
           ]);
 
@@ -63,15 +121,25 @@ describe("wordSchemaRefusal properties", () => {
             ...refusal.hint.matchAll(/"([^"]+)"/gu),
           ].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
           expect(listedMatches.length).toBeGreaterThan(0);
+
           for (const listed of listedMatches) {
-            expect(values).toContain(listed);
+            const normalized = normalizeAgentInput({
+              schema: jsonSchema,
+              value: { kind: listed },
+            });
+            expect(normalized.ok).toBe(true);
+            if (normalized.ok) {
+              expect(matchesJsonSchema(jsonSchema, normalized.value)).toBe(
+                true,
+              );
+            }
           }
         },
       ),
     );
   });
 
-  test("every admitted country listed in a hint is accepted by the schema and country reader", () => {
+  test("every admitted country and example in a hint passes normalizeAgentInput and the schema", () => {
     assertProperty(
       "agent-input.refusal.admitted-countries-accepted",
       fc.property(
@@ -80,12 +148,12 @@ describe("wordSchemaRefusal properties", () => {
           maxLength: ADMITTED_COUNTRY_POOL.length,
         }),
         (admitted) => {
-          const schema = {
+          const jsonSchema = {
             type: "object",
             properties: {
               country: {
                 type: "string",
-                maxLength: 64,
+                maxLength: COUNTRY_INPUT_MAX_CHARS,
                 description: "Corpus country",
                 [AGENT_INPUT_NORMALIZATION_KEY]: {
                   kind: AGENT_INPUT_NORMALIZATION_KIND.country,
@@ -98,7 +166,7 @@ describe("wordSchemaRefusal properties", () => {
             },
             required: ["country"],
           };
-          const refusal = wordSchemaRefusal(schema, [
+          const refusal = wordSchemaRefusal(jsonSchema, [
             { path: "country", reason: AGENT_INPUT_REFUSAL_REASON.missing },
           ]);
 
@@ -113,16 +181,41 @@ describe("wordSchemaRefusal properties", () => {
           expect(listedCodes).toEqual(admitted);
 
           for (const code of listedCodes) {
-            expect(typeof code).toBe("string");
-            expect(code.length).toBeLessThanOrEqual(64);
-            const read = normalizeCountry(code, {
-              spelling: "alpha-3",
-              admitted,
+            const normalized = normalizeAgentInput({
+              schema: jsonSchema,
+              value: { country: code },
             });
-            expect(read.ok).toBe(true);
+            expect(normalized.ok).toBe(true);
+            if (normalized.ok) {
+              expect(matchesJsonSchema(jsonSchema, normalized.value)).toBe(
+                true,
+              );
+              expect(admitted).toContain(
+                (normalized.value as Record<string, unknown>)["country"],
+              );
+            }
           }
 
-          if (admitted.includes("EU")) {
+          const quotedExamples = [
+            ...refusal.hint.matchAll(/"([^"]+)"/gu),
+          ].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+          for (const example of quotedExamples) {
+            const normalized = normalizeAgentInput({
+              schema: jsonSchema,
+              value: { country: example },
+            });
+            expect(normalized.ok).toBe(true);
+            if (normalized.ok) {
+              expect(matchesJsonSchema(jsonSchema, normalized.value)).toBe(
+                true,
+              );
+              expect(admitted).toContain(
+                (normalized.value as Record<string, unknown>)["country"],
+              );
+            }
+          }
+
+          if (admitted.includes("EU") && admitted.length > 1) {
             expect(refusal.hint).toContain("or EU");
           }
         },
@@ -130,7 +223,7 @@ describe("wordSchemaRefusal properties", () => {
     );
   });
 
-  test("every numeric bound listed in a hint is accepted by the schema", () => {
+  test("every numeric bound listed in a hint passes normalizeAgentInput and the schema", () => {
     assertProperty(
       "agent-input.refusal.numeric-bounds-accepted",
       fc.property(
@@ -142,7 +235,7 @@ describe("wordSchemaRefusal properties", () => {
           )
           .map(([min, span, type]) => ({ min, max: min + span, type })),
         ({ min, max, type }) => {
-          const schema = {
+          const jsonSchema = {
             type: "object",
             properties: {
               limit: {
@@ -154,28 +247,37 @@ describe("wordSchemaRefusal properties", () => {
             },
             required: ["limit"],
           };
-          const refusal = wordSchemaRefusal(schema, [
+          const refusal = wordSchemaRefusal(jsonSchema, [
             { path: "limit", reason: AGENT_INPUT_REFUSAL_REASON.outOfRange },
           ]);
 
           const rangeMatch = /(-?\d+)\.\.(-?\d+)/u.exec(refusal.hint);
           expect(rangeMatch).not.toBeNull();
-          const listedMin = Number(rangeMatch?.[1]);
-          const listedMax = Number(rangeMatch?.[2]);
-          expect(listedMin).toBeGreaterThanOrEqual(min);
-          expect(listedMin).toBeLessThanOrEqual(max);
-          expect(listedMax).toBeGreaterThanOrEqual(min);
-          expect(listedMax).toBeLessThanOrEqual(max);
+          for (const bound of [
+            Number(rangeMatch?.[1]),
+            Number(rangeMatch?.[2]),
+          ]) {
+            const normalized = normalizeAgentInput({
+              schema: jsonSchema,
+              value: { limit: bound },
+            });
+            expect(normalized.ok).toBe(true);
+            if (normalized.ok) {
+              expect(matchesJsonSchema(jsonSchema, normalized.value)).toBe(
+                true,
+              );
+            }
+          }
         },
       ),
     );
   });
 
-  test("unknown parameter names a clear nearest declared key or lists declared keys", () => {
+  test("unknown parameter names a clear nearest declared key, lists declared keys, and preserves dotted keys whole", () => {
     assertProperty(
       "agent-input.refusal.unknown-parameter",
       fc.property(
-        fc.uniqueArray(fc.stringMatching(/^[a-z]{5,12}$/u), {
+        fc.uniqueArray(fc.stringMatching(/^[a-z]{6,12}$/u), {
           minLength: 2,
           maxLength: 5,
         }),
@@ -185,10 +287,11 @@ describe("wordSchemaRefusal properties", () => {
           );
           const schema = { type: "object", properties };
 
-          // Far-away unknown key lists the declared names.
           const farRefusal = wordSchemaRefusal(schema, [
             {
               path: "zzz_unrelated_999",
+              unknownKey: "zzz_unrelated_999",
+              parentPath: "",
               reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
             },
           ]);
@@ -196,8 +299,97 @@ describe("wordSchemaRefusal properties", () => {
           for (const name of declared) {
             expect(farRefusal.hint).toContain(`\`${name}\``);
           }
+
+          const dottedRefusal = wordSchemaRefusal(schema, [
+            {
+              path: "foo.bar",
+              unknownKey: "foo.bar",
+              parentPath: "",
+              reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+            },
+          ]);
+          expect(dottedRefusal.message).toBe("Unknown parameter: `foo.bar`.");
+          expect(dottedRefusal.issues[0].message).toContain("`foo.bar`");
+          expect(dottedRefusal.hint).toContain("`foo.bar`:");
         },
       ),
     );
+
+    const schema = {
+      type: "object",
+      properties: {
+        country: { type: "string" },
+        queries: { type: "array", items: { type: "string" } },
+      },
+    };
+    const nearMiss = wordSchemaRefusal(schema, [
+      {
+        path: "contry",
+        unknownKey: "contry",
+        parentPath: "",
+        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+      },
+    ]);
+    expect(nearMiss.message).toBe("Unknown parameter: `contry`.");
+    expect(nearMiss.issues[0].message).toBe(
+      "Unknown parameter `contry`; did you mean `country`?",
+    );
+    expect(nearMiss.hint).toBe(
+      "`contry`: unknown parameter; did you mean `country`?",
+    );
+  });
+
+  test("annotated string with minLength 1 and maxLength states the limit once and caps long hints", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        eli: {
+          type: "string",
+          minLength: 1,
+          maxLength: 256,
+          description: "Statute ELI, e.g. eli/cz/sb/2012/89.",
+          [AGENT_INPUT_NORMALIZATION_KEY]: {
+            kind: AGENT_INPUT_NORMALIZATION_KIND.eli,
+          },
+        },
+      },
+      required: ["eli"],
+    };
+    const refusal = wordSchemaRefusal(schema, [
+      { path: "eli", reason: AGENT_INPUT_REFUSAL_REASON.wrongType },
+    ]);
+    expect(refusal.hint).toBe(
+      "`eli`: Statute ELI, e.g. eli/cz/sb/2012/89. Type: statute ELI string, 1..256 chars.",
+    );
+    expect(refusal.hint.match(/256/gu)?.length).toBe(1);
+
+    const manyNames = Array.from({ length: 20 }, (_, i) => `field_${i}`);
+    const manySchema = {
+      type: "object",
+      properties: Object.fromEntries(
+        manyNames.map((name) => [
+          name,
+          {
+            type: "string",
+            description:
+              "A detailed description of this argument that explains what callers should pass.",
+          },
+        ]),
+      ),
+      required: manyNames,
+    };
+    const [first, ...rest] = manyNames.map((name) => ({
+      path: name,
+      reason: AGENT_INPUT_REFUSAL_REASON.missing,
+    }));
+    if (first === undefined) {
+      throw new Error("expected issues");
+    }
+    const capped = wordSchemaRefusal(manySchema, [first, ...rest]);
+    for (const name of manyNames) {
+      expect(capped.message).toContain(`\`${name}\``);
+    }
+    expect(capped.hint).toContain("more arguments; see issues[]).");
+    expect(capped.hint.length).toBeLessThan(1400);
   });
 });

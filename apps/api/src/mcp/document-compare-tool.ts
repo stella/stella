@@ -45,6 +45,7 @@ import { nullAsAbsent, uuidInputSchema } from "@/api/mcp/input-schemas";
 import type {
   InternalToolErrorResult,
   InternalToolResult,
+  InternalToolUnwordedValidationResult,
   TypedMcpToolHandler,
 } from "@/api/mcp/tool-types";
 import {
@@ -862,7 +863,8 @@ export const handleCompareDocumentsDownloadTool = async (
   { args, context }: CompareToolOptions,
   dependencies?: CompareDocumentsDependencies,
 ): Promise<
-  InternalToolResult<v.InferInput<typeof COMPARE_DOWNLOAD_OUTPUT_SCHEMA>>
+  | InternalToolResult<v.InferInput<typeof COMPARE_DOWNLOAD_OUTPUT_SCHEMA>>
+  | InternalToolUnwordedValidationResult
 > => {
   const parsed = v.safeParse(COMPARE_DOWNLOAD_INPUT_SCHEMA, args);
   if (!parsed.success) {

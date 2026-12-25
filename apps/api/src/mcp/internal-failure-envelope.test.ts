@@ -52,6 +52,7 @@ const {
   MCP_INTERNAL_ERROR_HINT,
   MCP_UPSTREAM_NOT_RETRYABLE_HINT,
   serializeToolResult,
+  wordToolResponse,
 } = await import("@/api/mcp/tool-utils");
 const { BUSINESS_REGISTRY_DISPATCH } =
   await import("@/api/lib/business-registries/dispatch");
@@ -105,10 +106,11 @@ const createFailingDbContext = (
 };
 
 const asCallToolResult = (result: McpToolResponse) => {
-  if (isMcpEgressPlan(result)) {
+  const worded = wordToolResponse(result, {});
+  if (isMcpEgressPlan(worded)) {
     throw new Error("expected a CallToolResult, got an egress plan");
   }
-  return serializeToolResult(result);
+  return serializeToolResult(worded);
 };
 
 const envelopeText = (result: McpToolResponse): string => {

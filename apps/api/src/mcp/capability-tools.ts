@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import {
   AGENT_INPUT_REFUSAL_REASON,
+  formatRefusalMessage,
   wordSchemaRefusal,
 } from "@stll/agent-input";
 import {
@@ -665,20 +666,28 @@ const relativePartPath = (issuePath: string, part: InputPart): string => {
   return issuePath === part ? "" : issuePath;
 };
 
+type PartIssuesResult = {
+  issues: McpValidationIssue[];
+  hints: string[];
+};
+
 const wordPartValibotIssue = (
   issue: v.BaseIssue<unknown>,
   issuePath: string,
   advertised: Record<string, unknown>,
   part: InputPart,
-): McpValidationIssue[] => {
+): PartIssuesResult => {
   const [extracted] = extractValibotIssues([issue]);
   const worded = wordSchemaRefusal(advertised, [
     { ...extracted, path: relativePartPath(issuePath, part) },
   ]);
-  return worded.issues.map((entry) => ({
-    ...entry,
-    path: issuePath,
-  }));
+  return {
+    issues: worded.issues.map((entry) => ({
+      ...entry,
+      path: issuePath,
+    })),
+    hints: worded.hint.length > 0 ? [worded.hint] : [],
+  };
 };
 
 type IssuesAtOptions = {
@@ -695,18 +704,26 @@ const issuesAt = async ({
   schema,
   advertised,
   part,
-}: IssuesAtOptions): Promise<McpValidationIssue[]> => {
+}: IssuesAtOptions): Promise<PartIssuesResult> => {
   const mapped = await Promise.all(
-    issues.map(async (issue): Promise<McpValidationIssue[]> => {
+    issues.map(async (issue): Promise<PartIssuesResult> => {
       const issuePath = joinDot(path, v.getDotPath(issue) ?? "");
       if (isUnknownKeyIssue(issue)) {
+        const rel = relativePartPath(issuePath, part);
         const worded = wordSchemaRefusal(advertised, [
           {
-            path: relativePartPath(issuePath, part),
+            path: rel,
+            unknownKey: rel.split(".").at(-1) ?? rel,
+            parentPath: rel.includes(".")
+              ? rel.slice(0, rel.lastIndexOf("."))
+              : "",
             reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
           },
         ]);
-        return worded.issues.map((entry) => ({ ...entry, path: issuePath }));
+        return {
+          issues: worded.issues.map((entry) => ({ ...entry, path: issuePath })),
+          hints: worded.hint.length > 0 ? [worded.hint] : [],
+        };
       }
       if (issue.type !== "union" || issue.issues === undefined) {
         return wordPartValibotIssue(issue, issuePath, advertised, part);
@@ -733,13 +750,16 @@ const issuesAt = async ({
           .map(({ literal }) => receivedValue(literal))
           .join(", ");
         const discriminatorPath = joinDot(issuePath, discriminator.key);
-        return [
-          {
-            path: discriminatorPath,
-            message: `Unrecognised value for \`${discriminatorPath}\`; must be one of: ${allowed}.`,
-            reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
-          },
-        ];
+        return {
+          issues: [
+            {
+              path: discriminatorPath,
+              message: `Unrecognised value for \`${discriminatorPath}\`; must be one of: ${allowed}.`,
+              reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+            },
+          ],
+          hints: [`\`${discriminatorPath}\`: must be one of: ${allowed}.`],
+        };
       }
       const decoded = await v.safeParseAsync(matched.schema, issue.input);
       return decoded.success
@@ -753,7 +773,10 @@ const issuesAt = async ({
           });
     }),
   );
-  return mapped.flat();
+  return {
+    issues: mapped.flatMap((entry) => entry.issues),
+    hints: mapped.flatMap((entry) => entry.hints),
+  };
 };
 
 const partIssues = async (
@@ -761,11 +784,16 @@ const partIssues = async (
   issues: readonly v.BaseIssue<unknown>[],
   schema: v.GenericSchema,
   advertised: Record<string, unknown>,
-): Promise<McpValidationIssue[]> => {
+): Promise<{ issues: McpValidationIssue[]; hint?: string }> => {
   const seen = new Set<string>();
-  return (
-    await issuesAt({ path: part, issues, schema, advertised, part })
-  ).filter((issue) => {
+  const collected = await issuesAt({
+    path: part,
+    issues,
+    schema,
+    advertised,
+    part,
+  });
+  const dedupedIssues = collected.issues.filter((issue) => {
     const key = JSON.stringify([issue.path, issue.message]);
     if (seen.has(key)) {
       return false;
@@ -773,6 +801,11 @@ const partIssues = async (
     seen.add(key);
     return true;
   });
+  const dedupedHints = [...new Set(collected.hints)];
+  return {
+    issues: dedupedIssues,
+    ...(dedupedHints.length > 0 ? { hint: dedupedHints.join(" ") } : {}),
+  };
 };
 
 type PartValidation =
@@ -828,14 +861,16 @@ const validatePart = async ({
     part === "body" ? normalized.value : toWireInput(normalized.value),
   );
   if (!decoded.success) {
+    const partResult = await partIssues(
+      part,
+      decoded.issues,
+      schema,
+      isRecord(advertised) ? advertised : {},
+    );
     return {
       ok: false,
-      issues: await partIssues(
-        part,
-        decoded.issues,
-        schema,
-        isRecord(advertised) ? advertised : {},
-      ),
+      issues: partResult.issues,
+      ...(partResult.hint === undefined ? {} : { hint: partResult.hint }),
     };
   }
   const removedIssues = findRemovedInputIssues({
@@ -844,8 +879,31 @@ const validatePart = async ({
     after: decoded.output,
     path: part,
   });
-  if (removedIssues.length > 0) {
-    return { ok: false, issues: removedIssues };
+  const [firstRemoved, ...restRemoved] = removedIssues;
+  if (firstRemoved !== undefined) {
+    const advertisedSchema = isRecord(advertised) ? advertised : {};
+    const toUnknownInput = (entry: McpValidationIssue) => {
+      const rel = relativePartPath(entry.path, part);
+      const lastDot = rel.lastIndexOf(".");
+      return {
+        path: rel,
+        unknownKey: lastDot === -1 ? rel : rel.slice(lastDot + 1),
+        parentPath: lastDot === -1 ? "" : rel.slice(0, lastDot),
+        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+      };
+    };
+    const worded = wordSchemaRefusal(advertisedSchema, [
+      toUnknownInput(firstRemoved),
+      ...restRemoved.map(toUnknownInput),
+    ]);
+    return {
+      ok: false,
+      issues: worded.issues.map((entry, index) => ({
+        ...entry,
+        path: removedIssues[index]?.path ?? joinDot(part, entry.path),
+      })),
+      hint: worded.hint,
+    };
   }
   return { ok: true, value: decoded.output };
 };
@@ -2648,7 +2706,7 @@ const validateInvokeInput = async ({
       status: "invalid" as const,
       result: structuredErrorResult({
         code: "validation_error",
-        message: "Capability input failed validation",
+        message: formatRefusalMessage(issues),
         issues,
         hint:
           clarificationHints.length > 0

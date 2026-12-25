@@ -983,7 +983,7 @@ const walkSchema = ({
 };
 
 /** The schemas one property of an object is read against, in order. */
-const childSchemasOf = (
+export const childSchemasOf = (
   schema: Record<string, unknown>,
   key: string,
 ): unknown[] => {

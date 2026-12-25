@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, getColumns, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
-import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  wordSchemaRefusal,
+} from "@stll/agent-input";
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { displayNameSchema } from "@stll/api-contract/display-name";
 import {
@@ -147,6 +150,7 @@ import {
 } from "@/api/lib/templates/template-fill-service";
 import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
+import { isRecord } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
 import { OPENAI_FILE_REFERENCE_SCHEMA } from "@/api/mcp/document-file-upload";
@@ -205,6 +209,7 @@ import {
 import type {
   InternalToolErrorResult,
   InternalToolSuccess,
+  InternalToolUnwordedValidationResult,
   McpToolDefinition,
   McpToolHandler,
   TypedMcpToolHandler,
@@ -216,6 +221,7 @@ import {
   ensureActiveWorkspace,
   ensureWorkspaceAccess,
   errorResult,
+  extractValibotIssues,
   internalFailureResult,
   invalidCursorResult,
   isToolErrorResult,
@@ -2663,6 +2669,24 @@ const droppablePath = (
  * field — dropping that would silently turn a derived field into a question
  * for the person filling.
  */
+const fieldEntryJsonSchema = (): Record<string, unknown> => {
+  const def = TEMPLATE_TOOL_DEFINITIONS.find(
+    (tool) => tool.name === "configure_template_fields",
+  );
+  const fieldsProp = def?.inputSchema.properties?.["fields"];
+  return isRecord(fieldsProp) && isRecord(fieldsProp["items"])
+    ? fieldsProp["items"]
+    : {};
+};
+
+const wordFieldEntryIssue = (issue: v.BaseIssue<unknown>): string => {
+  const worded = wordSchemaRefusal(
+    fieldEntryJsonSchema(),
+    extractValibotIssues([issue]),
+  );
+  return worded.issues[0].message;
+};
+
 const repairForIssue = (
   issue: v.BaseIssue<unknown>,
   entry: unknown,
@@ -2684,7 +2708,7 @@ const repairForIssue = (
     : {
         type: "drop-property",
         path,
-        message: `\`${path.at(-1) ?? property}\` was dropped: ${issue.message}`,
+        message: `\`${path.at(-1) ?? property}\` was dropped: ${wordFieldEntryIssue(issue)}`,
       };
 };
 
@@ -2743,7 +2767,10 @@ const withoutCircularCondition = (
 };
 
 export type ConfigureEntries =
-  | { type: "rejected"; result: InternalToolErrorResult }
+  | {
+      type: "rejected";
+      result: InternalToolErrorResult | InternalToolUnwordedValidationResult;
+    }
   | {
       type: "parsed";
       templateId: string;
@@ -2904,7 +2931,7 @@ export const parseConfigureEntries = (
       issues.push({
         path: fieldConfigurationIssuePath(position),
         index: position,
-        message: issue.message,
+        message: wordFieldEntryIssue(issue),
         hint: `Fix this entry against ${TEMPLATE_FIELD_REFERENCE_URI} and send it again; the other entries were applied.`,
       });
     }

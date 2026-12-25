@@ -593,9 +593,16 @@ const undeclaredToolArgumentsResult = ({
     return undefined;
   }
   const worded = wordSchemaRefusal(inputSchema, [
-    { path: first.key, reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter },
+    {
+      path: first.key,
+      unknownKey: first.key,
+      parentPath: "",
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+    },
     ...rest.map((entry) => ({
       path: entry.key,
+      unknownKey: entry.key,
+      parentPath: "",
       reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
     })),
   ]);

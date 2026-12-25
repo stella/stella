@@ -22,7 +22,7 @@ import {
 } from "@/api/mcp/static-tool-definitions";
 import type { McpToolDefinition, McpToolResponse } from "@/api/mcp/tool-types";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import { serializeToolResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import { listMcpTools } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
@@ -71,10 +71,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const errorText = (result: McpToolResponse): string => {
-  if (isMcpEgressPlan(result)) {
+  const worded = wordToolResponse(result, {});
+  if (isMcpEgressPlan(worded)) {
     throw new Error("expected a CallToolResult, got an egress plan");
   }
-  const serialized = serializeToolResult(result);
+  const serialized = serializeToolResult(worded);
   expect(serialized.isError).toBe(true);
   const first = serialized.content[0];
   return first !== undefined && "text" in first ? first.text : "";

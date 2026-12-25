@@ -46,7 +46,7 @@ import { COMPAT_TOOL_SET } from "@/api/mcp/compat-tools";
 import type { McpMode } from "@/api/mcp/constants";
 import { finalizeToolEgress } from "@/api/mcp/egress";
 import type { McpToolResponse } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import { serializeToolResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
@@ -317,7 +317,7 @@ const run = async ({
   context: AuthorizedMcpRequestContext;
   mode?: McpMode;
 }): Promise<CompatPayload> => {
-  const response = await call(context);
+  const response = wordToolResponse(await call(context), {});
   const result: CallToolResult = serializeToolResult(
     // The dispatch boundary forwards the context's anonymization seams to the
     // pipeline; this stands in for it so the suite exercises the same path.
