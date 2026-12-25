@@ -1817,6 +1817,44 @@ describe("two admins editing one provider", () => {
     ).toBe(true);
   });
 
+  test("a key typed here waits to be typed again when its address was moved", () => {
+    const row = { ...compatible, key: "first-key" };
+    const theirs = { ...row, endpoint: "https://theirs.example.com/v1" };
+    const base = draftsOf([row]);
+    const rebased = rebaseAIConfigDrafts({
+      base,
+      current: {
+        ...base,
+        providers: base.providers.map((draft) => ({
+          ...draft,
+          apiKey: "my-key",
+          replacingKey: true,
+        })),
+      },
+      stored: draftsOf([theirs]),
+    });
+    expect(rebased.providers).toMatchObject([
+      { apiKey: "", endpoint: theirs.endpoint, keyEntry: "retype" },
+    ]);
+    expect(hasUsableProviderDrafts(rebased.providers)).toBe(false);
+    // It still waits after another change is stored underneath.
+    const again = rebaseAIConfigDrafts({
+      base: draftsOf([theirs]),
+      current: rebased,
+      stored: draftsOf([{ ...theirs, key: "their-key" }]),
+    });
+    expect(hasUsableProviderDrafts(again.providers)).toBe(false);
+    expect(
+      hasUsableProviderDrafts(
+        again.providers.map((draft) => ({
+          ...draft,
+          apiKey: "my-key",
+          keyEntry: undefined,
+        })),
+      ),
+    ).toBe(true);
+  });
+
   test("a rebased AI configuration save changes only the member's own fields", () => {
     assertProperty(
       "a rebased AI configuration save changes only the member's own fields",
@@ -1870,7 +1908,12 @@ describe("two admins editing one provider", () => {
           expect(saved?.region).toBe(regionEdited ? "ch" : stored.region);
         }
         if (mine.key === "type") {
-          expect(saved?.key).toBe("my-key");
+          // A key typed for the old address never goes to their new one.
+          const stands = endpointEdited || stored.endpoint === first.endpoint;
+          expect(providers.map(({ apiKey }) => apiKey)).toEqual([
+            stands ? "my-key" : "",
+          ]);
+          expect(hasUsableProviderDrafts(providers)).toBe(stands);
           return;
         }
         if (base.providers.some((draft) => asksKeyRemoval(draft, mine))) {

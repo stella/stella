@@ -158,8 +158,8 @@ type ProviderCredentialFields = {
   region: RegionValue;
   replacingKey: boolean;
   /**
-   * `retype`: the stored key was replaced for another address than the one
-   * edited here, so this address needs its key typed before a save.
+   * `retype`: two admins changed the key and the address apart from each
+   * other, so the address shown needs its key typed before a save.
    */
   keyEntry?: "retype" | undefined;
 };
@@ -364,7 +364,7 @@ export const removesStoredKey = (
   draft.apiKeyMasked !== undefined &&
   draft.apiKey.trim().length === 0;
 
-/** Whether a row waits for the key of the address edited on it. */
+/** Whether a row waits for the key of the address it shows. */
 export const needsKeyRetyped = (draft: ProviderCredentialDraft): boolean =>
   draft.keyEntry === "retype" && draft.apiKey.trim().length === 0;
 
@@ -1123,10 +1123,11 @@ const addressOf = (draft: ProviderCredentialDraft): string =>
   "endpoint" in draft ? draft.endpoint.trim() : "";
 
 /**
- * The row's key over the one stored now: a typed key stands, and a stored one
- * is given up only where the member asked for that on a row that had one. A
- * key another admin stored is never paired with an address edited here: it
- * was entered for theirs.
+ * The row's key over the one stored now. A key belongs to the address it was
+ * entered for: one typed here stands unless another admin moved the address
+ * under it, and one another admin stored is never paired with an address
+ * edited here. Either way the key is asked for again. A stored key is given up
+ * only where the member asked for that on a row that had one.
  */
 const mergeKey = ({
   base,
@@ -1137,7 +1138,25 @@ const mergeKey = ({
   "apiKey" | "apiKeyMasked" | "replacingKey" | "keyEntry"
 > => {
   const { apiKeyMasked } = stored;
-  if (edit.apiKey.trim().length > 0) {
+  const addressEdited = addressOf(edit) !== addressOf(base);
+  const keyTyped = edit.apiKey.trim().length > 0;
+  const retype =
+    edit.keyEntry === "retype" ||
+    (keyTyped
+      ? !addressEdited && addressOf(stored) !== addressOf(base)
+      : addressEdited &&
+        apiKeyMasked !== undefined &&
+        apiKeyMasked !== base.apiKeyMasked &&
+        !(edit.replacingKey && base.apiKeyMasked !== undefined));
+  if (retype) {
+    return {
+      apiKey: "",
+      apiKeyMasked,
+      replacingKey: true,
+      keyEntry: "retype",
+    };
+  }
+  if (keyTyped) {
     return {
       apiKey: edit.apiKey,
       apiKeyMasked,
@@ -1145,21 +1164,14 @@ const mergeKey = ({
       keyEntry: undefined,
     };
   }
-  const retyping = edit.keyEntry === "retype";
-  const needsOwnKey =
-    apiKeyMasked !== undefined &&
-    addressOf(edit) !== addressOf(base) &&
-    (retyping || apiKeyMasked !== base.apiKeyMasked);
-  const givesUpKey =
-    apiKeyMasked !== undefined &&
-    base.apiKeyMasked !== undefined &&
-    edit.replacingKey &&
-    !retyping;
   return {
     apiKey: "",
     apiKeyMasked,
-    replacingKey: givesUpKey || needsOwnKey,
-    keyEntry: needsOwnKey && !givesUpKey ? "retype" : undefined,
+    replacingKey:
+      apiKeyMasked !== undefined &&
+      base.apiKeyMasked !== undefined &&
+      edit.replacingKey,
+    keyEntry: undefined,
   };
 };
 
