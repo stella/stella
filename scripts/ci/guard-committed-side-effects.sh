@@ -3,10 +3,22 @@
 # had committed. A running API only reports that and carries on, and the request
 # usually succeeds, so no browser test can see it.
 #
-# Usage: guard-committed-side-effects.sh [api log]
+# Usage: guard-committed-side-effects.sh [api log] [-- command...]
+# A command runs first; the log is checked whatever it returns, and its own
+# status is kept when the log is clean. For a job whose deadlines leave no room
+# for a step of its own.
 set -euo pipefail
 
-log="${1:-/tmp/api.log}"
+log=/tmp/api.log
+if [[ $# -gt 0 && "$1" != -- ]]; then
+  log=$1
+  shift
+fi
+status=0
+if [[ "${1:-}" == -- ]]; then
+  shift
+  "$@" || status=$?
+fi
 if [[ ! -s "$log" ]]; then
   echo "::error::No API log at $log, so it cannot be checked."
   exit 1
@@ -27,3 +39,4 @@ if [[ -n "$operations" ]]; then
   exit 1
 fi
 echo "Every job and email started after its writes committed."
+exit "$status"
