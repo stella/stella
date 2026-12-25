@@ -1,0 +1,6 @@
+{
+  "metric": "lint-suppression-directives",
+  "file": "packages/legal-ast/src/word-hyphens.ts",
+  "delta": 1,
+  "reason": "The hyphen reader takes decisions only. The statute text gap is the one inline it does not list, and its default names that type and panics."
+}

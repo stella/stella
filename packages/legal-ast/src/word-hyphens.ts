@@ -61,6 +61,7 @@ const mapSame = <T>(items: T[], map: (item: T) => T): T[] => {
 };
 
 const inlineWithWordHyphens = (inline: Inline): Inline => {
+  // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- the default stands for the statute text gap, which no decision holds
   switch (inline.type) {
     case "text": {
       const text = normalizeWordHyphens(inline.text);
@@ -102,7 +103,6 @@ const inlineWithWordHyphens = (inline: Inline): Inline => {
           };
     }
     default:
-      // A decision marks no missing words; only a statute's text holds a gap.
       inline satisfies InlineTextGap;
       return panic("Unhandled inline kind");
   }
