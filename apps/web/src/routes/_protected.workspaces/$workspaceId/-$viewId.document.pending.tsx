@@ -42,7 +42,7 @@ export const DocumentPageFrame = ({
 export const DocumentToolbarRow = ({ children }: { children: ReactNode }) => (
   <div
     className={cn(
-      "bg-background/80 supports-[backdrop-filter]:bg-background/65 flex shrink-0 items-center justify-center gap-2 border-b px-4 backdrop-blur",
+      "bg-background flex shrink-0 items-center justify-center gap-2 border-b px-4",
       TOOLBAR_ROW_HEIGHT,
     )}
   >

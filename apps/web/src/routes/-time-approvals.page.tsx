@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
@@ -126,7 +127,9 @@ const PersonSection = ({
       <TimeApprovalPersonHeader
         summary={
           <>
-            <h2 className="text-sm font-medium">{person.timekeeperName}</h2>
+            <Heading level={2} variant="label">
+              {person.timekeeperName}
+            </Heading>
             <p className="text-muted-foreground text-xs tabular-nums">
               {[
                 t("billing.approval.billedTotal", {

@@ -23,6 +23,7 @@ import {
 import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { PlusIcon, XCircleIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -149,13 +150,13 @@ export const InvoicePaymentsSection = ({
   return (
     <section className="rounded-lg border">
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
-        <h3 className="text-sm font-medium">
+        <Heading level={3} variant="label">
           {t(
             refund
               ? "billing.refunds.title"
               : "billing.invoices.payments.title",
           )}
-        </h3>
+        </Heading>
         <div className="flex items-center gap-3">
           <span className="text-muted-foreground text-xs tabular-nums">
             {refund

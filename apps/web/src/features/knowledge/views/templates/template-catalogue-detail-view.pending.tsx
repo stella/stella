@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PendingText } from "@/components/pending-text";
@@ -28,9 +29,9 @@ export const TemplateCatalogueDetailFrame = ({
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-5 py-7 sm:px-7 sm:py-9">
       <header className="flex flex-col items-start justify-between gap-4 sm:flex-row">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight" dir="auto">
+          <Heading level={1} variant="title" dir="auto">
             {title}
-          </h1>
+          </Heading>
           <p className="text-muted-foreground mt-1 text-sm" dir="auto">
             {packName}
           </p>
@@ -55,12 +56,14 @@ export const TemplateCataloguePreviewFrame = ({
   children: ReactNode;
 }) => (
   <section aria-labelledby="catalogue-template-preview">
-    <h2
-      className="mb-3 text-base font-semibold"
+    <Heading
+      className="mb-3"
+      level={2}
+      variant="section"
       id="catalogue-template-preview"
     >
       {heading}
-    </h2>
+    </Heading>
     <div className="rounded-xl border px-4">{children}</div>
   </section>
 );

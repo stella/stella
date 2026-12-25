@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import type { DeliveryEvidence } from "@stll/api-contract/signature";
+import { Heading } from "@stll/ui/heading";
 
 import { EnvelopeCard, EnvelopeField } from "./envelope-field";
 
@@ -14,9 +15,9 @@ export const DeliveryEvidenceCard = ({
   const t = useTranslations();
   return (
     <EnvelopeCard>
-      <h3 className="col-span-full text-sm font-medium">
+      <Heading className="col-span-full" level={3} variant="label">
         {t("correspondence.dataBox.deliveryEvents")} · {t("common.unverified")}
-      </h3>
+      </Heading>
       <EnvelopeField label={t("common.reference")}>
         <bdi>{evidenceId}</bdi>
       </EnvelopeField>

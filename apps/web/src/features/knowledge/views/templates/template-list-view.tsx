@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { XIcon } from "@stll/ui/icons";
 import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
 
@@ -159,9 +160,9 @@ const TemplateListView = ({
       <div className="flex min-h-0 flex-1 flex-col md:border-s">
         <div className={TEMPLATE_TOOLBAR_CLASS}>
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="text-foreground text-sm font-semibold">
+            <Heading level={2} variant="label">
               {t("knowledge.sections.templates.title")}
-            </h2>
+            </Heading>
             <span className="text-muted-foreground text-sm tabular-nums">
               {format.number(visibleTemplates.length)}
             </span>

@@ -14,6 +14,7 @@ import {
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { formatFileSize } from "@stll/ui/file-size";
+import { Heading } from "@stll/ui/heading";
 import { DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
@@ -218,9 +219,9 @@ export const MailboxViewer = ({
             </p>
           ) : (
             <section aria-labelledby={titleId} className="space-y-2">
-              <h2 className="text-sm font-medium" id={titleId}>
+              <Heading level={2} variant="label" id={titleId}>
                 {t("inspector.mailbox.messages")}
-              </h2>
+              </Heading>
               {data.messages.length >= LIST_SEARCH_MIN_ROWS ? (
                 <SearchField
                   ref={searchFieldRef}

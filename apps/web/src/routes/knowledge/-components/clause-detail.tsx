@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -1741,9 +1742,9 @@ const HistoryTab = ({
 
       {diffResult && (
         <div className="rounded-lg border p-4">
-          <h4 className="mb-3 text-sm font-medium">
+          <Heading className="mb-3" level={4} variant="label">
             {t("clauses.compareWithCurrent")}
-          </h4>
+          </Heading>
           {diffResult.every((d) => d.status === "equal") ? (
             <p className="text-muted-foreground text-sm">
               {t("clauses.noChanges")}

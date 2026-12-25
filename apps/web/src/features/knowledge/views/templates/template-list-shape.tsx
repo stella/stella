@@ -7,6 +7,7 @@ import {
   FaceLabelPending,
   SegmentedIconToggleFace,
 } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { PlusIcon, Rows2Icon, Rows3Icon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
@@ -85,12 +86,12 @@ export const TemplateListPending = ({
       <div className="flex min-h-0 flex-1 flex-col md:border-s">
         <div className={TEMPLATE_TOOLBAR_CLASS}>
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="text-foreground text-sm font-semibold">
+            <Heading level={2} variant="label">
               <PendingText
                 barClassName="w-20"
                 id="knowledge.sections.templates.title"
               />
-            </h2>
+            </Heading>
             <span className="text-muted-foreground text-sm tabular-nums">
               <FaceLabelPending className="w-4" />
             </span>

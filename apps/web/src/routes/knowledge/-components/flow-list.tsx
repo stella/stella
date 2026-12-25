@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { PlusIcon, RotateCcwIcon } from "@stll/ui/icons";
 import { Switch } from "@stll/ui/switch";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -111,9 +112,9 @@ const FlowEmptyState = ({
   return (
     <div className="mx-auto max-w-2xl px-4 py-10">
       <div className="text-center">
-        <h2 className="text-foreground text-base font-medium text-balance">
+        <Heading level={2} variant="section">
           {t("flows.emptyState.title")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground mt-2 text-sm text-balance">
           {t("flows.emptyState.description")}
         </p>
@@ -122,9 +123,9 @@ const FlowEmptyState = ({
       {canCreate && (
         <>
           <div className="mt-8">
-            <h3 className="text-muted-foreground text-sm font-medium">
+            <Heading level={3} tone="muted" variant="label">
               {t("flows.emptyState.examplesTitle")}
-            </h3>
+            </Heading>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               {FLOW_EXAMPLE_KEYS.map((key) => (
                 <FlowExampleCard

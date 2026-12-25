@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { Skeleton } from "@stll/ui/skeleton";
 import {
   Table,
@@ -96,9 +97,9 @@ export const SearchMatterPreview = ({
       aria-busy={!data}
     >
       <MatterPreviewActivity workspaceId={workspaceId} />
-      <h3 className="mb-3 text-sm font-medium">
+      <Heading className="mb-3" level={3} variant="label">
         {t("workspaces.overview.matterDetails")}
-      </h3>
+      </Heading>
       <Table className="table-fixed">
         <TableBody>
           {rows.map(({ label, value }) => (
@@ -202,7 +203,9 @@ const MatterPreviewActivity = ({ workspaceId }: { workspaceId: string }) => {
     <div className="mb-6 space-y-5" aria-busy={!data}>
       {sections.map(({ label, empty, items }) => (
         <section key={label}>
-          <h3 className="mb-2 text-sm font-medium">{t(label)}</h3>
+          <Heading className="mb-2" level={3} variant="label">
+            {t(label)}
+          </Heading>
           {items === undefined ? (
             <Skeleton className="h-14 w-full" />
           ) : (

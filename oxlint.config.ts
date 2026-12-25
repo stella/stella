@@ -2630,6 +2630,7 @@ const config = {
     "./.oxlint-plugins/no-centered-scroll-column.ts",
     "./.oxlint-plugins/touch-target-owner.ts",
     "./.oxlint-plugins/responsive-grid-base-columns.ts",
+    "./.oxlint-plugins/heading-owner.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -5024,6 +5025,28 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
       rules: {
         "responsive-grid-base-columns/responsive-grid-base-columns": "error",
+      },
+    },
+    {
+      // A heading's size and weight come from Heading (@stll/ui/heading).
+      // Documents, legal readers and email set their own text.
+      files: [
+        ...DESIGN_SYSTEM_CONSUMER_FILES,
+        ".oxlint-plugins/__fixtures__/heading-owner.fixture.tsx",
+      ],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        // The claim beside sign-in, set larger than any screen's title.
+        "apps/web/src/routes/-auth-frame.pending.tsx",
+        "apps/web/src/components/inspector/email-html-viewer.tsx",
+        "apps/web/src/components/legal-reader/**",
+        "apps/web/src/features/case-law/**",
+        "apps/web/src/features/statutes/**",
+        "packages/decision-reader/**",
+        "packages/markdown-editor/**",
+      ],
+      rules: {
+        "heading-owner/heading-owner": "error",
       },
     },
     {

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 
 import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
@@ -48,9 +49,9 @@ const GuidanceHeaderPending = () => (
     <div className="text-sm">
       <FaceLabelPending className="w-48" />
     </div>
-    <h1 className="text-xl font-semibold">
+    <Heading level={1} variant="title">
       <FaceLabelPending className="w-3/4" />
-    </h1>
+    </Heading>
     <div className="text-sm">
       <FaceLabelPending className="w-32" />
     </div>

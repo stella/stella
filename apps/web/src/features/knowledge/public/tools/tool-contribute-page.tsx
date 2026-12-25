@@ -19,6 +19,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -520,9 +521,9 @@ const AddSkillForm = () => {
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">
+          <Heading level={3} variant="label">
             {t("publicTools.contribute.form.manifestPreview")}
-          </h3>
+          </Heading>
           <CopyButton text={json} />
         </div>
         <pre
@@ -720,7 +721,9 @@ const Section = ({
   children: ReactNode;
 }) => (
   <section className="flex flex-col gap-2">
-    <h2 className="text-base font-semibold">{title}</h2>
+    <Heading level={2} variant="section">
+      {title}
+    </Heading>
     <div className="text-muted-foreground flex flex-col gap-2 text-sm leading-relaxed">
       {children}
     </div>

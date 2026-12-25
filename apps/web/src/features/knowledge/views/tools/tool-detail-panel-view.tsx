@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { Heading } from "@stll/ui/heading";
 import {
   BanknoteIcon,
   CogIcon,
@@ -143,14 +144,11 @@ export const ToolDetailPanelView = ({
       footer={footer}
       header={
         <>
-          <h2
-            className="text-foreground min-w-0 text-sm font-semibold"
-            dir="auto"
-          >
+          <Heading className="min-w-0" level={2} variant="label" dir="auto">
             <TruncatedText>
               {labelKey ? t(labelKey) : tool.displayName}
             </TruncatedText>
-          </h2>
+          </Heading>
           {homepageUrl && (
             <a
               aria-label={t("catalogue.openHomepage")}
