@@ -33,12 +33,13 @@ import {
 } from "@/api/lib/document-review/review-document-messages";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import type { PreparedDocxFile } from "@/api/lib/workflow/generate-batch";
 import { requestBudgetBytesForTask } from "@/api/lib/workflow/request-budget";
 
 const MODEL_TASK = "pdf";
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 
 // Bumped whenever `SYSTEM_PROMPT` or `proposedPartySchema` changes shape, so
 // a row cached under an earlier prompt is recomputed instead of read as

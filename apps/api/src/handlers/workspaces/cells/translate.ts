@@ -29,6 +29,7 @@ import {
   decodePaginationCursor,
   encodePaginationCursor,
 } from "@/api/lib/pagination";
+import { requestTimeoutFor } from "@/api/lib/request-time-limits";
 
 import {
   cellTaggedText,
@@ -68,6 +69,7 @@ const config = {
     "Consumes AI usage.",
   permissions: FIELD_VALUE_WRITE_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(TIMEOUT_MS),
   access: "write",
   realtime: fieldRealtimeUpdates,
   mcp: {

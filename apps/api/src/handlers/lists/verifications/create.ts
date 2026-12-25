@@ -42,6 +42,10 @@ import type { ParagraphScopeRefusal } from "@/api/lib/lists/verification/paragra
 import { failUnqueuedVerificationRun } from "@/api/lib/lists/verification/run-persistence";
 import { enqueueListVerificationRun } from "@/api/lib/lists/verification/run-queue";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
 import {
   ModelRunCapError,
@@ -63,6 +67,9 @@ const bodySchema = v.object({
   confirmedUnits: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
 });
 
+/** Long enough for the largest document a matter may hold to download. */
+const SCOPE_READ_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
+
 const config = {
   effect: "write",
   contract: "patch",
@@ -78,6 +85,7 @@ const config = {
     "at a time.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(SCOPE_READ_TIMEOUT_MS),
   access: "write",
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   contentDelivery: {
@@ -137,9 +145,6 @@ const requireVerifiableFile = (content: {
     }),
   );
 };
-
-/** Long enough for the largest document a matter may hold to download. */
-const SCOPE_READ_TIMEOUT_MS = 60_000;
 
 const paragraphList = (numbers: readonly number[]): string =>
   numbers.map(String).join(" and ");

@@ -571,7 +571,7 @@ export const saveRunAsPlaybook = async (
       },
       {
         ...request,
-        fetch: { signal: AbortSignal.timeout(SAVE_AS_PLAYBOOK_TIMEOUT_MS) },
+        fetch: { timeoutMs: SAVE_AS_PLAYBOOK_TIMEOUT_MS },
       },
     ),
   );

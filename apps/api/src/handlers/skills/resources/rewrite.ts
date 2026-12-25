@@ -45,6 +45,7 @@ import {
 } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;
@@ -86,6 +87,7 @@ const config = {
     "For a file change set including moves and splits, pass preview.expectedCopyVersion from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
   mcp: {
     type: "capability",
     reason: "agent_tool_authoring",

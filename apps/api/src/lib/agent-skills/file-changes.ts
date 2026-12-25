@@ -26,9 +26,10 @@ import {
 } from "@/api/lib/agent-skills/resource-path";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 
-const REWRITE_TIMEOUT_MS = 60_000;
-// All turns share the allowance, leaving 15s before the HTTP idle timeout.
+const REWRITE_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
+// All turns share the allowance.
 export const createRewriteDeadline = (now = () => performance.now()) => {
   const deadline = now() + REWRITE_TIMEOUT_MS;
   return (): Result<number, HandlerError> => {

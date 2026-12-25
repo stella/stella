@@ -12,6 +12,7 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
 
 import {
   buildEmailSummaryMessage,
@@ -30,6 +31,7 @@ const config = {
   actionAdmission: { type: "handler", actionKind: "email.summarize" },
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
   // The Outlook add-in's summary button; agents read and summarize mail
   // through their own tools.
   mcp: { type: "internal", reason: "native_tool_ui" },

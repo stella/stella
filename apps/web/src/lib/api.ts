@@ -27,6 +27,7 @@ import {
 } from "@/lib/errors/user-toast";
 import { REPLAY_CAPABLE_ROUTES } from "@/lib/idempotency/replay-routes.gen";
 import type { GrantedReadRoutes } from "@/lib/organization/permissions/granted-read-routes.gen";
+import { REQUEST_TIMEOUTS_MS } from "@/lib/request-timeouts.gen";
 import type { SafeId } from "@/lib/safe-id";
 import { readSignalFor } from "@/ssr-read-lifetime";
 
@@ -99,6 +100,7 @@ export const webApiClientOptions = {
       ? { mode: "strict" }
       : browserSchemaReporting,
   requestReplayRoutes: REPLAY_CAPABLE_ROUTES,
+  requestTimeouts: new Map(Object.entries(REQUEST_TIMEOUTS_MS)),
   fetcher: createWebApiFetcher(sessionFetch),
   async onRequest() {
     await waitForSimulatedApiDelay();
@@ -153,7 +155,7 @@ export const invoiceLinkDownload = {
   open: async ({ token, file }: InvoiceLinkDownloadOptions) => {
     const response = await apiClient.public["invoice-links"].download.post(
       { token, file },
-      { fetch: { credentials: "omit", signal: AbortSignal.timeout(60_000) } },
+      { fetch: { credentials: "omit" } },
     );
     const content = unwrapApiResponse(response);
     if (content instanceof Blob) {

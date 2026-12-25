@@ -39,6 +39,7 @@ import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { requestTimeoutFor } from "@/api/lib/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -117,6 +118,7 @@ const config = {
     "formatting. Consumes AI usage.",
   permissions: { clause: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REWRITE_TIMEOUT_MS),
   realtime: noResourceSetUpdates(
     "The revised body goes back to the caller and nothing is stored until the clause is saved.",
   ),

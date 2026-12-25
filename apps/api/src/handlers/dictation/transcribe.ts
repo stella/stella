@@ -27,6 +27,7 @@ import { env } from "@/api/env";
 import { transcribeWithElevenLabs } from "@/api/handlers/dictation/elevenlabs-provider";
 import { consumeDictationLimit } from "@/api/handlers/dictation/limits";
 import {
+  PROVIDER_TIMEOUT_MS,
   transcribeAudio,
   transcriptionResultSchema,
   VOCABULARY_STATUS,
@@ -69,6 +70,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { emitTranscriptionDurationMismatchMetric } from "@/api/lib/observability/request-metrics";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { requestTimeoutFor } from "@/api/lib/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { transcriptionUsageUnits } from "@/api/lib/usage/unit-model";
 import {
@@ -145,7 +147,7 @@ const config = {
       reason: "Use POST /v1/dictation/transcribe with a multipart audio file.",
     },
   },
-  requestTimeoutMs: 65_000,
+  requestTimeoutMs: requestTimeoutFor(PROVIDER_TIMEOUT_MS),
   requestBodyMaxBytes: MAX_TRANSCRIPTION_MULTIPART_BYTES,
   body: dictationBodySchema,
   response: safeHandlerResponseSchemas(transcriptionResultSchema),

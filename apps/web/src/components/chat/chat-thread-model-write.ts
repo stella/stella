@@ -44,7 +44,7 @@ export const writeChatThreadModel = async (
               threadRef.scope === "workspace"
                 ? { workspaceId: toSafeId<"workspace">(threadRef.workspaceId) }
                 : {},
-            fetch: { signal: AbortSignal.timeout(MODEL_SELECT_TIMEOUT_MS) },
+            fetch: { timeoutMs: MODEL_SELECT_TIMEOUT_MS },
           });
         return { data, error };
       }),

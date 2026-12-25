@@ -19,6 +19,10 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { serializeAITool } from "@/api/lib/markdown/ai-tool";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { getBatchGenerator } from "@/api/lib/workflow/generate-batch-provider";
 import type { AIResult } from "@/api/lib/workflow/generate-batch-shared";
 import type {
@@ -53,6 +57,8 @@ const previewBodySchema = v.object({
   ),
 });
 
+const PREVIEW_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
+
 const config = {
   effect: "write",
   contract: "patch",
@@ -72,6 +78,7 @@ const config = {
     "processed, or empty when the model returned nothing. Consumes AI usage.",
   permissions: { property: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(PREVIEW_TIMEOUT_MS),
   // A model call runs even though nothing is persisted: an AI generation
   // kickoff is a write by the same rule as any other (see CapabilityAccess).
   access: "write",
@@ -83,8 +90,6 @@ const config = {
   body: previewBodySchema,
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies WorkspaceHandlerConfig;
-
-const PREVIEW_TIMEOUT_MS = 60_000;
 
 type PreviewResponse =
   | { status: "ready"; content: AIResult["content"] }

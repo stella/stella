@@ -39,7 +39,7 @@ import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-path
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
-const SUGGEST_TIMEOUT_MS = 45_000;
+export const SUGGEST_TIMEOUT_MS = 45_000;
 
 // strictObject + nullable (not object/optional): OpenAI's strict structured
 // output rejects schema objects without `additionalProperties: false` and any

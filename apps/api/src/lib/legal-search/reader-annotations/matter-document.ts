@@ -27,9 +27,10 @@ import type {
 } from "@/api/lib/legal-search/reader-annotations/matter-document.logic";
 import type { MatterDocumentRef } from "@/api/lib/legal-search/reader-annotations/target";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 
 /** Long enough for the largest document a matter may hold to download. */
-const MARKED_PDF_READ_TIMEOUT_MS = 60_000;
+const MARKED_PDF_READ_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 
 export type MarkedDocumentField = {
   content: (typeof fields.$inferSelect)["content"];

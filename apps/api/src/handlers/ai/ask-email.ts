@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
 import type {
   EntityGlobalSearchHit,
   GlobalSearchHit,
@@ -43,6 +44,7 @@ const config = {
   actionAdmission: { type: "handler", actionKind: "email.ask" },
   permissions: { chat: ["create"], workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
   // The Outlook add-in's question box; agents read mail and matters through
   // their own tools.
   mcp: { type: "internal", reason: "native_tool_ui" },

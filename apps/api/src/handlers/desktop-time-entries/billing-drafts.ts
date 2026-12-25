@@ -34,6 +34,7 @@ import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/a
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
+import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
 import {
@@ -668,6 +669,7 @@ export const createDesktopBillingDraftEndpoint = ({
       effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
+      requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
       mcp: { type: "internal", reason: "auth_plumbing" },
       cache: { kind: "none" },
       body: desktopBillingDraftRequestSchema,

@@ -30,6 +30,7 @@ import {
   untrustedText,
 } from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 import type {
@@ -41,7 +42,7 @@ import type {
 const GENERATOR = "apps/api/src/handlers/ai/email-generation.ts";
 export const EMAIL_GENERATION_TASK = "short-text";
 export const EMAIL_GENERATION_FINISH_POLICY = "require-complete";
-const EMAIL_GENERATION_DEADLINE_MS = 60_000;
+const EMAIL_GENERATION_DEADLINE_MS = REQUEST_WORK_LIMIT_MS;
 const LANGUAGE_LINE_MAX_CHARS = 32;
 
 // Email text cites no case-law decision, so no copy is ever withdrawn.

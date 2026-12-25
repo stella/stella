@@ -34,6 +34,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import {
+  EDGE_RESPONSE_LIMIT_MS,
+  REQUEST_WORK_LIMIT_MS,
+} from "@/api/lib/request-time-limits";
 import { requestDocumentDescriptionRunsAsOwner } from "@/api/lib/search/process-extraction";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
@@ -189,6 +193,7 @@ const organizeSuggestionsHandler = async function* ({
   body,
   userId,
 }: OrganizeSuggestionsHandlerProps) {
+  const startedAt = performance.now();
   if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
     return Result.err(storedAIConfigUnreadableError());
   }
@@ -293,7 +298,10 @@ const organizeSuggestionsHandler = async function* ({
         // wrapping). Capped at 24 000 so a 100-file batch (~20 200) has
         // headroom for the model's slightly variable output sizes.
         maxOutputTokens: Math.min(24_000, 200 + body.files.length * 200),
-        deadlineMs: 60_000,
+        // The descriptions were waited for first; the model has what is left.
+        deadlineMs: Math.floor(
+          REQUEST_WORK_LIMIT_MS - (performance.now() - startedAt),
+        ),
       }),
     catch: (error: unknown) => error,
   });
@@ -938,6 +946,7 @@ const config = {
     "files were judged by name alone.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
   mcp: {
     type: "capability",
     reason: "document_processing",

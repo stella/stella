@@ -15,8 +15,6 @@ import { fetchDeliveredFile } from "@/lib/files/storage-fetch";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
 
-const PDF_EXPORT_TIMEOUT_MS = 60_000;
-
 type InvoicePdfDownloadButtonProps = {
   workspaceId: string;
   invoiceId: string;
@@ -46,7 +44,6 @@ export const InvoicePdfDownloadButton = ({
                 "x-stella-formatting-locale": formattingLocale,
                 ...request.headers,
               },
-              fetch: { signal: AbortSignal.timeout(PDF_EXPORT_TIMEOUT_MS) },
             },
           ),
     );

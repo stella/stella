@@ -24,6 +24,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { getS3 } from "@/api/lib/s3";
 import {
   headObject,
@@ -39,7 +43,7 @@ import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models"
 import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 
 const MAX_SOURCE_CHARS = 30_000;
-const EXTRACT_TIMEOUT_MS = 60_000;
+const EXTRACT_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 const PROCESSING_LEASE_MS = 3 * 60 * 1000;
 
 const extractProcuracaoBodySchema = v.object({
@@ -104,6 +108,7 @@ const config = {
   },
   permissions: { contact: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(EXTRACT_TIMEOUT_MS),
   mcp: { type: "internal", reason: "upload_mechanics" },
   body: extractProcuracaoBodySchema,
   requiresUsage: { actionType: "chat", modelTask: "short-text" },

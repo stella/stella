@@ -56,6 +56,7 @@ import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { requestTimeoutFor } from "@/api/lib/request-time-limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import {
   getTanStackTextModelInfoById,
@@ -72,6 +73,7 @@ const config = {
   actionAdmission: { type: "handler", actionKind: "chat.span-edit" },
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(SPAN_EDIT_TIMEOUT_MS),
   access: "read",
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: revisionParams,

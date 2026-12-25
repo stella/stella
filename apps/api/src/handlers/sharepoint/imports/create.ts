@@ -38,6 +38,7 @@ import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-uplo
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
 import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 const requestBody = v.strictObject({
@@ -100,6 +101,7 @@ const config = {
     `${SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE} unless confirmAccessWarning is set.`,
   permissions: { workspace: ["read"], entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
   realtime: documentVersionRealtimeUpdates,
   mcp: {
     type: "capability",

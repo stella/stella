@@ -266,6 +266,11 @@ export type ApiClientOptions = {
       };
   /** Only declared method/template pairs may carry an Idempotency-Key. */
   readonly requestReplayRoutes?: readonly RequestReplayRoute[];
+  /**
+   * How long to wait for a route, by `METHOD /route/:template`, where the
+   * fetcher's own limit is too short for it. A call's `timeoutMs` goes first.
+   */
+  readonly requestTimeouts?: ReadonlyMap<string, number>;
   /** Observes the same unread response with its declared route, before decoding. */
   readonly onScopedResponse?: ScopedResponseObserver;
   /** Fetch settings every request starts from; credentials default to `include`. */
@@ -659,7 +664,7 @@ const send = async (
 
   const headers = new Headers(clientFetch?.headers);
   setHeaders(headers, options.fetch?.headers);
-  const init: RequestInit & { readonly timeoutMs?: number } = {
+  const init: RequestInit & { timeoutMs?: number } = {
     ...clientFetch,
     ...options.fetch,
     credentials:
@@ -681,10 +686,16 @@ const send = async (
 
   await config.options.onRequest?.(path, init);
   const routeTemplate = `/${clientPath.template.join("/")}`;
-  if (!config.requestReplayRoutes.has(`${httpMethod} ${routeTemplate}`)) {
+  const routeKey = `${httpMethod} ${routeTemplate}`;
+  if (!config.requestReplayRoutes.has(routeKey)) {
     const outgoingHeaders = new Headers(init.headers);
     outgoingHeaders.delete("Idempotency-Key");
     init.headers = outgoingHeaders;
+  }
+
+  const routeTimeoutMs = config.options.requestTimeouts?.get(routeKey);
+  if (routeTimeoutMs !== undefined && init.timeoutMs === undefined) {
+    init.timeoutMs = routeTimeoutMs;
   }
 
   const query = queryString(options.query);

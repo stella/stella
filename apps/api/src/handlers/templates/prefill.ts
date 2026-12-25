@@ -36,6 +36,10 @@ import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { parsePickedEntityIdsJson } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -52,7 +56,7 @@ const MAX_PASTED_TEXT_CHARS = 100_000;
 const MAX_PICKED_ENTITIES = 5;
 const MAX_CHARS_PER_SOURCE = 30_000;
 const MAX_TOTAL_SOURCE_CHARS = 90_000;
-const PREFILL_TIMEOUT_MS = 60_000;
+const PREFILL_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 
 const prefillParamsSchema = v.object({
   templateId: resourceIdSchema("template"),
@@ -192,6 +196,7 @@ const config = {
     "Consumes AI usage.",
   permissions: { template: ["use"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(PREFILL_TIMEOUT_MS),
   realtime: noResourceSetUpdates(
     "The suggested values go back to the caller and the template stays as it is.",
   ),

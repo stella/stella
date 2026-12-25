@@ -35,6 +35,7 @@ import {
   annotationVisibilitySchema,
 } from "@/api/lib/legal-search/reader-annotations/schema";
 import type { CreateAnnotationRequest } from "@/api/lib/legal-search/reader-annotations/schema";
+import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 /** One page's share of the passage: UTF-16 offsets into its extracted text. */
@@ -120,6 +121,7 @@ const config = {
     "matter. Resending the same requestId returns the mark it already made.",
   permissions: { legalReaderAnnotation: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
   mcp: { type: "internal", reason: "document_processing" },
   params: workspaceParams({
     entityId: resourceIdSchema("entity"),

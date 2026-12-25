@@ -35,9 +35,13 @@ import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { withTimeout } from "@/api/lib/with-timeout";
 
-const CONVERSION_TIMEOUT_MS = 60_000;
+const CONVERSION_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 
 /** IETF-style language tag; doubles as the cloned style suffix in folio. */
 const LANGUAGE_TAG_PATTERN = "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$";
@@ -69,6 +73,7 @@ const config = {
     "Create a two-column bilingual copy of a DOCX document (source text on the left, a copy to translate on the right) as a new document.",
   permissions: { entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(CONVERSION_TIMEOUT_MS),
   realtime: entityFileRealtimeUpdates,
   mcp: {
     type: "capability",

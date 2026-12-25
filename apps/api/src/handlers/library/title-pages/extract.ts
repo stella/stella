@@ -29,13 +29,17 @@ import {
   validateLibrarySourceFormat,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { statedOnTitlePage, titlePageOutputSchema } from "./stated-people";
 import type { TitlePageProposal } from "./stated-people";
 
 const TITLE_PAGE_MAX_CHARS = 12_000;
-const EXTRACT_TIMEOUT_MS = 60_000;
+const EXTRACT_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 
 const SYSTEM_PROMPT = `You read the opening pages of a book and list who made it, exactly as the pages state it.
 
@@ -67,6 +71,7 @@ const config = {
   // The grant AI chat carries as well: one AI spend.
   permissions: { chat: ["create"], libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(EXTRACT_TIMEOUT_MS),
   // An assistant reads the pages itself and sends the people with the import.
   mcp: { type: "internal", reason: "native_tool_ui" },
   body: v.strictObject({

@@ -1345,7 +1345,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "request-replay-routes",
     outputKind: "committed",
-    outputs: ["apps/web/src/lib/idempotency/replay-routes.gen.ts"],
+    outputs: [
+      "apps/web/src/lib/idempotency/replay-routes.gen.ts",
+      "apps/web/src/lib/request-timeouts.gen.ts",
+    ],
     inputs: [
       "apps/api/package.json",
       "apps/api/src/**",
