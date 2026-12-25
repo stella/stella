@@ -16,7 +16,6 @@ import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import {
-  expireComputerAwayHolds,
   holdChatQueueOfUnavailableMember,
   readDueChatQueueHead,
   sweepComputerAwayThreads,
@@ -43,9 +42,9 @@ import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
   type ChatQueueHoldWrite,
-  computerAwayExpiryOf,
   type DueQueuedChatMessage,
   holdDueChatQueueOnTx,
+  type QueuedChatHead,
   readDrainableChatQueueHeadOnTx,
   releaseComputerAwayHoldOfHeadOnTx,
 } from "@/api/lib/db/chat-queue-gate";
@@ -86,8 +85,6 @@ export type ChatQueueDrainDependencies = {
     owner: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
     target: LocalRunTarget;
   }) => Promise<Result<LocalRunRoute, unknown>>;
-  /** Clock for expiry checks and sweeps; defaults to wall clock. */
-  now?: () => Date;
   /** Ends sends this process starts when it stops. */
   signal: AbortSignal;
 };
@@ -307,7 +304,7 @@ const checkLocalRunBeforeDrain = async ({
 }: {
   caller: ResolvedSender["caller"];
   dependencies: ChatQueueDrainDependencies;
-  head: { createdAt: Date; id: SafeId<"chatMessage"> };
+  head: QueuedChatHead;
   heldComputerAway: boolean;
   hold: (
     write: ChatQueueHoldWrite,
@@ -353,21 +350,13 @@ const checkLocalRunBeforeDrain = async ({
   if (!routeWaitsForComputer(route.value)) {
     return null;
   }
-  if (heldComputerAway) {
-    return { type: "held", reason: CHAT_QUEUE_HOLD_REASON.computerAway };
-  }
-  const now = (dependencies.now ?? (() => new Date()))();
-  const holdExpiresAt = computerAwayExpiryOf(head.createdAt);
-  return holdExpiresAt.getTime() <= now.getTime()
-    ? await hold({
-        reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
-        queuedMessageId: head.id,
-        refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
-      })
-    : await hold({
-        reason: CHAT_QUEUE_HOLD_REASON.computerAway,
-        holdExpiresAt,
-      });
+  // A hold an older server placed has not started the message's wait yet.
+  return heldComputerAway && head.computerWait === "running"
+    ? { type: "held", reason: CHAT_QUEUE_HOLD_REASON.computerAway }
+    : await hold(
+        { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+        heldComputerAway,
+      );
 };
 
 /** Read the organization's local run settings at most once per drain pass. */
@@ -385,6 +374,15 @@ const createLocalRunSettingsLoader = (
     return loaded;
   };
 };
+
+const refusedHold = (
+  queuedMessageId: SafeId<"chatMessage">,
+  refusalCode: string,
+): ChatQueueHoldWrite => ({
+  reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+  queuedMessageId,
+  refusalCode,
+});
 
 /**
  * Send the thread's next queued message as the member who queued it, once.
@@ -459,6 +457,29 @@ const sendNextQueuedChatMessage = async ({
       return panic("Unhandled verified head outcome");
   }
   const { caller, head, heldComputerAway, request, threadRunTarget } = verified;
+  // Every hold below was decided outside the thread lock: it is placed only
+  // while this message is still the due head, so a pause, an edit or a turn
+  // since then stands.
+  const hold = async (
+    write: ChatQueueHoldWrite,
+    allowComputerAway = false,
+  ): Promise<ChatQueueSendOutcome> =>
+    await holdDueChatQueue({
+      allowComputerAway,
+      caller,
+      head: { id: head.id, revision: head.revision },
+      owner,
+      threadId,
+      write,
+    });
+  // Whether the computer is back by now does not matter: an expired message
+  // goes only on the member's click.
+  if (head.computerWait === "expired") {
+    return await hold(
+      refusedHold(head.id, CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired),
+      heldComputerAway,
+    );
+  }
   const send = parseQueuedChatSend(head.request);
   const loadLocalRunSettings = createLocalRunSettingsLoader(
     caller.safeDb,
@@ -481,22 +502,6 @@ const sendNextQueuedChatMessage = async ({
     return { type: "retry-later" };
   }
   const { runTarget } = placed.value;
-  // Every refusal below was met outside the thread lock: it holds the queue
-  // only while this message is still the due head, so a pause, an edit or a
-  // turn since then stands.
-  const hold = async (
-    write: ChatQueueHoldWrite,
-    allowComputerAway = false,
-  ): Promise<ChatQueueSendOutcome> =>
-    await holdDueChatQueue({
-      allowComputerAway,
-      caller,
-      head: { id: head.id, revision: head.revision },
-      owner,
-      threadId,
-      write,
-    });
-
   const blocked = await checkLocalRunBeforeDrain({
     caller,
     dependencies,
@@ -535,11 +540,7 @@ const sendNextQueuedChatMessage = async ({
     forwardedProps,
   });
   if (!body.success) {
-    return await hold({
-      reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
-      queuedMessageId: head.id,
-      refusalCode: CHAT_QUEUE_SEND_REFUSAL.refused,
-    });
+    return await hold(refusedHold(head.id, CHAT_QUEUE_SEND_REFUSAL.refused));
   }
   const placeObservation: { outcome: "unchanged" | "changed" } = {
     outcome: "unchanged",
@@ -590,11 +591,7 @@ const sendNextQueuedChatMessage = async ({
     case "hold-usage":
       return await hold({ reason: CHAT_QUEUE_HOLD_REASON.usageLimit });
     case "hold-refused":
-      return await hold({
-        reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
-        queuedMessageId: head.id,
-        refusalCode: refusal.code,
-      });
+      return await hold(refusedHold(head.id, refusal.code));
     default:
       refusal satisfies never;
       return panic("Unhandled queued send refusal");
@@ -605,7 +602,8 @@ const sendNextQueuedChatMessage = async ({
  * This process's queue sender: drains a rung thread at most once at a time
  * here (another task draining the same thread serializes on its lock), and
  * sweeps due queues plus `computer-away` queues (walking a per-process cursor
- * so still-waiting threads never hide later ones).
+ * so still-waiting threads never hide later ones). The second sweep is also
+ * what holds a queue whose first message waited too long for its computer.
  */
 export const createChatQueueDrainer = (
   dependencies: ChatQueueDrainDependencies,
@@ -652,18 +650,6 @@ export const createChatQueueDrainer = (
   const sweep = async (): Promise<void> => {
     if (dependencies.signal.aborted) {
       return;
-    }
-    const expired = await expireComputerAwayHolds({
-      limit: SWEEP_BATCH_SIZE,
-      now: (dependencies.now ?? (() => new Date()))(),
-    });
-    for (const entry of expired) {
-      await announceChatQueueChange({
-        organizationId: entry.organizationId,
-        roles: QUEUE_READING_ROLES,
-        threadIds: [entry.threadId],
-        userId: entry.userId,
-      });
     }
     const threads = await sweepThreadsWithDueChatQueue(SWEEP_BATCH_SIZE);
     await drainBatch(threads);

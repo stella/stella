@@ -11,7 +11,10 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { resumeChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
+import {
+  releaseChatQueueOnTx,
+  resetComputerWaitsOnTx,
+} from "@/api/lib/db/chat-queue-gate";
 
 const config = {
   effect: "write",
@@ -21,7 +24,8 @@ const config = {
   mcp: { type: "internal", reason: "assistant_chat" },
   description:
     "Resume the thread's queue, whatever held it. The next queued message " +
-    "goes once the thread's turn has ended.",
+    "goes once the thread's turn has ended. Messages that wait for your " +
+    "computer wait the full time again.",
   params: chatQueueThreadParams,
   aggregateMutation: {
     type: "aggregate",
@@ -43,7 +47,9 @@ const resumeChatQueue = createSafeRootHandler(
         if (thread === undefined) {
           return false;
         }
-        await resumeChatQueueOnTx({ threadId, tx });
+        // The banner speaks for the whole queue, and so does this click.
+        await resetComputerWaitsOnTx({ threadId, tx });
+        await releaseChatQueueOnTx({ threadId, tx });
         return true;
       }),
     );

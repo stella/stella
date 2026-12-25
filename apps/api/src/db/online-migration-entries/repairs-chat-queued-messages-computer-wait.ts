@@ -1,10 +1,10 @@
 import { constraintRepairs } from "../constraint-repairs";
 import type { OnlineMigrationEntry } from "../online-migration-entry";
-import constraints from "./constraints-chat-queue-holds-expiry";
+import constraints from "./constraints-chat-queued-messages-computer-wait";
 
 export default {
-  id: "repairs-chat-queue-holds-expiry",
-  introducedBy: "20261225081418_chat_queue_hold_expiry",
+  id: "repairs-chat-queued-messages-computer-wait",
+  introducedBy: "20261225081418_chat_queued_message_computer_wait",
   lifecycle: "pending",
   type: "repairs",
   values: constraintRepairs(constraints.introducedBy, constraints.values),

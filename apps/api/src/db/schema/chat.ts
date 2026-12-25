@@ -1077,6 +1077,18 @@ export const chatQueuedMessages = p.pgTable(
      * revision; refused, the mark is cleared. Null when no steer is open.
      */
     steeredRevision: p.integer("steered_revision"),
+    /**
+     * When its wait for the sender's computer began, moved forward by the
+     * time an interruption took. Null until it waits for one, and again after
+     * the member's Resume or Send now.
+     */
+    computerWaitStartedAt: timestamptz("computer_wait_started_at"),
+    /**
+     * When that wait stopped without the message being sent; null while it
+     * goes on. One that had lasted `CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS` by then
+     * has expired.
+     */
+    computerWaitEndedAt: timestamptz("computer_wait_ended_at"),
     /** When a queue sweep last tried this thread's queue; the next sweep tries the oldest first. */
     sweptAt: timestamptz("swept_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
@@ -1095,6 +1107,10 @@ export const chatQueuedMessages = p.pgTable(
       .onDelete("restrict"),
     p.check("chat_queued_messages_position_check", sql`${table.position} >= 1`),
     p.check("chat_queued_messages_revision_check", sql`${table.revision} >= 0`),
+    p.check(
+      "chat_queued_messages_computer_wait_check",
+      sql`${table.computerWaitEndedAt} IS NULL OR (${table.computerWaitStartedAt} IS NOT NULL AND ${table.computerWaitEndedAt} >= ${table.computerWaitStartedAt})`,
+    ),
     p
       .index("chat_queued_messages_org_user_thread_position_idx")
       .on(table.organizationId, table.userId, table.threadId, table.position),
@@ -1141,8 +1157,6 @@ export const chatQueueHolds = p.pgTable(
     queuedMessageId: safeUuid<"chatMessage">("queued_message_id"),
     /** Why that send was refused, as the send's error code. */
     refusalCode: p.text("refusal_code"),
-    /** When a `computer-away` hold expires (head message sent time + 3 days). */
-    holdExpiresAt: timestamptz("hold_expires_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -1166,17 +1180,9 @@ export const chatQueueHolds = p.pgTable(
           ${table.queuedMessageId} IS NULL AND ${table.refusalCode} IS NULL
       END`,
     ),
-    p.check(
-      "chat_queue_holds_expiry_check",
-      sql`${table.reason} = 'computer-away' OR ${table.holdExpiresAt} IS NULL`,
-    ),
     p
       .index("chat_queue_holds_org_user_idx")
       .on(table.organizationId, table.userId),
-    p
-      .index("chat_queue_holds_computer_away_expiry_idx")
-      .on(table.holdExpiresAt, table.threadId)
-      .where(sql`${table.reason} = 'computer-away'`),
     // The owner connection (the queue's sender, the turn reaper) is held to
     // RLS too (FORCE), so it is admitted by name.
     p.pgPolicy("chat_queue_holds_owner_access", {

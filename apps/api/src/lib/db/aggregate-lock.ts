@@ -5424,30 +5424,6 @@ export const lockChatThreadForTurnOnTx = async ({
   return retainChatRow({ rows, threadId, tx });
 };
 
-/**
- * Lock a batch of chat threads in canonical id order without waiting on
- * threads currently locked by another transaction (for background sweeps).
- */
-export const lockChatThreadsSkipLockedOnTx = async ({
-  threadIds,
-  tx,
-}: {
-  threadIds: readonly SafeId<"chatThread">[];
-  tx: Transaction;
-}): Promise<SafeId<"chatThread">[]> => {
-  if (threadIds.length === 0) {
-    return [];
-  }
-  const rows = await tx
-    .select({ id: chatThreads.id })
-    .from(chatThreads)
-    .where(inArray(chatThreads.id, threadIds))
-    .orderBy(asc(chatThreads.id))
-    .limit(threadIds.length)
-    .for("update", { skipLocked: true });
-  return rows.map(({ id }) => id);
-};
-
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
 export const lockMemberAccessRow = async ({
   purpose = "actor",

@@ -51,7 +51,6 @@ import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   admitMemberMessageOnTx,
-  computerAwayExpiryOf,
   holdChatQueueOnTx,
   holdDueChatQueueOnTx,
   releaseChatQueueOnTx,
@@ -1159,10 +1158,7 @@ const suite = (
           async (tx) =>
             await holdDueChatQueueOnTx({
               head: { id, revision },
-              hold: {
-                reason: "computer-away",
-                holdExpiresAt: computerAwayExpiryOf(new Date(clock.now())),
-              },
+              hold: { reason: "computer-away" },
               threadId,
               tx,
             }),

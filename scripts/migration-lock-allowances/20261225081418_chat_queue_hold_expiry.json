@@ -1,4 +1,0 @@
-{
-  "add-column": "hold_expires_at is nullable without a default, so adding it changes only the catalog and scans no rows. The lock is awaited up to 1s and the statement runs up to 5s.",
-  "add-constraint": "chat_queue_holds_expiry_check is added NOT VALID, so no row is scanned and the statement changes only the catalog; an online constraint entry validates it after deploy. The lock is awaited up to 1s and the statement runs up to 5s."
-}

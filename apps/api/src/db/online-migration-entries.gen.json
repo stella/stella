@@ -130,7 +130,7 @@
     "type": "constraints"
   },
   {
-    "id": "constraints-chat-queue-holds-expiry",
+    "id": "constraints-chat-queued-messages-computer-wait",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -1441,19 +1441,6 @@
         "tableName": "chat_messages",
         "isUnique": true,
         "definitionBody": "ON public.chat_messages USING btree (id, thread_id)"
-      }
-    ]
-  },
-  {
-    "id": "indexes-chat-queue-holds-computer-away-expiry-idx",
-    "lifecycle": "pending",
-    "type": "indexes",
-    "indexes": [
-      {
-        "name": "chat_queue_holds_computer_away_expiry_idx",
-        "tableName": "chat_queue_holds",
-        "isUnique": false,
-        "definitionBody": "ON public.chat_queue_holds USING btree (hold_expires_at, thread_id) WHERE (reason = 'computer-away'::text)"
       }
     ]
   },
@@ -3151,7 +3138,7 @@
     "type": "repairs"
   },
   {
-    "id": "repairs-chat-queue-holds-expiry",
+    "id": "repairs-chat-queued-messages-computer-wait",
     "lifecycle": "pending",
     "type": "repairs"
   },

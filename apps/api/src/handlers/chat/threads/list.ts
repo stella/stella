@@ -34,7 +34,7 @@ import {
   readChatThreadContexts,
 } from "@/api/handlers/chat/threads/list-context";
 import type { ChatThreadContext } from "@/api/handlers/chat/threads/list-context";
-import { chatThreadHasMessages } from "@/api/handlers/chat/threads/list-visibility";
+import { chatThreadIsListed } from "@/api/handlers/chat/threads/list-visibility";
 import {
   LATEST_ANSWER,
   SHARED_UNREAD_BESIDE_LATEST_ANSWER,
@@ -467,7 +467,7 @@ export const createGetThreads = ({
         ${chatThreads.workspaceId} IS NULL
         OR ${workspacesTable.status} <> 'deleting'
       )`,
-        chatThreadHasMessages,
+        chatThreadIsListed,
       ];
       // The matter filter goes through the same access check as every other
       // matter-scoped chat call, so a matter the caller cannot open (or one

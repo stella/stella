@@ -13,6 +13,7 @@ import {
   isChatFileMimeType,
   isRunOutputMimeType,
 } from "@stll/api-contract/chat-file-types";
+import { CHAT_QUEUE_LIMIT } from "@stll/api-contract/chat-queue";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
@@ -21,6 +22,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  chatQueuedMessages,
   chatThreads,
   entityDeletionCleanupRequests,
   userFiles,
@@ -59,6 +61,7 @@ import {
   parseDataUrl,
   toDataUrl,
 } from "@/api/lib/data-url";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
@@ -258,6 +261,9 @@ export const deleteUploadedChatFiles = async ({
   }
 
   const deleteDbResult = await safeDb(async (tx) => {
+    // A write whose answer was lost holds this lock until it commits, and a
+    // message it queued keeps its files.
+    await lockChatThreadForTurnOnTx({ threadId, tx });
     // The uploader's own files of a thread they may read (their own, or one
     // they co-work in); row security keeps the delete to their rows.
     const thread = await tx.query.chatThreads.findFirst({
@@ -275,12 +281,24 @@ export const deleteUploadedChatFiles = async ({
     if (hold.isErr()) {
       return Result.err(hold.error);
     }
+    const queued = await tx
+      .select({ uploadedFileIds: chatQueuedMessages.uploadedFileIds })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId))
+      .limit(CHAT_QUEUE_LIMIT);
+    const kept = new Set(
+      queued.flatMap(({ uploadedFileIds }) => uploadedFileIds),
+    );
+    const unused = files.filter(({ id }) => !kept.has(id));
+    if (unused.length === 0) {
+      return Result.ok({ requestIds: [] });
+    }
     const requestId = createSafeId<"entityDeletionCleanupRequest">();
     await tx.insert(entityDeletionCleanupRequests).values({
       id: requestId,
       organizationId: thread.organizationId,
       workspaceId,
-      s3Keys: files.flatMap((file) =>
+      s3Keys: unused.flatMap((file) =>
         file.thumbnailS3Key ? [file.s3Key, file.thumbnailS3Key] : [file.s3Key],
       ),
     });
@@ -290,13 +308,13 @@ export const deleteUploadedChatFiles = async ({
         eq(userFiles.userId, userId),
         inArray(
           userFiles.id,
-          files.map((file) => file.id),
+          unused.map((file) => file.id),
         ),
       ),
     );
     await recordAuditEvent(
       tx,
-      files.map((file) => ({
+      unused.map((file) => ({
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_FILE,
         resourceId: file.id,

@@ -17,9 +17,9 @@ export const CHAT_QUEUE_LIMIT = 20;
 export const CHAT_QUEUE_PER_SENDER_LIMIT = 10;
 
 /**
- * How long a `computer-away` hold waits before expiring into a manual
- * `send-refused` (`computer_away_expired`) hold: 3 days from the head
- * message's sent time (or from a member's resume click).
+ * How long a queued message waits for its sender's computer before only the
+ * member's Resume or Send now lets it go. Only time spent waiting for the
+ * computer counts, not time behind a turn or a pause.
  */
 export const CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS = 3 * DAY_IN_MS;
 

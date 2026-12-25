@@ -27,6 +27,7 @@ import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   releaseChatQueueOnTx,
+  resetComputerWaitsOnTx,
   wasSentOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 
@@ -124,6 +125,7 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
                 tx,
               });
             }
+            await resetComputerWaitsOnTx({ messageId, threadId, tx });
             await releaseChatQueueOnTx({ threadId, tx });
             const active = (
               await tx

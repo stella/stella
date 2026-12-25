@@ -1,15 +1,5 @@
 import { panic } from "better-result";
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -24,15 +14,10 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
-  lockChatThreadForTurnOnTx,
-  lockChatThreadsSkipLockedOnTx,
-} from "@/api/lib/db/aggregate-lock";
-import {
-  computerAwayExpiryOf,
   type DueQueuedChatMessage,
   holdDueChatQueueOnTx,
-  releaseComputerAwayHoldOfHeadOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -201,171 +186,6 @@ export const sweepComputerAwayThreadsOnTx = async ({
   return rows.map(({ threadId }) => threadId);
 };
 
-/** A thread whose `computer-away` hold expired into `send-refused`. */
-export type ExpiredComputerAwayHold = {
-  organizationId: SafeId<"organization">;
-  threadId: SafeId<"chatThread">;
-  userId: SafeId<"user">;
-};
-
-/**
- * Bounded, indexed expiry step for the 15 s queue sweep:
- * 1. Stamp up to `limit` legacy `computer-away` rows with `hold_expires_at IS NULL`
- *    (stored before the migration or by an older task during rollout) using
- *    the head message's `created_at + 3 days` (falling back to the hold's
- *    `created_at + 3 days`), so no row waits forever.
- * 2. Flip up to `limit` `computer-away` rows with `hold_expires_at <= now` to
- *    `send-refused` with `queued_message_id = head.id` and
- *    `refusal_code = 'computer_away_expired'`, locking each `chat_threads` row
- *    with `FOR UPDATE SKIP LOCKED` to serialize cleanly with reconnect, cancel,
- *    edit, and thread delete. Never deletes queued messages.
- */
-export const expireComputerAwayHoldsOnTx = async ({
-  limit,
-  now = new Date(),
-  tx,
-}: {
-  limit: number;
-  now?: Date;
-  tx: Transaction;
-}): Promise<ExpiredComputerAwayHold[]> => {
-  const unstamped = await tx
-    .select({
-      threadId: chatQueueHolds.threadId,
-      createdAt: chatQueueHolds.createdAt,
-    })
-    .from(chatQueueHolds)
-    .where(
-      and(
-        eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
-        isNull(chatQueueHolds.holdExpiresAt),
-      ),
-    )
-    .orderBy(asc(chatQueueHolds.threadId))
-    .limit(limit);
-  if (unstamped.length > 0) {
-    const unstampedIds = unstamped.map(({ threadId }) => threadId);
-    const heads = await tx
-      .select({
-        threadId: chatQueuedMessages.threadId,
-        createdAt: chatQueuedMessages.createdAt,
-      })
-      .from(chatQueuedMessages)
-      .where(
-        and(
-          inArray(chatQueuedMessages.threadId, unstampedIds),
-          eq(chatQueuedMessages.position, 1),
-        ),
-      );
-    const headCreatedAtByThread = new Map(
-      heads.map(({ threadId, createdAt }) => [threadId, createdAt]),
-    );
-    for (const row of unstamped) {
-      const stamp = replayWrite(chatQueueHolds, {
-        holdExpiresAt: computerAwayExpiryOf(
-          headCreatedAtByThread.get(row.threadId) ?? row.createdAt,
-        ),
-      });
-      // audit: skip — stamping missing expiry on legacy computer-away holds changes no message content
-      await tx
-        .update(chatQueueHolds)
-        .set(stamp.set)
-        .where(
-          and(
-            eq(chatQueueHolds.threadId, row.threadId),
-            eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
-            isNull(chatQueueHolds.holdExpiresAt),
-            stamp.setWhere,
-          ),
-        );
-    }
-  }
-
-  const candidates = await tx
-    .select({ threadId: chatQueueHolds.threadId })
-    .from(chatQueueHolds)
-    .where(
-      and(
-        eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
-        isNotNull(chatQueueHolds.holdExpiresAt),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
-        lte(chatQueueHolds.holdExpiresAt, now),
-      ),
-    )
-    .orderBy(asc(chatQueueHolds.holdExpiresAt), asc(chatQueueHolds.threadId))
-    .limit(limit);
-  if (candidates.length === 0) {
-    return [];
-  }
-
-  const lockedIds = await lockChatThreadsSkipLockedOnTx({
-    threadIds: candidates.map(({ threadId }) => threadId),
-    tx,
-  });
-  if (lockedIds.length === 0) {
-    return [];
-  }
-
-  const heads = await tx
-    .select({
-      threadId: chatQueuedMessages.threadId,
-      headId: chatQueuedMessages.id,
-    })
-    .from(chatQueuedMessages)
-    .where(
-      and(
-        inArray(chatQueuedMessages.threadId, lockedIds),
-        eq(chatQueuedMessages.position, 1),
-      ),
-    );
-  const headByThread = new Map(
-    heads.map(({ threadId, headId }) => [threadId, headId]),
-  );
-
-  const expired: ExpiredComputerAwayHold[] = [];
-  for (const threadId of lockedIds) {
-    const headId = headByThread.get(threadId);
-    if (headId === undefined) {
-      continue;
-    }
-    const expire = replayWrite(chatQueueHolds, {
-      reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
-      turnId: null,
-      queuedMessageId: headId,
-      refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
-      holdExpiresAt: null,
-    });
-    // audit: skip — expiring past-due computer-away holds into send-refused changes no message content
-    const updated = await tx
-      .update(chatQueueHolds)
-      .set(expire.set)
-      .where(
-        and(
-          eq(chatQueueHolds.threadId, threadId),
-          eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
-          isNotNull(chatQueueHolds.holdExpiresAt),
-          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
-          lte(chatQueueHolds.holdExpiresAt, now),
-          expire.setWhere,
-        ),
-      )
-      .returning({
-        threadId: chatQueueHolds.threadId,
-        organizationId: chatQueueHolds.organizationId,
-        userId: chatQueueHolds.userId,
-      });
-    const row = updated.at(0);
-    if (row !== undefined) {
-      expired.push({
-        organizationId: row.organizationId,
-        threadId: row.threadId,
-        userId: brandPersistedUserId(row.userId),
-      });
-    }
-  }
-  return expired;
-};
-
 /**
  * The most members one queue change is announced to. The owner and the named
  * co-workers come first; past this, members who co-work only through a
@@ -475,8 +295,8 @@ export const holdQueueOfUnavailableMemberOnTx = async ({
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
     return;
   }
-  await releaseComputerAwayHoldOfHeadOnTx({ head, threadId, tx });
   await holdDueChatQueueOnTx({
+    allowComputerAway: true,
     head,
     hold: {
       reason: CHAT_QUEUE_HOLD_REASON.sendRefused,

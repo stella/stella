@@ -207,6 +207,7 @@ import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
+  resolveLocalRunControl,
 } from "@/api/handlers/chat/local-run-plan";
 import { loadLocalRunMcpTools } from "@/api/handlers/chat/local-run-skills";
 import { isExternalMcpToolPart } from "@/api/handlers/chat/mcp-tool-parts";
@@ -216,7 +217,7 @@ import {
   resolveMentionedEntities,
 } from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
-import { maybeHoldDirectSendOffline } from "@/api/handlers/chat/offline-hold";
+import { holdSendWhileComputerAway } from "@/api/handlers/chat/offline-hold";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
@@ -3403,18 +3404,14 @@ export const createSendMessage = (
           resumed: resume !== undefined,
           thread,
         });
-        const heldOfflineResponse = yield* Result.await(
-          maybeHoldDirectSendOffline({
-            answerAgain,
+        const held = yield* Result.await(
+          holdSendWhileComputerAway({
             body,
-            hasLocalRun: localRun !== undefined,
-            localRunRuntime: dependencies.localRunRuntime,
-            onHeld: () => {
-              lifecycle.releaseSideEffects();
-            },
+            control: resolveLocalRunControl(dependencies.localRunRuntime),
+            lifecycle,
+            localRun,
             organizationId: session.activeOrganizationId,
             recordAuditEvent,
-            resume,
             safeDb,
             serverStartedTurn: session.serverStartedTurn,
             threadSettings,
@@ -3422,12 +3419,10 @@ export const createSendMessage = (
             uploadedMessage,
             userId: user.id,
             workspaceId,
-          }).then((res) =>
-            res.mapError((error) => answeredSendRefusal(error, set.headers)),
-          ),
+          }),
         );
-        if (heldOfflineResponse !== null) {
-          return Result.ok(heldOfflineResponse);
+        if (held !== null) {
+          return Result.ok(held);
         }
         // One decision for the turn: the prompt's browser line and the
         // browser tool offer both read it, so they cannot disagree.

@@ -279,7 +279,8 @@ const selectChatMessages = () => ({
   from: (table: unknown) =>
     fromSharedReads(table, () => ({
       where: () => ({
-        for: async () => [],
+        // The thread's row lock finds the thread.
+        for: async () => (table === chatThreads ? [{ id: threadId }] : []),
         limit: async () => [],
         orderBy: emptyOrderedRows,
       }),

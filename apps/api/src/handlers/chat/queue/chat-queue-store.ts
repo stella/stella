@@ -3,11 +3,13 @@ import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_LIMIT,
   CHAT_QUEUE_PER_SENDER_LIMIT,
   CHAT_QUEUE_PREVIEW_MAX_CHARS,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
+import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 
 import {
   chatQueuedMessages,
@@ -32,7 +34,7 @@ import {
 } from "@/api/lib/chat/thread-access";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import {
-  syncQueueHoldAfterHeadChangeOnTx,
+  releaseRefusalOfFormerHeadOnTx,
   wasSentOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
@@ -134,6 +136,27 @@ const QUEUE_ROW_COLUMNS = {
   createdAt: chatQueuedMessages.createdAt,
 } as const;
 
+/** What holds the thread's queue, if anything. */
+export const readChatQueueHoldOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<ChatQueueHold | null> =>
+  (
+    await tx
+      .select({
+        reason: chatQueueHolds.reason,
+        turnId: chatQueueHolds.turnId,
+        queuedMessageId: chatQueueHolds.queuedMessageId,
+        refusalCode: chatQueueHolds.refusalCode,
+      })
+      .from(chatQueueHolds)
+      .where(eq(chatQueueHolds.threadId, threadId))
+      .limit(1)
+  ).at(0) ?? null;
+
 /** The thread's queue in order, and what holds it. */
 export const readChatQueueOnTx = async ({
   threadId,
@@ -152,19 +175,10 @@ export const readChatQueueOnTx = async ({
       CHAT_QUEUE_LIMIT,
     ),
   );
-  const hold = (
-    await tx
-      .select({
-        reason: chatQueueHolds.reason,
-        turnId: chatQueueHolds.turnId,
-        queuedMessageId: chatQueueHolds.queuedMessageId,
-        refusalCode: chatQueueHolds.refusalCode,
-      })
-      .from(chatQueueHolds)
-      .where(eq(chatQueueHolds.threadId, threadId))
-      .limit(1)
-  ).at(0);
-  return { items: rows.map(itemOfRow), hold: hold ?? null };
+  return {
+    items: rows.map(itemOfRow),
+    hold: await readChatQueueHoldOnTx({ threadId, tx }),
+  };
 };
 
 export type EnqueueOutcome =
@@ -261,6 +275,11 @@ export const enqueueChatMessageOnTx = async ({
       position: queued + 1,
       request: send,
       uploadedFileIds: [...uploadedFileIds],
+      // One that joins a queue waiting for the computer waits for it from now.
+      computerWaitStartedAt:
+        send.runTarget?.kind === CHAT_RUN_TARGET_KIND.cloud
+          ? null
+          : sql`(SELECT now() FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId} AND ${chatQueueHolds.reason} = ${CHAT_QUEUE_HOLD_REASON.computerAway})`,
     })
     .returning(QUEUE_ROW_COLUMNS);
   return inserted === undefined
@@ -447,8 +466,8 @@ export const moveQueuedChatMessageOnTx = async ({
     );
   const previousHead = order.at(0);
   if (previousHead !== undefined && next.at(0) !== previousHead) {
-    await syncQueueHoldAfterHeadChangeOnTx({
-      previousHeadId: previousHead,
+    await releaseRefusalOfFormerHeadOnTx({
+      formerHeadId: previousHead,
       threadId,
       tx,
     });
