@@ -11,6 +11,7 @@ import {
   QUEUES,
   remainingGaps,
   resourceOfPattern,
+  surfacesOf,
   writeRoutes,
 } from "./journey-coverage";
 import { excusesSomething, type JourneyException } from "./journey-exceptions";
@@ -83,6 +84,39 @@ test("a journey covers the resource its evidence writes, by the documented route
       "queue:push-notifications",
     ]),
   );
+});
+
+test("a lookup is no write to cover, another GET is", () => {
+  const row = (id: string, method: string) =>
+    `| \`${id}\` | write | stella:matters_write | — | generic invoke | \`${method} /v1/reports/:id\` |`;
+  const surfaces = (...rows: string[]) => [
+    ...surfacesOf({ catalog: rows.join("\n"), screens: [], queues: [] }),
+  ];
+  const other = row("labels.create", "POST");
+  expect([
+    ...writeRoutes(`${row("reports.exports.get", "GET")}\n${other}`),
+  ]).toEqual([["POST /v1/reports/:id", "labels"]]);
+  expect(surfaces(row("reports.exports.get", "GET"), other)).toEqual([
+    "write:labels",
+  ]);
+  for (const write of [
+    row("reports.exports.get", "POST"),
+    row("reports.exports.generate", "GET"),
+  ]) {
+    expect(surfaces(write, other)).toEqual([
+      "write:reports.exports",
+      "write:labels",
+    ]);
+  }
+  expect(
+    surfaces(
+      row("reports.exports.get", "GET"),
+      row("reports.exports.delete", "DELETE"),
+    ),
+  ).toEqual(["write:reports.exports"]);
+  const unrouted =
+    "| `reports.exports.get` | write | stella:matters_write | — | — | — |";
+  expect(surfaces(unrouted)).toEqual(["write:reports.exports"]);
 });
 
 test("a parameter that also accepts a fixed segment means the route with the parameter", () => {

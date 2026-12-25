@@ -26,7 +26,11 @@ import {
   staticPropertyName,
   walk,
 } from "../packages/scripts/src/syntax-tree";
-import { capabilityRoutes, resourceOf } from "./capability-document";
+import {
+  capabilityRoutes,
+  READ_METHOD,
+  resourceOf,
+} from "./capability-document";
 import { inspectWebWrites } from "./web-write-coverage";
 import { webWriteSources } from "./web-write-sources";
 import {
@@ -52,8 +56,6 @@ const ROUTES = "apps/web/src/routes/";
 /** The switch that moves the tools pages, and the guard of their old address. */
 const PUBLIC_KNOWLEDGE = "VITE_PUBLIC_KNOWLEDGE_ENABLED";
 const OLD_TOOLS_GUARD = "legacyToolsRoutesServed";
-/** The scan follows writes only, so a write served by GET is looked up by name. */
-const READ_METHOD = "GET";
 /** Generated tables name every route the API serves; they call none. */
 const GENERATED = ".gen.ts";
 /** The scan's method of a client value that escaped before one was chosen. */
@@ -129,6 +131,7 @@ export const uncalledWrites = ({
         ([, routes]) =>
           routes.length > 0 &&
           routes.every((route) =>
+            // The scan follows writes only; a GET is looked up by name.
             partsOf(route).method === READ_METHOD
               ? !sources.some(({ text }) => named(route, text))
               : ![...calls].some((call) => mayReach(call, route)) &&

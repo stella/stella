@@ -51,6 +51,18 @@ export const writeCapabilities = (markdown: string) => [
 export const resourceOf = (capability: string) =>
   capability.split(".").slice(0, -1).join(".");
 
+export const READ_METHOD = "GET";
+const READ_ACTIONS: ReadonlySet<string> = new Set(["get", "list"]);
+
+/**
+ * Whether the capability only looks something up, whatever its handler tidies
+ * on the way: a GET that is named so. Another GET may well start some work.
+ */
+export const isLookup = (capability: string, routes: readonly string[]) =>
+  READ_ACTIONS.has(capability.split(".").at(-1) ?? "") &&
+  routes.length > 0 &&
+  routes.every((route) => route.startsWith(`${READ_METHOD} `));
+
 /** Each write capability with its documented routes, as `METHOD /path`. */
 export const capabilityRoutes = (markdown: string) => {
   const routes = new Map<string, string[]>(

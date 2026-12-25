@@ -3,6 +3,5 @@
   "queue:workflow-flex": "matters",
   "screen:/knowledge": "documents",
   "write:invoices.entries": "money",
-  "write:reports.exports": "matters",
   "write:sharepoint.conflicts": "access"
 }
