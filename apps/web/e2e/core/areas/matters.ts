@@ -25,6 +25,7 @@ const tags = {
   inboxSignals: "@core-inbox-signals",
   boardPreset: "@core-board-preset",
   inboxViews: "@core-inbox-views",
+  hiddenNames: "@core-hidden-names",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -53,6 +54,19 @@ const listedMatters = v.object({
 export const mattersArea = {
   tags,
   required: {
+    // The reply to the first term is lost on purpose; the repeated one counts.
+    [tags.hiddenNames]: [
+      "hide-name",
+      "keep-name-readable",
+      "hidden-names",
+      "readable-names",
+      "navigation",
+      "take-back-exception",
+      "take-back-name",
+      "navigation",
+      "hidden-names",
+      "readable-names",
+    ],
     // The reply to the first view is lost on purpose; the repeated one counts.
     [tags.inboxViews]: [
       "add-inbox-view",
@@ -277,6 +291,26 @@ export const mattersArea = {
     [tags.inboxSignals]: { queues: ["document-deadline-scouts"] },
   },
   writes: {
+    "hide-name": {
+      pattern:
+        /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/anonymization-terms$/u,
+      domain: "matters",
+    },
+    "take-back-name": {
+      pattern:
+        /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)\/anonymization-terms\/[^/]+$/u,
+      domain: "matters",
+    },
+    "keep-name-readable": {
+      pattern:
+        /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/anonymization-allowlist$/u,
+      domain: "matters",
+    },
+    "take-back-exception": {
+      pattern:
+        /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)\/anonymization-allowlist\/[^/]+$/u,
+      domain: "matters",
+    },
     "add-inbox-view": {
       pattern: /^PUT \/v1\/entity-views$/u,
       domain: "entity-views",
@@ -600,6 +634,14 @@ export const mattersArea = {
   },
   asks: {},
   reads: {
+    "hidden-names": {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/anonymization-terms$/u,
+    },
+    "readable-names": {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/anonymization-allowlist$/u,
+    },
     "inbox-views": { pattern: /^GET \/v1\/entity-views$/u },
     // Presets belong to the person; the matter only opens the list.
     "view-presets": { pattern: /^GET \/v1\/view-templates\/[^/]+$/u },
