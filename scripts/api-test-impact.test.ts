@@ -13,6 +13,7 @@ import * as v from "valibot";
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
 import { SNAPSHOT_BUILDER_PATH } from "../apps/api/scripts/test-db-snapshot-inputs";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
 import {
   analyzeModule,
   API_ALL_RULES,
@@ -1320,6 +1321,168 @@ test.each([
   ],
 ])("%s is no list of snapshot inputs", (_, list) => {
   expect(readSnapshotInputs("/checkout", list)).toBeUndefined();
+});
+
+const FILE_MODULES = /^(?:node:)?(?:fs|fs\/promises|child_process)$|^bun$/u;
+const NOT_A_FILE_READ = new Set([
+  "Bun.randomUUIDv7",
+  "Bun.Transpiler",
+  "Bun.version",
+  "constants",
+  "mkdirSync",
+  "renameSync",
+  "rmSync",
+  "utimesSync",
+  "writeFileSync",
+]);
+
+/**
+ * Where a module may read a file or start a process that does, as the
+ * top-level declaration and the name used there, once per use.
+ */
+const fileReads = (file: string, source: string): string[] => {
+  const { program } = parseSource(file, source);
+  const names = new Set(["require", "Bun"]);
+  for (const node of program.body) {
+    if (
+      node.type === "ImportDeclaration" &&
+      FILE_MODULES.test(node.source.value)
+    ) {
+      for (const specifier of node.specifiers) {
+        names.add(specifier.local.name);
+      }
+    }
+  }
+  const uses: string[] = [];
+  walk(program, (node, ancestors) => {
+    if (node.type === "ImportDeclaration") {
+      return "skip-children";
+    }
+    let used: string | undefined;
+    if (node.type === "ImportExpression") {
+      used = "import";
+    } else if (node.type === "Identifier" && names.has(node.name)) {
+      const parent = ancestors.at(-1);
+      used =
+        node.name === "Bun" &&
+        parent?.type === "MemberExpression" &&
+        parent.object === node &&
+        parent.property.type === "Identifier"
+          ? `Bun.${parent.property.name}`
+          : node.name;
+    }
+    if (used !== undefined && !NOT_A_FILE_READ.has(used)) {
+      const owner = ancestors.find(
+        (ancestor) =>
+          ancestor.type === "VariableDeclarator" ||
+          ancestor.type === "FunctionDeclaration" ||
+          ancestor.type === "ClassDeclaration",
+      );
+      const name =
+        owner !== undefined && "id" in owner && owner.id?.type === "Identifier"
+          ? owner.id.name
+          : "module";
+      uses.push(`${name}: ${used}`);
+    }
+    return undefined;
+  });
+  return uses;
+};
+
+test("file reads are found however the reader is imported", () => {
+  expect(
+    fileReads(
+      "module.ts",
+      `import * as files from "node:fs/promises";
+      import { readFileSync as read, writeFileSync } from "fs";
+      const one = () => { const inner = read("a"); writeFileSync("b", inner); };
+      function two() { return files.readFile("a"); }
+      export const three = async () => await import("node:fs");
+      const four = () => [Bun.file("a"), Bun.version, Bun["file"]("a")];
+      Bun.spawn(["a"]);`,
+    ),
+  ).toEqual([
+    "one: read",
+    "two: files",
+    "three: import",
+    "four: Bun.file",
+    "four: Bun",
+    "module: Bun.spawn",
+  ]);
+});
+
+const readTracked = (file: string) =>
+  readFileSync(path.resolve(import.meta.dir, "..", file), "utf-8");
+
+// The selector takes no notice of what these modules read. A new read belongs
+// in `snapshotInputPaths` when it is a repository file, then in this list.
+test("the snapshot modules read only what the snapshot inputs list", () => {
+  const reads: Record<string, string[]> = {};
+  for (const file of SNAPSHOT_MODULES) {
+    const source = readTracked(file);
+    const { computedImports, reach } = analyzeModule(file, source);
+    expect(computedImports, file).toBe(false);
+    expect(reach === "all" ? [] : [...reach], file).toEqual([]);
+    reads[file] = fileReads(file, source);
+  }
+  expect(reads).toEqual({
+    "apps/api/scripts/test-db-snapshot-cache.ts": [
+      "snapshotKey: realpathSync",
+      "snapshotKey: readFileSync",
+      "snapshotDigest: createReadStream",
+      "snapshotMatchesDigest: readFileSync",
+      "stale: statSync",
+      "stale: readFileSync",
+      "releaseLock: readFileSync",
+      "prune: readdirSync",
+      "prune: statSync",
+      "prune: statSync",
+      "prune: readdirSync",
+      "prune: statSync",
+      "prune: statSync",
+      "prune: readdirSync",
+      "prune: statSync",
+      "prune: readdirSync",
+      "acquireCachedSnapshot: accessSync",
+      "acquireCachedSnapshot: statSync",
+      "acquireCachedSnapshot: statSync",
+    ],
+    "apps/api/scripts/test-db-snapshot-inputs.ts": [
+      "snapshotInputPaths: realpathSync",
+      "snapshotInputPaths: realpathSync",
+      "snapshotInputPaths: readFileSync",
+      "snapshotInputPaths: Bun.resolveSync",
+      "snapshotInputPaths: statSync",
+      "snapshotInputPaths: statSync",
+      "snapshotInputPaths: readdirSync",
+      "snapshotInputPaths: statSync",
+      "snapshotInputPaths: readdirSync",
+    ],
+    "apps/api/src/tests/pglite-direct-snapshot.ts": [
+      "buildSnapshot: Bun.spawn",
+    ],
+  });
+});
+
+// The builder runs in its own process, outside the graph of the test that
+// starts it, so a read of another app there would select nothing.
+test("no module the snapshot is built with reaches another app or an unnamed module", () => {
+  const graph = buildImportGraph(path.resolve(import.meta.dir, ".."), [
+    SNAPSHOT_BUILDER_PATH,
+  ]);
+  expect([...graph.failed]).toEqual([]);
+  expect(graph.reaches.size).toBeGreaterThan(10);
+  const reaching = [...graph.reaches].flatMap(([file, reach]) => {
+    if (SNAPSHOT_MODULES.has(file)) {
+      return [];
+    }
+    const found = reach === "all" ? ["all"] : [...reach];
+    if (graph.computedImports.has(file)) {
+      found.push("computed import");
+    }
+    return found.length === 0 ? [] : [{ file, found }];
+  });
+  expect(reaching).toEqual([]);
 });
 
 // timeout: Two walks over the real repository graph, like the tests above.
