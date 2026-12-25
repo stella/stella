@@ -412,6 +412,7 @@ const fixtureRuleOverrides = [
     "e2e-proven-presence/no-absence-before-render",
     "e2e-proven-presence/no-assertion-behind-visibility",
     "e2e-proven-presence/no-unnamed-refusal",
+    "e2e-proven-presence/no-empty-list-pass",
   ]),
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
@@ -3077,6 +3078,7 @@ const config = {
       files: ["apps/web/e2e/core/**/*.ts"],
       rules: {
         "e2e-proven-presence/no-unnamed-refusal": "error",
+        "e2e-proven-presence/no-empty-list-pass": "error",
       },
     },
     {
