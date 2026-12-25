@@ -34,9 +34,12 @@ import { chatRefusal } from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { toSafeId } from "@/lib/safe-id";
 
+const previousFetch = globalThis.fetch;
+
 // Spies created in a test stay attached if it fails before restoring them.
 afterEach(() => {
   mock.restore();
+  globalThis.fetch = previousFetch;
 });
 
 // How often subscribers hear about a streaming response: messages that change
@@ -50,7 +53,6 @@ const ANSWER_ID = "11111111-1111-4111-8111-111111111111";
 const CALL_ID = "call-draft";
 const BURST = 50;
 
-const previousFetch = globalThis.fetch;
 const encoder = new TextEncoder();
 
 type ServerStream = {
@@ -208,9 +210,6 @@ const openStreamingPage = async () => {
 describe("chat runtime emits while a response streams", () => {
   beforeEach(() => {
     resetChatRequestStateForTests();
-  });
-  afterEach(() => {
-    globalThis.fetch = previousFetch;
   });
 
   test("anchors timing when received before a deferred render and preserves it across snapshots", async () => {
