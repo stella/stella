@@ -35,16 +35,19 @@ const localRunDocumentSchema = v.object({
   path: desktopRunnerAttachmentPathSchema,
   sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(0)),
   sha256: v.pipe(v.string(), v.regex(/^[\da-f]{64}$/u)),
-  scanWarnings: v.array(v.string()),
+  /** What the scan could not read; a file without any may leave it out. */
+  scanWarnings: v.optional(v.array(v.string()), []),
 });
-export type LocalRunDocument = v.InferOutput<typeof localRunDocumentSchema>;
+type LocalRunDocument = v.InferOutput<typeof localRunDocumentSchema>;
 
 /** Percent-encoded JSON: a header holds no other than ASCII. */
-export const encodeLocalRunDocument = (document: LocalRunDocument): string =>
+export const encodeLocalRunDocument = (
+  document: v.InferInput<typeof localRunDocumentSchema>,
+): string =>
   encodeURIComponent(
     JSON.stringify({
       ...document,
-      scanWarnings: document.scanWarnings.slice(0, SCAN_WARNINGS_SENT),
+      scanWarnings: document.scanWarnings?.slice(0, SCAN_WARNINGS_SENT),
     }),
   );
 
