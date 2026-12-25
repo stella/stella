@@ -84,6 +84,7 @@ test(
       `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
       { waitUntil: "commit" },
     );
+    await waitForHydratedPage(page);
     const targetRow = page
       .getByRole("main")
       .getByRole("link", { name: TARGET_CASE_NUMBER, exact: true });
@@ -95,9 +96,21 @@ test(
       .click(ready);
     await expect(page).toHaveURL(/\/law\/cze\/cases\//u, ready);
 
+    // The analysis stands above the text: the passage is brought into view
+    // once it is there, the way a reader scrolls to what they want to mark.
+    await expect(
+      page
+        .getByRole("paragraph")
+        .filter({ hasText: /^Mock holding from \d+ paragraphs\./u }),
+    ).toBeVisible(ready);
+
     // Select a passage in the decision body and save a comment annotation.
     const paragraph = page.getByText(PASSAGE_QUOTE).first();
     await expect(paragraph).toBeVisible(ready);
+    await paragraph.evaluate((element) =>
+      element.scrollIntoView({ behavior: "instant", block: "center" }),
+    );
+    await expect(paragraph).toBeInViewport(ready);
     const selected = await paragraph.evaluate((element, quote) => {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
       let node = walker.nextNode();

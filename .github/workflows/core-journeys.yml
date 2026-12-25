@@ -44,7 +44,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        # A part takes about 35 journeys in its ten minutes.
+        part: [1, 2, 3, 4]
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
