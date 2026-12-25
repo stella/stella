@@ -34,7 +34,6 @@
   "screen:/workspaces/$workspaceId/reports/$exportId": "matters",
   "write:case-law.matter-links": "legal",
   "write:case-law.matter-links.batch": "legal",
-  "write:catalogue": "chat",
   "write:conflict-checks": "contacts",
   "write:contacts.sanctions.monitoring": "contacts",
   "write:contacts.sanctions.reviews": "contacts",

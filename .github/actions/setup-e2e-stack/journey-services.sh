@@ -99,7 +99,8 @@ for service in "$@"; do
     environment:mail) echo "INBOUND_MAIL_DOMAIN=inbound.example.test" ;;
 
     # The features that are off by default. The API also grants them to the
-    # seeded organization; see the action's API step.
+    # seeded organization, and answers for the catalogue's skills on GitHub; see
+    # the action's API step.
     compose:features | prepare:features) ;;
     environment:features)
       api_script scripts/journey-feature-flags.ts
