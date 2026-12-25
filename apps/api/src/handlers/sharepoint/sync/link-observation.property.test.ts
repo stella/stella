@@ -36,7 +36,12 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
  * sees Graph's answer to a read conditional on the link's known ETag.
  */
 type RemoteItem =
-  | { type: "present"; eTag: string; cTag: string | null }
+  | {
+      type: "present";
+      eTag: string;
+      cTag: string | null;
+      webUrl: string | null;
+    }
   | { type: "deleted" }
   | { type: "denied" };
 
@@ -53,6 +58,7 @@ const readItem = (
             type: REMOTE_OBSERVATION.current,
             eTag: item.eTag,
             cTag: item.cTag,
+            webUrl: item.webUrl,
           };
     case "deleted":
       return { type: REMOTE_OBSERVATION.unavailable };
@@ -77,6 +83,7 @@ const applyLinkChange = (
         status: SHAREPOINT_FILE_LINK_STATUS.inSync,
         remoteEtag: change.remoteEtag,
         remoteCtag: change.remoteCtag,
+        webUrl: change.webUrl,
         seenEtag: null,
       };
     case LINK_CHANGE.remoteAhead:
@@ -99,6 +106,12 @@ const cTagArbitrary = fc.constantFrom(
   '"c:{A},3"',
 );
 
+const LINK_URL = "https://contoso.sharepoint.com/lease.docx";
+const webUrlArbitrary = fc.constantFrom(
+  LINK_URL,
+  "https://contoso.sharepoint.com/moved/lease.docx",
+);
+
 const linkArbitrary: fc.Arbitrary<ObservedLink> = fc
   .record({
     status: fc.constantFrom<SharepointFileLinkStatus>(
@@ -106,6 +119,7 @@ const linkArbitrary: fc.Arbitrary<ObservedLink> = fc
     ),
     remoteEtag: eTagArbitrary,
     remoteCtag: cTagArbitrary,
+    webUrl: webUrlArbitrary,
     seenEtag: eTagArbitrary,
   })
   .map((link) => ({
@@ -123,6 +137,8 @@ const remoteItemArbitrary: fc.Arbitrary<RemoteItem> = fc.oneof(
     type: fc.constant("present" as const),
     eTag: eTagArbitrary,
     cTag: cTagArbitrary,
+    // Graph may leave the address out.
+    webUrl: fc.option(webUrlArbitrary),
   }),
   fc.constant({ type: "deleted" as const }),
   fc.constant({ type: "denied" as const }),
@@ -133,6 +149,7 @@ describe("the ways a check of a link ends", () => {
     status,
     remoteEtag: '"{A},1"',
     remoteCtag: '"c:{A},1"',
+    webUrl: LINK_URL,
     seenEtag: null,
   });
   const EXPECTED = {
@@ -219,6 +236,36 @@ describe("observing a linked item", () => {
         if (change.type !== LINK_CHANGE.unchanged) {
           expect(edges[link.status]).toContain(change.type);
         }
+      }),
+    );
+  });
+
+  test("a link put in sync at an item's tags takes its address with them", () => {
+    assertProperty(
+      "a link put in sync at an item's tags takes its address with them",
+      fc.property(linkArbitrary, remoteItemArbitrary, (link, item) => {
+        const observation = readItem(item, link);
+        const change = observeLink(link, observation);
+        if (change.type !== LINK_CHANGE.inSync) {
+          return;
+        }
+        const { remoteEtag, remoteCtag, webUrl } = applyLinkChange(
+          link,
+          change,
+        );
+        expect({ remoteEtag, remoteCtag, webUrl }).toEqual(
+          observation.type === REMOTE_OBSERVATION.current
+            ? {
+                remoteEtag: observation.eTag,
+                remoteCtag: observation.cTag,
+                webUrl: observation.webUrl ?? link.webUrl,
+              }
+            : {
+                remoteEtag: link.remoteEtag,
+                remoteCtag: link.remoteCtag,
+                webUrl: link.webUrl,
+              },
+        );
       }),
     );
   });

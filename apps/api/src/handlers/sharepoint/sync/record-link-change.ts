@@ -3,7 +3,7 @@
  * background run or the member who asked for one.
  */
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -42,6 +42,8 @@ type RecordLinkChangeOptions = {
     generation: number;
   };
   change: RecordedLinkChange;
+  /** What the link must still meet beside its generation. */
+  guard?: SQL;
   now: Date;
   workspaceId: SafeId<"workspace">;
   recordAuditEvent: AuditRecorder;
@@ -55,11 +57,16 @@ export const recordLinkChange = async ({
   tx,
   link,
   change,
+  guard,
   now,
   workspaceId,
   recordAuditEvent,
 }: RecordLinkChangeOptions): Promise<boolean> => {
-  const fence = { fence: link.generation, nextFence: link.generation + 1 };
+  const fence = {
+    fence: link.generation,
+    nextFence: link.generation + 1,
+    ...(guard === undefined ? {} : { guard }),
+  };
   const recordTransitionAuditEvent = async (
     auditTx: Transaction,
     row: { status: ObservedLink["status"] },
@@ -101,6 +108,7 @@ export const recordLinkChange = async ({
             set: {
               remoteEtag: change.remoteEtag,
               remoteCtag: change.remoteCtag,
+              webUrl: change.webUrl,
               seenEtag: null,
               seenAt: null,
               observedAt: null,
@@ -210,7 +218,8 @@ type RecordLastCheckOptions = {
 /**
  * Records whether a check a member asked for read the file, audited when the
  * link did not say so already. One that missed counts as a miss without
- * moving the background check's schedule. The write holds the link until
+ * moving the background check's schedule. The generation stays: a write to
+ * SharePoint under way holds the link by it. The write holds the link until
  * the transaction ends. Returns false when the link moved on or has another
  * keeper since the check read it; the newer record stands.
  */
@@ -229,6 +238,8 @@ export const recordLastCheck = async ({
         lastCheck === SHAREPOINT_LINK_LAST_CHECK.read
           ? 0
           : sql`greatest(${sharepointFileLinks.checkFailures}, 1)`,
+      // A background check still running finds this one by it.
+      updatedAt: sql`clock_timestamp()`,
     })
     .where(
       and(

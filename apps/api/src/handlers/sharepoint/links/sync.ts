@@ -134,6 +134,8 @@ const syncSharepointLink = createSafeHandler(
     };
     const now = new Date();
     const kept = keepsLink(link, user.id);
+    // Set once the link says what the check read.
+    const check = { recorded: false };
     const checked = await withSharepointGraph({
       capability: "files.read",
       organizationId,
@@ -149,6 +151,9 @@ const syncSharepointLink = createSafeHandler(
               writer,
               now,
               signal: request.signal,
+              onRecorded: () => {
+                check.recorded = true;
+              },
             })
           : await pullLink({
               graphAccess,
@@ -159,7 +164,12 @@ const syncSharepointLink = createSafeHandler(
               signal: request.signal,
             }),
     });
-    if (Result.isError(checked) && kept && !request.signal.aborted) {
+    if (
+      Result.isError(checked) &&
+      kept &&
+      !check.recorded &&
+      !request.signal.aborted
+    ) {
       const missed = await safeDb(
         async (tx) =>
           await recordLastCheck({

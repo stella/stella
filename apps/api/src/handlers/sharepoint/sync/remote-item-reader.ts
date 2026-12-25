@@ -46,6 +46,8 @@ export type RemoteItemObservation =
       eTag: string;
       /** Changes only with the content; absent when Graph omits it. */
       cTag: string | null;
+      /** Null when Graph omits it. */
+      webUrl: string | null;
     }
   /** Graph has no such item for the member: deleted, moved or unshared. */
   | { type: typeof REMOTE_OBSERVATION.unavailable }
@@ -265,7 +267,7 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
 };
 
 type ReadOfCurrentOptions = {
-  item: { eTag: string | null; cTag: string | null };
+  item: { eTag: string | null; cTag: string | null; webUrl: string | null };
   knownEtag: string;
 };
 
@@ -274,7 +276,7 @@ type ReadOfCurrentOptions = {
  * condition; it reports no change all the same.
  */
 const readOfCurrent = ({
-  item: { eTag, cTag },
+  item: { eTag, cTag, webUrl },
   knownEtag,
 }: ReadOfCurrentOptions): ItemReadEnd => {
   if (eTag === null) {
@@ -293,6 +295,6 @@ const readOfCurrent = ({
     observation:
       eTag === knownEtag
         ? { type: REMOTE_OBSERVATION.notModified }
-        : { type: REMOTE_OBSERVATION.current, eTag, cTag },
+        : { type: REMOTE_OBSERVATION.current, eTag, cTag, webUrl },
   };
 };

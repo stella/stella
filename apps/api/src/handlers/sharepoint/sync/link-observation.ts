@@ -25,6 +25,8 @@ export type ObservedLink = {
   /** The item's ETag when the document last took its content. */
   remoteEtag: string;
   remoteCtag: string | null;
+  /** The item's address in SharePoint at those tags. */
+  webUrl: string;
   /** The newer ETag seen while the link is `remote_ahead` or `pull_failed`. */
   seenEtag: string | null;
 };
@@ -37,11 +39,12 @@ export const LINK_CHANGE = {
 /** The write an observation calls for, if any. */
 export type LinkChange =
   | { type: typeof LINK_CHANGE.unchanged }
-  /** The document holds the item's content, now at these tags. */
+  /** The document holds the item's content, now at these tags and address. */
   | {
       type: typeof LINK_CHANGE.inSync;
       remoteEtag: string;
       remoteCtag: string | null;
+      webUrl: string;
     }
   | { type: typeof LINK_CHANGE.remoteAhead; seenEtag: string }
   | { type: typeof LINK_CHANGE.remoteUnavailable }
@@ -74,6 +77,7 @@ export const observeLink = (
             type: LINK_CHANGE.inSync,
             remoteEtag: link.remoteEtag,
             remoteCtag: link.remoteCtag,
+            webUrl: link.webUrl,
           };
         default:
           link.status satisfies never;
@@ -150,20 +154,26 @@ export const sameContentTag = (stored: string | null, current: string | null) =>
 /**
  * The item carries an ETag the link has not seen. With the content tag the
  * document already holds, only the item's metadata changed (a rename, a
- * move): the link stays in sync at the new ETag. Without a content tag on
- * either side, the new ETag counts as new content, which the pull then
- * compares by hash.
+ * move): the link stays in sync at the new ETag and address. Without a
+ * content tag on either side, the new ETag counts as new content, which the
+ * pull then compares by hash.
  */
 const observeCurrent = (
   link: ObservedLink,
   {
     eTag,
     cTag,
+    webUrl,
   }: Extract<
     RemoteItemObservation,
     { type: typeof REMOTE_OBSERVATION.current }
   >,
 ): LinkChange =>
   sameContentTag(link.remoteCtag, cTag)
-    ? { type: LINK_CHANGE.inSync, remoteEtag: eTag, remoteCtag: cTag }
+    ? {
+        type: LINK_CHANGE.inSync,
+        remoteEtag: eTag,
+        remoteCtag: cTag,
+        webUrl: webUrl ?? link.webUrl,
+      }
     : { type: LINK_CHANGE.remoteAhead, seenEtag: eTag };

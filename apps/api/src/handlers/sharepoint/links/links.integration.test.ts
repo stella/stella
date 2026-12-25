@@ -992,6 +992,35 @@ describe("pulling a document's file on request", () => {
     expect(recordedChecks()).toEqual(["missed", "read"]);
   });
 
+  test("a pull that fails after the check read the file leaves the check as read", async () => {
+    const entityId = await seedKeptDocument();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    graph.refuseContent(DRIVE_ID, ITEM_ID, { status: 500 });
+    await syncLink(entityId);
+    // The newer file is known now: the next check finds nothing new, and its
+    // pull ends in a refusal.
+    graph.refuseContent(DRIVE_ID, ITEM_ID, { status: 429, retryAfter: "5" });
+
+    expect(refusalOf(await syncLink(entityId)).status).toBe(429);
+    expect(await getLink(entityId)).toMatchObject({
+      link: { status: "remote_ahead", lastCheck: "read" },
+    });
+  });
+
+  test("a file moved in SharePoint takes its new address with its new tags", async () => {
+    const entityId = await seedKeptDocument();
+    graph.put(DRIVE_ID, ITEM_ID, { ...TAGS.renamed, name: "moved.txt" });
+
+    expect(await syncLink(entityId)).toMatchObject({
+      result: "in_sync",
+      link: {
+        status: "in_sync",
+        webUrl: "https://contoso.sharepoint.com/moved.txt",
+      },
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+  });
+
   // Another check, push or member can get to the link while Microsoft answers.
   test.each([
     {

@@ -59,6 +59,11 @@ type CheckKeptLinkOptions = {
   writer: PullWriter;
   now: Date;
   signal: AbortSignal;
+  /**
+   * Called once the link says what this check read. An error after that is
+   * the pull's: the check itself did not miss.
+   */
+  onRecorded: () => void;
 };
 
 export const checkKeptLink = async ({
@@ -67,6 +72,7 @@ export const checkKeptLink = async ({
   writer,
   now,
   signal,
+  onRecorded,
 }: CheckKeptLinkOptions): Promise<
   Result<PullOutcome, SharepointGraphError | SafeDbError>
 > => {
@@ -138,6 +144,7 @@ export const checkKeptLink = async ({
   if (current === null || current.id !== link.id) {
     return Result.ok(SUPERSEDED);
   }
+  onRecorded();
   if (read.refusal !== null) {
     return Result.ok({ type: PULL_OUTCOME.retry, error: read.refusal });
   }
