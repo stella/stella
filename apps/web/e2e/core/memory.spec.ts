@@ -103,9 +103,7 @@ test(
     await expect(input).toBeVisible(ready);
     await expect(page.getByText(MEMORY_NOTE, { exact: true })).toHaveCount(0);
     const afterDelete = await apiGet<MemoriesList>(request, "/memories");
-    expect(
-      afterDelete.items.some(({ content }) => content === MEMORY_NOTE),
-    ).toBe(false);
+    expect(afterDelete.items).toEqual([]);
 
     // Verify the deleted memory no longer applies in a new chat.
     await page.goto("/chat", { waitUntil: "commit" });
