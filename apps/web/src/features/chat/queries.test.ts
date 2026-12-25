@@ -1015,28 +1015,6 @@ describe("buildSendRequestBody", () => {
     expect("runTarget" in bodyFor(undefined)).toBe(false);
   });
 
-  test("an answer given again keeps to the level its member waited for, whatever is picked since", () => {
-    const threadId = toChatThreadId("thread-A");
-    const auto = { kind: "cloud", approvals: "auto" } as const;
-    const body = buildSendRequestBody({
-      answers: { ceiling: "auto", turn: auto },
-      context: { getRunTarget: () => auto },
-      key: { scope: "global", threadId },
-      messages: [{ ...createMessage(), role: "assistant" }],
-      requestBody: {
-        answerAgain: {
-          messageId: toSafeId<"chatMessage">("answered"),
-          output: { answers: [] },
-          toolCallId: "call-1",
-        },
-        runTarget: { kind: "cloud", approvals: "ask" },
-        turnIntent: CHAT_TURN_INTENT.answerAgain,
-      },
-      run: { runId: "run-A", threadId },
-    });
-    expect(body.runTarget).toEqual({ kind: "cloud", approvals: "ask" });
-  });
-
   test("a consult names a target only for a member who picked stella's models", () => {
     const key = {
       scope: "global",

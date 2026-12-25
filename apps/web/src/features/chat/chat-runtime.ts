@@ -912,6 +912,23 @@ const hasUserMessage = (
     (message) => message.role === "user" && message.id === messageId,
   );
 
+/**
+ * A computer's run starts from a message of the member's, so it cannot take a
+ * turn that starts from an answer. That turn is held before it is posted: the
+ * server drops the history it replaces as it accepts it.
+ */
+const takenWhereItRuns = (
+  request: ChatSendRequest,
+): Result<ChatSendRequest, ChatRequestError> =>
+  request.answerAgain !== undefined && request.runTarget?.kind === "local"
+    ? Result.err(
+        new ChatRequestError({
+          kind: "computer_cannot_take",
+          message: "A run on a computer cannot start from an answer",
+        }),
+      )
+    : Result.ok(request);
+
 /** Whether a send answers a question of the thread again, which starts a turn;
  *  a first answer continues the turn that asked. */
 const answersAgain = (options: ChatSendMessageOptions | undefined): boolean =>
@@ -1613,7 +1630,7 @@ export const createChatRuntime = ({
             message: "Chat request could not be prepared",
             cause,
           }),
-      });
+      }).andThen(takenWhereItRuns);
       const requestBody = readQueryResult(prepared);
       // The turn's browser steps run at the level it was last sent with: the
       // member's message sets it, an answer only lowers it. A send that names
@@ -3431,24 +3448,28 @@ export const buildSendRequestBody = ({
 
   applyChatContext({ body, context });
 
-  applyConsultAndRunTarget({
-    body,
-    context,
-    key,
-    messageRole: message.role,
-    requestedTarget:
-      message.role === "assistant"
-        ? answerRunTarget({
-            turn: undefined,
-            ...answers,
-            // An answer given again starts a turn, which waited for its place.
-            picked: requestBody?.answerAgain
-              ? requestBody.runTarget
-              : context?.getRunTarget?.(),
-          })
-        : requestBody?.runTarget,
-    resumesRun: run.resume !== undefined,
-  });
+  const turnKind = sentTurnKindOf({ message, requestBody, run });
+  switch (turnKind) {
+    case "new":
+      applyConsultAndRunTarget({
+        body,
+        context,
+        key,
+        messageRole: message.role,
+        requestedTarget: requestBody?.runTarget,
+      });
+      break;
+    case "resumed":
+      body.runTarget = answerRunTarget({
+        turn: undefined,
+        ...answers,
+        picked: context?.getRunTarget?.(),
+      });
+      break;
+    default:
+      turnKind satisfies never;
+      return panic("Unhandled chat turn kind");
+  }
 
   const { editApplyMode, docxEditRepresentation } =
     resolveChatRequestDocxEditPreferences({
@@ -3538,25 +3559,49 @@ export const ACTIVE_DOCUMENT_SEND_FIELD = {
   keyof ChatSendRequestDraft
 >;
 
+/**
+ * `new`: the request starts a turn, in the place the composer shows.
+ * `resumed`: it answers a turn that waits, which goes on where it paused
+ * (`answerRunTarget`).
+ */
+type SentTurnKind = "new" | "resumed";
+
+/** An answer given again posts an assistant message as an answer to a waiting
+ *  turn does, but starts a turn of its own. */
+const sentTurnKindOf = ({
+  message,
+  requestBody,
+  run,
+}: {
+  message: Pick<PersistedChatMessage, "role">;
+  requestBody: ChatContinuationRequestBody | undefined;
+  run: Pick<RunAgentInputContext, "resume">;
+}): SentTurnKind => {
+  if (run.resume !== undefined) {
+    return "resumed";
+  }
+  if (requestBody?.answerAgain !== undefined) {
+    return "new";
+  }
+  // A turn read back without its interrupts is answered with no resume.
+  return message.role === "assistant" ? "resumed" : "new";
+};
+
 const applyConsultAndRunTarget = ({
   body,
   context,
   key,
   messageRole,
   requestedTarget,
-  resumesRun,
 }: {
   body: ChatSendRequestDraft;
   context: ChatThreadOptionsContext | undefined;
   key: ChatThreadKey;
   messageRole: "assistant" | "system" | "user";
   requestedTarget: ChatRunTarget | undefined;
-  resumesRun: boolean;
 }): void => {
   const pendingConsult =
-    messageRole === "user" &&
-    !resumesRun &&
-    body.sendMode !== CHAT_SEND_MODE.anonymized
+    messageRole === "user" && body.sendMode !== CHAT_SEND_MODE.anonymized
       ? takeChatConsult(key)
       : null;
 

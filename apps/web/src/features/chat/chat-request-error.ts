@@ -18,7 +18,11 @@ import { CHAT_TRANSPORT_ERROR_KEYS, chatRefusal } from "@/lib/errors/api";
 
 export class ChatRequestError extends TaggedError("ChatRequestError")<{
   kind:
-    "preparation_failed" | "connection_failed" | "timed_out" | "not_started";
+    | "preparation_failed"
+    | "connection_failed"
+    | "timed_out"
+    | "not_started"
+    | "computer_cannot_take";
   message: string;
   cause?: unknown;
 }> {}
@@ -29,6 +33,7 @@ export const CHAT_REQUEST_ERROR_TRANSLATION_KEYS = {
   connection_failed: "chat.sendErrorConnectionFailed",
   timed_out: "chat.sendErrorTimedOut",
   not_started: "chat.sendErrorNotStarted",
+  computer_cannot_take: "chat.localRun.refusalHarnessUnavailable",
 } as const satisfies Record<ChatRequestError["kind"], TranslationKey>;
 
 /** SDK transport wrappers retain the typed cause; replay may lose it. */

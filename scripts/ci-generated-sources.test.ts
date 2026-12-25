@@ -6,6 +6,7 @@ import * as v from "valibot";
 
 import { CI_GENERATED_DIRECTORIES } from "../packages/scripts/src/generated-files";
 import { CANCEL_JOBS } from "./ci-cancellation-contract";
+import { readOutcomeScript } from "./ci-result-inputs";
 import { CI_GENERATION_COMMANDS } from "./generated-files";
 import { lexShell, programWords } from "./install-free-ci";
 
@@ -51,7 +52,15 @@ const workflow = v.parse(workflowSchema, {
   jobs: Object.fromEntries(
     Object.entries(parsed.jobs).map(([id, job]) => [
       id,
-      { ...job, steps: job.steps ?? [] },
+      {
+        ...job,
+        // The verdict script stands in for the command that runs it.
+        steps: (job.steps ?? []).map((step) =>
+          step.name === "Evaluate CI outcome"
+            ? { ...step, run: readOutcomeScript(step.run) }
+            : step,
+        ),
+      },
     ]),
   ),
 });
