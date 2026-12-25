@@ -48,6 +48,7 @@ import type { ViewLayoutType } from "@/lib/api-contract";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { isCapabilityActionVisible } from "@/lib/organization/feature-access/action-capabilities.logic";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import {
   CapabilityAction,
   useActionCapabilities,
@@ -97,7 +98,9 @@ export const TemplatePickerDialog = ({
     select: (ctx) => ctx.user.id,
   });
   const canDeleteTemplate = usePermissions({ view: ["delete"] });
-  const verificationCapabilities = useActionCapabilities("verification");
+  const verificationCapabilities = useActionCapabilities({
+    capability: "verification",
+  });
   const [previewLayout, setPreviewLayout] = useState<ViewLayoutType | null>(
     null,
   );
@@ -352,11 +355,11 @@ const TemplateRow = ({
   onPreview,
 }: TemplateRowProps) => {
   const t = useTranslations();
-  const capability = template.templateProperties.some(
+  const action: ActionDescriptor = template.templateProperties.some(
     (property) => property.createIfMissing && property.tool.type === "ai-model",
   )
-    ? "ai"
-    : null;
+    ? { capability: "ai", actionKind: "workflow.start" }
+    : { capability: null };
   const Icon = layoutIcons[template.layoutType];
 
   return (
@@ -367,7 +370,7 @@ const TemplateRow = ({
       onMouseEnter={onPreview}
     >
       <Icon className="text-muted-foreground size-4 shrink-0" />
-      <CapabilityAction action={{ capability }} surface="control">
+      <CapabilityAction action={action} surface="control">
         {(capabilityProps) => (
           <Button
             className="flex min-w-0 flex-1"
@@ -388,7 +391,7 @@ const TemplateRow = ({
           pending={isPending}
         />
       )}
-      <CapabilityAction action={{ capability }} surface="control">
+      <CapabilityAction action={action} surface="control">
         {(capabilityProps) => (
           <Button
             disabled={isPending}

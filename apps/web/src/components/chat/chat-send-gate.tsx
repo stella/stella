@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { panic } from "better-result";
@@ -10,6 +11,7 @@ import {
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { AI_PROVIDER_CONFIGURATION } from "@stll/api-contract/organization-ai-availability";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import type { ChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import {
@@ -56,7 +58,7 @@ export const useChatSendGate = ({
   getRunTarget,
 }: ChatTurnTarget): ChatSendGate => {
   const t = useTranslations();
-  const gate = useAIKeyGate();
+  const gate = useAIKeyGate("chat.send");
   const cloudBlockReason = useCloudBlockReason();
   const needsCloudAnswer = (target: ChatRunTarget) =>
     target.kind === CHAT_RUN_TARGET_KIND.cloud || gate.memberBarred;
@@ -84,9 +86,30 @@ export const useChatSendGate = ({
       };
 };
 
+/**
+ * Asks for a provider when a page opens whose chat cannot send without one,
+ * and again only if it could send in between: once per opened page, so another
+ * chat started in it does not ask. The answer is read again while the page
+ * stays open; the same "no" does not bring back a dialog the member closed.
+ */
+export const useChatKeyPrompt = ({
+  availability,
+}: Pick<ChatSendGate, "availability">): void => {
+  const { openIfAIUnavailable } = useAIKeyGate("chat.send");
+  const asked = useRef(false);
+  useExternalSyncEffect(() => {
+    if (availability === "available") {
+      asked.current = false;
+    }
+    if (availability === "unavailable" && !asked.current) {
+      asked.current = openIfAIUnavailable();
+    }
+  }, [availability, openIfAIUnavailable]);
+};
+
 const useCloudBlockReason = () => {
   const t = useTranslations();
-  const { availability } = useAIKeyGate();
+  const { availability } = useAIKeyGate("chat.send");
   const state = useAIUnavailableState();
   if (availability === "pending") {
     return t("common.loading");
@@ -109,10 +132,10 @@ type ChatSendGateNoticeProps = { sendGate: ChatSendGate };
 
 /**
  * Why a chat cannot send, and what to do about it; nothing while it can. Nor
- * while availability is read: the composer's Send waits for that, so the page
- * does not move when the read ends. Each composer that takes a send gate shows
- * it above its box, so no page turns Send off without a way to go on. The
- * surface is opaque: a docked composer floats over a document.
+ * during the first read: the composer's Send waits for that, so the page does
+ * not move when it ends. A later read leaves what is shown. Each composer that
+ * takes a send gate shows it above its box, so no page turns Send off without a
+ * way to go on. The surface is opaque: a docked composer floats over a document.
  */
 export const ChatSendGateNotice = ({ sendGate }: ChatSendGateNoticeProps) => {
   const state = useAIUnavailableState();
@@ -163,7 +186,7 @@ export const ChatSendGateNotice = ({ sendGate }: ChatSendGateNoticeProps) => {
 };
 
 const ConnectProviderButton = () => {
-  const { openAIKeyDialog } = useAIKeyGate();
+  const { openAIKeyDialog } = useAIKeyGate("chat.send");
   const t = useTranslations();
   return (
     <Button size="sm" variant="ghost" onClick={openAIKeyDialog}>

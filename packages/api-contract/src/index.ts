@@ -324,6 +324,7 @@ export type {
   DocumentPropertyValue,
 } from "./document-properties";
 export {
+  DOCUMENT_REFERENCE_MAX_LENGTH,
   documentReferenceBase,
   isVerificationCode,
   refiledStamp,

@@ -212,7 +212,10 @@ export const TranslateAnswersControl = ({
             }}
             value={target}
           />
-          <CapabilityAction action={{ capability: "ai" }} surface="control">
+          <CapabilityAction
+            action={{ capability: "ai", actionKind: "cells.translate" }}
+            surface="control"
+          >
             {(capabilityProps) => (
               <Button
                 disabled={

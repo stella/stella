@@ -14,7 +14,7 @@ export type XmlElementMatch = {
 
 export type XmlElementSelector = string | { prefix: string };
 
-export type FirstXmlElementResult =
+type FirstXmlElementResult =
   | { kind: "found"; match: XmlElementMatch }
   | { kind: "absent" }
   | { kind: "incomplete" };
@@ -69,6 +69,22 @@ const skipNonElementMarkup = (
 const isNameBoundary = (character: string | undefined): boolean =>
   character === ">" || character === "/" || /\s/u.test(character ?? "");
 
+/** Where a tag closes, from any place in it outside a value: past its `>`. */
+const tagEnd = (xml: string, from: number): number | null => {
+  let quote: '"' | "'" | null = null;
+  for (let cursor = from; cursor < xml.length; cursor += 1) {
+    const character = xml[cursor];
+    if (quote === null && (character === '"' || character === "'")) {
+      quote = character;
+    } else if (character === quote) {
+      quote = null;
+    } else if (quote === null && character === ">") {
+      return cursor + 1;
+    }
+  }
+  return null;
+};
+
 const matchesSelector = (
   name: string,
   selector: XmlElementSelector,
@@ -116,23 +132,11 @@ const findMatchingClose = ({
       }
     }
 
-    let tagEndIndex = tagNameEnd;
-    let quote: '"' | "'" | null = null;
-    while (tagEndIndex < xml.length) {
-      const character = xml[tagEndIndex];
-      if (quote === null && (character === '"' || character === "'")) {
-        quote = character;
-      } else if (character === quote) {
-        quote = null;
-      } else if (quote === null && character === ">") {
-        break;
-      }
-      tagEndIndex += 1;
-    }
-    if (tagEndIndex === xml.length) {
+    const end = tagEnd(xml, tagNameEnd);
+    if (end === null) {
       return null;
     }
-    cursor = tagEndIndex + 1;
+    cursor = end;
 
     if (!matchesName) {
       continue;
@@ -145,7 +149,7 @@ const findMatchingClose = ({
       continue;
     }
 
-    let slash = tagEndIndex - 1;
+    let slash = end - 2;
     while (slash >= tagNameEnd && /\s/u.test(xml[slash] ?? "")) {
       slash -= 1;
     }
@@ -156,15 +160,52 @@ const findMatchingClose = ({
   return null;
 };
 
+/** The root element's opening tag, or null when no root begins. */
+export const xmlRootTag = (xml: string): string | null => {
+  let start = xml.indexOf("<");
+  while (start !== -1) {
+    const markup = skipNonElementMarkup(xml, start);
+    if (markup.kind === "element") {
+      const end = tagEnd(xml, start);
+      return end === null ? null : xml.slice(start, end);
+    }
+    start = markup.kind === "incomplete" ? -1 : xml.indexOf("<", markup.cursor);
+  }
+  return null;
+};
+
+/**
+ * Finds the next tag of `selector`, or markup that is not an element, without
+ * stopping at the tags between. Asked with a cursor that only grows, it reads
+ * the text once for each thing it looks for.
+ */
+const tagFinder = (xml: string, selector: XmlElementSelector) => {
+  const sought = (
+    typeof selector === "string" ? [`<${selector}`, "<!", "<?"] : ["<"]
+  ).map((opening) => ({ opening, at: -1 }));
+  return (cursor: number): number => {
+    let nearest = xml.length;
+    for (const next of sought) {
+      if (next.at < cursor) {
+        const found = xml.indexOf(next.opening, cursor);
+        next.at = found === -1 ? xml.length : found;
+      }
+      nearest = Math.min(nearest, next.at);
+    }
+    return nearest;
+  };
+};
+
 /** @yields Each complete matching element in document order. */
 export const xmlElements = function* (
   xml: string,
   selector: XmlElementSelector,
 ): Generator<XmlElementMatch, XmlScanCompletion> {
+  const nextTag = tagFinder(xml, selector);
   let cursor = 0;
   while (cursor < xml.length) {
-    const start = xml.indexOf("<", cursor);
-    if (start === -1) {
+    const start = nextTag(cursor);
+    if (start === xml.length) {
       return { status: "complete" };
     }
     const markup = skipNonElementMarkup(xml, start);
@@ -189,24 +230,11 @@ export const xmlElements = function* (
       cursor = nameEnd;
       continue;
     }
-    let openEndIndex = nameEnd;
-    let quote: '"' | "'" | null = null;
-    while (openEndIndex < xml.length) {
-      const character = xml[openEndIndex];
-      if (quote === null && (character === '"' || character === "'")) {
-        quote = character;
-      } else if (character === quote) {
-        quote = null;
-      } else if (quote === null && character === ">") {
-        break;
-      }
-      openEndIndex += 1;
-    }
-    if (openEndIndex === xml.length) {
+    const openEnd = tagEnd(xml, nameEnd);
+    if (openEnd === null) {
       return { status: "incomplete" };
     }
-    const openEnd = openEndIndex + 1;
-    let slash = openEndIndex - 1;
+    let slash = openEnd - 2;
     while (slash >= nameEnd && /\s/u.test(xml[slash] ?? "")) {
       slash -= 1;
     }

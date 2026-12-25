@@ -7464,6 +7464,7 @@
   "statutes.diffRemoved": "Deleted:",
   "statutes.emptyDocument": "This version has no text available.",
   "statutes.emptyState": "No statutes found.",
+  "statutes.endNotStated": "end date not stated",
   "statutes.expression.invalidWindow": "Publisher dates inconsistent",
   "statutes.expression.promulgated": "Text as promulgated",
   "statutes.expression.promulgatedNotice": "Original wording as published. This text does not show later amendments or repeal, and it may differ from the law in force.",

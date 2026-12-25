@@ -1,3 +1,5 @@
+import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
+
 import type { ActionPeriodIdentity } from "@/api/lib/rate-limit/action-period-budget";
 
 /**
@@ -119,7 +121,8 @@ export const ACTION_KINDS = {
     admission: "period",
     serviceCredentials: MANAGED_SERVICE,
   },
-} as const satisfies Record<string, ActionKindDefinition>;
+} as const satisfies Record<string, ActionKindDefinition> &
+  Record<AIActionKind, ActionKindDefinition>;
 
 export type ActionKind = keyof typeof ACTION_KINDS;
 
