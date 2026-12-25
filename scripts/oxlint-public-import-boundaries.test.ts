@@ -132,6 +132,18 @@ test.each([
     file: "apps/web/src/routes/auth/new-page.tsx",
     setting: "error",
   },
+  // Without `requireTranslationUsage`, so a file that translates nothing yet
+  // is checked too.
+  {
+    rule: "no-untranslated-jsx-literal/no-untranslated-jsx-literal",
+    file: "apps/web/src/components/new-panel.tsx",
+    setting: ["error", { allowedText: ["Anthropic", "Google AI", "OpenAI"] }],
+  },
+  {
+    rule: "no-untranslated-jsx-literal/no-untranslated-jsx-literal",
+    file: "packages/mcp-apps/src/new-app/app.tsx",
+    setting: ["error", { allowedText: ["stella"] }],
+  },
   // Rendered on the server, so a redirect there answers the request.
   {
     rule: "no-beforeload-redirect/no-beforeload-redirect",
@@ -139,7 +151,7 @@ test.each([
     setting: "off",
   },
 ])("$rule is $setting for $file", ({ rule, file, setting }) => {
-  expect(settingFor(rule, file)).toBe(setting);
+  expect(settingFor(rule, file)).toEqual(setting);
 });
 
 test("pages and routes open to everyone cannot import signed-in code", async () => {

@@ -9,18 +9,16 @@ const read = (file: string) =>
   readFileSync(path.join(REPO_ROOT, file), "utf-8");
 
 // The phone and the web each name the glyph they draw, in apps that cannot
-// import each other.
-// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app's icons
+// import each other. What the web's shared icons draw is checked in
+// packages/ui: `CaseLawIcon` in icons.test.ts, `MattersNavIcon` in
+// matter-icon.test.tsx.
+// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- one app cannot import another, and the list is part of the web app
 const WEB_NAV = read("apps/web/src/components/workspace-primary-nav.ts");
-// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app's icons
+// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- one app cannot import another, and the menu is part of the web app
 const WEB_USER_MENU = read("apps/web/src/components/sidebar-user-menu.tsx");
-// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app's icons
-const UI_ICONS = read("packages/ui/src/icons.ts");
-// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app's icons
-const UI_MATTER_ICON = read("packages/ui/src/components/matter-icon.tsx");
-// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app's icons
+// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the system draws the tab bar from these names, so a test sees no glyph without a device
 const APP_TABS = read("apps/mobile/src/app/(tabs)/_layout.tsx");
-// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app's icons
+// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the rows are private to the screen, and the screen draws only on a device
 const APP_MORE = read("apps/mobile/src/app/(tabs)/more.tsx");
 
 /** `icon: XIcon, id: "x"` pairs of the web's primary navigation. */
@@ -73,7 +71,6 @@ test("the chat tab draws the web navigation's chat glyph", () => {
 
 test("More's case-law row draws the web navigation's case-law glyph", () => {
   expect(webNavIcons().get("caseLaw")).toBe("CaseLawIcon");
-  expect(UI_ICONS).toContain("export { BookOpenIcon as CaseLawIcon }");
   expect(APP_MORE).toMatch(
     new RegExp(`glyph: "${glyphOf("BookOpenIcon")}",\\s*href: "/law"`, "u"),
   );
@@ -81,7 +78,6 @@ test("More's case-law row draws the web navigation's case-law glyph", () => {
 
 test("the matters tab draws the web's matter glyph, lucide's layers", () => {
   expect(webNavIcons().get("matters")).toBe("MattersNavIcon");
-  expect(UI_MATTER_ICON).toContain('import { LayersIcon } from "../icons";');
   expect(tabGlyphs().get("matters")).toBe("layers");
 });
 

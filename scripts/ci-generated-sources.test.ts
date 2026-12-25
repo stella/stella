@@ -639,7 +639,7 @@ test("every producer and restore path proves MCP outputs untracked", () => {
 });
 
 test("CLI runtime determinism remains a fresh generation proof", () => {
-  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- running the script generates the sources of the whole checkout
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the script passes the same with a cached generator; only its command shows that both runs are fresh
   const source = readFileSync(
     new URL("check-cli-runtime-generation.ts", import.meta.url),
     "utf-8",

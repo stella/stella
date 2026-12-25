@@ -108,6 +108,116 @@ test("a file name from a directory, a list or the test's own output is no findin
   ).toEqual([]);
 });
 
+test.each([
+  [
+    "a file in each folder a directory listing gives",
+    [
+      'for (const pkg of readdirSync(path.join(REPO_ROOT, "packages"))) {',
+      '  expect(readFileSync(path.join(REPO_ROOT, "packages", pkg, "src/index.ts"), "utf-8")).toContain("a");',
+      "}",
+    ],
+  ],
+  [
+    "a partly computed file name",
+    [
+      'test.each(["a", "b"])("%s", (name) => {',
+      `  expect(readFileSync(path.join(REPO_ROOT, \`src/prefix-\${name}.ts\`), "utf-8")).toContain("a");`,
+      "});",
+    ],
+  ],
+  [
+    "a folder worked out from the loop's item",
+    [
+      "for (const entry of entries) {",
+      "  const { name } = entry;",
+      "  const folder = name.toLowerCase();",
+      '  expect(readFileSync(new URL("../" + folder + "/index.ts", import.meta.url), "utf-8")).toContain("a");',
+      "}",
+    ],
+  ],
+  [
+    "a file name taken from a worklist",
+    [
+      'const pending = ["plan"];',
+      "while (pending.length > 0) {",
+      '  const name = pending.pop() ?? "";',
+      `  expect(readFileSync(path.join(REPO_ROOT, \`\${name}.ts\`), "utf-8")).toContain("a");`,
+      "}",
+    ],
+  ],
+  [
+    "a helper that a loop calls with its item",
+    [
+      "const routes = (domain) => {",
+      '  const source = readFileSync(path.join(REPO_ROOT, domain, "routes.ts"), "utf-8");',
+      '  expect(source).toContain("a");',
+      "};",
+      "for (const domain of domains) { routes(domain); }",
+    ],
+  ],
+  [
+    "a helper that is itself the callback",
+    [
+      "const readIndex = (pkg) =>",
+      '  readFileSync(path.join(REPO_ROOT, pkg, "index.ts"), "utf-8").includes("a");',
+      "expect(packages.filter(readIndex)).toEqual([]);",
+    ],
+  ],
+])("%s is no finding", async (_, lines) => {
+  expect(await reported(lines)).toEqual([]);
+});
+
+test.each([
+  [
+    "a constant folder",
+    [
+      'const pkg = "billing";',
+      'expect(readFileSync(path.join(REPO_ROOT, "packages", pkg, "src/index.ts"), "utf-8")).toContain("a");',
+    ],
+    [2],
+  ],
+  [
+    "a folder looked up by a fixed key",
+    [
+      'const FOLDERS = { billing: "packages/billing" };',
+      'expect(readFileSync(path.join(REPO_ROOT, FOLDERS.billing, "index.ts"), "utf-8")).toContain("a");',
+    ],
+    [2],
+  ],
+  [
+    "a file name with an imported constant in it",
+    [
+      'import { NAME } from "./names";',
+      `expect(readFileSync(\`\${REPO_ROOT}/src/prefix-\${NAME}.ts\`, "utf-8")).toContain("a");`,
+      `expect(readFileSync(path.join(REPO_ROOT, \`\${NAME}.ts\`), "utf-8")).toContain("a");`,
+    ],
+    [2, 3],
+  ],
+  [
+    "a folder every call of the helper spells out",
+    [
+      "const routes = (domain) => {",
+      '  const source = readFileSync(path.join(REPO_ROOT, domain, "routes.ts"), "utf-8");',
+      '  expect(source).toContain("a");',
+      "};",
+      'routes("billing");',
+    ],
+    [2],
+  ],
+  [
+    "a constant given to a helper inside a loop",
+    [
+      'const read = (pkg) => readFileSync(path.join(REPO_ROOT, pkg, "index.ts"), "utf-8");',
+      "for (const word of words) {",
+      '  expect(read("billing")).toContain(word);',
+      "}",
+    ],
+    [3],
+  ],
+])("%s is a finding", async (_, lines, expected) => {
+  expect(await reported(lines)).toEqual(expected);
+});
+
 test("parser input, whole-file equality and other kinds of file are no finding", async () => {
   expect(
     await reported([

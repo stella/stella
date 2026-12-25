@@ -253,7 +253,7 @@ test("env and self-host generation never reads the process environment", () => {
         : undefined,
     ).toBe(`bun --no-env-file ${file}`);
   }
-  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- running the generator rewrites the tracked example files
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the generator runs only as a command over the whole checkout, and the text shows every variable it could read
   const envTool = readFileSync("scripts/env-tool.ts", "utf-8");
   const generate = envTool.slice(
     envTool.indexOf("const generatedEnvironmentArtifacts = () => ["),

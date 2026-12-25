@@ -2,6 +2,7 @@ import type { Context, Plugin, Variable } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
+  everyNode,
   filenameForContext,
   FUNCTION_NODE_TYPES,
   isAstNode,
@@ -39,7 +40,8 @@ import type { AstNode } from "./utils.ts";
 //      `regex.test`, a loop or callback over its lines, a local helper's result.
 //
 // Accepted:
-//   - A sweep, where the file name comes from a glob, a directory or a list.
+//   - A sweep, where a loop or a callback over a glob, a directory or a list
+//     gives the file name, a folder above it or a piece of either.
 //   - Source text handed to an imported function (a parser, linter, compiler or
 //     codemod), and assertions on what that function returns.
 //   - Source text handed to a local function that the file also runs on other
@@ -129,8 +131,12 @@ const WHOLE_TEXT_ASSERTS = new Set([
   "strictEqual",
 ]);
 const EXPECT_MODIFIERS = new Set(["not", "rejects", "resolves"]);
+const LOOPS_OVER_VALUES = new Set(["ForInStatement", "ForOfStatement"]);
 
-const UNKNOWN_PART = "*";
+/** One value this file does not spell out: a root, an imported constant. */
+const FIXED_PART = "?";
+/** A value that changes from one read to the next: a loop or callback item. */
+const VARYING_PART = "*";
 const MAX_DEPTH = 60;
 
 /** The arguments local calls bind, each with the call that passed it. */
@@ -148,7 +154,7 @@ const TOP_FRAME: Frame = {
 };
 
 type FilePath = {
-  /** The path as far as it is written out; `*` stands for a computed part. */
+  /** The path as written; `?` and `*` stand for the parts that are not. */
   readonly text: string;
   readonly inCheckout: boolean;
   /** The local helper call that supplied the name, when one did. */
@@ -157,8 +163,13 @@ type FilePath = {
 
 /** A directory of the checkout whose own path does not matter. */
 const CHECKOUT: FilePath = {
-  text: UNKNOWN_PART,
+  text: FIXED_PART,
   inCheckout: true,
+  namedBy: null,
+};
+const VARYING: FilePath = {
+  text: VARYING_PART,
+  inCheckout: false,
   namedBy: null,
 };
 
@@ -291,10 +302,139 @@ const joinPath = (
   parts: readonly (FilePath | null)[],
   separator: string,
 ): FilePath => ({
-  text: parts.map((part) => part?.text ?? UNKNOWN_PART).join(separator),
+  text: parts.map((part) => part?.text ?? FIXED_PART).join(separator),
   inCheckout: parts.at(0)?.inCheckout ?? false,
   namedBy: parts.find((part) => part?.namedBy)?.namedBy ?? null,
 });
+
+/** A part of a longer path. */
+const pathPart = (
+  reader: Reader,
+  value: unknown,
+  frame: Frame,
+): FilePath | null =>
+  pathOf(reader, value, frame) ??
+  (varies(reader, value, frame) ? VARYING : null);
+
+/** `pending.pop()`: the next item of a worklist. */
+const takesNext = (node: AstNode): boolean => {
+  const callee =
+    node.type === "CallExpression" ? unwrapExpression(node.callee) : null;
+  const method =
+    callee?.type === "MemberExpression" ? memberPropertyName(callee) : null;
+  return method === "pop" || method === "shift";
+};
+
+// Whether a value uses a loop variable, a callback's parameter or a worklist's
+// next item, directly or through a local variable or a helper's parameter.
+// Anything else, a constant, an import, a lookup by a fixed key, is one value.
+const varies = (
+  reader: Reader,
+  value: unknown,
+  frame: Frame,
+  seen: ReadonlySet<Variable> = new Set(),
+): boolean => {
+  const inside = everyNode(value);
+  const callbacks = inside.filter(({ type }) => FUNCTION_NODE_TYPES.has(type));
+  return inside.some((node) => {
+    if (
+      callbacks.some(
+        ({ range }) => range[0] <= node.range[0] && node.range[1] <= range[1],
+      )
+    ) {
+      return false;
+    }
+    if (takesNext(node)) {
+      return true;
+    }
+    if (!isIdentifierReference(node) || isPropertyName(node)) {
+      return false;
+    }
+    const variable = resolveVariable(reader.context, node);
+    return (
+      variable !== null &&
+      !seen.has(variable) &&
+      variableVaries(reader, variable, frame, new Set([...seen, variable]))
+    );
+  });
+};
+
+const isPropertyName = (node: AstNode): boolean => {
+  const parent = isAstNode(node.parent) ? node.parent : null;
+  return (
+    parent !== null &&
+    parent.computed !== true &&
+    ((parent.type === "MemberExpression" && parent.property === node) ||
+      (parent.type === "Property" && parent.key === node))
+  );
+};
+
+const variableVaries = (
+  reader: Reader,
+  variable: Variable,
+  frame: Frame,
+  seen: ReadonlySet<Variable>,
+): boolean => {
+  const bound = frame.bindings.get(variable);
+  if (bound !== undefined) {
+    return varies(reader, bound.node, bound.frame, seen);
+  }
+  const definition = variable.defs.at(0);
+  const node: unknown = definition?.node;
+  if (definition === undefined || !isAstNode(node)) {
+    return false;
+  }
+  if (definition.type === "Parameter") {
+    return parameterVaries(reader, node, definition.name, seen);
+  }
+  if (definition.type !== "Variable") {
+    return false;
+  }
+  const declaration = definition.parent;
+  const loop: unknown = isAstNode(declaration) ? declaration.parent : null;
+  return (
+    (isAstNode(loop) &&
+      ((LOOPS_OVER_VALUES.has(loop.type) && loop.left === declaration) ||
+        (loop.type === "ForStatement" && loop.init === declaration))) ||
+    variable.references.some(({ writeExpr }) =>
+      varies(reader, writeExpr, frame, seen),
+    )
+  );
+};
+
+// A callback's parameter varies. A helper's parameter does when one of its
+// calls passes a varying value, or when the helper itself is a callback.
+const parameterVaries = (
+  reader: Reader,
+  fn: AstNode,
+  name: unknown,
+  seen: ReadonlySet<Variable>,
+): boolean => {
+  const parent = isAstNode(fn.parent) ? fn.parent : null;
+  if (parent?.type === "CallExpression" && parent.callee !== fn) {
+    return true;
+  }
+  const index = nodes(fn.params).findIndex((parameter) =>
+    everyNode(parameter).some((part) => part === name),
+  );
+  const pattern = nodes(fn.params).at(index);
+  return referencesOf(reader, fn).some((reference) => {
+    const user: unknown = Reflect.get(reference, "parent");
+    if (!isAstNode(user) || user.type !== "CallExpression") {
+      return false;
+    }
+    if (user.callee !== reference) {
+      return true;
+    }
+    const passed = argumentsOf(user).at(index);
+    const key = pattern === undefined ? null : patternKeyFor(pattern, name);
+    const property =
+      passed?.type === "ObjectExpression" && key !== null
+        ? nodes(passed.properties).find((entry) => isIdentifier(entry.key, key))
+        : undefined;
+    return varies(reader, property?.value ?? passed, TOP_FRAME, seen);
+  });
+};
 
 const pathOf = (
   reader: Reader,
@@ -334,8 +474,8 @@ const resolvePath = (
       return node.operator === "+"
         ? joinPath(
             [
-              pathOf(reader, node.left, frame),
-              pathOf(reader, node.right, frame),
+              pathPart(reader, node.left, frame),
+              pathPart(reader, node.right, frame),
             ],
             "",
           )
@@ -398,7 +538,7 @@ const pathFromTemplate = (
     }
     const expression = expressions.at(index);
     if (index < expressions.length && expression !== undefined) {
-      parts.push(pathOf(reader, expression, frame));
+      parts.push(pathPart(reader, expression, frame));
     }
   }
   return joinPath(parts, "");
@@ -448,7 +588,7 @@ const pathFromCall = (
       PATH_JOINERS.has(binding.imported)
     ) {
       return joinPath(
-        args.map((arg) => pathOf(reader, arg, frame)),
+        args.map((arg) => pathPart(reader, arg, frame)),
         "/",
       );
     }
@@ -493,7 +633,7 @@ const readSite = (path: FilePath | null, read: AstNode): SourceText | null => {
     !path.inCheckout ||
     !SOURCE_FILE.test(path.text) ||
     NOT_PRODUCT_SOURCE.test(path.text) ||
-    /(?:^|\/)\*[^/]*$/u.test(path.text)
+    path.text.includes(VARYING_PART)
   ) {
     return null;
   }
@@ -655,8 +795,8 @@ const textFromMember = (
   return partOf(textOf(reader, object, frame));
 };
 
-/** The calls of a function by the name this file binds it to. */
-const callsOf = (reader: Reader, fn: AstNode): AstNode[] => {
+/** The uses of a function by the name this file binds it to. */
+const referencesOf = (reader: Reader, fn: AstNode) => {
   const parent = isAstNode(fn.parent) ? fn.parent : null;
   let binding: unknown = null;
   if (fn.type === "FunctionDeclaration") {
@@ -667,15 +807,18 @@ const callsOf = (reader: Reader, fn: AstNode): AstNode[] => {
   const helper = isIdentifierReference(binding)
     ? resolveVariable(reader.context, binding)
     : null;
-  return (helper?.references ?? []).flatMap(({ identifier }) => {
-    const call: unknown = Reflect.get(identifier, "parent");
+  return (helper?.references ?? []).map(({ identifier }) => identifier);
+};
+
+const callsOf = (reader: Reader, fn: AstNode): AstNode[] =>
+  referencesOf(reader, fn).flatMap((reference) => {
+    const call: unknown = Reflect.get(reference, "parent");
     return isAstNode(call) &&
       call.type === "CallExpression" &&
-      call.callee === identifier
+      call.callee === reference
       ? [call]
       : [];
   });
-};
 
 // A census's own detector: the file also runs it on text that names no source
 // file (a sweep, a sample), so the named file is one of its inputs.
