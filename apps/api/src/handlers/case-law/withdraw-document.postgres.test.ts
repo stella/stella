@@ -465,23 +465,20 @@ if (!databaseUrl || !runPostgresTests) {
       expect(betweenSteps?.astS3Key).toBe(keys.astKey);
       expect(betweenSteps?.sourceRawS3Key).toBe(sourceRawS3Key);
 
-      // While stopped between steps: changing any corpus address while keeping
-      // text_withdrawn_at set is refused.
-      for (const patch of [
-        { textS3Key: `${keys.textKey}-other` },
-        { normalizedS3Key: `${keys.sectionsKey}-other` },
-        { astS3Key: `${keys.astKey}-other` },
-      ] as const) {
-        const refused = await rejectionOf(
-          db
-            .update(caseLawDecisions)
-            .set(patch)
-            .where(eq(caseLawDecisions.id, id)),
-        );
-        expect(Bun.inspect(refused)).toContain(
-          "Cannot write corpus object addresses onto a withdrawn case-law decision",
-        );
-      }
+      // While stopped between steps the row still holds its addresses, and
+      // packing or compaction may move the objects they name.
+      const moved = {
+        textS3Key: `${keys.textKey}-moved`,
+        normalizedS3Key: `${keys.sectionsKey}-moved`,
+        astS3Key: `${keys.astKey}-moved`,
+      };
+      await db
+        .update(caseLawDecisions)
+        .set(moved)
+        .where(eq(caseLawDecisions.id, id));
+      const afterMove = await readFullRow(id);
+      expect(afterMove).toMatchObject(moved);
+      expect(afterMove?.textWithdrawnAt).toEqual(betweenSteps?.textWithdrawnAt);
 
       // Updating the publisher original (source_raw_s3_key) on a withdrawn row
       // remains allowed.

@@ -25,7 +25,6 @@ if (!databaseUrl || !runPostgresTests) {
     "publish",
     "unpublish",
     "redact",
-    "restore",
     "repair",
   ] as const) {
     for (const firstOperation of ["writer", "transition"] as const) {
@@ -76,9 +75,6 @@ if (!databaseUrl || !runPostgresTests) {
               case "redact":
                 await client`UPDATE case_law_decisions SET redacted_at = now() WHERE id = ${decisionId}::uuid`;
                 return;
-              case "restore":
-                await client`UPDATE case_law_decisions SET redacted_at = NULL WHERE id = ${decisionId}::uuid`;
-                return;
               case "repair":
                 await client`SELECT refresh_case_law_statute_citation_memberships(${decisionId}::uuid)`;
                 return;
@@ -95,10 +91,6 @@ if (!databaseUrl || !runPostgresTests) {
               language: "cs",
               caseNumber: decisionId,
               metadata: transition === "publish" ? listingOnly : {},
-              redactedAt:
-                transition === "restore"
-                  ? new Date("2026-01-01T00:00:00Z")
-                  : null,
             });
             const first = firstClient.begin(async (client) => {
               await client`SET LOCAL statement_timeout = '5s'`;

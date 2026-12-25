@@ -42,19 +42,20 @@ FOR EACH ROW
 WHEN (OLD.redacted_at IS NOT NULL)
 EXECUTE FUNCTION public.guard_erased_case_law_decision();--> statement-breakpoint
 
--- Withdrawn decisions accept no new corpus object addresses while the
--- withdrawal mark stays set. Clearing addresses to NULL remains allowed for
--- withdrawal emptying, and updates that clear text_withdrawn_at bypass this
--- trigger via its WHEN clause.
+-- While the withdrawal mark stays set, a decision gains no corpus object
+-- address it does not hold. An address it still holds may be cleared, as the
+-- emptying does, or replaced, as packing and compaction do when they move the
+-- object. Updates that clear text_withdrawn_at bypass this trigger via its
+-- WHEN clause.
 CREATE FUNCTION public.guard_withdrawn_case_law_decision()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $function$
 BEGIN
-  IF (NEW.text_s3_key IS NOT NULL AND NEW.text_s3_key IS DISTINCT FROM OLD.text_s3_key)
-    OR (NEW.normalized_s3_key IS NOT NULL AND NEW.normalized_s3_key IS DISTINCT FROM OLD.normalized_s3_key)
-    OR (NEW.ast_s3_key IS NOT NULL AND NEW.ast_s3_key IS DISTINCT FROM OLD.ast_s3_key)
+  IF (NEW.text_s3_key IS NOT NULL AND OLD.text_s3_key IS NULL)
+    OR (NEW.normalized_s3_key IS NOT NULL AND OLD.normalized_s3_key IS NULL)
+    OR (NEW.ast_s3_key IS NOT NULL AND OLD.ast_s3_key IS NULL)
   THEN
     RAISE EXCEPTION 'Cannot write corpus object addresses onto a withdrawn case-law decision'
       USING ERRCODE = '23514';
