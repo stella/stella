@@ -2890,12 +2890,14 @@ describe("a power of attorney the member uploaded, within the request's time", (
     testState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);
     await setPolicy("preferred");
     const binding = await connectComputer();
+    // The request and the computer spend the same time.
+    let now = 0;
+    const requestTime = spyOn(performance, "now").mockImplementation(() => now);
     try {
       const { cloud, deps } = proofDeps(
         createLocalRunBell(),
         createComputerBell(),
       );
-      let now = 0;
       const { settled, upload } = await extract((safeDb) => {
         const base = deps(safeDb);
         return {
@@ -2921,6 +2923,7 @@ describe("a power of attorney the member uploaded, within the request's time", (
       expect(upload).toEqual(AVAILABLE);
       expect(cloud.dispatches).toBe(0);
     } finally {
+      requestTime.mockRestore();
       await dropRuns(await runsOn(binding.desktopId));
       await disconnect(binding.desktopId);
     }
