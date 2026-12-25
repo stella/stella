@@ -47,7 +47,8 @@ export const LIVE_REFRESH_INTERVAL_MS = 1000;
 /**
  * How long a refresh waits for the saves its query shows ahead: as long as a
  * request may take. A save without an answer by then no longer hides what the
- * server has.
+ * server has. If that save is refused later, its own step back shows for a
+ * moment, until the read that follows it answers.
  */
 export const SHOWN_AHEAD_LIMIT_MS = 30_000;
 
@@ -140,8 +141,15 @@ type SentSave = {
    */
   targets: readonly QueryFilters[];
   owner: ResourceQueryOwner;
+  /** The server answered; its component's own steps are still to come. */
+  isAnswered: boolean;
   /** The queries that were read without waiting for it any longer. */
   passed: WeakSet<Query>;
+  /**
+   * The queries whose value was read by a request that began before the
+   * answer, so it may lack what this save stored.
+   */
+  readEarly: WeakSet<Query>;
 };
 
 type EndedSave = {
@@ -160,9 +168,13 @@ const followSaves = (
 ) => {
   const mutationCache = queryClient.getMutationCache();
   const queryCache = queryClient.getQueryCache();
-  const sent = new WeakMap<Mutation, SentSave>();
+  const sent = new WeakMap<object, SentSave>();
   /** The queries whose value was last written here, not read. */
   const writtenHere = new WeakSet<Query>();
+  /** The saves that were answered when the query's last whole read began. */
+  const answeredBefore = new WeakMap<Query, ReadonlySet<SentSave>>();
+  /** The queries that read one more page, which leaves the others as is. */
+  const readingPage = new WeakSet<Query>();
   const showsIn = ({ targets }: SentSave, query: Query) =>
     targets.some((filters) => matchQuery(filters, query));
   const note = (save: Mutation) => {
@@ -171,21 +183,42 @@ const followSaves = (
       sent.set(save, {
         targets,
         owner: captureSessionQueryOwner(queryClient),
+        isAnswered: false,
         passed: new WeakSet(),
+        readEarly: new WeakSet(),
       });
     }
   };
-  /** The saves under way that the query still shows. */
-  const shownIn = (query: Query) =>
+  /** The saves under way that name the query. */
+  const underWay = (query: Query) =>
     mutationCache.getAll().flatMap((save) => {
       const known =
         save.state.status === "pending" ? sent.get(save) : undefined;
-      return known !== undefined &&
-        !known.passed.has(query) &&
-        showsIn(known, query)
-        ? [known]
-        : [];
+      return known !== undefined && showsIn(known, query) ? [known] : [];
     });
+  /** The saves under way that the query still waits for. */
+  const shownIn = (query: Query) =>
+    underWay(query).filter(({ passed }) => !passed.has(query));
+  // The cache's own callbacks run right after the answer, before any step of
+  // the component that saved.
+  const noteAnswer = (save: object) => {
+    const known = sent.get(save);
+    if (known !== undefined) {
+      known.isAnswered = true;
+    }
+  };
+  const { config } = mutationCache;
+  mutationCache.config = {
+    ...config,
+    onSuccess: (...answer) => {
+      noteAnswer(answer[3]);
+      return config.onSuccess?.(...answer);
+    },
+    onError: (...answer) => {
+      noteAnswer(answer[3]);
+      return config.onError?.(...answer);
+    },
+  };
   const end = (save: Mutation) => {
     const known = sent.get(save);
     if (known === undefined) {
@@ -193,16 +226,19 @@ const followSaves = (
     }
     sent.delete(save);
     const isSaved = save.state.status === "success";
+    const isUnconfirmed = (query: Query) => {
+      if (query.state.fetchStatus === "fetching") {
+        // The read under way answers with what the server has, unless it began
+        // before the server had stored the save.
+        return isSaved && answeredBefore.get(query)?.has(known) !== true;
+      }
+      return known.readEarly.has(query) || (!isSaved && writtenHere.has(query));
+    };
     for (const query of queryCache.getAll()) {
       if (showsIn(known, query)) {
         onEnded(query, {
           owner: known.owner,
-          isUnconfirmed:
-            known.passed.has(query) ||
-            // A read under way answers with what the server has after all.
-            (!isSaved &&
-              writtenHere.has(query) &&
-              query.state.fetchStatus !== "fetching"),
+          isUnconfirmed: isUnconfirmed(query),
         });
       }
     }
@@ -211,13 +247,39 @@ const followSaves = (
     note(save);
   }
   queryCache.subscribe((event) => {
-    if (event.type !== "updated" || event.action.type !== "success") {
+    if (event.type !== "updated") {
       return;
     }
-    if (event.action.manual === true) {
-      writtenHere.add(event.query);
-    } else {
-      writtenHere.delete(event.query);
+    const { action, query } = event;
+    if (action.type === "fetch") {
+      if (action.meta?.fetchMore) {
+        readingPage.add(query);
+        return;
+      }
+      readingPage.delete(query);
+      answeredBefore.set(
+        query,
+        new Set(underWay(query).filter(({ isAnswered }) => isAnswered)),
+      );
+      return;
+    }
+    if (action.type !== "success") {
+      return;
+    }
+    if (action.manual === true) {
+      writtenHere.add(query);
+      return;
+    }
+    if (readingPage.has(query)) {
+      return;
+    }
+    writtenHere.delete(query);
+    for (const save of underWay(query)) {
+      if (answeredBefore.get(query)?.has(save) === true) {
+        save.readEarly.delete(query);
+      } else {
+        save.readEarly.add(query);
+      }
     }
   });
   mutationCache.subscribe(({ type, mutation }) => {
