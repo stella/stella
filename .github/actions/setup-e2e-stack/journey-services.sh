@@ -98,6 +98,10 @@ for service in "$@"; do
     environment:features) api_script scripts/journey-feature-flags.ts ;;
     start:features) ;;
 
+    # A company register with one made-up company. The API answers for it in
+    # its own process; see the action's API step.
+    compose:registry | prepare:registry | environment:registry | start:registry) ;;
+
     *)
       echo "::error::Unknown journey service or command: $command $service" >&2
       exit 1
