@@ -129,6 +129,9 @@ for service in "$@"; do
     # preload answers in the provider's place; see the action's API step.
     compose:speech | prepare:speech | start:speech) ;;
     environment:speech) echo "OPENROUTER_API_KEY=test-transcription-key" ;;
+    # A company register with one made-up company. The API answers for it in
+    # its own process; see the action's API step.
+    compose:registry | prepare:registry | environment:registry | start:registry) ;;
 
     *)
       echo "::error::Unknown journey service or command: $command $service" >&2

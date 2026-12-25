@@ -44,6 +44,7 @@ const tags = {
   templateParts: "@core-template-parts",
   houseTemplates: "@core-house-templates",
   fileNewDocuments: "@core-file-new-documents",
+  companyText: "@core-company-text",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -66,6 +67,9 @@ const approved = ["send", "entity", "download", "versions"] as const;
 export const documentsArea = {
   tags,
   covers: {
+    [tags.companyText]: {
+      screens: ["/knowledge/company-formats/$registry/$companyId"],
+    },
     [tags.translateDocument]: {
       screens: ["/workspaces/$workspaceId/$viewId/document"],
       queues: ["document-translation-runs"],
@@ -89,6 +93,18 @@ export const documentsArea = {
     },
   },
   required: {
+    // The reply to the first save is lost on purpose; the repeated one counts.
+    [tags.companyText]: [
+      "save-company-text",
+      "share-company-text",
+      "save-company-text",
+      "choose-own-company-text",
+      "navigation",
+      "company-texts",
+      "choose-own-company-text",
+      "navigation",
+      "company-texts",
+    ],
     // The reply to the first start is lost on purpose; the repeated one counts.
     [tags.playbookLibrary]: [
       "start-playbook",
@@ -374,6 +390,18 @@ export const documentsArea = {
     ],
   },
   writes: {
+    "save-company-text": {
+      pattern: /^POST \/v1\/templates\/lookup-formats$/u,
+      domain: "templates",
+    },
+    "share-company-text": {
+      pattern: /^POST \/v1\/templates\/lookup-formats\/default$/u,
+      domain: "templates",
+    },
+    "choose-own-company-text": {
+      pattern: /^POST \/v1\/templates\/lookup-formats\/my-default$/u,
+      domain: "templates",
+    },
     "create-edited-style-set": {
       pattern: /^PUT \/v1\/style-sets\/editor$/u,
       domain: "style-sets",
@@ -648,6 +676,7 @@ export const documentsArea = {
   },
   asks: {},
   reads: {
+    "company-texts": { pattern: /^GET \/v1\/templates\/lookup-formats$/u },
     playbooks: { pattern: /^GET \/v1\/playbooks$/u },
     playbook: { pattern: /^GET \/v1\/playbooks\/(?<playbookId>[^/]+)$/u },
     "clause-categories": { pattern: /^GET \/v1\/clause-categories$/u },

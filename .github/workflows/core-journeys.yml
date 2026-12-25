@@ -48,25 +48,25 @@ jobs:
         include:
           - part: 1
             select: --project=chromium --project=core --shard=1/7
-            services: mail features legal ocr speech
+            services: mail features legal ocr speech registry
           - part: 2
             select: --project=chromium --project=core --shard=2/7
-            services: mail features legal ocr speech
+            services: mail features legal ocr speech registry
           - part: 3
             select: --project=chromium --project=core --shard=3/7
-            services: mail features legal ocr speech
+            services: mail features legal ocr speech registry
           - part: 4
             select: --project=chromium --project=core --shard=4/7
-            services: mail features legal ocr speech
+            services: mail features legal ocr speech registry
           - part: 5
             select: --project=chromium --project=core --shard=5/7
-            services: mail features legal ocr speech
+            services: mail features legal ocr speech registry
           - part: 6
             select: --project=chromium --project=core --shard=6/7
-            services: mail features legal ocr speech
+            services: mail features legal ocr speech registry
           - part: 7
             select: --project=chromium --project=core --shard=7/7
-            services: mail features legal ocr speech
+            services: mail features legal ocr speech registry
           # What the production build leaves out, in a build of its own, and what
           # needs the PDF converter, so that only one part starts it.
           - part: 8
