@@ -43,24 +43,25 @@ import {
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
 
-const { testDb, ids } = await getRlsFixture();
-const extractMemories = createMemoryExtractorTask({
-  database: applicationRoleDatabase(testDb),
-});
+type RlsFixture = Awaited<ReturnType<typeof getRlsFixture>>;
+
+let testDb: RlsFixture["testDb"];
+let ids: RlsFixture["ids"];
+let extractMemories: ReturnType<typeof createMemoryExtractorTask>;
 const state = createTestState({ file: import.meta.path, config: env });
 
 const PREFERENCE = "Prefers memos in plain English.";
 const threadId = createSafeId<"chatThread">();
 const messageId = createSafeId<"chatMessage">();
 
-const originalUser =
+const readUser = async () =>
   (
     await testDb
       .select({ emailVerified: user.emailVerified })
       .from(user)
       .where(eq(user.id, ids.userA1))
   ).at(0) ?? panic("The fixture has this user");
-const originalSettings =
+const readSettings = async () =>
   (
     await testDb
       .select({
@@ -73,6 +74,9 @@ const originalSettings =
       .from(organizationSettings)
       .where(eq(organizationSettings.organizationId, ids.orgA))
   ).at(0) ?? panic("The fixture has these settings");
+
+let originalUser: Awaited<ReturnType<typeof readUser>>;
+let originalSettings: Awaited<ReturnType<typeof readSettings>>;
 
 let settingsSpy: Mock<typeof aiConfigLoader.loadOrgAISettings>;
 let generateSpy: Mock<typeof tanstackGenerate.generateTanStackObjectForTask>;
@@ -119,6 +123,16 @@ const suggestions = async () =>
       .from(aiMemories)
       .where(eq(aiMemories.sourceMessageId, messageId))
   ).map(({ content }) => content);
+
+// timeout: the first suite in a process starts PGlite and applies the whole schema.
+state.beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+  extractMemories = createMemoryExtractorTask({
+    database: applicationRoleDatabase(testDb),
+  });
+  originalUser = await readUser();
+  originalSettings = await readSettings();
+}, 120_000);
 
 beforeEach(async () => {
   settingsSpy = spyOn(aiConfigLoader, "loadOrgAISettings");
