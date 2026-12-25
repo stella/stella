@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
-import { expectMemberDecisionReader } from "../helpers/decision-reader";
+import {
+  expectMemberDecisionReader,
+  waitForHydratedPage,
+} from "../helpers/decision-reader";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -46,6 +49,8 @@ test(
     await page.goto(`/law/cases?country=cze&q=${encodeURIComponent(QUERY)}`, {
       waitUntil: "commit",
     });
+    // Until then the link opens the decision's own page, not the side panel.
+    await waitForHydratedPage(page);
     // Opening the decision asks for its analysis; nobody presses a button.
     const asked = page.waitForResponse(
       (response) => ANALYSIS_ROUTE.test(new URL(response.url()).pathname),
@@ -91,7 +96,7 @@ test(
       >(request, `/case/decisions/${decisionId}/analysis`);
       return answer.status === "done"
         ? answer.analysis
-        : panic(`The analysis is ${answer.status}`);
+        : panic("The analysis is not stored");
     };
     const stored = await readStored();
     expect(stored).toMatchObject({

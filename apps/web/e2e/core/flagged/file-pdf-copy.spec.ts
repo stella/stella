@@ -41,13 +41,9 @@ test(
       waitUntil: "commit",
     });
     await openSavedView(page, "Files", ready);
-    await page
-      .getByRole("button", { name: "Add", exact: true })
-      .first()
-      .click(ready);
     const chooser = page.waitForEvent("filechooser", ready);
     await page
-      .getByRole("menuitem", { name: "Upload files", exact: true })
+      .getByRole("button", { name: "Upload your first documents", exact: true })
       .click(ready);
     await (
       await chooser

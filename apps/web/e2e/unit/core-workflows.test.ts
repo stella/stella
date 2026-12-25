@@ -87,10 +87,14 @@ test("no area replaces a name, a tag or a request that another area registers", 
       Object.values(own).toSorted(),
     );
   }
-  // The browser may ask for what the test also reads for itself.
+  // The browser may ask for what the test also reads for itself, and some of
+  // its reads write: opening a decision makes the analysis it answers with.
   const requestsOf = (kinds: { pattern: RegExp }[]) =>
     kinds.map(({ pattern }) => pattern.source.replaceAll(/\?<\w+>/gu, ""));
   const allWrites = registered.flatMap(({ writes }) => Object.values(writes));
+  const allChanges = allWrites.filter(
+    ({ pattern }) => !pattern.source.startsWith("^GET "),
+  );
   const allReads = registered.flatMap((area) => Object.values(area.reads));
   const allAsks = registered.flatMap((area) => Object.values(area.asks));
   const tags = registered.flatMap((area) => Object.values(area.tags));
@@ -103,7 +107,7 @@ test("no area replaces a name, a tag or a request that another area registers", 
       ...Object.keys(reads),
     ]),
     tags,
-    requestsOf([...allWrites, ...allReads]),
+    requestsOf([...allChanges, ...allReads]),
     requestsOf([...allWrites, ...allAsks]),
   ]) {
     expect(names.length).toBeGreaterThan(0);
