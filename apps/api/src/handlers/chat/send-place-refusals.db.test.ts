@@ -11,6 +11,7 @@ import type * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
@@ -72,6 +73,7 @@ const ANSWERED_QUESTION = [
     input: askedInput,
     state: "complete" as const,
     output: answerWith("The buyer"),
+    metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
   },
   {
     type: "tool-result" as const,
