@@ -98,6 +98,11 @@ for service in "$@"; do
     environment:features) api_script scripts/journey-feature-flags.ts ;;
     start:features) ;;
 
+    # Recordings and dictation. No speech model is reachable, so the API's
+    # preload answers in the provider's place; see the action's API step.
+    compose:speech | prepare:speech | start:speech) ;;
+    environment:speech) echo "OPENROUTER_API_KEY=test-transcription-key" ;;
+
     *)
       echo "::error::Unknown journey service or command: $command $service" >&2
       exit 1
