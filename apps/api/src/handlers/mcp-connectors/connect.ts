@@ -65,7 +65,7 @@ const config = {
   params: routeParams,
   aggregateMutation: {
     type: "aggregate",
-    aggregates: ["mcpConnector", "mcpOAuthState"],
+    aggregates: ["mcpOAuthState"],
   },
 } satisfies HandlerConfig;
 
@@ -217,17 +217,6 @@ export const createConnectMcpConnectorHandler = ({
 
       yield* Result.await(
         safeDb(async (tx) => {
-          // The connector before what goes with it, the order of its removal.
-          // A connector of the catalogue is never removed and takes no lock.
-          await withAggregateLock({
-            aggregate: "mcpConnector",
-            id: {
-              id: connector.id,
-              organizationId: session.activeOrganizationId,
-            },
-            mode: "key share",
-            tx,
-          });
           await withAggregateLock({
             aggregate: "mcpOAuthState",
             id: {

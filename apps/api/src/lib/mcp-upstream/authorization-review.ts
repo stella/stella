@@ -12,7 +12,6 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import type { McpIssuerBinding } from "@/api/lib/mcp-upstream/oauth";
 
 type ResolveMcpIssuerBindingOptions = {
@@ -184,14 +183,6 @@ export const recordMcpAuthorizationReview = async ({
   recordAuditEvent,
 }: RecordMcpAuthorizationReviewOptions): Promise<Result<void, SafeDbError>> =>
   await safeDb(async (tx) => {
-    // The connector before what goes with it, the order of its removal.
-    // A connector of the catalogue is never removed and takes no lock.
-    await withAggregateLock({
-      aggregate: "mcpConnector",
-      id: { id: connectorId, organizationId },
-      mode: "key share",
-      tx,
-    });
     if (
       !(await applyConnectionEffect({
         tx,
