@@ -20,13 +20,14 @@ const read = async (
   request: APIRequestContext,
   path: string,
   params: Record<string, string> = {},
-) => {
+): Promise<unknown> => {
   const response = await request.get(`${MAIL_CATCHER_ORIGIN}/api/v1/${path}`, {
     params,
     timeout: API_REQUEST_TIMEOUT_MS,
   });
   expect(response.ok(), await response.text()).toBe(true);
-  return await response.json();
+  const body: unknown = await response.json();
+  return body;
 };
 
 /** Every email one address has received. */
