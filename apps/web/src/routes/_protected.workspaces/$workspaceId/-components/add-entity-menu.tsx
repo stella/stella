@@ -209,14 +209,13 @@ export const AddEntityMenu = ({
     const response =
       style.type === "stella"
         ? await idempotentSubmit.run({
-            operation: 'api.entities({workspaceId})["blank-document"]',
+            operation: `entities.${workspaceId}.blank-document`,
             body: input,
             send: async (body, replay) =>
               api.entities({ workspaceId })["blank-document"].put(body, replay),
           })
         : await idempotentSubmit.run({
-            operation:
-              'api.entities({workspaceId})["blank-document-from-style-set"]',
+            operation: `entities.${workspaceId}.blank-document-from-style-set`,
             body: {
               ...input,
               styleSetId: toSafeId<"styleSet">(style.styleSetId),
