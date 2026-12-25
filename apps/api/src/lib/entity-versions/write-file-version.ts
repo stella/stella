@@ -24,6 +24,7 @@ import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session
 import type { DocumentSource } from "@/api/lib/document-source";
 import { authorizeBufferWrite } from "@/api/lib/entities/buffer-write-authority";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
+import type { FileProvenance } from "@/api/lib/entities/create-from-buffer";
 import {
   lockDesktopEditTarget,
   lockDocxEditTarget,
@@ -138,6 +139,8 @@ type WriteFileVersionInput = {
   sizeBytes: number;
   sha256Hex: string;
   source: DocumentSource | null;
+  /** The stored file the bytes were copied from; recorded on the audit event. */
+  provenance?: FileProvenance | undefined;
   scanWarnings?: string[] | undefined;
   versionMetadata?:
     | {
@@ -351,6 +354,15 @@ const linkedWriteStands = async (
     ...confirmation,
     expectedCurrentVersionId: writePolicy.expectedCurrentVersionId,
   }));
+/** Where a version's bytes came from, as its audit entry records it. */
+const versionOrigin = ({
+  provenance,
+  source,
+}: Pick<WriteFileVersionInput, "provenance" | "source">) => ({
+  ...(source !== null && { source }),
+  ...(provenance !== undefined && { provenance }),
+});
+
 /**
  * Canonical transaction for writing an entity file version.
  *
@@ -375,6 +387,7 @@ export const writeFileVersion = async ({
   sizeBytes,
   sha256Hex,
   source,
+  provenance,
   scanWarnings,
   versionMetadata,
   writePolicy,
@@ -769,7 +782,7 @@ export const writeFileVersion = async ({
       mimeType,
       sizeBytes,
       sha256Hex,
-      ...(source !== null && { source }),
+      ...versionOrigin({ provenance, source }),
     },
   } satisfies AuditEvent;
   if (writePolicy.type === "append-derived-file-from-version") {

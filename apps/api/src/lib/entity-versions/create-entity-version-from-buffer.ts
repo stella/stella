@@ -26,6 +26,7 @@ import {
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DocumentSource } from "@/api/lib/document-source";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
+import type { FileProvenance } from "@/api/lib/entities/create-from-buffer";
 import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type {
@@ -89,6 +90,8 @@ type CreateEntityVersionFromBufferInput = {
   /** From `detect-file-encryption.ts`, for these bytes. */
   encryption: FileEncryption;
   source: DocumentSource | null;
+  /** The stored file the bytes were copied from; recorded on the audit event. */
+  provenance?: FileProvenance | undefined;
   writePolicy: FileVersionWritePolicy;
   scanWarnings?: string[] | undefined;
   /** Required: a delayed member action rechecks its authority before any lock. */
@@ -180,6 +183,7 @@ export const createEntityVersionFromBuffer = async ({
   mimeType,
   encryption,
   source,
+  provenance,
   writePolicy,
   scanWarnings,
   authority,
@@ -346,6 +350,7 @@ export const createEntityVersionFromBuffer = async ({
         sizeBytes: bytes.byteLength,
         sha256Hex,
         source,
+        provenance,
         writePolicy,
         scanWarnings,
         afterWrite: async (result) => {

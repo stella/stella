@@ -138,12 +138,14 @@ import {
 import type { DecisionPassageNumbers } from "@/api/handlers/chat/decision-passage-numbers";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
+  buildDeliveredFilesSection,
   buildDocumentToRead,
   buildLocalRunActiveDraftPrompt,
   buildLocalRunActiveFilePrompt,
   buildLocalRunActiveTemplatePrompt,
   buildLocalRunMatterScopeSection,
   buildLocalRunWorkspaceSections,
+  deliveredFilesOf,
   extractedPropertiesSection,
   LOCAL_RUN_MATTER_MENTIONS_RULE,
   TEMPLATE_MARKERS_RULE,
@@ -766,6 +768,21 @@ export const CLOUD_PROMPT_TARGET = {
   tools: DEFAULT_CHAT_TOOL_AVAILABILITY,
 } as const satisfies ChatPromptTarget;
 
+/** The chat's delivered files, for the one reader that can save them. */
+const deliveredFilesSection = (
+  messages: Parameters<typeof deliveredFilesOf>[0],
+  target: ChatPromptTarget,
+): PromptSection =>
+  promptSection("deliveredFiles", (maxChars) =>
+    target.type === "local_run"
+      ? buildDeliveredFilesSection({
+          files: deliveredFilesOf(messages),
+          maxChars,
+          tools: target.stellaTools,
+        })
+      : "",
+  );
+
 const LOCAL_RUN_IDENTITY =
   "You are a coding agent on the member's computer, working inside stella, a legal workspace. Answer directly; skip greetings and persona.";
 
@@ -1224,7 +1241,7 @@ type BuildChatSystemPromptProps = {
   practiceJurisdictions: readonly PracticeJurisdiction[];
   refRegistry: ChatRefRegistry;
   safeDb: SafeDb;
-  messages: readonly Pick<ChatMessage, "id" | "role">[];
+  messages: readonly Pick<ChatMessage, "id" | "parts" | "role">[];
   /**
    * Skills the latest user message invokes explicitly (skill references, by
    * slug). A `manual` skill joins the turn's catalog only when invoked here
@@ -1854,6 +1871,7 @@ export const buildChatSystemPromptParts = async ({
       promptSection("memories", (maxChars) =>
         memorySection.length <= maxChars ? memorySection : MEMORIES_LEFT_OUT,
       ),
+      deliveredFilesSection(messages, promptTarget),
       promptSection("acceptedEdits", (maxChars) =>
         buildChatRevisionNoteSection(revisionChanges, maxChars),
       ),

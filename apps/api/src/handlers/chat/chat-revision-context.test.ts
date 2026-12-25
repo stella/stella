@@ -48,7 +48,7 @@ const assemble = async (changes: ChatRevisionContextChange[]) =>
     practiceJurisdictions: [],
     refRegistry: createChatRefRegistry(),
     safeDb: asTestRaw<SafeDb>(async () => Result.ok(changes)),
-    messages: [{ id: MESSAGE_ID, role: "assistant" }],
+    messages: [{ id: MESSAGE_ID, parts: [], role: "assistant" }],
     requestedSkillNames: new Set(),
     skillBindingScope: NO_SKILL_BINDING_SCOPE,
     threadId: THREAD_ID,

@@ -20,6 +20,7 @@ import {
   LIBRARY_WORK_AUTHOR_MAX_LENGTH,
   LIBRARY_WORK_AUTHORS_MAX_COUNT,
 } from "@stll/api-contract/library";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/node";
@@ -193,12 +194,24 @@ const STELLA_TOOLS = [
   "save_site_notes",
   "search_across_matters",
   "search_library",
+  "save_document",
 ] as const;
 const READ_TOOL = "read_content_across_matters";
 
 type Place =
   | { reader: "local_run"; file: RunFile; tools: "none" | "read" | "all" }
   | { reader: "consult_answer" };
+
+/** More files than a run is told of, each under the longest name. */
+const DELIVERED_FILE_PARTS = Array.from({ length: 25 }, () => ({
+  type: "document",
+  source: {
+    type: "url",
+    value: `stella://file::${Bun.randomUUIDv7()}`,
+    mimeType: PDF_MIME_TYPE,
+  },
+  metadata: { filename: "Lease ".repeat(40) },
+}));
 
 const SERVED = {
   none: [],
@@ -682,7 +695,7 @@ const turnSections = async ({
             asTestRaw<ChatMessage>({
               id: ANSWER_ID,
               role: "assistant",
-              parts: [],
+              parts: DELIVERED_FILE_PARTS,
             }),
           ]
         : [],

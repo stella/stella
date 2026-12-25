@@ -1,5 +1,7 @@
 /**
- * The one place a chat's file becomes a document of a matter.
+ * The one place a chat's file becomes a document of a matter, whoever asks:
+ * a member from the file's card, or a run on their computer through
+ * `save_document`.
  *
  * The caller must be able to read the file, which is reading its chat, and to
  * add documents to the matter. The document gets the bytes a download of the
@@ -84,12 +86,15 @@ type SaveChatFileToMatterOptions = {
     /** The matter as the member may reach it now; null when they cannot. */
     workspace: AccessibleWorkspace | null;
     parentId: SafeId<"entity"> | null;
+    /** The document's name; the file's own when absent. */
+    name?: string | undefined;
     scopedDb: ScopedDb;
     safeDb: SafeDb;
     /** Bound to the destination matter. */
     recordAuditEvent: AuditRecorder;
   };
   signal: AbortSignal;
+  createEntity?: typeof createEntityFromBufferOnce | undefined;
 };
 
 type LinkKey = {
@@ -156,7 +161,7 @@ const fileNotFound = () =>
   });
 
 /** One file of a chat the member can read, with its stored bytes. */
-const readChatFile = async ({
+export const readChatFile = async ({
   file: { id, safeDb, threadId },
   member: { organizationId, userId },
   signal,
@@ -244,6 +249,7 @@ const readChatFile = async ({
 
 /** Saves one file of a chat to a matter: see the module's comment. */
 export const saveChatFileToMatter = async ({
+  createEntity = createEntityFromBufferOnce,
   destination,
   file,
   member,
@@ -299,7 +305,7 @@ export const saveChatFileToMatter = async ({
 
     const written = await Result.tryPromise({
       try: async () =>
-        await createEntityFromBufferOnce({
+        await createEntity({
           authority: CALLER_AUTHORIZED,
           scopedDb: destination.scopedDb,
           organizationId: member.organizationId,
@@ -307,7 +313,7 @@ export const saveChatFileToMatter = async ({
           userId: member.userId,
           recordAuditEvent: destination.recordAuditEvent,
           buffer: scanned.bytes,
-          fileName,
+          fileName: destination.name ?? fileName,
           mimeType,
           encryption,
           parentId: destination.parentId,

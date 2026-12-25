@@ -33,6 +33,10 @@ import {
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 import { CHAT_CONTEXT_MATTERS_MAX } from "@/api/handlers/chat/chat-schema";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
+import {
+  buildDeliveredFilesSection,
+  deliveredFilesOf,
+} from "@/api/handlers/chat/local-run-prompt";
 import type { LocalRunEditorText } from "@/api/handlers/chat/local-run-prompt";
 import type { LocalRunSkillTool } from "@/api/handlers/chat/local-run-skills";
 import {
@@ -503,6 +507,11 @@ const matterSection =
       .untrustedParts.find((part) => part.section === section)
       ?.fit(NO_ROOM) ?? "";
 
+const DELIVERED_FILES = Array.from({ length: 20 }, () => ({
+  id: createSafeId<"userFile">(),
+  name: LONGEST_NAME,
+}));
+
 /** Whole turns measure these: `chat-prompt-fit.db.test.ts` opens each one. */
 const ONE_WORDING = "one_wording";
 
@@ -549,6 +558,14 @@ const VARIANTS = {
       perTarget(wording, (target) => templateOf(snapshot, target, NO_ROOM)),
     ),
   requestedSkills: (wording) => requestedSkillTexts(wording, BODIES),
+  deliveredFiles: (wording) =>
+    wording === "consult_answer"
+      ? [""]
+      : [[], DELIVERED_FILES].flatMap((files) =>
+          [new Set<string>(), new Set(["save_document"])].map((tools) =>
+            buildDeliveredFilesSection({ files, maxChars: NO_ROOM, tools }),
+          ),
+        ),
   organizationInstructions: ONE_WORDING,
   installedSkills: ONE_WORDING,
   browser: ONE_WORDING,
@@ -753,5 +770,82 @@ describe.each(OPEN_TEXTS)("the text of an open $noun", ({ build, noun }) => {
       expect(text).toMatch(/the list holds its first \d+ of 900 paragraphs/u);
       expect(text).not.toContain("had no text");
     }
+  });
+});
+
+describe("saving a file the run delivered", () => {
+  const SAVES = new Set(["save_document"]);
+  const filePart = (id: string, filename: string) => ({
+    type: "document" as const,
+    source: {
+      type: "url" as const,
+      value: `stella://file::${id}`,
+      mimeType: "application/pdf",
+    },
+    metadata: { filename },
+  });
+
+  test("names each delivered file once, newest first, and never one the member attached", () => {
+    const [first, second, attached] = Array.from({ length: 3 }, () =>
+      createSafeId<"userFile">(),
+    );
+    const files = deliveredFilesOf([
+      { role: "user", parts: [filePart(attached ?? "", "attached.pdf")] },
+      { role: "assistant", parts: [filePart(first ?? "", "lease.pdf")] },
+      {
+        role: "assistant",
+        parts: [
+          filePart(second ?? "", "summary.pdf"),
+          filePart(first ?? "", "lease.pdf"),
+        ],
+      },
+    ]);
+
+    expect(files.map(({ name }) => name)).toEqual(["summary.pdf", "lease.pdf"]);
+    const section = buildDeliveredFilesSection({
+      files,
+      maxChars: 10_000,
+      tools: SAVES,
+    });
+    expect(section).toContain(`"lease.pdf": stella://chat-file/${first ?? ""}`);
+    expect(section).toContain("`save_document`");
+    expect(section).not.toContain(attached ?? "");
+  });
+
+  test("lists the newest twenty and says that there are more", () => {
+    const parts = Array.from({ length: 21 }, (_, index) =>
+      filePart(createSafeId<"userFile">(), `lease-${index}.pdf`),
+    );
+    const sectionOf = (count: number) =>
+      buildDeliveredFilesSection({
+        files: deliveredFilesOf([
+          { role: "assistant", parts: parts.slice(0, count) },
+        ]),
+        maxChars: 100_000,
+        tools: SAVES,
+      });
+
+    const everyFile = sectionOf(20);
+    expect(everyFile).toContain("The files earlier answers delivered");
+    expect(everyFile).not.toContain("there are more");
+    const cut = sectionOf(21);
+    expect(cut).toContain(
+      "The newest delivered files (there are more; the user can save those from their cards):",
+    );
+    expect(cut.split("stella://chat-file/")).toHaveLength(21);
+    expect(cut).not.toContain("lease-20.pdf");
+  });
+
+  test("says nothing without the tool, and names no tool without a delivered file", () => {
+    expect(
+      buildDeliveredFilesSection({
+        files: DELIVERED_FILES,
+        maxChars: 10_000,
+        tools: new Set(),
+      }),
+    ).toBe("");
+    expect(
+      buildDeliveredFilesSection({ files: [], maxChars: 10_000, tools: SAVES }),
+    ).not.toContain("save_document");
   });
 });
