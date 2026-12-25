@@ -270,7 +270,9 @@ export const searchInfiniteOptions = (params: SearchParams) =>
           : undefined,
       enabled: params.enabled,
     }),
-    { type: "independent" },
+    // The hits answer the question as it was asked; a save does not reorder
+    // them under the reader.
+    { type: "no-live-refresh" },
   );
 
 export const searchAggregationsOptions = (params: SearchAggregationsParams) =>
@@ -302,7 +304,8 @@ export const searchAggregationsOptions = (params: SearchAggregationsParams) =>
         }),
       enabled: params.enabled,
     }),
-    { type: "independent" },
+    // Counts what the hits beside it list.
+    { type: "no-live-refresh" },
   );
 
 export type CaseLawSectionParams = SearchOwner & {
@@ -344,7 +347,16 @@ export const caseLawSectionInfiniteOptions = (params: CaseLawSectionParams) =>
           : undefined,
       enabled: params.enabled,
     }),
-    { type: "independent" },
+    {
+      // The organization's practice jurisdictions decide which countries are
+      // searched; the decisions themselves are public.
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: {
+        type: "organization",
+        organizationId: params.organizationId,
+        userId: params.userId,
+      },
+    },
   );
 
 type SearchPreviewParams = {
@@ -535,5 +547,6 @@ export const searchFacetOptions = (params: SearchFacetParams) =>
           ? previousData
           : undefined,
     }),
-    { type: "independent" },
+    // Counts what the hits beside it list.
+    { type: "no-live-refresh" },
   );

@@ -43,7 +43,7 @@ export const FillClausesSection = ({
   const organizationId = useAuthenticatedUser().activeOrganizationId;
 
   const dataQuery = useResourceQuery({
-    queryKey: ["template-clause-slots", templateId],
+    queryKey: ["template-clause-slots", organizationId, templateId],
     queryFn: async ({ signal }) => {
       const templateApi = api.templates({
         templateId: toSafeId<"template">(templateId),

@@ -446,6 +446,7 @@ const RESOURCE_QUERY_HOOK = {
 export const ROUTE_READER_HELPERS: ReadonlySet<string> = new Set([
   "ensureRouteQueryData",
   "ensureRouteInfiniteQueryData",
+  "fetchRouteQuery",
   "prefetchRouteQuery",
   "prefetchNonCriticalQuery",
   "prefetchNonCriticalInfiniteQuery",
