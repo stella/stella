@@ -17,7 +17,6 @@ import {
   featureAccessSnapshotFromAuthorization,
   getAuth,
   resolveCredentialMemberAuthorization,
-  verifyStoredApiKey,
 } from "@/api/lib/auth";
 import type { VerifyApiKey } from "@/api/lib/auth/api-key-endpoints";
 import {
@@ -25,11 +24,9 @@ import {
   type ApiKeyRefusalReason,
   logApiKeyRefusal,
 } from "@/api/lib/auth/api-key-refusal-log";
-import { verifyApiKeyOutcome } from "@/api/lib/auth/api-key-verification";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   DESKTOP_ACCOUNT_PERMISSION,
-  DESKTOP_REGISTRY_KEY_CONFIG,
   DESKTOP_REGISTRY_PERMISSION,
   parseDesktopRegistryMetadata,
 } from "@/api/lib/business-registries/desktop/config";
@@ -38,7 +35,10 @@ import {
   VerifiedDesktopDeviceProof,
 } from "@/api/lib/business-registries/desktop/proof";
 import { ConsumedDesktopDeviceProof } from "@/api/lib/business-registries/desktop/proof-store";
-import { probeDesktopCredential } from "@/api/lib/business-registries/desktop/renewal";
+import {
+  probeDesktopCredential,
+  verifyDesktopCredentialKey,
+} from "@/api/lib/business-registries/desktop/renewal";
 import {
   DESKTOP_REGISTRY_REQUEST_AUTHORIZATION_MAX_LENGTH,
   DESKTOP_REGISTRY_REQUEST_AUTHORIZATION_PREFIX,
@@ -120,7 +120,7 @@ type DesktopRegistryAuthorization = {
 type DesktopCredentialOwnerDb = NonNullable<
   Parameters<typeof probeDesktopCredential>[0]["db"]
 > &
-  NonNullable<Parameters<typeof verifyApiKeyOutcome>[0]["db"]>;
+  NonNullable<Parameters<typeof verifyDesktopCredentialKey>[0]["db"]>;
 
 type DesktopCredentialInfrastructure = {
   ownerDb?: DesktopCredentialOwnerDb;
@@ -161,16 +161,12 @@ export const createDesktopCredentialAuthorizers = ({
     ) {
       return Result.err(rejected());
     }
-    const verificationOptions = {
-      configId: DESKTOP_REGISTRY_KEY_CONFIG,
+    const outcome = await verifyDesktopCredentialKey({
       key: authorization.slice(7),
       verifyApiKey,
       now: () => Temporal.Now.instant().epochMilliseconds,
-    };
-    const outcome =
-      ownerDb === undefined
-        ? await verifyStoredApiKey(verificationOptions)
-        : await verifyApiKeyOutcome({ ...verificationOptions, db: ownerDb });
+      ...ownerDbOption,
+    });
     const rejectKey = (
       reason: ApiKeyRefusalReason,
       start: string | null | undefined,
