@@ -37,7 +37,7 @@ export type ReaderMessages = Record<ReaderMessageKey, string> & {
   headnoteByCourt: (
     parts: HeadnoteBylineParts & { court: string },
   ) => ReactNode;
-  courtWordsPublished: (court: string) => string;
+  courtWordsPublished: (court: string) => ReactNode;
   provisionPartTextUnavailable: (provisionLabel: string) => string;
   provisionEffectiveFrom: (date: string) => string;
   /** The page of the official PDF on which missing words stand. */

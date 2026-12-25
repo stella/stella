@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Sprendimo ištrauka",
       "cites": "Cituoja",
       "courtWordsInText": "Sprendimo teksto dalis.",
-      "courtWordsPublished": "Šaltinis: {court}. Paskelbta kartu su sprendimu.",
+      "courtWordsPublished": "Šaltinis: <bdi>{court}</bdi>. Paskelbta kartu su sprendimu.",
       "courtWordsTitle": "Paties teismo žodžiai",
       "dissentByline": "Atskiroji nuomonė: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Eiti į pastraipą} few {Eiti į pastraipas} many {Eiti į pastraipas} other {Eiti į pastraipas}}",

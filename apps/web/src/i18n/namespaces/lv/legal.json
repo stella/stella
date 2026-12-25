@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Fragments nolēmumā",
       "cites": "Citē",
       "courtWordsInText": "Daļa no nolēmuma teksta.",
-      "courtWordsPublished": "Avots: {court}. Publicēts kopā ar nolēmumu.",
+      "courtWordsPublished": "Avots: <bdi>{court}</bdi>. Publicēts kopā ar nolēmumu.",
       "courtWordsTitle": "Pašas tiesas vārdi",
       "dissentByline": "Atsevišķās domas: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, zero {Pāriet uz rindkopām} one {Pāriet uz rindkopu} other {Pāriet uz rindkopām}}",

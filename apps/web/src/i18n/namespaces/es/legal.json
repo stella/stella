@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Pasaje de la resolución",
       "cites": "Cita",
       "courtWordsInText": "Forma parte del texto de la resolución.",
-      "courtWordsPublished": "Fuente: {court}. Publicado junto con la resolución.",
+      "courtWordsPublished": "Fuente: <bdi>{court}</bdi>. Publicado junto con la resolución.",
       "courtWordsTitle": "Palabras del propio tribunal",
       "dissentByline": "Voto particular: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Ir al párrafo} other {Ir a los párrafos} many {Ir a los párrafos}}",

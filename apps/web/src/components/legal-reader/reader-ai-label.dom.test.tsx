@@ -256,7 +256,7 @@ describe("the AI mark at each place the reader marks generated text", () => {
     [
       "court-publication",
       messages.caseLaw.viewer.courtWordsPublished.replace(
-        "{court}",
+        "<bdi>{court}</bdi>",
         () => COURT,
       ),
     ],
@@ -288,9 +288,38 @@ describe("the AI mark at each place the reader marks generated text", () => {
       const dialog = await screen.findByRole("dialog", {
         name: messages.caseLaw.viewer.courtWordsTitle,
       });
-      expect(within(dialog).getByText(detail)).toBeDefined();
+      expect(dialog.textContent).toContain(detail);
       // No AI disclosure on the court's own words.
       expect(disclosureShown()).toBe(false);
+    });
+  }
+
+  for (const locale of supportedLanguages) {
+    test(`a court's name keeps its own direction in the card in ${locale}`, async () => {
+      const catalogue = await loadLocaleMessages(locale);
+      const view = render(
+        <Providers catalogue={catalogue} locale={locale}>
+          <HeadnoteBlock
+            defaultOpen
+            label={catalogue.caseLaw.viewer.legalSentence}
+            origin={{ type: "court-publication", chip: null, court: COURT }}
+          >
+            {COURT_ABSTRACT}
+          </HeadnoteBlock>
+        </Providers>,
+      );
+      const words = view.container.querySelector('[data-slot="court-label"]');
+      await act(async () => {
+        if (words !== null) {
+          fireEvent.click(words);
+        }
+      });
+      const dialog = await screen.findByRole("dialog", {
+        name: catalogue.caseLaw.viewer.courtWordsTitle,
+      });
+      expect(
+        Array.from(dialog.querySelectorAll("bdi"), (name) => name.textContent),
+      ).toEqual([COURT]);
     });
   }
 

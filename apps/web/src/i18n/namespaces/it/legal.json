@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Passaggio della decisione",
       "cites": "Cita",
       "courtWordsInText": "Fa parte del testo della decisione.",
-      "courtWordsPublished": "Fonte: {court}. Pubblicato insieme alla decisione.",
+      "courtWordsPublished": "Fonte: <bdi>{court}</bdi>. Pubblicato insieme alla decisione.",
       "courtWordsTitle": "Le parole del giudice",
       "dissentByline": "Dissenzienti: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Vai al paragrafo} many {Vai ai paragrafi} other {Vai ai paragrafi}}",

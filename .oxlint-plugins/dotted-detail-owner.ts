@@ -13,7 +13,9 @@
 //   "border-b border-dotted"                           a line, not an underline
 //
 // Analysis boundary: this reads string literals and template chunks. A class
-// assembled at run time is not seen. There is no autofix: a link takes a solid
+// assembled at run time is not seen, nor is a style set from script
+// (`element.style.textDecorationStyle = "dotted"`). Stylesheets are Stylelint's
+// (`.stylelintrc.json`). There is no autofix: a link takes a solid
 // underline and a detail takes the component, which the class cannot tell.
 
 import type { ESTree, Plugin } from "@oxlint/plugins";

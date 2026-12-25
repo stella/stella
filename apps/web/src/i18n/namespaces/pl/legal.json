@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Fragment orzeczenia",
       "cites": "Cytuje",
       "courtWordsInText": "Część tekstu orzeczenia.",
-      "courtWordsPublished": "Źródło: {court}. Opublikowano razem z orzeczeniem.",
+      "courtWordsPublished": "Źródło: <bdi>{court}</bdi>. Opublikowano razem z orzeczeniem.",
       "courtWordsTitle": "Własne słowa sądu",
       "dissentByline": "Zdanie odrębne: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Przejdź do akapitu} few {Przejdź do akapitów} many {Przejdź do akapitów} other {Przejdź do akapitów}}",

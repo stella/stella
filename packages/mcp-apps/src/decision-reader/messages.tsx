@@ -40,7 +40,11 @@ export const readerMessages = (hostLocale: string | undefined) => {
         ...parts,
         bdi: (children) => <bdi>{children}</bdi>,
       }),
-    courtWordsPublished: (court) => t("courtWordsPublished", { court }),
+    courtWordsPublished: (court): ReactNode =>
+      t.rich("courtWordsPublished", {
+        court,
+        bdi: (children) => <bdi>{children}</bdi>,
+      }),
     provisionEffectiveFrom: (date) => t("provisionEffectiveFrom", { date }),
     openWithQuote: (label, quote) => t("openWithQuote", { label, quote }),
     textGapPage: (page) => t("textGapPage", { page }),

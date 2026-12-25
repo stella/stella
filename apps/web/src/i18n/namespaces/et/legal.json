@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Lõik lahendis",
       "cites": "Viitab",
       "courtWordsInText": "Osa lahendi tekstist.",
-      "courtWordsPublished": "Allikas: {court}. Avaldatud koos lahendiga.",
+      "courtWordsPublished": "Allikas: <bdi>{court}</bdi>. Avaldatud koos lahendiga.",
       "courtWordsTitle": "Kohtu enda sõnad",
       "dissentByline": "Eriarvamus: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Mine lõigu juurde} other {Mine lõikude juurde}}",

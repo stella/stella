@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Részlet a határozatból",
       "cites": "Hivatkozásai",
       "courtWordsInText": "A határozat szövegének része.",
-      "courtWordsPublished": "Forrás: {court}. A határozattal együtt közzétéve.",
+      "courtWordsPublished": "Forrás: <bdi>{court}</bdi>. A határozattal együtt közzétéve.",
       "courtWordsTitle": "A bíróság saját szavai",
       "dissentByline": "Különvélemény: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Ugrás a bekezdéshez} other {Ugrás a bekezdésekhez}}",

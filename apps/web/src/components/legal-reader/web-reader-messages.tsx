@@ -70,8 +70,11 @@ export const useWebReaderMessages = (): ReaderMessages => {
         ...parts,
         bdi: (chunks) => <BidiText>{chunks}</BidiText>,
       }),
-    courtWordsPublished: (court) =>
-      t("caseLaw.viewer.courtWordsPublished", { court }),
+    courtWordsPublished: (court): ReactNode =>
+      t.rich("caseLaw.viewer.courtWordsPublished", {
+        court,
+        bdi: (chunks) => <BidiText>{chunks}</BidiText>,
+      }),
     provisionPartTextUnavailable: (provisionLabel) =>
       t("statutes.provisionPartTextUnavailable", { provisionLabel }),
     provisionEffectiveFrom: (date) =>

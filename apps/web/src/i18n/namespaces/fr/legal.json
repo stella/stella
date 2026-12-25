@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Passage dans la décision",
       "cites": "Cite",
       "courtWordsInText": "Fait partie du texte de la décision.",
-      "courtWordsPublished": "Source : {court}. Publié avec la décision.",
+      "courtWordsPublished": "Source : <bdi>{court}</bdi>. Publié avec la décision.",
       "courtWordsTitle": "Les mots de la juridiction",
       "dissentByline": "Opinion dissidente : <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Aller au paragraphe} other {Aller aux paragraphes} many {Aller aux paragraphes}}",

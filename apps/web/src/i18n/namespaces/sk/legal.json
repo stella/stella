@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Pasáž v rozhodnutí",
       "cites": "Cituje",
       "courtWordsInText": "Súčasť textu rozhodnutia.",
-      "courtWordsPublished": "Zdroj: {court}. Zverejnené spolu s rozhodnutím.",
+      "courtWordsPublished": "Zdroj: <bdi>{court}</bdi>. Zverejnené spolu s rozhodnutím.",
       "courtWordsTitle": "Vlastné slová súdu",
       "dissentByline": "Odlišné stanovisko: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Prejsť na odsek} few {Prejsť na odseky} other {Prejsť na odseky} many {Prejsť na odseky}}",

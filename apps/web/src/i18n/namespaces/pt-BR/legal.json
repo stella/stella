@@ -401,7 +401,7 @@
       "citedDecisionPassage": "Trecho da decisão",
       "cites": "Cita",
       "courtWordsInText": "Faz parte do texto da decisão.",
-      "courtWordsPublished": "Fonte: {court}. Publicado junto com a decisão.",
+      "courtWordsPublished": "Fonte: <bdi>{court}</bdi>. Publicado junto com a decisão.",
       "courtWordsTitle": "As palavras do próprio tribunal",
       "dissentByline": "Voto divergente: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Ir para o parágrafo} other {Ir para os parágrafos} many {Ir para os parágrafos}}",

@@ -1526,7 +1526,7 @@
   "caseLaw.viewer.citedDecisionPassage": "Passage in the decision",
   "caseLaw.viewer.cites": "Cites",
   "caseLaw.viewer.courtWordsInText": "Part of the text of the decision.",
-  "caseLaw.viewer.courtWordsPublished": "Published by {court} together with the decision.",
+  "caseLaw.viewer.courtWordsPublished": "Published by <bdi>{court}</bdi> together with the decision.",
   "caseLaw.viewer.courtWordsTitle": "The court’s own words",
   "caseLaw.viewer.dissentByline": "Dissenting: <bdi>{names}</bdi>",
   "caseLaw.viewer.goToParagraph": "{count, plural, one {Go to paragraph} other {Go to paragraphs}}",
