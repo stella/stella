@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 
 import {
   CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
@@ -113,13 +113,13 @@ export type QueuedMessageRemoval =
  * now lets it go again), `idle` otherwise: never waited, or interrupted
  * before that.
  */
-type ComputerWait = "expired" | "running" | "idle";
+export type ComputerWait = "expired" | "running" | "idle";
 
 /**
  * The wait of a `chat_queued_messages` row, by the database's clock. An open
  * wait counts only under the hold it belongs to.
  */
-const computerWaitSql = sql<ComputerWait>`(
+export const computerWaitSql = sql<ComputerWait>`(
   SELECT CASE
     WHEN extract(epoch FROM w.until - ${chatQueuedMessages.computerWaitStartedAt}) * 1000
       >= ${CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS} THEN 'expired'
@@ -164,33 +164,44 @@ const endedComputerWaitsCte = (
   )`;
 
 /**
- * Release a `send-refused` hold that names a message no longer first: it said
- * why that message did not go, and the drain looks at the new head. What the
- * message itself waited for stays with it. The caller holds the thread lock.
+ * The message a thread's queue sends next: its first by position whose wait
+ * for the computer has not expired, so an expired one blocks nobody. With
+ * nothing but expired messages left it is the first of those, which holds the
+ * queue. The one place that says so; every reader of the head goes through it.
  */
-export const releaseRefusalOfFormerHeadOnTx = async ({
-  formerHeadId,
+export const nextQueuedMessageIdSql = (
+  threadId: SafeId<"chatThread"> | typeof chatQueueHolds.threadId,
+) => sql<SafeId<"chatMessage"> | null>`(
+  SELECT ${chatQueuedMessages.id} FROM ${chatQueuedMessages}
+  WHERE ${chatQueuedMessages.threadId} = ${threadId}
+  ORDER BY ${computerWaitSql} = 'expired', ${chatQueuedMessages.position}
+  LIMIT 1
+)`;
+
+/**
+ * Release a `send-refused` hold that names a message no longer next: it said
+ * why that message did not go, and the drain looks at the new one. Every
+ * change of which message is next (one queued, moved or removed) ends with
+ * this. What the named message itself waited for stays with it. The caller
+ * holds the thread lock.
+ */
+export const releaseRefusalOfPassedMessageOnTx = async ({
   threadId,
   tx,
 }: {
-  formerHeadId: SafeId<"chatMessage">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<void> => {
-  const named = await tx
-    .select({ threadId: chatQueueHolds.threadId })
-    .from(chatQueueHolds)
+  // audit: skip — releasing a hold changes no stored content; the change of the queue that passed the message is the record
+  await tx
+    .delete(chatQueueHolds)
     .where(
       and(
         eq(chatQueueHolds.threadId, threadId),
         eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.sendRefused),
-        eq(chatQueueHolds.queuedMessageId, formerHeadId),
+        sql`${chatQueueHolds.queuedMessageId} IS DISTINCT FROM ${nextQueuedMessageIdSql(threadId)}`,
       ),
-    )
-    .limit(1);
-  if (named.length > 0) {
-    await releaseChatQueueOnTx({ threadId, tx });
-  }
+    );
 };
 
 /**
@@ -281,9 +292,7 @@ export const removeQueuedChatMessageOnTx = async ({
   }
   await closePositionGapOnTx({ position: removed.position, threadId, tx });
   await dropHoldOfEmptyQueueOnTx({ threadId, tx });
-  if (removed.position === 1) {
-    await releaseRefusalOfFormerHeadOnTx({ formerHeadId: id, threadId, tx });
-  }
+  await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
   return {
     type: "removed",
     request: removed.request,
@@ -300,7 +309,8 @@ export type ChatQueueHoldWrite =
       refusalCode: string;
     };
 
-/** The hold of a queue whose first message waited out its time. */
+/** The hold of a queue left with messages that waited out their time alone,
+ *  naming the first of them. */
 export const expiredComputerWaitHold = (
   queuedMessageId: SafeId<"chatMessage">,
 ) =>
@@ -309,6 +319,10 @@ export const expiredComputerWaitHold = (
     queuedMessageId,
     refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
   }) as const satisfies ChatQueueHoldWrite;
+
+const isExpiredComputerWaitHold = (hold: ChatQueueHoldWrite): boolean =>
+  hold.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+  hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired;
 
 /**
  * Hold the thread's queue, only while it has queued messages. A member's pause
@@ -445,10 +459,10 @@ export const releaseChatQueueOnTx = async ({
  * Whether a member's new message may start a turn now: `admitted`, or why it
  * waits. A plain message never replaces a turn that waits on the member, and
  * never goes ahead of messages queued before it that nothing holds (the queue
- * sends those as soon as the thread is free). A held queue does not stop it,
- * nor one whose first message waited out its time for the computer: the
- * member's message is their next word, so it releases the hold and the queue
- * waits behind its turn.
+ * sends those as soon as the thread is free). A held queue does not stop it:
+ * the member's message is their next word, so it releases the hold and the
+ * queue waits behind its turn. Nor do messages that waited out their time for
+ * the computer, which wait for the member's click alone.
  */
 export type MemberMessageAdmission =
   "admitted" | "turn-awaiting-member" | "queued-ahead";
@@ -508,7 +522,6 @@ export const admitMemberMessageOnTx = async ({
         EXISTS (
           SELECT 1 FROM ${chatQueuedMessages}
           WHERE ${chatQueuedMessages.threadId} = ${threadId}
-            AND ${chatQueuedMessages.position} = 1
             AND ${computerWaitSql} <> 'expired'
         ) AS queued
     `),
@@ -527,7 +540,7 @@ export const admitMemberMessageOnTx = async ({
     : "admitted";
 };
 
-/** The next queued message, as stored. */
+/** The next queued message (`nextQueuedMessageIdSql`), as stored. */
 export type QueuedChatHead = {
   id: SafeId<"chatMessage">;
   revision: number;
@@ -537,7 +550,7 @@ export type QueuedChatHead = {
   computerWait: ComputerWait;
 };
 
-/** Whether the thread's queue may send its first message now, and which. */
+/** Whether the thread's queue may send its next message now, and which. */
 export type ChatQueueGate =
   | { type: "due"; head: QueuedChatHead }
   | { type: "empty" }
@@ -582,8 +595,7 @@ const readQueueHeadHoldAndActiveOnTx = async ({
         computerWait: computerWaitSql,
       })
       .from(chatQueuedMessages)
-      .where(eq(chatQueuedMessages.threadId, threadId))
-      .orderBy(asc(chatQueuedMessages.position))
+      .where(eq(chatQueuedMessages.id, nextQueuedMessageIdSql(threadId)))
       .limit(1)
   ).at(0);
   if (head === undefined) {
@@ -602,7 +614,8 @@ const readQueueHeadHoldAndActiveOnTx = async ({
 
 /**
  * The one gate of the queue: a queued message goes only when the thread has
- * no hold and no active turn, and its wait for the computer has not expired.
+ * no hold and no active turn, and its wait for the computer has not expired
+ * (one behind an expired message goes in its place).
  * A turn waiting on the member is active, so no wait of any kind lets the
  * queue go; Send now ends such a turn first. The caller holds the thread lock
  * and has ended a running turn whose lease lapsed (`canAcceptChatTurnOnTx`).
@@ -632,9 +645,9 @@ export const readChatQueueGateOnTx = async ({
 };
 
 /**
- * The hold of a queue whose first message waited out its time while the thread
- * is free, whether or not the drain has stored it yet; null for any other
- * queue. A hold stored for another reason stands.
+ * The hold of a queue left with expired messages alone while the thread is
+ * free, whether or not the drain has stored it yet; null for any other queue.
+ * A hold stored for another reason stands.
  */
 export const readExpiredChatQueueHoldOnTx = async ({
   threadId,
@@ -648,31 +661,6 @@ export const readExpiredChatQueueHoldOnTx = async ({
     ? expiredComputerWaitHold(state.head.id)
     : null;
 };
-
-/** The first message of the queue that waited out its time, if any. */
-export const readFirstExpiredQueuedMessageOnTx = async ({
-  threadId,
-  tx,
-}: {
-  threadId: SafeId<"chatThread">;
-  tx: Transaction;
-}): Promise<{ id: SafeId<"chatMessage">; position: number } | null> =>
-  (
-    await tx
-      .select({
-        id: chatQueuedMessages.id,
-        position: chatQueuedMessages.position,
-      })
-      .from(chatQueuedMessages)
-      .where(
-        and(
-          eq(chatQueuedMessages.threadId, threadId),
-          sql`${computerWaitSql} = 'expired'`,
-        ),
-      )
-      .orderBy(asc(chatQueuedMessages.position))
-      .limit(1)
-  ).at(0) ?? null;
 
 /** The queued message the sender read, by id and revision. */
 export type DueQueuedChatMessage = {
@@ -702,7 +690,8 @@ const isDueHeadOnTx = async ({
  * Hold the queue for a refusal the sender met outside the thread lock, only
  * while the message it tried is still the due head: a pause, an edit, a
  * removal or a turn since then is newer than the refusal and stands. So does
- * a `computer-away` hold, unless the sender read the head under it.
+ * a `computer-away` hold, unless the sender read the head under it. That its
+ * wait expired is read again too: the member's click since then resets it.
  */
 export const holdDueChatQueueOnTx = async ({
   allowComputerAway = false,
@@ -725,7 +714,8 @@ export const holdDueChatQueueOnTx = async ({
     gate.type === "not-due" ||
     (gate.type === "computer-away" && !allowComputerAway) ||
     gate.head.id !== head.id ||
-    gate.head.revision !== head.revision
+    gate.head.revision !== head.revision ||
+    (isExpiredComputerWaitHold(hold) && gate.head.computerWait !== "expired")
   ) {
     return "not-due";
   }
@@ -800,7 +790,7 @@ export const readDrainableChatQueueHeadOnTx = async ({
 
 /**
  * Release the `computer-away` hold of `threadId` only if `head` at its exact
- * revision is still the first queued message under a `computer-away` hold with
+ * revision is still the next queued message under a `computer-away` hold with
  * no active turn, and its wait has not expired. A concurrent release, pause,
  * edit, or turn leaves it alone and answers `not-due`. The caller holds the
  * thread lock.

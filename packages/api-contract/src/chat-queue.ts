@@ -18,7 +18,8 @@ export const CHAT_QUEUE_PER_SENDER_LIMIT = 10;
 
 /**
  * How long a queued message waits for its sender's computer before only the
- * member's Resume or Send now lets it go. Only time spent waiting for the
+ * member's Resume or Send now lets it go; the messages behind it go on
+ * without it. Only time spent waiting for the
  * computer counts, not time behind a turn or a pause.
  */
 export const CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS = 3 * DAY_IN_MS;
@@ -45,11 +46,11 @@ export const CHAT_QUEUE_HOLD_REASON = {
   turnInterrupted: "turn-interrupted",
   /** The member paused the queue. */
   member: "member",
-  /** Sending the first message was refused; `refusalCode` says why. */
+  /** Sending the next message was refused; `refusalCode` says why. */
   sendRefused: "send-refused",
   /** The member's usage limit stops the next turn. */
   usageLimit: "usage-limit",
-  /** The first message runs on a computer of the member that is not connected. */
+  /** The next message runs on a computer of the member that is not connected. */
   computerAway: "computer-away",
 } as const satisfies Record<string, ChatQueueHoldReason>;
 

@@ -352,20 +352,28 @@ const memberSends = async (
 
 type Fixture = Awaited<ReturnType<typeof seedThread>>;
 
-/** What a send does with a message while no computer can take it. */
-const holdSend = async (
+/** The ways a message joins the queue: sent while no computer can take it,
+ *  or queued by the member. */
+const JOINING_ROUTES = ["sent", "queued"] as const;
+
+const storeSend = async (
   { organizationId, threadId, userId }: Fixture,
+  route: (typeof JOINING_ROUTES)[number],
   id = createSafeId<"chatMessage">(),
 ) => ({
   id,
   stored: await storeQueuedSend({
-    heldSend: {
-      threadSettings: {
-        adoption: null,
-        matters: { type: "created" },
-        runTarget: { requested: CODEX, resumed: false },
-      },
-    },
+    ...(route === "sent"
+      ? {
+          heldSend: {
+            threadSettings: {
+              adoption: null,
+              matters: { type: "created" },
+              runTarget: { requested: CODEX, resumed: false },
+            },
+          },
+        }
+      : {}),
     organizationId,
     recordAuditEvent: async () => undefined,
     safeDb: createSafeDb(markRlsDatabase(db), [], organizationId, userId),
@@ -384,6 +392,10 @@ const holdSend = async (
     workspaceId: null,
   }),
 });
+
+/** What a send does with a message while no computer can take it. */
+const holdSend = async (fixture: Fixture, id?: SafeId<"chatMessage">) =>
+  await storeSend(fixture, "sent", id);
 
 /** Start a turn for a message the member sent, as its acceptance does. */
 const startTurn = async ({ organizationId, threadId, userId }: Fixture) =>
@@ -1901,6 +1913,98 @@ if (!databaseUrl || !enabled) {
         expect(sent).toEqual([other, expired]);
       } finally {
         await fixture.cleanUp();
+      }
+    });
+
+    test.each(JOINING_ROUTES)(
+      "messages %s behind an expired one go out in order without it",
+      async (route) => {
+        const fixture = await seedThread(CODEX);
+        try {
+          const expired = await enqueue(fixture, undefined);
+          const now = await dbTime();
+          const { drainer, sent } = realDrainer(() => now);
+          await drainer.drain(fixture.threadId);
+          await daysPass(fixture.threadId, 2);
+          const waiting = await enqueue(fixture, undefined);
+          await daysPass(fixture.threadId, WAIT_DAYS - 1);
+          await drainer.sweepComputerAway();
+          expect(await holdOf(fixture.threadId)).toBe(
+            CHAT_QUEUE_HOLD_REASON.computerAway,
+          );
+          const last = await storeSend(fixture, route);
+          expect(last.stored.isOk()).toBe(true);
+
+          await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+          expect(await readComputerAwayThreadsOfSender(fixture)).toEqual([
+            fixture.threadId,
+          ]);
+          await drainer.drain(fixture.threadId);
+          await drainer.drain(fixture.threadId);
+          await drainer.drain(fixture.threadId);
+          expect(sent).toEqual([waiting, last.id]);
+          expect(await holdRowOf(fixture.threadId)).toEqual(
+            expiredHoldOf(expired),
+          );
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test.each(JOINING_ROUTES)(
+      "a message %s while an expired one is being held goes out, whichever commits first",
+      async (route) => {
+        for (let round = 0; round < 5; round += 1) {
+          const fixture = await seedThread(CODEX);
+          try {
+            const expired = await enqueue(fixture, undefined);
+            const now = await dbTime();
+            const { drainer, sent } = realDrainer(() => now);
+            await drainer.drain(fixture.threadId);
+            await daysPass(fixture.threadId, WAIT_DAYS + 1);
+
+            const [joined] = await Promise.all([
+              storeSend(fixture, route),
+              drainer.drain(fixture.threadId),
+            ]);
+            expect(joined.stored.isOk()).toBe(true);
+            await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+            await drainer.drain(fixture.threadId);
+            await drainer.drain(fixture.threadId);
+
+            expect(sent).toEqual([joined.id]);
+            expect(await holdRowOf(fixture.threadId)).toEqual(
+              expiredHoldOf(expired),
+            );
+          } finally {
+            await fixture.cleanUp();
+          }
+        }
+      },
+    );
+
+    test("a resume while the expired message is being held lets it go, whichever commits first", async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const fixture = await seedThread(CODEX);
+        try {
+          const expired = await enqueue(fixture, undefined);
+          const now = await dbTime();
+          const { drainer, sent } = realDrainer(() => now);
+          await drainer.drain(fixture.threadId);
+          await daysPass(fixture.threadId, WAIT_DAYS + 1);
+
+          await Promise.all([
+            memberSends(fixture.threadId),
+            drainer.drain(fixture.threadId),
+          ]);
+          await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+          await drainer.drain(fixture.threadId);
+
+          expect(sent).toEqual([expired]);
+        } finally {
+          await fixture.cleanUp();
+        }
       }
     });
 

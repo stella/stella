@@ -7,6 +7,7 @@ import {
   CHAT_QUEUE_LIMIT,
   CHAT_QUEUE_PER_SENDER_LIMIT,
   CHAT_QUEUE_PREVIEW_MAX_CHARS,
+  CHAT_QUEUE_SEND_REFUSAL,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
@@ -34,8 +35,10 @@ import {
 } from "@/api/lib/chat/thread-access";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import {
+  type ComputerWait,
+  computerWaitSql,
   readExpiredChatQueueHoldOnTx,
-  releaseRefusalOfFormerHeadOnTx,
+  releaseRefusalOfPassedMessageOnTx,
   wasSentOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
@@ -57,6 +60,9 @@ export type ChatQueueItem = {
   sendMode: QueuedChatSend["sendMode"];
   /** Who queued it, set by the server: it runs as them when sent. */
   senderUserId: string;
+  /** Why this message does not go by itself, whatever holds the queue: only
+   *  Resume or Send now sends it. Null for one that goes in its turn. */
+  refusalCode: typeof CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired | null;
   createdAt: Date;
 };
 
@@ -102,6 +108,7 @@ const itemOfRow = (row: {
   revision: number;
   request: unknown;
   userId: string;
+  computerWait: ComputerWait;
   createdAt: Date;
 }): ChatQueueItem => {
   const send = parseQueuedChatSend(row.request);
@@ -115,6 +122,10 @@ const itemOfRow = (row: {
     runTarget: send.runTarget ?? null,
     sendMode: send.sendMode,
     senderUserId: row.userId,
+    refusalCode:
+      row.computerWait === "expired"
+        ? CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+        : null,
     createdAt: row.createdAt,
   };
 };
@@ -134,13 +145,14 @@ const QUEUE_ROW_COLUMNS = {
   revision: chatQueuedMessages.revision,
   request: chatQueuedMessages.request,
   userId: chatQueuedMessages.userId,
+  computerWait: computerWaitSql,
   createdAt: chatQueuedMessages.createdAt,
 } as const;
 
 /**
- * What holds the thread's queue, if anything. A first message whose time for
- * the computer is up is held as such from that moment, not from when a sweep
- * stores the hold.
+ * What holds the thread's queue, if anything. One left with messages whose
+ * time for the computer is up is held as such from that moment, not from when
+ * a sweep stores the hold.
  */
 export const readChatQueueHoldOnTx = async ({
   threadId,
@@ -202,6 +214,14 @@ const waitsForComputer = ({ runTarget }: QueuedChatSend): boolean =>
 /** Now, while the thread's queue waits for the computer; null otherwise. */
 const computerAwaySinceNowSql = (threadId: SafeId<"chatThread">) =>
   sql<Date | null>`(SELECT now() FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId} AND ${chatQueueHolds.reason} = ${CHAT_QUEUE_HOLD_REASON.computerAway})`;
+
+/** `column` as it is on a message whose wait expired; null on any other. */
+const whenExpiredSql = (
+  column:
+    | typeof chatQueuedMessages.computerWaitStartedAt
+    | typeof chatQueuedMessages.computerWaitEndedAt,
+) =>
+  sql<Date | null>`CASE WHEN ${computerWaitSql} = 'expired' THEN ${column} END`;
 
 /** Why the queue takes no new row for a message. */
 export type EnqueueRefusal =
@@ -325,9 +345,12 @@ export const insertQueuedChatMessageOnTx = async ({
         : null,
     })
     .returning(QUEUE_ROW_COLUMNS);
-  return inserted === undefined
-    ? panic("A queued chat message insert returned no row")
-    : itemOfRow(inserted);
+  if (inserted === undefined) {
+    return panic("A queued chat message insert returned no row");
+  }
+  // Behind expired messages alone, this one is next: their hold is not its.
+  await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
+  return itemOfRow(inserted);
 };
 
 /** Queue a message at the end of the thread's queue, if the queue takes it. */
@@ -409,7 +432,9 @@ export const readQueuedChatSendOnTx = async ({
 /**
  * Replace a queued message's send, only at the revision the member last saw.
  * One moved to the computer while the queue waits for it starts its wait here;
- * one moved to stella waits for none. The caller holds the thread lock.
+ * one moved to stella waits for none. One whose wait expired stays expired
+ * wherever it is moved: only Resume and Send now let it go. The caller holds
+ * the thread lock.
  */
 export const replaceQueuedChatMessageOnTx = async ({
   expectedRevision,
@@ -434,7 +459,14 @@ export const replaceQueuedChatMessageOnTx = async ({
         ? {
             computerWaitStartedAt: sql`COALESCE(${chatQueuedMessages.computerWaitStartedAt}, ${computerAwaySinceNowSql(threadId)})`,
           }
-        : { computerWaitStartedAt: null, computerWaitEndedAt: null }),
+        : {
+            computerWaitStartedAt: whenExpiredSql(
+              chatQueuedMessages.computerWaitStartedAt,
+            ),
+            computerWaitEndedAt: whenExpiredSql(
+              chatQueuedMessages.computerWaitEndedAt,
+            ),
+          }),
     })
     .where(
       and(
@@ -529,14 +561,7 @@ export const moveQueuedChatMessageOnTx = async ({
         inArray(chatQueuedMessages.id, next),
       ),
     );
-  const previousHead = order.at(0);
-  if (previousHead !== undefined && next.at(0) !== previousHead) {
-    await releaseRefusalOfFormerHeadOnTx({
-      formerHeadId: previousHead,
-      threadId,
-      tx,
-    });
-  }
+  await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
   return "moved";
 };
 

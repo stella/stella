@@ -1,6 +1,8 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
+import fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
@@ -16,6 +18,7 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -34,23 +37,32 @@ import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
 import {
   enqueueChatMessageOnTx,
   moveQueuedChatMessageOnTx,
+  parseQueuedChatSend,
   readChatQueueOnTx,
   replaceQueuedChatMessageOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
+import pauseChatQueue from "@/api/handlers/chat/queue/pause";
+import resumeChatQueue from "@/api/handlers/chat/queue/resume";
+import sendQueuedChatMessageNow from "@/api/handlers/chat/queue/send-now";
 import { storeQueuedSend } from "@/api/handlers/chat/queue/store-queued-send";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   admitMemberMessageOnTx,
+  type ChatQueueHoldWrite,
+  expiredComputerWaitHold,
   holdChatQueueOnTx,
+  holdDueChatQueueOnTx,
   readChatQueueGateOnTx,
   readDrainableChatQueueHeadOnTx,
   releaseChatQueueOnTx,
   releaseComputerAwayHoldOfHeadOnTx,
+  removeQueuedChatMessageOnTx,
   resetComputerWaitsOnTx,
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
+import { readComputerAwayThreadsOfSenderOnTx } from "@/api/lib/db/chat-queue-system";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -263,6 +275,60 @@ const newChat = async () => {
     });
     return { id, stored };
   };
+  /** A message the member queues, as behind a turn that runs. */
+  const queueAsMember = async (runTarget: ChatRunTarget = ON_COMPUTER) => {
+    const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const stored = await storeQueuedSend({
+      organizationId: ids.orgA,
+      recordAuditEvent: async () => undefined,
+      safeDb: toSafeDbMock(memberDb),
+      send: sendOf(id, runTarget),
+      threadId,
+      uploadedFiles: [],
+      userId: ids.userA1,
+      workspaceId: null,
+    });
+    expect(stored.isOk()).toBe(true);
+    return id;
+  };
+  /** A turn that runs, on the message `id`. */
+  const startTurn = async (id: SafeId<"chatMessage">) => {
+    await testDb.insert(chatMessages).values({
+      content: toPersistedChatMessageContentV3({
+        data: [{ content: "Check the notice period", type: "text" }],
+      }),
+      id,
+      role: "user",
+      threadId,
+      userId: ids.userA1,
+      workspaceId: null,
+    });
+    await testDb.insert(chatTurns).values({
+      executionId: Bun.randomUUIDv7(),
+      id: toSafeId<"chatTurn">(Bun.randomUUIDv7()),
+      leaseExpiresAt: sql`now() + interval '1 hour'`,
+      organizationId: ids.orgA,
+      status: "running",
+      threadId,
+      userId: ids.userA1,
+      userMessageId: id,
+      workspaceId: null,
+    });
+  };
+  const endTurn = async () => {
+    await testDb
+      .update(chatTurns)
+      .set({
+        executionId: null,
+        interruptionReason: "client-disconnected",
+        leaseExpiresAt: null,
+        settledAt: sql`now()`,
+        status: "interrupted",
+      })
+      .where(
+        and(eq(chatTurns.threadId, threadId), eq(chatTurns.status, "running")),
+      );
+  };
   /** A message the member sends while it is connected: its turn starts now. */
   const sendWhileConnected = async () => {
     const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
@@ -287,6 +353,70 @@ const newChat = async () => {
       sent.push(next.id);
     }
   };
+  /**
+   * One pass of the queue's sender, the computer connected or not: it holds
+   * the queue or starts the turn of the next message, which it answers.
+   */
+  const drain = async (connected: boolean) => {
+    const next = await asMember(
+      async (tx) => await readDrainableChatQueueHeadOnTx({ threadId, tx }),
+    );
+    if (next.type === "not-due") {
+      return null;
+    }
+    const { computerWait, id, request, revision } = next.head;
+    const holdFor = async (write: ChatQueueHoldWrite) => {
+      const held = await asMember(
+        async (tx) =>
+          await holdDueChatQueueOnTx({
+            allowComputerAway: next.type === "computer-away",
+            head: { id, revision },
+            hold: write,
+            threadId,
+            tx,
+          }),
+      );
+      expect(held).toBe("held");
+      return null;
+    };
+    if (computerWait === "expired") {
+      return await holdFor(expiredComputerWaitHold(id));
+    }
+    const { runTarget } = parseQueuedChatSend(request);
+    if (runTarget?.kind === ON_COMPUTER.kind && !connected) {
+      return await holdFor({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
+    }
+    if (next.type === "computer-away") {
+      expect(
+        await asMember(
+          async (tx) =>
+            await releaseComputerAwayHoldOfHeadOnTx({
+              head: { id, revision },
+              threadId,
+              tx,
+            }),
+        ),
+      ).toBe("released");
+    }
+    const taken = await asMember(
+      async (tx) =>
+        await takeQueuedChatMessageOnTx({ id, revision, threadId, tx }),
+    );
+    expect(taken).toBe("taken");
+    await startTurn(id);
+    return id;
+  };
+  /** What the queue's routes are called with, on message `messageId`. */
+  const routeContext = (messageId?: SafeId<"chatMessage">) => ({
+    params: { messageId, threadId },
+    memberRole: sessionMemberRole("owner"),
+    recordAuditEvent: async () => undefined,
+    request: new Request("http://localhost/v1/chat/threads"),
+    route: "/v1/chat/threads/:threadId/queue/:messageId" satisfies ApiRoutePath,
+    safeDb: toSafeDbMock(memberDb),
+    session: { activeOrganizationId: ids.orgA },
+    user: { id: ids.userA1 },
+  });
   const queued = async () =>
     (
       await testDb
@@ -318,18 +448,23 @@ const newChat = async () => {
   return {
     computerConnects,
     daysPass,
+    drain,
     edit,
+    endTurn,
     expire,
     head,
     heldBy,
     hold,
     queue,
+    queueAsMember,
     queued,
     resume,
+    routeContext,
     sendWhileAway,
     sendWhileConnected,
     sentByItself,
     shown,
+    startTurn,
     take,
     threadId,
     waitedDays,
@@ -579,7 +714,7 @@ describe("a message sent while something holds the queue", () => {
   );
 
   test.each(["stored", "not stored yet"] as const)(
-    "goes ahead of an expired message, whose hold is %s",
+    "is not held by an expired message, whose hold is %s",
     async (hold) => {
       const expiredHead = async () => {
         const chat = await newChat();
@@ -603,9 +738,9 @@ describe("a message sent while something holds the queue", () => {
       const second = await away.sendWhileAway();
       expect(second.stored.isOk() && second.stored.value).toMatchObject({
         hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
-        item: { position: 2 },
+        item: { position: 3 },
       });
-      expect(await away.queued()).toEqual([first.id, second.id, away.expired]);
+      expect(await away.queued()).toEqual([away.expired, first.id, second.id]);
       expect((await away.shown()).hold?.reason).toBe(
         CHAT_QUEUE_HOLD_REASON.computerAway,
       );
@@ -615,8 +750,79 @@ describe("a message sent while something holds the queue", () => {
         refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
         queuedMessageId: away.expired,
       });
+
+      const queueing = await expiredHead();
+      const { id: running } = await queueing.sendWhileConnected();
+      await queueing.startTurn(running);
+      const later = await queueing.queueAsMember();
+      expect(await queueing.queued()).toEqual([queueing.expired, later]);
+      expect(await queueing.shown()).toMatchObject({
+        hold: null,
+        items: [
+          { refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired },
+          { refusalCode: null },
+        ],
+      });
+      await queueing.endTurn();
+      expect(await queueing.sentByItself()).toEqual([later]);
     },
   );
+
+  test.each(["sent", "queued"] as const)(
+    "goes after the one that waits behind an expired message, when it is %s",
+    async (route) => {
+      const chat = await newChat();
+      const expired = await chat.queue();
+      await chat.hold(CHAT_QUEUE_HOLD_REASON.computerAway);
+      await chat.daysPass(2);
+      const waiting = await chat.queue();
+      await chat.daysPass(WAITED_OUT_DAYS - 1);
+
+      const last =
+        route === "sent"
+          ? (await chat.sendWhileAway()).id
+          : await chat.queueAsMember();
+
+      expect(await chat.queued()).toEqual([expired, waiting, last]);
+      expect(await chat.shown()).toMatchObject({
+        hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+        items: [
+          { refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired },
+          { refusalCode: null },
+          { refusalCode: null },
+        ],
+      });
+      expect(await chat.sentByItself()).toEqual([waiting, last]);
+      expect(await chat.queued()).toEqual([expired]);
+    },
+  );
+
+  test("rings the computer of the member whose message is next, not of the one whose message expired", async () => {
+    const chat = await newChat();
+    const expired = await chat.queue();
+    await chat.hold(CHAT_QUEUE_HOLD_REASON.computerAway);
+    await chat.daysPass(2);
+    await chat.queue();
+    await testDb
+      .update(chatQueuedMessages)
+      .set({ userId: ids.userA2 })
+      .where(eq(chatQueuedMessages.id, expired));
+    const waitingFor = async (userId: SafeId<"user">) =>
+      await asMember(
+        async (tx) =>
+          await readComputerAwayThreadsOfSenderOnTx({
+            organizationId: ids.orgA,
+            tx,
+            userId,
+          }),
+      );
+    expect(await waitingFor(ids.userA2)).toContain(chat.threadId);
+
+    await chat.daysPass(WAITED_OUT_DAYS - 1);
+
+    expect(await waitingFor(ids.userA2)).not.toContain(chat.threadId);
+    expect(await waitingFor(ids.userA1)).toContain(chat.threadId);
+  });
 
   test("leaves the time the others have waited as it is", async () => {
     const chat = await newChat();
@@ -747,6 +953,32 @@ describe("a queued message edited to run elsewhere", () => {
     await chat.daysPass(WAITED_OUT_DAYS);
     expect(await chat.head()).toMatchObject({ id: moved, wait: "idle" });
   });
+
+  test.each(["stored", "not stored yet"] as const)(
+    "stays expired on stella and back until the member's click, its hold %s",
+    async (hold) => {
+      const chat = await newChat();
+      const message = await chat.queue();
+      await chat.hold(CHAT_QUEUE_HOLD_REASON.computerAway);
+      await chat.daysPass(WAITED_OUT_DAYS + 1);
+      if (hold === "stored") {
+        await chat.expire(message);
+      }
+
+      await chat.edit(message, CHAT_CLOUD_RUN_TARGET);
+      expect((await chat.shown()).items).toMatchObject([
+        { refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired },
+      ]);
+      await chat.edit(message, ON_COMPUTER, 1);
+      expect((await chat.shown()).items).toMatchObject([
+        { refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired },
+      ]);
+      expect(await chat.sentByItself()).toEqual([]);
+
+      await chat.resume();
+      expect(await chat.head()).toMatchObject({ type: "due", wait: "idle" });
+    },
+  );
 });
 
 test("removing a queued message with its files takes the legal-hold fence before the chat's row", async () => {
@@ -800,3 +1032,349 @@ test("removing a queued message with its files takes the legal-hold fence before
   expect(fence).toBeGreaterThanOrEqual(0);
   expect(row).toBeGreaterThan(fence);
 });
+
+type QueueOperation =
+  | { type: "send"; on: ChatRunTarget["kind"] }
+  | { type: "queue"; on: ChatRunTarget["kind"] }
+  | { type: "time"; tenths: number }
+  | { type: "connect" | "leave" | "turn-ends" | "pause" | "resume" }
+  | { type: "edit"; slot: number; on: ChatRunTarget["kind"] }
+  | { type: "move"; slot: number; before: number | null }
+  | { type: "remove" | "send-now"; slot: number };
+
+const slot = fc.integer({ min: 0, max: 5 });
+const on = fc.constantFrom<ChatRunTarget["kind"]>("local", "local", "cloud");
+const queueOperation: fc.Arbitrary<QueueOperation> = fc.oneof(
+  { weight: 4, arbitrary: fc.record({ type: fc.constant("send"), on }) },
+  { weight: 4, arbitrary: fc.record({ type: fc.constant("queue"), on }) },
+  {
+    weight: 5,
+    // No sum of these is three days to the tenth, where the time a test
+    // takes would decide.
+    arbitrary: fc.record({
+      type: fc.constant("time"),
+      tenths: fc.constantFrom(7, 12, 17),
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      type: fc.constantFrom(
+        "connect",
+        "leave",
+        "leave",
+        "turn-ends",
+        "turn-ends",
+        "pause",
+        "resume",
+      ),
+    }),
+  },
+  { weight: 2, arbitrary: fc.record({ type: fc.constant("edit"), slot, on }) },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      type: fc.constant("move"),
+      slot,
+      before: fc.option(slot),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      type: fc.constantFrom("remove", "send-now"),
+      slot,
+    }),
+  },
+);
+
+type ModelMessage = {
+  id: SafeId<"chatMessage">;
+  on: ChatRunTarget["kind"];
+  revision: number;
+  /** Tenths of a day spent waiting for the computer. */
+  waited: number;
+};
+
+/**
+ * What the member may rely on, said without positions, holds or clocks: a
+ * message whose time is up is out of the way until they click, and the
+ * others go in order.
+ */
+type QueueModel = {
+  computer: "connected" | "away";
+  hold: "none" | "member" | "computer-away" | "expired";
+  queue: ModelMessage[];
+  sent: SafeId<"chatMessage">[];
+  turn: "none" | "running";
+};
+
+const TENTHS_WAITED_OUT = WAITED_OUT_DAYS * 10;
+const hasExpired = ({ waited }: ModelMessage) => waited >= TENTHS_WAITED_OUT;
+
+/** Send what may go now; the message sent, if any. */
+const settleModel = (model: QueueModel): SafeId<"chatMessage"> | null => {
+  if (model.queue.length === 0) {
+    model.hold = "none";
+    return null;
+  }
+  if (model.turn === "running" || model.hold === "member") {
+    return null;
+  }
+  const next = model.queue.find((message) => !hasExpired(message));
+  if (next === undefined) {
+    model.hold = "expired";
+    return null;
+  }
+  if (next.on === "local" && model.computer === "away") {
+    model.hold = "computer-away";
+    return null;
+  }
+  model.hold = "none";
+  model.turn = "running";
+  model.queue = model.queue.filter((message) => message !== next);
+  model.sent.push(next.id);
+  return next.id;
+};
+
+const expectDone = (answer: unknown) => {
+  expect(answer).toEqual({});
+};
+
+const applyToBoth = async (
+  chat: Awaited<ReturnType<typeof newChat>>,
+  model: QueueModel,
+  operation: QueueOperation,
+): Promise<void> => {
+  const { threadId } = chat;
+  const target = (kind: ChatRunTarget["kind"]) =>
+    kind === "local" ? ON_COMPUTER : CHAT_CLOUD_RUN_TARGET;
+  const joins = (id: SafeId<"chatMessage">, kind: ChatRunTarget["kind"]) => {
+    model.queue.push({ id, on: kind, revision: 0, waited: 0 });
+  };
+  switch (operation.type) {
+    case "send": {
+      if (model.queue.length >= CHAT_QUEUE_PER_SENDER_LIMIT) {
+        return;
+      }
+      // Refused behind a running turn, a client queues it instead.
+      if (model.turn === "running") {
+        joins(await chat.queueAsMember(target(operation.on)), operation.on);
+        return;
+      }
+      if (operation.on === "local" && model.computer === "away") {
+        const { id, stored } = await chat.sendWhileAway();
+        expect(stored.isOk()).toBe(true);
+        joins(id, operation.on);
+        model.hold = "none";
+        return;
+      }
+      const { admission, id } = await chat.sendWhileConnected();
+      expect(admission).toBe("admitted");
+      await chat.startTurn(id);
+      model.hold = "none";
+      model.turn = "running";
+      return;
+    }
+    case "queue":
+      if (model.queue.length < CHAT_QUEUE_PER_SENDER_LIMIT) {
+        joins(await chat.queueAsMember(target(operation.on)), operation.on);
+        model.hold = model.hold === "expired" ? "none" : model.hold;
+      }
+      return;
+    case "time":
+      await chat.daysPass(operation.tenths / 10);
+      if (model.hold === "computer-away") {
+        for (const message of model.queue) {
+          message.waited += message.on === "local" ? operation.tenths : 0;
+        }
+      }
+      return;
+    case "connect":
+      model.computer = "connected";
+      return;
+    case "leave":
+      model.computer = "away";
+      return;
+    case "turn-ends":
+      await chat.endTurn();
+      model.turn = "none";
+      return;
+    case "pause":
+      expectDone(
+        await pauseChatQueue.handler(
+          asTestRaw<Parameters<typeof pauseChatQueue.handler>[0]>(
+            chat.routeContext(),
+          ),
+        ),
+      );
+      if (model.queue.length > 0 && model.hold !== "expired") {
+        model.hold = "member";
+      }
+      return;
+    case "resume":
+      expectDone(
+        await resumeChatQueue.handler(
+          asTestRaw<Parameters<typeof resumeChatQueue.handler>[0]>(
+            chat.routeContext(),
+          ),
+        ),
+      );
+      model.hold = "none";
+      for (const message of model.queue) {
+        message.waited = 0;
+      }
+      return;
+    case "edit": {
+      const message = model.queue.at(operation.slot);
+      if (message === undefined) {
+        return;
+      }
+      await chat.edit(message.id, target(operation.on), message.revision);
+      message.revision += 1;
+      message.on = operation.on;
+      if (operation.on === "cloud" && !hasExpired(message)) {
+        message.waited = 0;
+      }
+      return;
+    }
+    case "move": {
+      const message = model.queue.at(operation.slot);
+      const before =
+        operation.before === null ? null : model.queue.at(operation.before);
+      if (message === undefined || before === undefined || before === message) {
+        return;
+      }
+      const moved = await asMember(
+        async (tx) =>
+          await moveQueuedChatMessageOnTx({
+            beforeId: before?.id ?? null,
+            id: message.id,
+            threadId,
+            tx,
+          }),
+      );
+      expect(moved).toBe("moved");
+      const rest = model.queue.filter((other) => other !== message);
+      const at = before === null ? rest.length : rest.indexOf(before);
+      model.queue = [...rest.slice(0, at), message, ...rest.slice(at)];
+      return;
+    }
+    case "remove": {
+      const message = model.queue.at(operation.slot);
+      if (message === undefined) {
+        return;
+      }
+      const removed = await asMember(
+        async (tx) =>
+          await removeQueuedChatMessageOnTx({
+            id: message.id,
+            revision: message.revision,
+            threadId,
+            tx,
+          }),
+      );
+      expect(removed.type).toBe("removed");
+      model.queue = model.queue.filter((other) => other !== message);
+      return;
+    }
+    case "send-now": {
+      const message = model.queue.at(operation.slot);
+      if (message === undefined) {
+        return;
+      }
+      expectDone(
+        await sendQueuedChatMessageNow.handler(
+          asTestRaw<Parameters<typeof sendQueuedChatMessageNow.handler>[0]>(
+            chat.routeContext(message.id),
+          ),
+        ),
+      );
+      // The turn it stops ends, and the message goes next.
+      await chat.endTurn();
+      message.waited = 0;
+      model.hold = "none";
+      model.turn = "none";
+      model.queue = [
+        message,
+        ...model.queue.filter((other) => other !== message),
+      ];
+      return;
+    }
+    default:
+      operation satisfies never;
+      panic("Unhandled queue operation");
+  }
+};
+
+const expectShownAsModel = async (
+  chat: Awaited<ReturnType<typeof newChat>>,
+  model: QueueModel,
+) => {
+  const { hold, items } = await chat.shown();
+  expect(
+    items.map(({ id, refusalCode }) => ({ expired: refusalCode !== null, id })),
+  ).toEqual(
+    model.queue.map((message) => ({
+      expired: hasExpired(message),
+      id: message.id,
+    })),
+  );
+  switch (model.hold) {
+    case "none":
+      expect(hold).toBeNull();
+      return;
+    case "member":
+    case "computer-away":
+      expect(hold?.reason).toBe(model.hold);
+      return;
+    case "expired":
+      // Nothing but expired messages is left, and it names the first.
+      expect(items.every(({ refusalCode }) => refusalCode !== null)).toBe(true);
+      expect(hold).toMatchObject({
+        queuedMessageId: items.at(0)?.id,
+        refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+      });
+      return;
+    default:
+      model.hold satisfies never;
+      panic("Unhandled model hold");
+  }
+};
+
+// timeout: generated runs of up to 24 steps, each several database round trips.
+test("an expired message blocks nobody, whatever happens to its queue", async () => {
+  await assertProperty(
+    "chat-queue-expired-blocks-nobody",
+    fc.asyncProperty(
+      fc.array(queueOperation, { minLength: 8, maxLength: 24 }),
+      async (operations) => {
+        const chat = await newChat();
+        const model: QueueModel = {
+          computer: "away",
+          hold: "none",
+          queue: [],
+          sent: [],
+          turn: "none",
+        };
+        const sent: SafeId<"chatMessage">[] = [];
+        for (const operation of operations) {
+          // db-await-in-loop: each step is checked against the model before the next
+          await applyToBoth(chat, model, operation);
+          const expected = settleModel(model);
+          // db-await-in-loop: each step is checked against the model before the next
+          const started = await chat.drain(model.computer === "connected");
+          expect(started).toBe(expected);
+          if (started !== null) {
+            sent.push(started);
+          }
+          // db-await-in-loop: each step is checked against the model before the next
+          await expectShownAsModel(chat, model);
+        }
+        expect(sent).toEqual(model.sent);
+        expect(new Set(sent).size).toBe(sent.length);
+      },
+    ),
+    { numRuns: 12 },
+  );
+}, 240_000);

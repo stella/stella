@@ -601,7 +601,8 @@ const sendNextQueuedChatMessage = async ({
  * here (another task draining the same thread serializes on its lock), and
  * sweeps due queues plus `computer-away` queues (walking a per-process cursor
  * so still-waiting threads never hide later ones). The second sweep is also
- * what holds a queue whose first message waited too long for its computer.
+ * what holds a queue left with messages that waited too long for their
+ * computer alone.
  */
 export const createChatQueueDrainer = (
   dependencies: ChatQueueDrainDependencies,

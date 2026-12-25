@@ -20,7 +20,6 @@ import {
   type EnqueueRefusal,
   insertQueuedChatMessageOnTx,
   lockQueueThreadOnTx,
-  moveQueuedChatMessageOnTx,
   readChatQueueHoldOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
@@ -48,7 +47,6 @@ import {
   admitMemberMessageOnTx,
   holdChatQueueOnTx,
   type MemberMessageAdmission,
-  readFirstExpiredQueuedMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -84,10 +82,8 @@ type StoreQueuedSendOptions = {
 
 /**
  * Admit a message the member sent and let it wait for their computer. It does
- * to the queue what its turn would (`admitMemberMessageOnTx`): it goes ahead
- * of messages that wait for the member's click, since their time is up, and
- * after those that still go out by themselves, which wait on with it. A
- * refusal leaves the queue as it is.
+ * to the queue what its turn would (`admitMemberMessageOnTx`) and joins it at
+ * the end, waiting with the others. A refusal leaves the queue as it is.
  */
 const admitAndHoldSendOnTx = async (
   message: Parameters<typeof insertQueuedChatMessageOnTx>[0],
@@ -107,25 +103,13 @@ const admitAndHoldSendOnTx = async (
   if (admission !== "admitted") {
     return { type: "not-admitted", admission };
   }
-  const expired = await readFirstExpiredQueuedMessageOnTx({ threadId, tx });
   const item = await insertQueuedChatMessageOnTx(message);
-  if (expired !== null) {
-    await moveQueuedChatMessageOnTx({
-      beforeId: expired.id,
-      id,
-      threadId,
-      tx,
-    });
-  }
   await holdChatQueueOnTx({
     hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
     threadId,
     tx,
   });
-  return {
-    type: "stored",
-    item: expired === null ? item : { ...item, position: expired.position },
-  };
+  return { type: "stored", item };
 };
 
 const refusalOfEnqueue = (
