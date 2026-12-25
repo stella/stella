@@ -200,3 +200,58 @@ test("three long notices leave a dialog half of a low screen", async ({
     expect(height).toBeGreaterThanOrEqual(viewport.height / 2);
   }
 });
+
+const fadeOf = async (page: Page) =>
+  page
+    .locator(STACK)
+    .evaluate((stack) => [
+      stack.style.getPropertyValue("--scroll-fade-top"),
+      stack.style.getPropertyValue("--scroll-fade-bottom"),
+    ]);
+
+test("a spread stack fades only where there is more, and shows the whole notice the keyboard reaches", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await saveIn(page, "tall dialog");
+  await expect(page.locator(TOAST)).toHaveCount(2);
+  await expect.poll(async () => fadeOf(page)).toEqual(["0px", "0px"]);
+
+  await saveIn(page, "dialog of many clauses");
+  await expect(page.locator(TOAST)).toHaveCount(3);
+  await expect.poll(async () => fadeOf(page)).toEqual(["0px", "0px"]);
+
+  await page.keyboard.press("F6");
+  await expect(page.locator(`${TOAST}[data-expanded]`)).toHaveCount(3);
+  await expect.poll(async () => fadeOf(page)).toEqual(["0px", "64px"]);
+
+  for (const clause of ["Third", "Second", "First"]) {
+    const notice = page
+      .locator(TOAST)
+      .filter({ hasText: `${clause} clause not saved` });
+    const reached = async () =>
+      notice.evaluate((element) => element.contains(document.activeElement));
+    // Each notice holds at most itself, its text and its close button.
+    for (let step = 0; step < 4 && !(await reached()); step += 1) {
+      await page.keyboard.press("Tab");
+    }
+    expect(await reached(), `${clause} notice reached`).toBe(true);
+    await expect
+      .poll(
+        async () =>
+          notice.evaluate((element, stackSelector) => {
+            const stack = element.closest(stackSelector);
+            const inside = stack?.getBoundingClientRect();
+            const box = element.getBoundingClientRect();
+            return (
+              inside !== undefined &&
+              box.top >= inside.top - 1 &&
+              box.bottom <= inside.bottom + 1
+            );
+          }, STACK),
+        { message: `${clause} notice in full view` },
+      )
+      .toBe(true);
+  }
+  await expect.poll(async () => fadeOf(page)).toEqual(["64px", "0px"]);
+});

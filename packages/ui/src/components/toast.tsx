@@ -17,6 +17,7 @@ import {
   NOTICE_ROOM_VAR,
   NOTICE_STACK_CLASS_NAME,
   noticeRoom,
+  noticeStackRef,
   readDialogOpen,
   readScreenHeight,
   readServerDialogOpen,
@@ -300,6 +301,7 @@ const Toasts = ({
         data-position={position}
         data-slot="toast-viewport"
         data-window-blurred={windowFocused ? undefined : ""}
+        ref={noticeStackRef}
       >
         {toasts.map((toastItem) => (
           <Toast.Root
@@ -328,7 +330,8 @@ const Toasts = ({
               "data-limited:opacity-0",
               // The stack's own box catches the pointer between two notices,
               // and only what is shown may make it scroll.
-              besideDialog && "after:hidden data-limited:transform-none!",
+              besideDialog &&
+                "overflow-clip after:hidden focus-visible:-outline-offset-2 data-limited:transform-none!",
               // Expanded state
               "data-expanded:h-(--toast-height)",
               "data-position:data-expanded:transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-calc-offset-y))]",
