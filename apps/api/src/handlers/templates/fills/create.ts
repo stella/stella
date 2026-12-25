@@ -288,7 +288,6 @@ export const createFillTemplateToWorkspace = (
       workMs: REQUEST_WORK_LIMIT_MS,
       signal: request.signal,
     });
-    const operationSignal = webFillSignal(budget);
 
     if (Object.values(body.values).some(containsNull)) {
       return Result.err(
@@ -349,7 +348,7 @@ export const createFillTemplateToWorkspace = (
       scopedDb,
       workspaceId,
       feature: "templates.fill",
-      operationSignal,
+      operationSignal: webFillSignal(budget),
       getOrgAISettings,
       completionDeps,
     });
