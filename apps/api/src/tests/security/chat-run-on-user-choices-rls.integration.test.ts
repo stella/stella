@@ -100,7 +100,7 @@ test("each change is audited with what it replaced, and the same pick is not", a
     [
       { old: null, new: CLOUD },
       { old: CLOUD, new: CODEX },
-    ].map((chatLastRunOn) =>
+    ].map((chatLastRunOn): unknown =>
       expect.objectContaining({
         resourceId: ids.userA1,
         changes: { chatLastRunOn },

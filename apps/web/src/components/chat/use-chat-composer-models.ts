@@ -504,7 +504,7 @@ export const useChatComposerModels = ({
               startedInCloud: desired === null ? cloudStart : null,
               select: (target) => {
                 detached(
-                  rememberLastRunOn(activeOrganizationId, target),
+                  rememberLastRunOn(target),
                   "chat-composer.remember-run-on",
                 );
                 // A draft read before this pick, and shown by no composer

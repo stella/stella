@@ -45,15 +45,14 @@ const store = async (update: ChatLastRunOnUpdate) =>
       ),
   );
 
-/** Each organization's newest pick being stored, in the order of the picks. */
-const storing = new Map<string, Promise<void>>();
+/** The picks being stored, one after another in the order they were made. */
+let storing: Promise<void> = Promise.resolve();
 
 /** Stores the member's own pick. A failure is shown; the chat keeps the pick. */
 export const rememberLastRunOn = async (
-  organizationId: string,
   target: ChatRunTarget,
 ): Promise<void> => {
-  const previous = storing.get(organizationId);
+  const previous = storing;
   const write = (async () => {
     await previous;
     const stored = await store({
@@ -61,10 +60,13 @@ export const rememberLastRunOn = async (
       origin: CHAT_LAST_RUN_ON_ORIGIN.picked,
     });
     if (Result.isError(stored)) {
-      notifyUserError(stored.error, getTranslator()("errors.actionFailed"));
+      notifyUserError(
+        stored.error,
+        getTranslator()("chat.answerEdit.acceptFailed"),
+      );
     }
   })();
-  storing.set(organizationId, write);
+  storing = write;
   await write;
 };
 
@@ -122,6 +124,6 @@ const handOverBrowserChoice = async (organizationId: string) => {
 export const settleLastRunOn = async (
   organizationId: string,
 ): Promise<void> => {
-  await storing.get(organizationId);
+  await storing;
   await handOverBrowserChoice(organizationId);
 };

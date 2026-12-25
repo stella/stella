@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Account deletion removes the member's last Run on choice under the audit record of its request, as for every other table in that step. Each change of the choice is audited."
+}

@@ -134,12 +134,13 @@ const chooseOnComputer = ({
       };
     }
   }
-  const harnesses = CHAT_LOCAL_RUN_HARNESSES.toSorted(
-    (left, right) =>
-      Number(right === last?.harness) - Number(left === last?.harness),
-  );
+  const harnesses =
+    last === null
+      ? CHAT_LOCAL_RUN_HARNESSES
+      : new Set([last.harness, ...CHAT_LOCAL_RUN_HARNESSES]);
   for (const harness of harnesses) {
-    const model = defaultModelOf(readyHarness(runners, harness)?.models ?? []);
+    const report = readyHarness(runners, harness);
+    const model = report === null ? undefined : defaultModelOf(report.models);
     if (model !== undefined) {
       return {
         runTarget: localTarget({ harness, model: model.id }),
