@@ -30,7 +30,7 @@ const ENDING_SHOWS_AFTER: Duration = Duration::from_secs(1);
 /// How soon an ending that left an agent at work is tried again.
 const END_RETRY: Duration = Duration::from_secs(30);
 /// How long an ending waits until the API has the end of every run.
-const TOLD_LIMIT: Duration = Duration::from_secs(3);
+pub(super) const TOLD_LIMIT: Duration = Duration::from_secs(3);
 const TOLD_POLL: Duration = Duration::from_millis(50);
 
 /// What the owner does with the agents now, as the window reads it.
@@ -183,11 +183,13 @@ enum AtWork {
   NotEnded,
 }
 
-/// Follow the orders until their source is gone.
+/// Follow the orders until their source is gone. An ending waits `told_within`
+/// at most for the API ([`TOLD_LIMIT`] in the app).
 pub(super) async fn follow(
   computer: &impl Computer,
   mut orders: watch::Receiver<Orders>,
   phase: &watch::Sender<Phase>,
+  told_within: Duration,
 ) {
   let mut at_work = AtWork::Left {
     account: computer.left_for(),
@@ -226,7 +228,7 @@ pub(super) async fn follow(
         }
       }
       (AgentAccess::On { .. } | AgentAccess::Off, ending) => {
-        end(computer, ending, phase).await
+        end(computer, ending, phase, told_within).await
       }
     };
     // What was at work for another account ended: now this one's start.
@@ -266,6 +268,7 @@ async fn end(
   computer: &impl Computer,
   ending: AtWork,
   phase: &watch::Sender<Phase>,
+  told_within: Duration,
 ) -> AtWork {
   let everything = async {
     let shutdown = computer.end().await;
@@ -275,7 +278,7 @@ async fn end(
           tokio::time::sleep(TOLD_POLL).await;
         }
       };
-      if tokio::time::timeout(TOLD_LIMIT, told).await.is_err() {
+      if tokio::time::timeout(told_within, told).await.is_err() {
         tracing::info!("the API did not confirm the end of every run in time");
       }
       runner.stop().await;

@@ -33,20 +33,21 @@ use tokio_tungstenite::{
 use uuid::Uuid;
 
 use super::client::{
-  Authorized, JournalOpener, Runner, RunnerAuth, RunnerConfig, RunnerParts,
-  RunnerTiming,
+  Authorized, Ended, JournalOpener, Runner, RunnerAuth, RunnerConfig, RunnerParts,
+  RunnerTiming, until_stopped,
 };
 use super::harness::{
-  EmitError, Forwarded, HarnessHost, HarnessReports, NoHarnessReports, NotForwarded,
-  RunOutput, RunSink, UnavailableHarnessHost,
+  EmitError, FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports,
+  NoHarnessReports, NotForwarded, RunOutput, RunSink, UnavailableHarnessHost,
 };
-use super::journal::{Journal, JournalBacking, SharedJournal};
+use super::journal::{AccountReports, Journal, JournalBacking, SharedJournal};
 use super::state::RunnerState;
 use crate::device_proof::DeviceKey;
 use crate::runner_protocol::{
-  ApprovalKind, CompletionRunStart, DESKTOP_ID_HEADER, Harness, HarnessReport,
-  MAX_FRAME_BYTES, PATH, PROTOCOL, RejectReason, RunAnswer, RunApproval, RunInput,
-  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh,
+  ApprovalKind, CompletionRunStart, DESKTOP_ID_HEADER, FolderDiffOutcome,
+  FolderRestoreOutcome, Harness, HarnessReport, MAX_FRAME_BYTES, PATH, PROTOCOL,
+  RejectReason, RunAnswer, RunApproval, RunInput, RunOutcome, RunSessionLost,
+  RunSiteGrants, RunStart, RunTokenRefresh, SessionLossReason,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -1461,25 +1462,34 @@ async fn stopping_closes_the_socket_normally_and_reports_off() {
   assert_eq!(*state.borrow_and_update(), RunnerState::Off);
 }
 
-/// How long a runner waits for `welcome` while a test fills its outbox.
-pub(super) const FILLS_WITHIN: Duration = Duration::from_secs(120);
+/// A conversation that never ends is what an API that reads nothing leaves: the
+/// send in it waits for ever, however much the socket's buffers take.
+#[tokio::test(start_paused = true)]
+async fn a_conversation_that_hangs_ends_with_the_runner_and_not_before() {
+  let (stop, stopped) = watch::channel(false);
+  let hanging = tokio::spawn(until_stopped(stopped, std::future::pending()));
+  tokio::time::sleep(Duration::from_secs(3600)).await; // kit-allow: the clock is paused
+  assert!(!hanging.is_finished());
+  stop.send_replace(true);
+  assert_eq!(hanging.await.unwrap(), Ended::Stopped);
 
-/// More than the socket's buffers take, in messages under the frame limit.
-pub(super) fn fill_outbox(sink: &RunSink) -> u32 {
-  const MESSAGES: u32 = 4;
-  let delta = "x".repeat(MAX_FRAME_BYTES * 3 / 4);
-  for _ in 0..MESSAGES {
-    sink.emit(text_chunk(&delta)).unwrap();
-  }
-  MESSAGES
+  // One that ends by itself says how, also once the runner is stopped.
+  let (_stop, stopped) = watch::channel(true);
+  assert_eq!(
+    until_stopped(stopped, async { Ended::Woke }).await,
+    Ended::Woke
+  );
 }
 
+/// The same on a real socket. Where its buffers take everything the runner has
+/// to send, this stops like any other; the test above does not depend on them.
 #[tokio::test]
 async fn a_runner_stops_while_the_api_reads_nothing_of_what_it_resends() {
   let gateway = Gateway::bind().await;
   let host = Arc::new(RecordingHost::default());
   let mut setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
-  setup.timing.welcome_timeout = FILLS_WITHIN;
+  // Journaling the outbox below takes a slow computer a while.
+  setup.timing.welcome_timeout = Duration::from_secs(120);
   let runner = setup.start(&gateway);
   let mut connection = gateway.accept().await;
   connection.hello().await;
@@ -1492,10 +1502,130 @@ async fn a_runner_stops_while_the_api_reads_nothing_of_what_it_resends() {
 
   let mut connection = gateway.accept().await;
   connection.hello().await;
-  fill_outbox(&host.sink(RUN));
+  let delta = "x".repeat(MAX_FRAME_BYTES * 3 / 4);
+  for _ in 0..4 {
+    host.sink(RUN).emit(text_chunk(&delta)).unwrap();
+  }
   connection.welcome(&[(RUN, 0)]).await;
-  // It resends; the rest does not fit while nobody reads on.
   assert_eq!(connection.receive_type("run.event").await["seq"], 1);
-  assert_eq!(*runner.state.borrow(), RunnerState::Resuming);
   runner.stop().await;
+}
+
+#[tokio::test]
+async fn a_stop_the_host_did_not_take_holds_back_nothing_of_the_runs_the_api_keeps() {
+  let gateway = Gateway::bind().await;
+  let host = Arc::new(RecordingHost::default());
+  let setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  // One on each side of the run the API keeps, whatever order they are held in.
+  let dropped = [
+    "0192f3a0-6b1c-7d2e-8f30-000000000001",
+    "0192f3a0-6b1c-7d2e-8f30-0000000000ff",
+  ];
+  for run_id in [dropped[0], RUN, dropped[1]] {
+    connection
+      .send(run_start(run_id, "2026-10-28T13:00:00.000Z"))
+      .await;
+    connection.receive_type("run.accepted").await;
+  }
+  connection.close(1011, "internal_error").await;
+
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  host.sink(RUN).emit(text_chunk("Kept")).unwrap();
+  host.refusing.store(true, Ordering::SeqCst);
+  connection.welcome(&[(RUN, 0)]).await;
+  assert_eq!(
+    connection.receive_type("run.event").await["chunk"]["delta"],
+    "Kept"
+  );
+  assert_eq!(connection.closed().await, Some(1011));
+
+  // Both stay held until their stop is taken.
+  let mut connection = gateway.accept().await;
+  let hello = connection.hello().await;
+  assert_eq!(hello["activeRuns"].as_array().unwrap().len(), 3);
+  runner.stop().await;
+}
+
+/// Everything one account's agents report, in the order they do.
+fn report_everything(reports: &AccountReports, sink: &RunSink) {
+  // Refused once another journal is open, which is the point.
+  let _recorded = sink.emit(text_chunk("First"));
+  reports.background(RUN.to_owned(), 2);
+  reports.session_lost(RunSessionLost {
+    run_id: RUN.to_owned(),
+    reason: SessionLossReason::SessionNotSaved,
+  });
+  FolderAnswer::new(RUN.to_owned(), reports.clone())
+    .send(FolderRestoreOutcome::Restored);
+  FolderDiffAnswer::new(RUN.to_owned(), reports.clone())
+    .send(FolderDiffOutcome::Failed, None);
+}
+
+#[tokio::test]
+async fn what_a_runner_reports_stays_with_its_account() {
+  const SECOND_RUN: &str = "0192f3a0-6b1c-7d2e-8f30-0000000000b2";
+  let gateway = Gateway::bind().await;
+  let host = Arc::new(RecordingHost::default());
+  let mut setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  connection
+    .send(run_start(RUN, "2026-10-28T13:00:00.000Z"))
+    .await;
+  connection.receive_type("run.accepted").await;
+  let first = AccountReports::new(ACCOUNT.to_owned(), Arc::clone(&setup.journal));
+  let first_sink = host.sink(RUN);
+  report_everything(&first, &first_sink);
+  for kind in [
+    "run.event",
+    "run.background",
+    "run.session_lost",
+    "folder.restored",
+    "folder.diffed",
+  ] {
+    connection.receive_type(kind).await;
+  }
+  runner.stop().await;
+
+  "second-account".clone_into(&mut setup.account);
+  let mut runner = setup.start(&gateway);
+  // Late, at every step of the second account's connection.
+  report_everything(&first, &first_sink);
+  let mut connection = gateway.accept().await;
+  let hello = connection.hello().await;
+  assert_eq!(hello["activeRuns"], json!([]));
+  report_everything(&first, &first_sink);
+  connection.welcome(&[]).await;
+  runner
+    .reaches(|state| *state == RunnerState::Connected)
+    .await;
+  report_everything(&first, &first_sink);
+  // The next messages are the second account's own, and the last of them goes
+  // the way the reports above would have gone, after them.
+  connection
+    .send(run_start(SECOND_RUN, "2026-10-28T13:00:00.000Z"))
+    .await;
+  assert_eq!(
+    connection.receive().await,
+    json!({"type": "run.accepted", "runId": SECOND_RUN})
+  );
+  host.sink(SECOND_RUN).emit(text_chunk("Second")).unwrap();
+  let event = connection.receive().await;
+  assert_eq!(
+    (event["type"].as_str(), event["runId"].as_str()),
+    (Some("run.event"), Some(SECOND_RUN))
+  );
+  runner.stop().await;
+  // Nor does anything follow until the socket closes.
+  assert!(matches!(
+    connection.socket.next().await,
+    Some(Ok(Message::Close(_)))
+  ));
 }

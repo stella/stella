@@ -12,7 +12,9 @@ use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
 use super::journal::{Decision, Journal, JournalBacking, SharedJournal};
-use super::lifecycle::{Agents, Computer, Phase, StartedRunner, follow, telling};
+use super::lifecycle::{
+  Agents, Computer, Phase, StartedRunner, TOLD_LIMIT, follow, telling,
+};
 use super::state::RunnerState;
 use crate::feature_gate::AgentAccess;
 use crate::harness_sidecar::Shutdown;
@@ -55,6 +57,19 @@ fn an_ending_waits_only_while_the_api_holds_the_socket() {
   }
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_ending_goes_on_without_an_api_that_never_stores_it() {
+  let owned = Owned::new(None, &[]);
+  owned.computer.world.lock().unwrap().untold = true;
+  owned.decide(&on("a"));
+  go_by(Duration::from_secs(1)).await;
+  owned.decide(&AgentAccess::Off);
+  go_by(TOLD_LIMIT.mul_f32(0.9)).await;
+  assert_eq!(owned.stands().1, 1, "the runner may still tell it");
+  go_by(TOLD_LIMIT).await;
+  owned.agrees_with(&AgentAccess::Off, "after the limit");
+}
+
 /// Longer than any ending with its retries below.
 pub(super) const SETTLES_WITHIN: Duration = Duration::from_secs(300);
 pub(super) const SLOW: Duration = Duration::from_secs(20);
@@ -76,6 +91,8 @@ struct World {
   /// How the next endings go: how long each takes, and how it ends. Without
   /// one left, an ending takes no time and works.
   endings: VecDeque<(Duration, Shutdown)>,
+  /// The API never stores how a run ended.
+  untold: bool,
 }
 
 impl World {
@@ -150,7 +167,7 @@ impl Computer for Arc<Fake> {
   }
 
   fn telling(&self) -> bool {
-    false
+    self.world.lock().unwrap().untold
   }
 
   fn decided(&self, _on: bool) {}
@@ -186,7 +203,7 @@ impl Owned {
     let owned = (Arc::clone(&computer), Arc::clone(&agents));
     let orders = agents.orders.subscribe();
     let owner = tokio::spawn(async move {
-      follow(&owned.0, orders, &owned.1.phase).await;
+      follow(&owned.0, orders, &owned.1.phase, TOLD_LIMIT).await;
     });
     Self {
       computer,
