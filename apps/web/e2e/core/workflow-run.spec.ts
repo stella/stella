@@ -1,7 +1,19 @@
+import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
-import { apiGet, apiPost, apiPut, apiWrite } from "../helpers/api";
+import {
+  apiDownloadFileField,
+  apiGet,
+  apiPost,
+  apiPut,
+  apiWrite,
+} from "../helpers/api";
+import {
+  plainDocumentText,
+  readDocumentXml,
+  readEntity,
+} from "../helpers/docx";
 import { test } from "../helpers/own-organization-test";
 import { openBrowserOf } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
@@ -135,6 +147,24 @@ test(
         .toBe("completed");
 
       expect(await savedOutputs()).toHaveLength(1);
+      const { stepRuns } = await readRun();
+      const [drafted, , saved] = stepRuns.map(({ output }) => output);
+      if (drafted?.kind !== "ai" || saved?.kind !== "create-document") {
+        return panic("The completed run keeps no draft or no document");
+      }
+      const memo = await readEntity(request, matter.id, saved.entityId);
+      const file =
+        memo.fields.find(({ content }) => content.type === "file") ??
+        panic("The saved memo has no stored file");
+      expect(drafted.markdown).not.toBe("");
+      expect(
+        plainDocumentText(
+          await readDocumentXml(
+            await apiDownloadFileField(request, matter.id, file.id),
+          ),
+        ),
+        "the saved memo holds the draft that was approved",
+      ).toContain(drafted.markdown);
 
       await page.reload({ waitUntil: "commit" });
       await page.getByText(FLOW_NAME, { exact: true }).first().click(ready);

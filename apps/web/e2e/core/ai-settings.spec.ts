@@ -84,12 +84,18 @@ test(
     const history = await apiGet<
       ApiOk<"v1/chat/threads/:threadId/messages", "get">
     >(request, `/chat/threads/${threadId}/messages`);
-    const assistantText = history.messages
-      .filter(({ role }) => role === "assistant")
-      .flatMap(({ parts }) =>
-        parts.flatMap((part) => (part.type === "text" ? [part.content] : [])),
-      )
-      .join("");
+    const textOf = (author: "assistant" | "user") =>
+      history.messages
+        .filter(({ role }) => role === author)
+        .flatMap(({ parts }) =>
+          parts.flatMap((part) => (part.type === "text" ? [part.content] : [])),
+        )
+        .join("");
+    const assistantText = textOf("assistant");
+    expect(
+      textOf("user"),
+      "the stored question keeps the name the person wrote",
+    ).toContain(PROTECTED_TERM);
     expect(
       assistantText,
       "anonymized chat must not leak protected term",
