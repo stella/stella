@@ -241,6 +241,8 @@ describe("ecjJoinedCaseNumbers", () => {
     "Kawżi magħquda C-615/20 u C-671/20",
     "Joined Cases C‑615/20 P, C‑671/20 P-RENV",
     "Joined cases C-615/20 P(R) and C-671/20 P(R).",
+    "Joined Cases C-615/20 P (R) and C-671/20 P (R)",
+    "Cauzele C‑615/20 P‑DEP-C‑671/20 P‑DEP",
     "C-615/20. P. és C-671/20. P. sz. egyesített ügyek",
     "Cauzele conexate C-615/20 P-C-671/20 P",
     "Cauze conexate C-615/20 până la C-671/20",
@@ -293,7 +295,22 @@ describe("ecjJoinedCaseNumbers", () => {
     expect(ecjJoinedCaseNumbers(caseNumber, [statement])).toEqual(expected);
   });
 
-  // A reading that tried every split of it would never end.
+  // A reading that tried every split of these would never end.
+  test.each([
+    "11-",
+    "11/12-",
+    "11-12, ",
+    "11 - ",
+    "C-1/20-",
+    "C-1/20 P-",
+    "1. P. ",
+    "1 a ",
+  ])("a long run of %p that is no list gives nothing", (piece) => {
+    expect(
+      ecjJoinedCaseNumbers("11/12", [`${piece.repeat(5000)}11 9 x 9`]),
+    ).toEqual([]);
+  });
+
   test("a long text that is no list gives nothing", () => {
     const text = `${"T-1/16 P and ".repeat(20_000)}(12.3.2016)`;
     expect(ecjJoinedCaseNumbers("T-1/16", [text])).toEqual([]);

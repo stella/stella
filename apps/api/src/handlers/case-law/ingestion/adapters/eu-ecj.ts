@@ -838,11 +838,18 @@ const DOCKET_JOINING_WORDS = [
  */
 const LISTED = String.raw`(?:[A-Z]\s*[-‑–]\s*\d{1,4}|\d{1,3})(?:\s*[/‑–-]\s*\d{2}(?!\d))?`;
 
-/** A comma, a dash between two whole dockets or a joining word. */
-const LIST_SEPARATOR = String.raw`\.?(?:\s*[,;]\s*(?:(?:od|da|and)\s+)?|\s*[–—-]\s*|\s+(?:${DOCKET_JOINING_WORDS})\s+)`;
+/**
+ * A comma, a dash between two whole dockets or a joining word. The dash asks
+ * for a court letter or a slashed year after it: "11-12" is one docket of an
+ * early year, and reading it as two as well would try every split of a run.
+ */
+const LIST_SEPARATOR = String.raw`\.?(?:\s*[,;]\s*(?:(?:od|da|and)\s+)?|\s*[–—-]\s*(?=[A-Z]\s*[-‑–]|\d{1,3}\s*/)|\s+(?:${DOCKET_JOINING_WORDS})\s+)`;
 
-/** The capitals of a procedure after a docket: `P`, `P-DEP`, `P(R)`. */
-const PROCEDURE = String.raw`(?:\.?\s\p{Lu}[\p{Lu}‑()-]*)*`;
+/**
+ * The capitals of a procedure after a docket: `P`, `P-DEP`, `P(R)`. Never the
+ * court letter of a docket that follows a dash (`P-C-671/20`).
+ */
+const PROCEDURE = String.raw`(?:\.?\s(?:\p{Lu}+|\(\p{Lu}+\))(?:\(\p{Lu}+\)|[‑-]\p{Lu}+(?![\p{Lu}]|\s*[-‑–]\s*\d))*(?!\p{Lu}))*`;
 
 /**
  * A statement that is a list of dockets and nothing else with a number in it:
