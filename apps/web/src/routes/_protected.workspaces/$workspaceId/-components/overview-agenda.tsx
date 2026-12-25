@@ -1,11 +1,17 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { TASK_STATUS } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
-import { PlusIcon, SquareCheckIcon, WorkflowIcon } from "@stll/ui/icons";
+import {
+  CheckCircle2Icon,
+  PlusIcon,
+  SquareCheckIcon,
+  WorkflowIcon,
+} from "@stll/ui/icons";
 import {
   ListEmpty,
   ListGroupCount,
@@ -29,9 +35,14 @@ import { cn } from "@stll/ui/utils";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { PersonMentionLabel } from "@/components/person-mention-label";
+import Tooltip from "@/components/tooltip";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { isTaskStatus } from "@/components/workspaces/tasks/task-detail-constants";
-import { useTaskStatusAction } from "@/components/workspaces/tasks/task-status-menu";
+import {
+  useTaskStatusAction,
+  useTaskStatusChange,
+} from "@/components/workspaces/tasks/task-status-menu";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
@@ -79,6 +90,8 @@ export const OverviewAgenda = ({
   const format = useFormatter();
   const createTask = useCreateTask();
   const createTaskOnce = useSingleFlight();
+  const canCreate = usePermissions({ entity: ["create"] });
+  const canUpdate = usePermissions({ entity: ["update"] });
   const create = () => {
     detached(
       createTaskOnce.runSettled((onSettled) => {
@@ -89,14 +102,18 @@ export const OverviewAgenda = ({
   };
   return (
     <EntityActions
-      actions={[
-        {
-          label: t("tasks.newTask"),
-          icon: <EntityKindIcon kind="task" />,
-          disabled: createTaskOnce.pending,
-          onClick: create,
-        },
-      ]}
+      actions={
+        canCreate
+          ? [
+              {
+                label: t("tasks.newTask"),
+                icon: <EntityKindIcon kind="task" />,
+                disabled: createTaskOnce.pending,
+                onClick: create,
+              },
+            ]
+          : []
+      }
       label={t("tasks.newTask")}
       render={<ListGroup />}
     >
@@ -124,16 +141,18 @@ export const OverviewAgenda = ({
               {t("common.showAll")}
             </Button>
           )}
-          <Button
-            disabled={createTaskOnce.pending}
-            disabledReason={t("common.creating")}
-            onClick={create}
-            size="sm"
-            variant="ghost"
-          >
-            <PlusIcon />
-            {t("common.add")}
-          </Button>
+          {canCreate && (
+            <Button
+              disabled={createTaskOnce.pending}
+              disabledReason={t("common.creating")}
+              onClick={create}
+              size="sm"
+              variant="ghost"
+            >
+              <PlusIcon />
+              {t("common.add")}
+            </Button>
+          )}
         </ListGroupAction>
       </ListGroupHeader>
       <List>
@@ -142,6 +161,7 @@ export const OverviewAgenda = ({
         )}
         {tasks.map((task, index) => (
           <AgendaRow
+            canUpdate={canUpdate}
             isLead={index === 0}
             key={task.entityId}
             task={task}
@@ -175,13 +195,19 @@ export const OverviewAgenda = ({
 };
 
 type AgendaRowProps = {
+  canUpdate: boolean;
   /** The agenda is ordered by deadline, so its first row leads the page. */
   isLead: boolean;
   task: AgendaTask;
   workspaceId: string;
 };
 
-const AgendaRow = ({ isLead, task, workspaceId }: AgendaRowProps) => {
+const AgendaRow = ({
+  canUpdate,
+  isLead,
+  task,
+  workspaceId,
+}: AgendaRowProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const isPast = useIsPastOrganizationDay();
@@ -193,11 +219,19 @@ const AgendaRow = ({ isLead, task, workspaceId }: AgendaRowProps) => {
       workspaceId,
       label: task.name,
     });
+  const shownStatus = isTaskStatus(task.status) ? task.status : "open";
+  const changeStatus = useTaskStatusChange(workspaceId);
+  const completing = useSingleFlight();
+  const complete = () =>
+    detached(
+      completing.run(
+        async () =>
+          await changeStatus(task.entityId, TASK_STATUS.DONE, shownStatus),
+      ),
+      "overview-agenda.complete-task",
+    );
   const isOverdue = task.dueDate !== null && isPast(task.dueDate);
-  const status = statusAction(
-    task.entityId,
-    isTaskStatus(task.status) ? task.status : "open",
-  );
+  const status = statusAction(task.entityId, shownStatus);
   const due = task.dueDate !== null && (
     <span
       className={cn(
@@ -214,11 +248,36 @@ const AgendaRow = ({ isLead, task, workspaceId }: AgendaRowProps) => {
   );
   return (
     <EntityActions
-      actions={[{ label, icon: <SquareCheckIcon />, onClick: open }, status]}
+      actions={[
+        { label, icon: <SquareCheckIcon />, onClick: open },
+        ...(canUpdate ? [status] : []),
+      ]}
       label={label}
     >
       <ListItem className="relative" surface="pressable">
-        <ListItemMedia>{status.icon}</ListItemMedia>
+        {canUpdate ? (
+          <Tooltip
+            content={t("tasks.markDone")}
+            render={
+              <Button
+                aria-label={t("tasks.markDone")}
+                className="group/done relative"
+                onClick={complete}
+                size="icon"
+                variant="ghost"
+              >
+                <span className="contents group-hover/done:hidden">
+                  {status.icon}
+                </span>
+                <CheckCircle2Icon className="text-success hidden size-4 group-hover/done:block" />
+              </Button>
+            }
+          />
+        ) : (
+          <span className="grid size-9 shrink-0 place-items-center sm:size-8">
+            {status.icon}
+          </span>
+        )}
         <ListItemContent>
           <div
             className={cn("flex min-w-0 flex-col", isLead && "gap-1 py-2.5")}

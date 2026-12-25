@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { UploadIcon } from "@stll/ui/icons";
 import {
+  ListEmpty,
   ListGroupCount,
   ListItem,
   ListItemActions,
@@ -25,6 +26,7 @@ import { DocumentIcon } from "@/components/document-icon";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { Timestamp } from "@/components/timestamp";
 import { SharepointFirstUseImportAction } from "@/features/sharepoint/sharepoint-first-use-import";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { isFileDisplayable } from "@/lib/types";
 
@@ -62,11 +64,12 @@ export const OverviewDocuments = ({
 }: OverviewDocumentsProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const canUpload = usePermissions({ entity: ["create"] });
   const documents = recent
     .filter(({ kind }) => kind === "document")
     .slice(0, RECENT_DOCUMENTS_SHOWN);
   return (
-    <ListGroup>
+    <ListGroup className="flex-1">
       <ListGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>
@@ -93,23 +96,28 @@ export const OverviewDocuments = ({
           </ListGroupAction>
         )}
       </ListGroupHeader>
-      <List>
+      <List className="flex-1 [&>li]:max-h-20 [&>li]:flex-1">
         {documentCount === 0 && (
           <ListItem layout="wrap">
             <ListItemContent>
               <ListItemTitle>{t("workspaces.noDocuments")}</ListItemTitle>
             </ListItemContent>
-            <ListItemActions>
-              <SharepointFirstUseImportAction
-                size="sm"
-                workspaceId={workspaceId}
-              />
-              <Button onClick={onUpload} size="sm" variant="outline">
-                <UploadIcon />
-                {t("workspaces.uploadDocuments")}
-              </Button>
-            </ListItemActions>
+            {canUpload && (
+              <ListItemActions>
+                <SharepointFirstUseImportAction
+                  size="sm"
+                  workspaceId={workspaceId}
+                />
+                <Button onClick={onUpload} size="sm" variant="outline">
+                  <UploadIcon />
+                  {t("workspaces.uploadDocuments")}
+                </Button>
+              </ListItemActions>
+            )}
           </ListItem>
+        )}
+        {documentCount > 0 && documents.length === 0 && (
+          <ListEmpty>{t("workspaces.overview.noRecentDocuments")}</ListEmpty>
         )}
         {documents.map((document) => (
           <DocumentRow

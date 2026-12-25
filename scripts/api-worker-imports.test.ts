@@ -282,7 +282,6 @@ const packageLaunches = {
   "packages/scripts/src/workspace-hygiene.ts": 1,
   "packages/test-state/src/test-state.test.ts": 1,
   "packages/typescript-config/bun-test-each.test.ts": 1,
-  "packages/ui/src/components/hex-color-picker.tsx": 1,
 };
 // Development commands are assembled as steps before reaching the
 // generic process launcher. Read direct operands and expand API script names.

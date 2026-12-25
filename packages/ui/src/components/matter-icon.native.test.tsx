@@ -52,6 +52,8 @@ const variableColour = (variable: string) => {
       return "#ffffff";
     case "--color-matter-tile-dark":
       return "#0a0a0a";
+    case "--color-option-blue-soft":
+      return "#a9d8fb";
     default:
       return "#0000ff";
   }
@@ -77,7 +79,7 @@ describe("native matter tiles", () => {
     expect(markup).toContain('data-hidden="true"');
     expect(markup).toContain('data-hide-descendants="no-hide-descendants"');
     expect(markup).toContain("width:18px");
-    expect(markup).toContain("background-color:#070760");
+    expect(markup).toContain("background-color:#a9d8fb");
     expect(markup).toContain("color:#ffffff");
   });
 

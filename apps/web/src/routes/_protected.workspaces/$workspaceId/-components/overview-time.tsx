@@ -23,6 +23,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
 import { UserIdentity } from "@/components/user-avatar";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getDisplayName } from "@/lib/get-display-name";
 import type { QueryView } from "@/lib/query-view.logic";
@@ -72,27 +73,30 @@ type TimeGroupProps = {
 
 const TimeGroup = ({ children, title, workspaceId }: TimeGroupProps) => {
   const t = useTranslations();
+  const canLogTime = usePermissions({ timeEntry: ["create"] });
   return (
     <ListGroup>
       <ListGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>{title}</ListGroupTitle>
         </ListGroupHeading>
-        <ListGroupAction>
-          <Button
-            render={
-              <Link
-                params={{ workspaceId }}
-                to="/workspaces/$workspaceId/timesheets"
-              />
-            }
-            size="sm"
-            variant="ghost"
-          >
-            <PlusIcon />
-            {t("common.logTime")}
-          </Button>
-        </ListGroupAction>
+        {canLogTime && (
+          <ListGroupAction>
+            <Button
+              render={
+                <Link
+                  params={{ workspaceId }}
+                  to="/workspaces/$workspaceId/timesheets"
+                />
+              }
+              size="sm"
+              variant="ghost"
+            >
+              <PlusIcon />
+              {t("common.logTime")}
+            </Button>
+          </ListGroupAction>
+        )}
       </ListGroupHeader>
       {children}
     </ListGroup>
@@ -109,8 +113,8 @@ const WeekTotal = ({ children, minutes }: WeekTotalProps) => {
   const hours = useHours();
   return (
     <ListItem>
-      <ListItemContent>
-        <div className="flex flex-col gap-5 py-2.5">
+      <ListItemContent className="self-stretch">
+        <div className="flex flex-1 flex-col gap-5 py-2.5">
           <div>
             <Heading level={3} variant="title">
               {hours(minutes)}
@@ -129,6 +133,8 @@ const WeekTotal = ({ children, minutes }: WeekTotalProps) => {
 /** How many of the chart colours stay apart side by side; the rest of a larger
  *  team shares one grey. */
 const PERSON_COLOR_COUNT = 5;
+/** The people with the most hours; the rest share one line. */
+const PEOPLE_SHOWN = 5;
 const personColor = (place: number) =>
   place === -1 ? "var(--muted-foreground)" : `var(--chart-${place + 1})`;
 
@@ -211,9 +217,13 @@ const TeamWeekList = ({
   weekStart,
 }: TeamWeekListProps) => {
   const hours = useHours();
+  // Exactly one more person would take the line that says so.
+  const shown =
+    people.length > PEOPLE_SHOWN + 1 ? people.slice(0, PEOPLE_SHOWN) : people;
+  const t = useTranslations();
   const [pointedAt, setPointedAt] = useState<string | null>(null);
   return (
-    <List>
+    <List className="flex-1 [&>li:first-child]:flex-1">
       <WeekTotal minutes={totalMinutes}>
         {totalMinutes > 0 && (
           <WeekDays
@@ -223,7 +233,7 @@ const TeamWeekList = ({
           />
         )}
       </WeekTotal>
-      {people.map(({ color, image, minutes, name, userId }) => (
+      {shown.map(({ color, image, minutes, name, userId }) => (
         <ListItem
           key={userId}
           onPointerEnter={() => setPointedAt(minutes > 0 ? userId : null)}
@@ -244,6 +254,17 @@ const TeamWeekList = ({
           )}
         </ListItem>
       ))}
+      {shown.length < people.length && (
+        <ListItem>
+          <ListItemContent>
+            <span className="text-muted-foreground text-sm">
+              {t("workspaces.overview.otherPeople", {
+                count: people.length - shown.length,
+              })}
+            </span>
+          </ListItemContent>
+        </ListItem>
+      )}
     </List>
   );
 };
@@ -275,7 +296,7 @@ export const OverviewOwnTime = ({
     >
       <OverviewTimeRead view={view}>
         {({ totalMinutes }) => (
-          <List>
+          <List className="flex-1">
             <WeekTotal minutes={totalMinutes}>{trend}</WeekTotal>
           </List>
         )}
@@ -321,13 +342,13 @@ const WeekDays = ({ people, pointedAt, weekStart }: WeekDaysProps) => {
   });
   const longest = maxOf([...days.map(({ minutes }) => minutes), 1]);
   return (
-    <ol className="grid grid-cols-7 gap-1.5">
+    <ol className="grid flex-1 grid-cols-7 gap-1.5">
       {days.map(({ epoch, key, minutes, parts }) => {
         const bar = (
-          <span className="flex w-full flex-col gap-1.5">
+          <span className="flex h-full w-full flex-col gap-1.5">
             <span
               aria-hidden="true"
-              className="flex h-20 flex-col items-center justify-end"
+              className="flex min-h-20 flex-1 flex-col items-center justify-end"
             >
               {minutes === 0 ? (
                 <span className="bg-muted h-0.5 w-full max-w-6 rounded-sm" />
@@ -369,7 +390,7 @@ const WeekDays = ({ people, pointedAt, weekStart }: WeekDaysProps) => {
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <Button className="flex w-full" variant="plain">
+                  <Button className="flex size-full" variant="plain">
                     {bar}
                     <span className="sr-only">{hours(minutes)}</span>
                   </Button>

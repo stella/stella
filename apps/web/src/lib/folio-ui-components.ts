@@ -59,7 +59,6 @@ const LocalizedColorPicker = ({
   // picker renders it directly as the popover trigger.
   const picker = {
     ...props,
-    labels: text.labels,
     presets: presets ?? text.presets,
   };
   return onClear === undefined

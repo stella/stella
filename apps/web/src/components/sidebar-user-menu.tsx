@@ -44,7 +44,7 @@ import {
   SidebarMenuItem,
   useSidebarLayout,
 } from "@/components/sidebar";
-import { PALETTES, THEMES, useTheme } from "@/components/theme-provider";
+import { THEMES, useTheme } from "@/components/theme-provider";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity, UserIdentityAvatar } from "@/components/user-avatar";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
@@ -105,7 +105,7 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
   const signOut = useSignOut();
   const sidebarLayout = useSidebarLayout();
   const isCollapsed = sidebarLayout === "rail";
-  const { theme, setTheme, palette, setPalette } = useTheme();
+  const { theme, setTheme } = useTheme();
   const lang = useI18nStore(selectLang);
   const roleQuery = useChromeQuery(roleOptions);
   const roleView = queryView(roleQuery);
@@ -240,21 +240,6 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
                         }
                         {t(`appearance.${themeOption}`)}
                       </div>
-                    </MenuRadioItem>
-                  ))}
-                </MenuRadioGroup>
-              </MenuGroup>
-              <MenuSeparator />
-              <MenuGroup>
-                <MenuGroupLabel>{t("appearance.palette")}</MenuGroupLabel>
-                <MenuRadioGroup value={palette}>
-                  {PALETTES.map((p) => (
-                    <MenuRadioItem
-                      key={p}
-                      onClick={() => setPalette(p)}
-                      value={p}
-                    >
-                      {t(`appearance.${p}`)}
                     </MenuRadioItem>
                   ))}
                 </MenuRadioGroup>

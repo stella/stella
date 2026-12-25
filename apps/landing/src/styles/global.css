@@ -140,7 +140,7 @@
 
 :root {
   --destructive: var(--color-red-500);
-  --info: var(--color-blue-500);
+  --info: #59a1d4;
   --foreground-disabled: color-mix(in srgb, var(--foreground) 40%, transparent);
   --foreground-subtle: color-mix(in srgb, var(--foreground) 50%, transparent);
   --foreground-muted: color-mix(in srgb, var(--foreground) 60%, transparent);
@@ -149,13 +149,25 @@
     var(--foreground) 80%,
     transparent
   );
-  --option-amber: var(--color-amber-500);
-  --option-blue: var(--color-blue-500);
-  --option-violet: var(--color-violet-500);
-  --option-yellow: var(--color-yellow-500);
+  /* The main steps of the sky palette (packages/ui theme.css), which the
+     landing does not load. [test: scripts/sky-palette.test.ts] */
+  --option-blue: #59a1d4;
+  --option-blue-soft: #a9d8fb;
+  --option-violet: #614092;
+  --option-violet-soft: #d7c7f9;
+  --option-yellow: #d7a03d;
+  --option-yellow-soft: #eacc9d;
+  --color-matter-tile-light: var(--color-white);
+  --color-matter-tile-dark: var(--color-neutral-950);
 }
 
 .dark {
+  --option-blue: #50a0d9;
+  --option-blue-soft: #1c4c6c;
+  --option-violet: #8a63be;
+  --option-violet-soft: #4e3e6a;
+  --option-yellow: #c7943c;
+  --option-yellow-soft: #5d420f;
   --destructive: color-mix(
     in srgb,
     var(--color-red-500) 90%,

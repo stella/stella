@@ -11,10 +11,12 @@ import {
 } from "@stll/ui/menu";
 import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 
+import {
+  MatterMenuItems,
+  useMatterActions,
+} from "@/components/workspaces/matter-context-menu";
+import type { MatterTarget } from "@/components/workspaces/matter-context-menu";
 import { detached } from "@/lib/detached";
-
-import { MatterMenuItems, useMatterActions } from "./matter-context-menu";
-import type { MatterTarget } from "./matter-context-menu";
 
 type MatterHeaderMenuProps = {
   matter: MatterTarget;

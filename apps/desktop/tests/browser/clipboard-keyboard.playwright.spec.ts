@@ -1656,7 +1656,7 @@ test("Escape closes a footer overlay whose trigger still holds focus", async ({
   }
 });
 
-test("creates a group from a clip with inline preset and custom colors", async ({
+test("creates a group from a clip with a colour of the palette", async ({
   page,
 }) => {
   const cards = await openClipboard(page, { language: "en" });
@@ -1673,12 +1673,9 @@ test("creates a group from a clip with inline preset and custom colors", async (
 
   const picker = dialog.locator('[data-slot="color-picker"]');
   const colorControls = picker.getByRole("button");
-  await expect(colorControls).toHaveCount(7);
+  await expect(colorControls).toHaveCount(9);
   await expect(page.locator('[data-slot="color-picker-popup"]')).toHaveCount(0);
-  await expect(
-    page.locator('[data-slot="color-picker-custom-popup"]'),
-  ).toHaveCount(0);
-  await expect(dialog).not.toContainText("#60A5FA");
+  await expect(dialog).not.toContainText("#59A1D4");
   const clipping = await picker.evaluate((controls) => {
     const dialogBounds = controls
       .closest('[role="dialog"]')
@@ -1699,7 +1696,7 @@ test("creates a group from a clip with inline preset and custom colors", async (
     });
   });
   expect(clipping).toEqual(
-    Array.from({ length: 7 }, () => ({
+    Array.from({ length: 9 }, () => ({
       bottom: false,
       height: 44,
       left: false,
@@ -1708,7 +1705,7 @@ test("creates a group from a clip with inline preset and custom colors", async (
       width: 44,
     })),
   );
-  const preset = picker.getByRole("button", { name: "#60A5FA" });
+  const preset = picker.getByRole("button", { name: "#59A1D4" });
   await preset.click();
   await expect(preset).toHaveAttribute("aria-pressed", "true");
   const pickerOverflow = await readPickerOverflow(picker);
@@ -1717,40 +1714,6 @@ test("creates a group from a clip with inline preset and custom colors", async (
     horizontal: false,
     vertical: false,
   });
-  await expect(
-    page.locator('[data-slot="color-picker-custom-popup"]'),
-  ).toHaveCount(0);
-
-  const customColor = picker.getByRole("button", { name: "Custom color" });
-  await customColor.click();
-  const customPicker = page.locator('[data-slot="color-picker-custom-popup"]');
-  await expect(customPicker).toBeVisible();
-  const customHex = customPicker.getByRole("textbox", {
-    name: "Custom hex color",
-  });
-  await expect(customHex).toBeVisible();
-  await customHex.fill("112233");
-  await expect(customColor).toHaveAttribute("aria-pressed", "true");
-  await expect(customColor).toHaveCSS("background-color", "rgb(17, 34, 51)");
-  await expect(dialog).not.toContainText("#112233");
-  const expandedPickerBounds = await customPicker.evaluate((popup) => {
-    const bounds = popup.getBoundingClientRect();
-    return {
-      bottom: bounds.bottom <= innerHeight,
-      left: bounds.left >= 0,
-      right: bounds.right <= innerWidth,
-      top: bounds.top >= 0,
-    };
-  });
-  expect(expandedPickerBounds).toEqual({
-    bottom: true,
-    left: true,
-    right: true,
-    top: true,
-  });
-  await page.keyboard.press("Escape");
-  await expect(customPicker).toBeHidden();
-  await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Create" }).click();
 
   await expect(dialog).toBeHidden();
@@ -1762,7 +1725,7 @@ test("creates a group from a clip with inline preset and custom colors", async (
       ({ command }) => command === "clipboard_create_group",
     )?.args ?? null;
   expect(createGroupArgs).toMatchObject({
-    color: "#112233",
+    color: "#59a1d4",
     itemId: "clip-1",
     name: "Client intake",
   });
@@ -1771,14 +1734,9 @@ test("creates a group from a clip with inline preset and custom colors", async (
   await createdGroup.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit group" }).click();
   const editDialog = page.getByRole("dialog", { name: "Edit group" });
-  const savedCustomColor = editDialog.getByRole("button", {
-    name: "Custom color",
-  });
-  await expect(savedCustomColor).toHaveAttribute("aria-pressed", "true");
-  await expect(savedCustomColor).toHaveCSS(
-    "background-color",
-    "rgb(17, 34, 51)",
-  );
+  await expect(
+    editDialog.getByRole("button", { name: "#59A1D4" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await editDialog.getByRole("textbox").fill("Client intake renamed");
   await editDialog.getByRole("button", { name: "Edit group" }).click();
   const updateGroupArgs = await lastInvocationArgs(
@@ -1786,7 +1744,7 @@ test("creates a group from a clip with inline preset and custom colors", async (
     "clipboard_update_group",
   );
   expect(updateGroupArgs).toEqual({
-    color: "#112233",
+    color: "#59a1d4",
     id: "created-group",
     name: "Client intake renamed",
   });

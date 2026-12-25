@@ -4,12 +4,13 @@ import { openFilePicker } from "@stll/ui/file-picker";
 import { UploadIcon } from "@stll/ui/icons";
 import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 
-import { useTrailEndsAtMatter } from "@/components/breadcrumbs/use-trail-ends-at-matter";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { MatterTarget } from "@/components/workspaces/matter-context-menu";
-import { MatterHeaderMenu } from "@/components/workspaces/matter-header-menu";
+import { usePermissions } from "@/hooks/use-permissions";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
+import { MatterHeaderMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-header-menu";
+import { useTrailEndsAtMatter } from "@/routes/_protected.workspaces/$workspaceId/-components/use-trail-ends-at-matter";
 
 type MatterHeaderActionsProps = {
   /** Absent until the matter has been read. */
@@ -30,6 +31,7 @@ export const MatterHeaderActions = ({
   const t = useTranslations("workspaces");
   const [, createFileEntities] = useCreateFileEntities(workspaceId);
   const label = t("uploadDocuments");
+  const canUpload = usePermissions({ entity: ["create"] });
   const showMatterActions = useTrailEndsAtMatter();
 
   if (!showMatterActions) {
@@ -38,19 +40,21 @@ export const MatterHeaderActions = ({
 
   return (
     <ChromeHeaderActions>
-      <ToolbarIconAction
-        density="header"
-        icon={<UploadIcon className="size-4" />}
-        label={label}
-        onClick={() => {
-          openFilePicker({
-            multiple: true,
-            onPick: (files) => {
-              createFileEntities({ files, parentId: null });
-            },
-          });
-        }}
-      />
+      {canUpload && (
+        <ToolbarIconAction
+          density="header"
+          icon={<UploadIcon className="size-4" />}
+          label={label}
+          onClick={() => {
+            openFilePicker({
+              multiple: true,
+              onPick: (files) => {
+                createFileEntities({ files, parentId: null });
+              },
+            });
+          }}
+        />
+      )}
       {matter !== undefined && (
         <MatterHeaderMenu
           matter={matter}

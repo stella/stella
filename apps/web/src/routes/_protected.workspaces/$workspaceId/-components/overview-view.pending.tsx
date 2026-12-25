@@ -14,9 +14,10 @@ export const OVERVIEW_VIEW_CLASS =
 
 export const OVERVIEW_GRID_CLASS = "grid min-w-0 grid-cols-1 gap-8";
 
-/** The hours stand beside the work once there is room for both. */
+/** The hours stand beside the work once there is room for both, and the two
+ *  sides end on one line: the shorter one's last list fills the difference. */
 export const OVERVIEW_GRID_WITH_TIME_CLASS =
-  "@4xl/overview:grid-cols-[minmax(0,1fr)_22rem] items-start";
+  "@4xl/overview:grid-cols-[minmax(0,1fr)_22rem]";
 
 /**
  * The overview before its data: the agenda's list. What stands beside and

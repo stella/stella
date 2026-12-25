@@ -342,13 +342,6 @@
       "pt-BR",
       "sk"
     ],
-    "appearance.neutral": [
-      "de"
-    ],
-    "appearance.palette": [
-      "de",
-      "fr"
-    ],
     "appearance.system": [
       "de"
     ],
@@ -504,10 +497,6 @@
       "fr"
     ],
     "common.clauses": [
-      "fr"
-    ],
-    "common.colorPicker.colors.cyan": [
-      "de",
       "fr"
     ],
     "common.colorPicker.colors.fuchsia": [
