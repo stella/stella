@@ -900,6 +900,7 @@ describe("a document whose suggestion draws on another matter", () => {
       result: await Result.gen(() =>
         deleteEntitiesHandler({
           enqueueCleanup: async () => {},
+          flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
           safeDb,
           organizationId,
           workspaceId,

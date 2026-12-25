@@ -21,6 +21,7 @@ import { encryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
+import { unreadCitationsAssignments } from "@/api/lib/document-content-provenance";
 import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-automatic-request";
 import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import {
@@ -305,6 +306,7 @@ export const persistNativeExtractionProjection = async (
           iv = EXCLUDED.iv,
           char_count = EXCLUDED.char_count,
           language = EXCLUDED.language,
+          ${unreadCitationsAssignments},
           extracted_at = EXCLUDED.extracted_at
         WHERE NOT EXISTS (SELECT 1 FROM manual_projection_ownership)
         RETURNING entity_id AS "entityId"

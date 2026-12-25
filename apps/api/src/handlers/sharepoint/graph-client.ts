@@ -11,7 +11,7 @@
  * A conditional item read serves the background check of synced links.
  * Writes live in `sync/graph-write-client.ts`.
  */
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -34,6 +34,7 @@ import {
   safeOutboundFetchStreamWithHeadersTimeout,
 } from "@/api/lib/auth/authorized-outbound-fetch";
 import { graphResponseFailureReason } from "@/api/lib/auth/microsoft365/graph-response-failure";
+import type { UsableSharepointToken } from "@/api/lib/auth/microsoft365/graph-token";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -47,7 +48,6 @@ import {
   type SafeOutboundFetchError,
   type SafeOutboundStreamRedirectMode,
 } from "@/api/lib/safe-outbound-fetch";
-import type { AccessToken } from "@/api/lib/secret-brands";
 
 const GRAPH_FETCH_TIMEOUT_MS = 10_000;
 const GRAPH_ACCOUNT_RESPONSE_MAX_BYTES = 64 * 1024;
@@ -57,29 +57,46 @@ const ACCOUNT_LABEL_FAILED_SINK = failureSink({
   expected: [],
 });
 
-const reconnectRequiredError = (): HandlerError<409> =>
-  new HandlerError({
-    status: 409,
-    code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
-    message: "SharePoint connection must be reconnected",
-    hint: "Reconnect the Microsoft account in stella's SharePoint settings.",
-  });
+/**
+ * The member's connection gives a request no token, or Graph refuses the
+ * account behind it. Every later request of the call would end the same way,
+ * so this ends the call, and `withSharepointGraph`, which alone unwraps it,
+ * answers with `refusal` as it stands. A class of its own, so that code
+ * handling one item or one write cannot take it for that item's failure.
+ */
+export class GraphAccessRefused extends TaggedError("GraphAccessRefused")<{
+  message: string;
+  refusal: HandlerError<403 | 404 | 409 | 500 | 502>;
+}> {
+  constructor(refusal: GraphAccessRefused["refusal"]) {
+    super({ message: refusal.message, refusal });
+  }
+}
 
-const accountRefusedError = (): HandlerError<403> =>
-  new HandlerError({
-    status: 403,
-    code: SHAREPOINT_REFUSAL_CODE.accountRefused,
-    message: "SharePoint does not accept this Microsoft account",
-    hint: "Ask your Microsoft 365 administrator to check this account's SharePoint access and policies.",
-  });
+const accountRefused = (): GraphAccessRefused =>
+  new GraphAccessRefused(
+    new HandlerError({
+      status: 403,
+      code: SHAREPOINT_REFUSAL_CODE.accountRefused,
+      message: "SharePoint does not accept this Microsoft account",
+      hint: "Ask your Microsoft 365 administrator to check this account's SharePoint access and policies.",
+    }),
+  );
 
 /**
- * What one delegated Graph file call needs: the person's token, and the
- * authority to send it. `withSharepointGraph` hands both to its caller.
+ * What one delegated Graph file call needs: the authority to send requests,
+ * and the person's token for each of them. `withSharepointGraph` hands both
+ * to its caller; only `sendGraphRequest` asks for the token.
  */
 export type GraphAccess = {
-  accessToken: AccessToken;
   permit: ThirdPartyOutboundPermit;
+  /**
+   * A token that is valid now. `refused` is one Graph refused: the grant is
+   * then renewed instead of handing it out again.
+   */
+  acquireToken: (
+    refused?: UsableSharepointToken,
+  ) => Promise<Result<UsableSharepointToken, GraphAccessRefused>>;
 };
 
 type MicrosoftRequest = {
@@ -281,9 +298,10 @@ export const REQUEST_RETRY_AFTER_MAX_MS = 120_000;
  */
 export const BACKGROUND_RETRY_AFTER_MAX_MS = 60 * 60 * 1000;
 
-export type SharepointGraphError = HandlerError<
-  400 | 403 | 404 | 409 | 413 | 429 | 502
->;
+/** One request's failure, which leaves the call's other requests as they are. */
+type GraphRequestError = HandlerError<400 | 403 | 404 | 409 | 413 | 429 | 502>;
+
+export type SharepointGraphError = GraphAccessRefused | GraphRequestError;
 
 /**
  * Milliseconds a `Retry-After` header asks for. Graph sends delta-seconds; a
@@ -307,11 +325,6 @@ export const parseRetryAfterMs = (
 const upstreamError = (message: string, cause?: unknown): HandlerError<502> =>
   new HandlerError({ status: 502, code: "internal_error", message, cause });
 
-/**
- * One Graph refusal mapped to the client outcome it stands for. A 401 means
- * the stored grant no longer works (revoked consent, disabled account), so it
- * asks for a reconnect rather than a retry.
- */
 const invalidCursorError = () =>
   new HandlerError({
     status: 400,
@@ -320,29 +333,27 @@ const invalidCursorError = () =>
     hint: "Restart the listing without a cursor.",
   });
 
+/**
+ * One Graph refusal mapped to the client outcome it stands for. A 401 never
+ * gets here: `sendGraphRequest` answers it.
+ */
 export const graphRefusal = ({
   status,
   retryAfter,
   retryAfterMaxMs,
   cursorSent,
-  graphErrorCode = null,
 }: {
   status: number;
   retryAfter: string | null;
   /** The longest `Retry-After` the caller follows. */
   retryAfterMaxMs: number;
   cursorSent: boolean;
-  graphErrorCode?: string | null | undefined;
-}): SharepointGraphError => {
+}): GraphRequestError => {
   switch (status) {
     case 400:
       return cursorSent
         ? invalidCursorError()
         : upstreamError("Microsoft Graph rejected the request (HTTP 400)");
-    case 401:
-      return isTokenAuthFailureCode(graphErrorCode)
-        ? reconnectRequiredError()
-        : accountRefusedError();
     case 403:
       return new HandlerError({
         status: 403,
@@ -466,6 +477,82 @@ const readGraphJson = async (
       upstreamError("Microsoft Graph returned an unreadable body", cause),
   });
 
+/** What a 401 from Graph refuses: a sign-in that can be renewed, or the account. */
+const UNAUTHORIZED = {
+  signIn: "sign_in",
+  account: SHAREPOINT_REFUSAL_CODE.accountRefused,
+} as const;
+
+const readUnauthorized = async (
+  response: Response,
+  attempt: "first" | "repeated",
+): Promise<(typeof UNAUTHORIZED)[keyof typeof UNAUTHORIZED]> => {
+  const read = await readGraphErrorCode(response);
+  const graphErrorCode = read.type === "code" ? read.code : null;
+  const refusal = isTokenAuthFailureCode(graphErrorCode)
+    ? UNAUTHORIZED.signIn
+    : UNAUTHORIZED.account;
+  logger.warn("sharepoint.graph_unauthorized", {
+    status: response.status,
+    ...(graphErrorCode === null ? {} : { graphErrorCode }),
+    refusal,
+    attempt,
+  });
+  return refusal;
+};
+
+type GraphRequest = Omit<MicrosoftRequest, "permit"> & {
+  graphAccess: GraphAccess;
+};
+
+/**
+ * One request to Graph with the member's token, as it is valid now: the work
+ * before this request may have outlasted the token it started with. When Graph
+ * refuses the token, which leaves the request undone, the grant is renewed and
+ * the request repeated, once. Graph refusing the renewed token too refuses the
+ * account, which leaves the connection unmarked: connecting it again would
+ * change nothing.
+ */
+const sendGraphRequest = async ({
+  graphAccess: { permit, acquireToken },
+  headers,
+  ...request
+}: GraphRequest): Promise<Result<Response, SharepointGraphError>> => {
+  const send = async ({ accessToken }: UsableSharepointToken) =>
+    (
+      await sendMicrosoftRequest({
+        ...request,
+        permit,
+        headers: { ...headers, Authorization: `Bearer ${accessToken}` },
+      })
+    ).mapError((cause) =>
+      upstreamError("Failed to reach Microsoft Graph", cause),
+    );
+  const token = await acquireToken();
+  if (Result.isError(token)) {
+    return token;
+  }
+  const answer = await send(token.value);
+  if (Result.isError(answer) || answer.value.status !== 401) {
+    return answer;
+  }
+  if (
+    (await readUnauthorized(answer.value, "first")) === UNAUTHORIZED.account
+  ) {
+    return Result.err(accountRefused());
+  }
+  const renewed = await acquireToken(token.value);
+  if (Result.isError(renewed)) {
+    return renewed;
+  }
+  const repeated = await send(renewed.value);
+  if (Result.isError(repeated) || repeated.value.status !== 401) {
+    return repeated;
+  }
+  await readUnauthorized(repeated.value, "repeated");
+  return Result.err(accountRefused());
+};
+
 type GraphGet = {
   graphAccess: GraphAccess;
   path: string;
@@ -481,16 +568,15 @@ const sendGraphGet = async ({
   query,
   ifNoneMatch,
   signal,
-}: GraphGet): Promise<Result<Response, HandlerError<502>>> => {
+}: GraphGet): Promise<Result<Response, SharepointGraphError>> => {
   const url = new URL(`${GRAPH_API_BASE_URL}${path}`);
   url.search = query.toString();
-  const response = await sendMicrosoftRequest({
-    permit: graphAccess.permit,
+  return await sendGraphRequest({
+    graphAccess,
     url,
     method: "GET",
     headers: {
       ...(ifNoneMatch === undefined ? {} : { "If-None-Match": ifNoneMatch }),
-      Authorization: `Bearer ${graphAccess.accessToken}`,
       Accept: "application/json",
     },
     redirect: ifNoneMatch === undefined ? "error" : "not-modified",
@@ -498,9 +584,6 @@ const sendGraphGet = async ({
     signal,
     timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
   });
-  return response.mapError((cause) =>
-    upstreamError("Failed to reach Microsoft Graph", cause),
-  );
 };
 
 type GraphPost = {
@@ -516,15 +599,13 @@ export const sendGraphPost = async ({
   path,
   headers,
   json,
-}: GraphPost): Promise<Result<Response, HandlerError<502>>> => {
-  const url = new URL(`${GRAPH_API_BASE_URL}${path}`);
-  const response = await sendMicrosoftRequest({
-    permit: graphAccess.permit,
-    url,
+}: GraphPost): Promise<Result<Response, SharepointGraphError>> =>
+  await sendGraphRequest({
+    graphAccess,
+    url: new URL(`${GRAPH_API_BASE_URL}${path}`),
     method: "POST",
     headers: {
       ...headers,
-      Authorization: `Bearer ${graphAccess.accessToken}`,
       Accept: "application/json",
       "Content-Type": "application/json",
     },
@@ -533,10 +614,6 @@ export const sendGraphPost = async ({
     maxBytes: GRAPH_JSON_MAX_BYTES,
     timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
   });
-  return response.mapError((cause) =>
-    upstreamError("Failed to reach Microsoft Graph", cause),
-  );
-};
 
 const refusalFromGraphResponse = async (
   response: Response,
@@ -547,32 +624,12 @@ const refusalFromGraphResponse = async (
     retryAfterMaxMs: number;
     cursorSent: boolean;
   },
-): Promise<SharepointGraphError> => {
-  const retryAfter = response.headers.get("retry-after");
-  if (response.status === 401) {
-    const graphCode = await readGraphErrorCode(response);
-    const graphErrorCode = graphCode.type === "code" ? graphCode.code : null;
-    const refusal = isTokenAuthFailureCode(graphErrorCode)
-      ? SHAREPOINT_REFUSAL_CODE.reconnectRequired
-      : SHAREPOINT_REFUSAL_CODE.accountRefused;
-    logger.warn("sharepoint.graph_unauthorized", {
-      status: response.status,
-      ...(graphErrorCode === null ? {} : { graphErrorCode }),
-      refusal,
-    });
-    return graphRefusal({
-      status: response.status,
-      retryAfter,
-      retryAfterMaxMs,
-      cursorSent,
-      graphErrorCode,
-    });
-  }
-  // Non-401 Graph error bodies are not read: the status and Retry-After decide.
+): Promise<GraphRequestError> => {
+  // The error body is not read: the status and Retry-After decide.
   await Promise.allSettled([response.body?.cancel()]);
   return graphRefusal({
     status: response.status,
-    retryAfter,
+    retryAfter: response.headers.get("retry-after"),
     retryAfterMaxMs,
     cursorSent,
   });
@@ -962,13 +1019,13 @@ export const getSharepointChildByName = async ({
 };
 
 /**
- * Graph failures that end a batch of item reads rather than one item: a
- * revoked grant, or throttling, which applies to every further request.
+ * Failures that end a batch of item reads rather than one item, because they
+ * apply to every further request: the access is gone, or Graph throttles.
  */
-export const endsSharepointBatch = (error: SharepointGraphError): boolean =>
-  error.code === SHAREPOINT_REFUSAL_CODE.reconnectRequired ||
-  error.code === SHAREPOINT_REFUSAL_CODE.accountRefused ||
-  error.code === SHAREPOINT_REFUSAL_CODE.throttled;
+export const endsSharepointBatch = (
+  error: SharepointGraphError,
+): error is GraphAccessRefused | HandlerError<429> =>
+  GraphAccessRefused.is(error) || error.status === 429;
 
 /** One drive item's current metadata, as the caller may see it. */
 export const getSharepointDriveItem = async (
@@ -1124,20 +1181,16 @@ export const downloadSharepointFile = async ({
   const contentUrl = new URL(
     `${GRAPH_API_BASE_URL}${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}/content`,
   );
-  const first = (
-    await sendMicrosoftRequest({
-      permit: graphAccess.permit,
-      url: contentUrl,
-      method: "GET",
-      headers: { Authorization: `Bearer ${graphAccess.accessToken}` },
-      redirect: "manual",
-      maxBytes,
-      signal,
-      timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
-    })
-  ).mapError((cause) =>
-    upstreamError("Failed to reach Microsoft Graph", cause),
-  );
+  const first = await sendGraphRequest({
+    graphAccess,
+    url: contentUrl,
+    method: "GET",
+    headers: {},
+    redirect: "manual",
+    maxBytes,
+    signal,
+    timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
+  });
   if (Result.isError(first)) {
     return first;
   }

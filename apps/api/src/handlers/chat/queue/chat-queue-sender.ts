@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import { routeLocalRun } from "@/api/handlers/chat/local-run-route";
 import {
+  CHAT_QUEUE_COMPUTER_AWAY_SWEEP_INTERVAL_MS,
   CHAT_QUEUE_SWEEP_INTERVAL_MS,
   createChatQueueDrainer,
 } from "@/api/handlers/chat/queue/chat-queue-drain";
@@ -59,8 +60,29 @@ export const startChatQueueSender = (): (() => void) => {
       }
     }, "chat-queue.sweep");
   }, CHAT_QUEUE_SWEEP_INTERVAL_MS);
+  let sweepingComputerAway = false;
+  const computerAwayTimer = setInterval(() => {
+    if (sweepingComputerAway) {
+      return;
+    }
+    sweepingComputerAway = true;
+    // loss-ok: the next sweep, on any API task, reads the same computer-away queues
+    detached(async () => {
+      const swept = await Result.tryPromise(
+        async () => await drainer.sweepComputerAway(),
+      );
+      sweepingComputerAway = false;
+      if (Result.isError(swept)) {
+        observeFailure(swept.error, {
+          sink: queueSweepFailed,
+          ctx: { feature: "chat.queue", step: "computer-away-sweep" },
+        });
+      }
+    }, "chat-queue.computer-away-sweep");
+  }, CHAT_QUEUE_COMPUTER_AWAY_SWEEP_INTERVAL_MS);
   return () => {
     clearInterval(timer);
+    clearInterval(computerAwayTimer);
     stopAnswering();
     stopping.abort();
   };

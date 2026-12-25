@@ -6,7 +6,6 @@ import {
   beforeEach,
   describe,
   expect,
-  onTestFinished,
   test,
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -3809,7 +3808,6 @@ const seedPdf = async () =>
   );
 
 test("document masking exposes only the live rendition alias and follows policy changes", async () => {
-  onTestFinished(() => resetWorkAdmissionForTesting());
   const { fieldId, entityId, entityVersionId } = await seedPdf();
   const id = createSafeId<"anonymizationBlacklistEntry">();
   const read = async () =>
@@ -3841,7 +3839,7 @@ test("document masking exposes only the live rendition alias and follows policy 
       retryable: true,
       retryAfterMs: expect.any(Number),
     });
-    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    resetWorkAdmissionForTesting();
     const policy = (await read()).unwrap();
     expect(policy).toEqual({
       matches: [{ surface: "Rozsudek", label: "organization" }],
@@ -3870,8 +3868,6 @@ test("document masking exposes only the live rendition alias and follows policy 
 });
 
 test("a document mask search is bounded, cancellable and says when to ask again", async () => {
-  onTestFinished(() => resetWorkAdmissionForTesting());
-  resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
   const { fieldId } = await seedPdf();
   const id = createSafeId<"anonymizationBlacklistEntry">();
   const read = async (

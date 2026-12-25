@@ -8,7 +8,6 @@ import { useTranslations } from "use-intl";
 
 import { isDocumentTranslationSourceEligible } from "@stll/api-contract/document-translation";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { fetchWithTimeout } from "@stll/fetch";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -125,6 +124,7 @@ import type {
 import { SharepointSaveMenuItem } from "@/features/sharepoint/sharepoint-menu-item";
 import { SharepointSaveDialog } from "@/features/sharepoint/sync/sharepoint-save-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { externalApiOrigin } from "@/lib/api-origins";
@@ -148,7 +148,6 @@ import { isUnauthorizedError } from "@/lib/errors/auth";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { getExtension } from "@/lib/files/file-extension";
-import type { Capability } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -1416,7 +1415,10 @@ export const SelectionChatButton = ({
 }) => {
   const t = useTranslations();
   return (
-    <CapabilityAction action={{ capability: "ai" }} surface="control">
+    <CapabilityAction
+      action={{ capability: "ai", actionKind: "chat.send" }}
+      surface="control"
+    >
       {(capabilityProps) => (
         <Button
           size="sm"
@@ -1705,7 +1707,7 @@ const RowFolderMenuActions = ({
 
 /** A file action stella desktop runs, with the desktop status it depends on. */
 type RowDesktopAction = {
-  capability: Capability;
+  capability: "desktop";
   label: ReactNode;
   onSelect: () => void;
   onSetUp: (step: DesktopSetupStep) => void;
@@ -1818,7 +1820,9 @@ export const RowFeatureMenuActions = ({
         </MenuItem>
       )}
       {onChatAbout !== undefined && (
-        <CapabilityAction action={{ capability: "ai" }}>
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: "chat.send" }}
+        >
           {(capabilityProps) => (
             <MenuItem onClick={onChatAbout} {...capabilityProps}>
               <MessageSquareIcon />
@@ -2218,10 +2222,9 @@ const downloadEntityAsZip = async (
 
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(
+      await sessionFetch(
         apiUrl(`/entities/${workspaceId}/zip/${entity.entityId}`),
         {
-          credentials: "include",
           timeoutMs: 60_000,
         },
       ),
@@ -2274,12 +2277,11 @@ const downloadOcrExport = async ({
 }) => {
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(
+      await sessionFetch(
         apiUrl(
           `/files/${encodeURIComponent(workspaceId)}/ocr-export/${encodeURIComponent(source.fieldId)}?format=${format}`,
         ),
         {
-          credentials: "include",
           timeoutMs: 60_000,
         },
       ),

@@ -128,7 +128,7 @@
   {
     "access": "read",
     "command": ["document", "read"],
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "name": "read_document",
     "title": "Read document"
   },
@@ -1227,6 +1227,13 @@
     "description": "Create a document in a matter whose file is a fresh DOCX built from the stella template, optionally with a starter, stationery or parent folder. Returns the entity, its file field, and the file name, so it can be opened in the editor straight away. Use entities.create for a document with no file at all.",
     "name": "capability:entities.blank-document.create",
     "title": "entities.blank-document.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "entities", "citations-list"],
+    "description": "List legal citations extracted from a document's current version with cursor pagination beyond the initial preview page.",
+    "name": "capability:entities.citations.list",
+    "title": "entities.citations.list"
   },
   {
     "access": "write",
@@ -3420,21 +3427,21 @@
   {
     "access": "destructive",
     "command": ["capability", "search-history", "clear"],
-    "description": "Delete your search history in the active organization. With `country`, remove that country's entries and older searches that recorded no country; older documents without a known country must finish classification before a country clear. Omit `country` to remove all history. Entries are erased, not hidden; this cannot be undone. Your history in other organizations stays. Pass the scope from `search-history.list` to reject a changed sign-in scope; these fields never select a different owner.",
+    "description": "Delete your search history in the active organization. With `country`, remove that country's entries and older searches that recorded no country; older documents without a known country must finish classification before a country clear. Omit `country` to remove all history. Entries are erased, not hidden; this cannot be undone. Your history in other organizations stays.",
     "name": "capability:search-history.clear",
     "title": "search-history.clear"
   },
   {
     "access": "destructive",
     "command": ["capability", "search-history", "delete"],
-    "description": "Delete one entry from your own search history in the active organization. The entry is erased, not hidden; this cannot be undone. Take the id and scope from `search-history.list`. A changed sign-in scope rejects the request.",
+    "description": "Delete one entry from your own search history in the active organization. The entry is erased, not hidden; this cannot be undone. Take the id from `search-history.list`.",
     "name": "capability:search-history.delete",
     "title": "search-history.delete"
   },
   {
     "access": "read",
     "command": ["capability", "search-history", "list"],
-    "description": "List your own search history in the active organization, most recently used first: law searches you ran and the decisions and statutes you opened. Each entry is private to you; nobody else in the organization can read it. Pass `kind` to list one kind, `country` to list one jurisdiction's entries, and `cursor` from `nextCursor` for older entries. Delete an entry with `search-history.delete`, or all of it with `search-history.clear`; pass the returned `scope.organizationId` as `expectedOrganizationId` and `scope.userId` as `expectedUserId` on either mutation.",
+    "description": "List your own search history in the active organization, most recently used first: law searches you ran and the decisions and statutes you opened. Each entry is private to you; nobody else in the organization can read it. Pass `kind` to list one kind, `country` to list one jurisdiction's entries, and `cursor` from `nextCursor` for older entries. Delete an entry with `search-history.delete`, or all of it with `search-history.clear`.",
     "name": "capability:search-history.list",
     "title": "search-history.list"
   },

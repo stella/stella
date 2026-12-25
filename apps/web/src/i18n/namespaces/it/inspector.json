@@ -643,6 +643,19 @@
         "file": "Indirizzo del file",
         "page": "Scaricato da"
       },
+      "citations": {
+        "failed": "Al momento non è stato possibile verificare alcune citazioni.",
+        "itemStates": {
+          "ambiguous": "Norma non chiara",
+          "notChecked": "Non verificata",
+          "unresolved": "Non trovata nella raccolta"
+        },
+        "loadMoreFailed": "Impossibile caricare altre citazioni.",
+        "loadingMore": "Caricamento di altre citazioni…",
+        "maximumReached": "Questo elenco potrebbe essere incompleto: il documento contiene più testo o più citazioni di quanto stella possa verificare.",
+        "noneFound": "Nessuna citazione giuridica trovata in questo documento.",
+        "notIndexed": "Le citazioni di questo documento non sono ancora state verificate."
+      },
       "documentProperties": {
         "empty": "Questo file non registra proprietà proprie",
         "heading": "Proprietà del file",

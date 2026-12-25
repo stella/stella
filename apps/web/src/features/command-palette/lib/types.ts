@@ -2,7 +2,6 @@ import type { LucideIcon } from "@stll/ui/icons";
 
 import type { TranslationKey } from "@/i18n/types";
 import type { ShortcutId } from "@/lib/hotkeys";
-import type { Capability } from "@/lib/organization/feature-access/action-capabilities.logic";
 
 type CommandActionGroup = "create" | "navigate" | "view" | "workspace";
 
@@ -36,7 +35,8 @@ export type CommandActionContext = {
 };
 
 export type CommandAction = {
-  capability: Capability | null;
+  /** What the action needs before it runs; `null` for nothing. */
+  capability: "chat" | null;
   id: CommandActionId;
   group: CommandActionGroup;
   titleKey: CommandActionTextKey;

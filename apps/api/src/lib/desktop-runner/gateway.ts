@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import type { HttpServer } from "@/api/http/context";
+import { retryAfterHeaderValue } from "@/api/http/retry-after";
 import { pruneAIExecutionRecords } from "@/api/lib/ai-execution/execution-records";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -101,7 +102,7 @@ type DesktopRunnerCaller = {
 
 export type AuthorizeDesktopRunner = (
   request: Request,
-) => Promise<Result<DesktopRunnerCaller, HandlerError<401 | 403 | 503>>>;
+) => Promise<Result<DesktopRunnerCaller, HandlerError<401 | 403 | 429 | 503>>>;
 
 /**
  * Runner authorization from desktop account authorization: the account's
@@ -128,6 +129,12 @@ export type DesktopRunnerGatewayOptions = {
    * an open chat reads it again; nobody by default.
    */
   announceBackgroundTasks?: (owner: RunnerBinding) => void;
+  /**
+   * Tells an account a computer of theirs reported about its harnesses (after
+   * `welcome` with harnesses, or on `harness.status`), so messages waiting on
+   * that member can be tried; nobody by default.
+   */
+  announceComputerReady?: (owner: RunnerBinding) => void;
   /** This API task, the address other tasks ring. */
   instanceId: string;
   authorize: AuthorizeDesktopRunner;
@@ -158,8 +165,11 @@ const desktopIdSchema = v.pipe(v.string(), v.uuid());
  * The answer to an upgrade whose credential did not authorize. An
  * unavailable credential store answers 503, so the cause is observed.
  */
-const callerRefusal = (error: HandlerError<401 | 403 | 503>): Response =>
-  observedResponse(
+const callerRefusal = (
+  error: HandlerError<401 | 403 | 429 | 503>,
+): Response => {
+  const retryAfter = retryAfterHeaderValue(error.retryAfterMs);
+  return observedResponse(
     { sink: UPGRADE_REFUSED_SINK, cause: error },
     JSON.stringify(
       error.code === undefined
@@ -168,9 +178,13 @@ const callerRefusal = (error: HandlerError<401 | 403 | 503>): Response =>
     ),
     {
       status: error.status,
-      headers: { "content-type": "application/json;charset=utf-8" },
+      headers: {
+        "content-type": "application/json;charset=utf-8",
+        ...(retryAfter === undefined ? {} : { "Retry-After": retryAfter }),
+      },
     },
   );
+};
 
 const refusal = (status: number, message: string, code?: string) =>
   Response.json(code === undefined ? { message } : { message, code }, {
@@ -336,6 +350,43 @@ export type DesktopRunnerGateway = {
   ) => Promise<FolderDiffAnswer | null>;
 };
 
+const buildSessionContext = (
+  options: DesktopRunnerGatewayOptions,
+  {
+    limits,
+    now,
+    random,
+    timing,
+  }: {
+    limits: typeof DESKTOP_RUNNER_LIMITS;
+    now: () => Date;
+    random: () => number;
+    timing: typeof DESKTOP_RUNNER_TIMING;
+  },
+) => ({
+  db: options.db,
+  instanceId: options.instanceId,
+  timing,
+  limits,
+  timers: options.timers ?? SYSTEM_TIMERS,
+  now,
+  random,
+  mintRunToken: options.mintRunToken,
+  signAttachmentLink: options.signAttachmentLink ?? signAttachmentLink,
+  isKeyLive: options.isKeyLive,
+  isRunnerEnabled: options.isRunnerEnabled,
+  ringPrevious: options.doorbell.ring,
+  ringRun: (runId: string) => {
+    options.runBell?.ring(runId);
+  },
+  announceBackgroundTasks: (owner: RunnerBinding) => {
+    options.announceBackgroundTasks?.(owner);
+  },
+  announceComputerReady: (owner: RunnerBinding) => {
+    options.announceComputerReady?.(owner);
+  },
+});
+
 /**
  * The API side of desktop runner sockets for one API task. Postgres holds every
  * queue; this task holds only the sockets it accepted. Another task reaches one
@@ -367,27 +418,7 @@ export const createDesktopRunnerGateway = (
   let sweepAfterSessionId: string | null = null;
   const endRunsOfEndedAccess = createAccessRounds(options);
   let stopListening: (() => Promise<void>) | null = null;
-
-  const context = {
-    db: options.db,
-    instanceId: options.instanceId,
-    timing,
-    limits,
-    timers: options.timers ?? SYSTEM_TIMERS,
-    now,
-    random,
-    mintRunToken: options.mintRunToken,
-    signAttachmentLink: options.signAttachmentLink ?? signAttachmentLink,
-    isKeyLive: options.isKeyLive,
-    isRunnerEnabled: options.isRunnerEnabled,
-    ringPrevious: options.doorbell.ring,
-    ringRun: (runId: string) => {
-      options.runBell?.ring(runId);
-    },
-    announceBackgroundTasks: (owner: RunnerBinding) => {
-      options.announceBackgroundTasks?.(owner);
-    },
-  };
+  const context = buildSessionContext(options, { limits, now, random, timing });
 
   const deliverTo = async (sessionId: string) => {
     await sessions.get(sessionId)?.deliver();

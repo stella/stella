@@ -217,9 +217,10 @@ const INTO_FOLDER_AS_FILE_NAME: CreateBody = {
 const create = async (
   entityId: SafeId<"entity">,
   body = INTO_FOLDER_AS_FILE_NAME,
+  fetch: typeof globalThis.fetch = graph.fetch,
 ) =>
   await withOutboundTestFetch(
-    graph.fetch,
+    fetch,
     async () =>
       await createSharepointLink.handler(
         createTestHandlerContext<
@@ -777,6 +778,38 @@ describe("a save whose answer never came", () => {
     expect((await storedLink(entityId))?.itemId).toBe("01LANDED");
     expect(createSessions()).toEqual([]);
     expect(graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME)).toBe(null);
+  });
+
+  test("a connection that ends while the earlier save's file is looked for leaves that save open", async () => {
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    await seedOpenAttempt({
+      entityId,
+      fileName: "Engagement letter.docx",
+      updatedAt: anHourAgo(),
+    });
+    // The member disconnects as Graph refuses the token of the first request.
+    const disconnecting: typeof globalThis.fetch = Object.assign(
+      async () => {
+        await testDb
+          .delete(sharepointConnections)
+          .where(eq(sharepointConnections.userId, ids.userA1));
+        return new Response(null, { status: 401 });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    const refusal = refusalOf(
+      await create(entityId, INTO_FOLDER_AS_FILE_NAME, disconnecting),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notConnected },
+    });
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.started },
+    ]);
   });
 
   test("a save that settles an earlier save of an older version links that version's file and does not report the current one as saved", async () => {

@@ -107,6 +107,7 @@
         "./capabilities/docx-suggestions.revert.json",
         "./capabilities/entities.bilingual.create.json",
         "./capabilities/entities.blank-document.create.json",
+        "./capabilities/entities.citations.list.json",
         "./capabilities/entities.clip.json",
         "./capabilities/entities.copy.json",
         "./capabilities/entities.create.json",

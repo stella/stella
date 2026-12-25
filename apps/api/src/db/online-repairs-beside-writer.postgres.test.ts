@@ -2141,6 +2141,10 @@ const SEEDS = {
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_expression_kind_values",
     ),
+  legislation_documents_window_disposition_basis_pairing:
+    EARLIER_NOT_VALID_ROWS.legislation_documents(
+      "legislation_documents_window_disposition_basis_pairing",
+    ),
   legislation_documents_wording_publication_shape:
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_wording_publication_shape",
@@ -2216,6 +2220,11 @@ const SEEDS = {
     "usage_events",
     "usage_events_action_type_domain",
     USAGE_EVENT_INSERT,
+  ),
+  search_projection_repair_kind_values_check: noRowSeed(
+    "search_projection_repair_queue",
+    "search_projection_repair_kind_values_check",
+    `INSERT INTO search_projection_repair_queue (kind, source_id, organization_id, revision) VALUES ('entity', '${ID}', 'org', '${ID_2}')`,
   ),
   notifications_kind_check: noRowSeed(
     "notifications",

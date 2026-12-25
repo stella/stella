@@ -1405,6 +1405,7 @@
       "addRule": "Noteikums",
       "adoptAsIdeal": "Pieņemt kā ideālu formulējumu",
       "all": "Visi pārbaudes ceļveži",
+      "allDescription": "Jūsu pašu noteikumi līgumu izvērtēšanai. stella pēc tiem pārbauda dokumentu un atzīmē, kas būtu jāmaina.",
       "approval": {
         "approve": "Apstiprināt",
         "approveFailed": "Neizdevās apstiprināt pārbaudes ceļvedi",
@@ -1424,10 +1425,12 @@
         "positionsNeedAttention": "Nav saglabāts: {count, plural, zero {# pozīcijām} one {# pozīcijai} other {# pozīcijām}} jāpievērš uzmanība"
       },
       "buildWithAi": {
-        "description": "Atbildiet uz dažiem jautājumiem tērzēšanā, un pārbaudes ceļvedis tiks saglabāts sarunas gaitā.",
-        "title": "Izveidot ar AI"
+        "description": "Pasakiet, kam vienmēr piekrītat un ko nekad neparakstāt, un stella sarunas gaitā uzrakstīs noteikumus.",
+        "title": "Izveidot savu ceļvedi tērzēšanā"
       },
       "check": "Izmantot precīzu noteikumu AI vietā",
+      "checkContract": "Pārbaudīt līgumu",
+      "checkFirstWords": "Pārbaudi pievienoto līgumu pēc pārbaudes ceļveža „{name}”.",
       "checkHint": "Izmērāmiem nosacījumiem, piemēram: maksājuma termiņš ≤ 30 dienas.",
       "checkKind": {
         "constraint": "Pārbaudīt atbildi pēc nosacījuma",
@@ -1485,7 +1488,6 @@
       "gradedNeedsContent": "Pievienojiet vismaz vienu noteikumu, alternatīvu ierakstu vai ideālu formulējumu.",
       "guidanceLabel": "Pievienot pārskatīšanas norādījumus",
       "guidancePlaceholder": "Pievienojiet izņēmumu vai norādījumu, ko neaptver iepriekš minētie noteikumi.",
-      "homeDescription": "Vienreiz nosakiet pārbaudes standartus un pēc tam konsekventi piemērojiet tos katram dokumentam.",
       "idealFromClause": "No klauzulu bibliotēkas",
       "idealInline": "Ievadīts teksts",
       "idealInlinePlaceholder": "Ielīmējiet ideālo formulējumu…",
@@ -1522,7 +1524,8 @@
       "positionRemoved": "Pozīcija noņemta",
       "positions": "Pozīcijas",
       "recent": "Nesen izmantotie",
-      "recommended": "Ieteicamie sākuma ceļveži",
+      "recommended": "Sāciet ar gatavu ceļvedi",
+      "recommendedDescription": "Tas kļūs par jūsu ceļvedi, un varēsiet mainīt jebkuru noteikumu.",
       "redLinePlaceholder": "Formulējums, kas nekad nav pieņemams",
       "referenceStandard": "No atsauces",
       "removeCheck": "Noņemt pārbaudi",
@@ -1568,9 +1571,9 @@
       "starters": {
         "addedToast": "Pārbaudes ceļvedis pievienots",
         "browseButton": "Pārlūkot sākuma pārbaudes ceļvežus",
+        "checksCount": "{count, plural, zero {Pārbauda # punktu} one {Pārbauda # punktu} other {Pārbauda # punktus}}",
         "positionCount": "{count, plural, zero {# pozīciju} one {# pozīcija} other {# pozīcijas}}",
-        "title": "Sākuma pārbaudes ceļveži",
-        "useStarter": "Izmantot šo ceļvedi"
+        "title": "Sākuma pārbaudes ceļveži"
       },
       "switchToAuto": "Automātiski izveidot jautājumu un formātu",
       "switchToManual": "Pielāgot jautājumu un atbildes formātu",
@@ -1978,6 +1981,7 @@
     "leadingDecision": "Vadošais nolēmums",
     "leadingDecisionsExplanation": "Pirmā pieminēšana katrā nolēmumā, sarindota pēc citēšanas autoritātes: svērti ienākošie citējumi, ņemot vērā tiesas līmeni, citējuma polaritāti un vecumu.",
     "noVersionInForce": "Izvēlētajā dienā neviena šā akta redakcija nebija spēkā.",
+    "endNotStated": "beigu datums nav norādīts",
     "openEnded": "šobrīd",
     "outline": "Saturs",
     "outlineJumpLabel": "Pāriet uz normu",

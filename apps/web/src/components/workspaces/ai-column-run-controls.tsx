@@ -53,7 +53,10 @@ export const AiColumnRunButton = ({
       className={cn("flex shrink-0", RUN_REVEAL_CLASS[reveal])}
       data-run-reveal={reveal}
     >
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: "workflow.start" }}
+        surface="control"
+      >
         {(capabilityProps) => (
           <Button
             aria-label={label}
@@ -104,7 +107,10 @@ export const AiColumnSelectionAction = ({
   const disabledReason =
     rows === 0 && !busy ? t("aiColumns.noRowsToRun") : t("aiColumns.waitToRun");
   const runButton = (
-    <CapabilityAction action={{ capability: "ai" }} surface="control">
+    <CapabilityAction
+      action={{ capability: "ai", actionKind: "workflow.start" }}
+      surface="control"
+    >
       {(capabilityProps) => (
         <Button
           disabled={disabled}
@@ -140,7 +146,10 @@ export const AiColumnSelectionAction = ({
   }
   return (
     <Popover>
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: "workflow.start" }}
+        surface="control"
+      >
         {(capabilityProps) => (
           <Button
             render={<PopoverTrigger />}

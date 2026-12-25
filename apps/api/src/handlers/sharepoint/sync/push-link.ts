@@ -39,10 +39,13 @@ import {
   getSharepointDriveItem,
   getSharepointDriveItemIfChanged,
   type GraphAccess,
+  GraphAccessRefused,
   type SharepointDriveFile,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import {
+  ACCESS_REFUSED,
+  recordedRefusal,
   type SharepointWriteRefusal,
   UPLOAD_COMMIT_WINDOW_MS,
   UPLOAD_FAILURE,
@@ -518,7 +521,7 @@ const settleUpdateAttempt = async ({
           }
         : {
             to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
-            set: { errorCode: outcome.refusal.kind },
+            set: { errorCode: recordedRefusal(outcome.refusal) },
           }),
     },
     recordTransitionAuditEvent,
@@ -705,7 +708,7 @@ const linkStatusOf = (refusal: SharepointWriteRefusal) => {
     case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
     case SHAREPOINT_WRITE_REFUSAL.accessDenied:
     case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case ACCESS_REFUSED:
     case SHAREPOINT_WRITE_REFUSAL.upstream:
       // The background check owns unavailable and lost access; the rest
       // pass and leave the link as it was.
@@ -727,7 +730,7 @@ const conflictReasonOf = (refusal: SharepointWriteRefusal) => {
     case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
     case SHAREPOINT_WRITE_REFUSAL.accessDenied:
     case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case ACCESS_REFUSED:
     case SHAREPOINT_WRITE_REFUSAL.upstream:
       return null;
     default:
@@ -991,7 +994,15 @@ const resolveUnknownOutcome = async ({
   const item = await readItem({ graphAccess, link });
   if (Result.isError(item) || item.value.eTag === null) {
     // The attempt stays started; its lease decides when a push looks again.
-    return Result.ok({ type: RESOLUTION.unknown, outcome: refused(refusal) });
+    // Lost access is the answer then: every later request would meet it too.
+    return Result.ok({
+      type: RESOLUTION.unknown,
+      outcome: refused(
+        Result.isError(item) && GraphAccessRefused.is(item.error)
+          ? { kind: ACCESS_REFUSED, refused: item.error }
+          : refusal,
+      ),
+    });
   }
   const as = (type: Resolution["type"]) => (outcome: PushOutcome) => ({
     type,

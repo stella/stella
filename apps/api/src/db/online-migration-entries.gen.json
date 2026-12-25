@@ -295,6 +295,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-legislation-window-missing-end-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legislation-wording-publication-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -417,6 +422,11 @@
   {
     "id": "constraints-search-history-country-constraints",
     "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-search-repair-kind-constraints",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -3340,6 +3350,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-legislation-window-missing-end-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-legislation-wording-publication-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3492,6 +3507,11 @@
   {
     "id": "repairs-search-history-country-repair",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-search-repair-kind-constraint-validations",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

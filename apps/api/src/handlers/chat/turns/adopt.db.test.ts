@@ -166,7 +166,7 @@ const load = async (
     checkpointMessageId: seeded.checkpointMessageId,
     createRefRegistry: createChatRefRegistry,
     execution: seeded.execution,
-    indexThread: async () => {},
+    flushSearchRepairs: async () => {},
     member,
     threadId: seeded.threadId,
   });

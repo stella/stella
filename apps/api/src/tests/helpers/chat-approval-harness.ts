@@ -50,6 +50,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { ResponseSet } from "@/api/http/context";
 import { toResponse } from "@/api/http/respond";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
   featureAccessSnapshotFromAuthorization,
   resolveMemberAuthorization,
@@ -330,6 +331,7 @@ export const createApprovalHarness = ({
   organizationAIConfig = orgAIConfig,
   promptCachingEnabled = false,
   profile,
+  recordAuditEvent = async () => await Promise.resolve(),
   safeDb,
   scopedDb,
   sources = {},
@@ -410,6 +412,8 @@ export const createApprovalHarness = ({
   /** The organization's model selection; defaults to the harness's own. */
   organizationAIConfig?: OrgAIConfig | undefined;
   profile?: ChatHarnessProfile | undefined;
+  /** Receives what each send audits; dropped by default. */
+  recordAuditEvent?: AuditRecorder | undefined;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   testDb: TestDatabase;
@@ -502,7 +506,7 @@ export const createApprovalHarness = ({
       await race?.();
       return await startExecutionAdmission(options);
     },
-    indexThread: async () => await Promise.resolve(undefined),
+    flushSearchRepairs: async () => await Promise.resolve(undefined),
     // A new thread's title is generated in the cloud, not on a computer.
     titleCompletionDeps: cloudOnlyCompletionDeps,
     // Delayed tools rebuild live authority from this test's database, not the
@@ -722,7 +726,7 @@ export const createApprovalHarness = ({
         promptCachingEnabled,
       }),
       pinServerValidatedWorkspaceId: () => false,
-      recordAuditEvent: async () => await Promise.resolve(),
+      recordAuditEvent,
       request: request.request,
       // The lower-cased request headers the router hands every handler.
       headers: Object.fromEntries(request.request.headers),
@@ -808,6 +812,7 @@ export const createApprovalHarness = ({
     activeFile,
     answerAgain,
     consult,
+    edits = false,
     message,
     resume,
     runId,
@@ -817,6 +822,8 @@ export const createApprovalHarness = ({
     /** The question the request answers again, with its new answer. */
     answerAgain?: ChatSendRequest["answerAgain"];
     consult?: ChatSendRequest["consult"];
+    /** `message` rewrites the stored one and drops what follows it. */
+    edits?: boolean | undefined;
     message: ChatSendRequest["message"];
     /** A continuation names the interrupted run it resumes. */
     resume?: { interruptedRunId: string; items: InterruptResume } | undefined;
@@ -833,6 +840,12 @@ export const createApprovalHarness = ({
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),
+      ...(edits
+        ? {
+            truncateAfterMessageId: message.id,
+            turnIntent: CHAT_TURN_INTENT.edit,
+          }
+        : {}),
       workspaceId: homeWorkspaceId,
       contextMatterIds: [],
       message,
@@ -2012,7 +2025,7 @@ export const createApprovalHarness = ({
         const rootPoolConnections = rootPoolConnectionCount();
         if (rootPoolConnections !== rootPoolConnectionsAtStart) {
           panic(
-            "A chat turn connected to the shared database pools instead of the test database; inject that side path (as `indexThread` is) so it uses the test's database",
+            "A chat turn connected to the shared database pools instead of the test database; inject that side path (as `flushSearchRepairs` is) so it uses the test's database",
           );
         }
       }),

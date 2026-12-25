@@ -260,7 +260,6 @@ import type {
 import { positionReferencePassages } from "@/lib/knowledge/playbook-types";
 import {
   knowledgeKeys,
-  PLAYBOOK_PICKER_LIMIT,
   playbookDetailOptions,
   playbooksOptions,
 } from "@/lib/knowledge/queries";
@@ -1116,9 +1115,7 @@ const useDocumentPaneRouting = ({
 
 /** The organization's playbooks, as the launcher's picker lists them. */
 const usePlaybookPickerItems = (organizationId: string) => {
-  const dataQuery = useQuery(
-    playbooksOptions(organizationId, PLAYBOOK_PICKER_LIMIT),
-  );
+  const dataQuery = useQuery(playbooksOptions(organizationId));
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "usePlaybookPickerItems:query");
   const data = dataView.type === "items" ? dataView.items : undefined;
@@ -4543,7 +4540,10 @@ const ReviewCardActions = ({
         {!readOnly && (
           <FindingFlagMenu flags={item.flags} onSetFlags={onSetFlags} />
         )}
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: "chat.send" }}
+          surface="control"
+        >
           {(capabilityProps) => (
             <Button
               className="text-muted-foreground hover:text-foreground ms-auto h-7 px-2"

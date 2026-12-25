@@ -1405,6 +1405,7 @@
       "addRule": "Pravidlo",
       "adoptAsIdeal": "Přijmout jako ideální znění",
       "all": "Všechny playbooky",
+      "allDescription": "Vaše vlastní pravidla pro čtení smluv. stella podle nich zkontroluje dokument a označí, co je potřeba změnit.",
       "approval": {
         "approve": "Schválit",
         "approveFailed": "Playbook se nepodařilo schválit",
@@ -1424,10 +1425,12 @@
         "positionsNeedAttention": "Neuloženo: {count, plural, one {# pozice vyžaduje} few {# pozice vyžadují} other {# pozic vyžaduje} many {# pozice vyžaduje}} pozornost"
       },
       "buildWithAi": {
-        "description": "Odpovězte v chatu na pár otázek a playbook se bude průběžně ukládat.",
-        "title": "Vytvořit pomocí AI"
+        "description": "Řekněte, co vždy přijmete a co nikdy nepodepíšete, a stella z toho průběžně sepíše pravidla.",
+        "title": "Napište si vlastní v chatu"
       },
       "check": "Použít přesné pravidlo místo AI",
+      "checkContract": "Zkontrolovat smlouvu",
+      "checkFirstWords": "Zkontroluj přiloženou smlouvu podle playbooku „{name}“.",
       "checkHint": "Pro měřitelné podmínky, například: splatnost ≤ 30 dnů.",
       "checkKind": {
         "constraint": "Ověřit odpověď podle podmínky",
@@ -1485,7 +1488,6 @@
       "gradedNeedsContent": "Přidejte alespoň jedno pravidlo, náhradní záznam nebo ideální znění.",
       "guidanceLabel": "Přidat pokyny ke kontrole",
       "guidancePlaceholder": "Přidejte výjimku nebo pokyn, který pravidla výše nepokrývají.",
-      "homeDescription": "Nastavte standardy kontroly jednou a pak je konzistentně používejte u každého dokumentu.",
       "idealFromClause": "Z knihovny ustanovení",
       "idealInline": "Vlastní text",
       "idealInlinePlaceholder": "Vložte ideální znění…",
@@ -1522,7 +1524,8 @@
       "positionRemoved": "Pozice odstraněna",
       "positions": "Pozice",
       "recent": "Nedávno použité",
-      "recommended": "Doporučené výchozí playbooky",
+      "recommended": "Začněte s hotovým playbookem",
+      "recommendedDescription": "Bude váš a každé pravidlo v něm můžete změnit.",
       "redLinePlaceholder": "Znění, které je vždy nepřijatelné",
       "referenceStandard": "Z reference",
       "removeCheck": "Odebrat kontrolu",
@@ -1568,9 +1571,9 @@
       "starters": {
         "addedToast": "Playbook přidán",
         "browseButton": "Procházet úvodní playbooky",
+        "checksCount": "{count, plural, one {Kontroluje # bod} few {Kontroluje # body} many {Kontroluje # bodu} other {Kontroluje # bodů}}",
         "positionCount": "{count, plural, one {# pozice} few {# pozice} other {# pozic} many {# pozice}}",
-        "title": "Úvodní playbooky",
-        "useStarter": "Použít tento playbook"
+        "title": "Úvodní playbooky"
       },
       "switchToAuto": "Generovat otázku a formát automaticky",
       "switchToManual": "Upravit otázku a formát odpovědi",
@@ -1978,6 +1981,7 @@
     "leadingDecision": "Klíčové rozhodnutí",
     "leadingDecisionsExplanation": "První zmínka v každém rozhodnutí, seřazená podle váhy citace: vážené příchozí citace zohledňující úroveň soudu, povahu citace a její stáří.",
     "noVersionInForce": "K vybranému dni nebylo účinné žádné znění tohoto předpisu.",
+    "endNotStated": "datum konce neuvedeno",
     "openEnded": "současnost",
     "outline": "Obsah",
     "outlineJumpLabel": "Přejít na ustanovení",

@@ -1405,6 +1405,7 @@
       "addRule": "Taisyklė",
       "adoptAsIdeal": "Priimti kaip idealią formuluotę",
       "all": "Visi peržiūros vadovai",
+      "allDescription": "Jūsų pačių taisyklės sutartims vertinti. stella pagal jas patikrina dokumentą ir pažymi, ką reikėtų pakeisti.",
       "approval": {
         "approve": "Patvirtinti",
         "approveFailed": "Nepavyko patvirtinti peržiūros vadovo",
@@ -1424,10 +1425,12 @@
         "positionsNeedAttention": "Neišsaugota: {count, plural, one {# pozicija reikalauja} few {# pozicijos reikalauja} other {# pozicijų reikalauja} many {# pozicijų reikalauja}} dėmesio"
       },
       "buildWithAi": {
-        "description": "Atsakykite į kelis klausimus pokalbyje, o peržiūros vadovas bus išsaugomas eigoje.",
-        "title": "Kurti su DI"
+        "description": "Pasakykite, su kuo visada sutinkate ir ko niekada nepasirašote, o stella pokalbio metu surašys taisykles.",
+        "title": "Sukurti savo vadovą pokalbyje"
       },
       "check": "Naudoti tikslią taisyklę vietoje DI",
+      "checkContract": "Patikrinti sutartį",
+      "checkFirstWords": "Patikrink pridėtą sutartį pagal peržiūros vadovą „{name}“.",
       "checkHint": "Išmatuojamoms sąlygoms, pavyzdžiui: mokėjimo terminas ≤ 30 dienų.",
       "checkKind": {
         "constraint": "Tikrinti atsakymą pagal sąlygą",
@@ -1485,7 +1488,6 @@
       "gradedNeedsContent": "Pridėkite bent vieną taisyklę, alternatyvų įrašą arba idealią formuluotę.",
       "guidanceLabel": "Pridėti peržiūros nurodymus",
       "guidancePlaceholder": "Pridėkite išimtį ar nurodymą, kurio neapima pirmiau pateiktos taisyklės.",
-      "homeDescription": "Vieną kartą nustatykite peržiūros standartus ir nuosekliai taikykite juos kiekvienam dokumentui.",
       "idealFromClause": "Iš sąlygų bibliotekos",
       "idealInline": "Įvestas tekstas",
       "idealInlinePlaceholder": "Įklijuokite idealią formuluotę…",
@@ -1522,7 +1524,8 @@
       "positionRemoved": "Pozicija pašalinta",
       "positions": "Pozicijos",
       "recent": "Neseniai naudoti",
-      "recommended": "Rekomenduojami ruošiniai",
+      "recommended": "Pradėkite nuo parengto vadovo",
+      "recommendedDescription": "Jis taps jūsų, ir galėsite pakeisti bet kurią taisyklę.",
       "redLinePlaceholder": "Formuluotė, kuri niekada nėra priimtina",
       "referenceStandard": "Iš referencijos",
       "removeCheck": "Pašalinti patikrą",
@@ -1568,9 +1571,9 @@
       "starters": {
         "addedToast": "Peržiūros vadovas pridėtas",
         "browseButton": "Naršyti parengtus peržiūros vadovus",
+        "checksCount": "{count, plural, one {Tikrina # punktą} few {Tikrina # punktus} many {Tikrina # punkto} other {Tikrina # punktų}}",
         "positionCount": "{count, plural, one {# pozicija} few {# pozicijos} many {# pozicijos} other {# pozicijų}}",
-        "title": "Parengti peržiūros vadovai",
-        "useStarter": "Naudoti šį ruošinį"
+        "title": "Parengti peržiūros vadovai"
       },
       "switchToAuto": "Automatiškai sukurti klausimą ir formatą",
       "switchToManual": "Tinkinti klausimą ir atsakymo formatą",
@@ -1978,6 +1981,7 @@
     "leadingDecision": "Pagrindinis sprendimas",
     "leadingDecisionsExplanation": "Pirmasis paminėjimas kiekviename sprendime, surikiuotas pagal citavimo autoritetą: įvertintos gaunamos citatos, atsižvelgiant į teismo rangą, citatos pobūdį ir senumą.",
     "noVersionInForce": "Pasirinktą dieną negaliojo nė viena šio akto redakcija.",
+    "endNotStated": "pabaigos data nenurodyta",
     "openEnded": "dabar",
     "outline": "Turinys",
     "outlineJumpLabel": "Pereiti prie nuostatos",

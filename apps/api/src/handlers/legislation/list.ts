@@ -65,9 +65,13 @@ import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislat
 import {
   applicableKind,
   eligibleExpression,
+  hasInconsistentWindow,
   inForceOn,
+  isDated,
+  isInconsistentWindowGapAt,
   legalDayAt,
   legislationVersionRefAt,
+  legislationVersionRowAt,
   notWithdrawn,
   opensBefore,
   opensOnOrBefore,
@@ -378,6 +382,49 @@ const workNeverInForce = sql`coalesce((
 ), false)`;
 
 /**
+ * Whether the listed row's Work holds a dated version with an inconsistent
+ * window. The covering version index answers it: the probe walks the entries
+ * of the Work's dated versions, so it grows with their number, but it reads
+ * no version as long as it names no column outside that index.
+ *
+ * Language and disposition are tested on the entries and do not bound the
+ * scan: they stand behind the opening day in that index, and bounds there are
+ * priced as a search per day, which can lose to an index that reads versions.
+ */
+const workHasDatedInconsistentWindow = sql`coalesce((
+  SELECT bool_or(
+    work.language = ${legislationDocuments.language}
+    AND ${hasInconsistentWindow(workRef)}
+  )
+  FROM legislation_documents AS work
+  WHERE work.source_id = ${legislationDocuments.sourceId}
+    AND work.eli = ${legislationDocuments.eli}
+    AND ${isDated(workRef)}
+), false)`;
+
+/**
+ * Whether the latest version of the listed row's Work that opened by `asOf`
+ * has an inconsistent window: the reads by date answer that day with the gap,
+ * so an earlier wording's end does not say that the Work ended. Asked of an
+ * eligible listed wording only.
+ *
+ * Nearly every Work is answered by the first branch, from the index. An
+ * undated version sorts below every dated one, so once the listed wording
+ * opened by `asOf` only a dated version can name the gap; without one none
+ * of the Work's versions is read. Aggregates for the reason
+ * `workNeverInForce` gives.
+ */
+const workHasWindowGapAt = (asOf: SQLWrapper): SQL => sql`(CASE
+  WHEN ${opensOnOrBefore(listedRef, asOf)}
+    AND NOT ${workHasDatedInconsistentWindow} THEN false
+  ELSE coalesce((
+    SELECT bool_or(${isInconsistentWindowGapAt(legislationVersionRowAt("work"), asOf)})
+    FROM legislation_documents AS work
+    WHERE ${sameWork}
+  ), false)
+END)`;
+
+/**
  * Whether the listed wording still applies on `asOf`; see
  * `LEGISLATION_LIST_VALIDITIES`. Without a day nothing is known to apply or to
  * have ended. A wording whose window covers the day but whose publisher
@@ -389,7 +436,10 @@ export const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
     WHEN ${asOf} IS NULL THEN 'unknown'
     WHEN ${inForceOn(listedRef, asOf)} THEN 'in-force'
     WHEN ${windowAppliesOn(listedRef, asOf)} THEN 'unknown'
-    WHEN ${eligibleExpression(listedRef)} THEN 'ended'
+    WHEN ${eligibleExpression(listedRef)} THEN CASE
+      WHEN ${workHasWindowGapAt(asOf)} THEN 'unknown'
+      ELSE 'ended'
+    END
     WHEN ${workNeverInForce} THEN 'never-in-force'
     ELSE 'unknown'
   END)`;

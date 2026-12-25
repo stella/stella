@@ -100,7 +100,7 @@ test("local seeding creates searchable Czech statute versions and converges on r
       expect.objectContaining({
         country: "CZE",
         works: 3,
-        documentType: "act",
+        documentType: "zákon",
       }),
     ]);
   } finally {

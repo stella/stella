@@ -54,6 +54,7 @@ const resolvedStatuteColumns = {
   versionValidTo: legislationDocuments.versionValidTo,
   expressionKind: legislationDocuments.expressionKind,
   windowDisposition: legislationDocuments.windowDisposition,
+  windowDispositionBasis: legislationDocuments.windowDispositionBasis,
 };
 
 /**

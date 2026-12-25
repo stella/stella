@@ -215,7 +215,7 @@ export const createFirstSendHarness = async ({
     caseLawDb,
     compactMessagesForContext,
     createRefRegistry: createChatRefRegistry,
-    indexThread: async () => undefined,
+    flushSearchRepairs: async () => undefined,
     legislationDb,
     titleCompletionDeps: cloudOnlyCompletionDeps,
     loadExternalMcpTools: async () => {

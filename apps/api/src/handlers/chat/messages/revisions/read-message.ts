@@ -1,11 +1,11 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
-import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
+import { chatMessages, chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { hasChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
 import type { ChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
-import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/handlers/chat/chat-turn-state";
+import { hasActiveTurnOnTx } from "@/api/handlers/chat/messages/revisions/has-active-turn";
 import {
   chatAnswerEditRefusal,
   chatAnswerEditStandingOf,
@@ -87,18 +87,7 @@ export const readEditableMessageOnTx = async ({
   if (standing !== "editable") {
     return { type: standing } as const;
   }
-  const active = (
-    await tx
-      .select({ id: chatTurns.id })
-      .from(chatTurns)
-      .where(
-        and(
-          eq(chatTurns.threadId, threadId),
-          inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
-        ),
-      )
-      .limit(1)
-  ).at(0);
+  const active = await hasActiveTurnOnTx({ threadId, tx });
   // The send mode is read after the answer, so a newly anonymized turn is
   // never disclosed through this stored-content model request.
   const sendMode = await readThreadStoredContentSendModeOnTx({ tx, threadId });
@@ -151,7 +140,7 @@ export const readEditableMessageOnTx = async ({
       createdAt: row.thread.createdAt,
       updatedAt: row.thread.updatedAt,
     },
-    active: active !== undefined,
+    active,
     sendMode,
   } as const;
 };
