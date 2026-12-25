@@ -54,7 +54,6 @@
   "write:case-law.analysis": "legal",
   "write:case-law.matter-links": "legal",
   "write:case-law.matter-links.batch": "legal",
-  "write:catalogue": "chat",
   "write:clauses.categories": "documents",
   "write:clauses.variants": "documents",
   "write:clauses.versions": "documents",

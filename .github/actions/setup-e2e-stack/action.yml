@@ -190,6 +190,7 @@ runs:
         preloads=(--preload ./src/dev/register-mock-ai.ts)
         if [[ " $JOURNEY_SERVICES " == *" features "* ]]; then
           preloads+=(--preload ./scripts/grant-seeded-organization-features.ts)
+          preloads+=(--preload ./scripts/answer-skill-sources.ts)
         fi
         if [[ " $JOURNEY_SERVICES " == *" speech "* ]]; then
           preloads+=(--preload ./scripts/answer-transcriptions.ts)
