@@ -50,14 +50,7 @@ export const moneyArea = {
     [tags.usageCounted]: { screens: ["/settings/organization/usage"] },
   },
   required: {
-    [tags.usageCounted]: [
-      "usage",
-      "send",
-      "navigation",
-      "usage",
-      "navigation",
-      "usage",
-    ],
+    [tags.usageCounted]: ["send", "usage", "navigation", "usage", "navigation"],
     [tags.timeApproval]: [
       "log-time",
       "time-entry",
