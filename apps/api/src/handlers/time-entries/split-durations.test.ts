@@ -39,7 +39,7 @@ describe("splitting a time entry's minutes by percentage", () => {
         return edges.slice(1).map((edge, index) => edge - (edges[index] ?? 0));
       });
     assertProperty(
-      "billing-split-durations-conserve-minutes",
+      "no minute is lost or added, and every part keeps at least one",
       fc.property(
         percentages,
         fc.integer({ min: 0, max: 1440 }),
