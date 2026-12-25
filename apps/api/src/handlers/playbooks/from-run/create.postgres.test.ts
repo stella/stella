@@ -33,7 +33,7 @@ import createPlaybookFromRun from "./create";
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 describe.skipIf(!enabled)("playbook source access on PostgreSQL", () => {
-  test("saving a run requires current matter membership and omits response replay", async () => {
+  test("saving a run once repeats its answer only while its matter is open to the caller", async () => {
     const url = process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
     await withGatedTestClients(url, async ({ openClient }) => {
       const { db } = openClient();
@@ -187,14 +187,38 @@ describe.skipIf(!enabled)("playbook source access on PostgreSQL", () => {
               ),
             }),
           );
-        const created = await invoke(null);
-        expect(created).toHaveProperty("id");
-        const keyed = await invoke(key);
-        expect(keyed).toBeInstanceOf(HttpStatusResponse);
-        if (!(keyed instanceof HttpStatusResponse)) {
-          panic("Expected non-replay request refusal");
+        const playbookCount = async () =>
+          await db.$count(
+            playbookDefinitions,
+            eq(playbookDefinitions.organizationId, organizationId),
+          );
+        const expectRefused = async (submissionKey: string | null) => {
+          const refused = await invoke(submissionKey);
+          expect(refused).toBeInstanceOf(HttpStatusResponse);
+          if (!(refused instanceof HttpStatusResponse)) {
+            panic("Expected current source access refusal");
+          }
+          expect(refused.code).toBe(404);
+          expect(refused.response).toMatchObject({
+            code: "not_found",
+            message: "Review run not found",
+          });
+          expect(refused.response).not.toHaveProperty("id");
+        };
+        const created = await invoke(key);
+        expect(created).toEqual({ id: expect.any(String) });
+        const repeated = await invoke(key);
+        expect(repeated).toBeInstanceOf(Response);
+        if (!(repeated instanceof Response)) {
+          panic("Expected the stored answer");
         }
-        expect(keyed.code).toBe(400);
+        expect(await repeated.json()).toEqual(created);
+        expect(await playbookCount()).toBe(1);
+
+        const matter = eq(workspaces.id, workspaceId);
+        await db.update(workspaces).set({ status: "archived" }).where(matter);
+        await expectRefused(key);
+        await db.update(workspaces).set({ status: "active" }).where(matter);
         await db
           .delete(workspaceMembers)
           .where(
@@ -203,21 +227,10 @@ describe.skipIf(!enabled)("playbook source access on PostgreSQL", () => {
               eq(workspaceMembers.userId, userId),
             ),
           );
-        const refused = await invoke(null);
-        expect(refused).toBeInstanceOf(HttpStatusResponse);
-        if (!(refused instanceof HttpStatusResponse)) {
-          panic("Expected current source access refusal");
+        for (const submissionKey of [key, Bun.randomUUIDv7(), null]) {
+          await expectRefused(submissionKey);
         }
-        expect(refused.code).toBe(404);
-        expect(refused.response).toMatchObject({
-          message: "Review run not found",
-        });
-        expect(
-          await db.$count(
-            playbookDefinitions,
-            eq(playbookDefinitions.organizationId, organizationId),
-          ),
-        ).toBe(1);
+        expect(await playbookCount()).toBe(1);
       } finally {
         await db
           .delete(workspaces)

@@ -45,7 +45,12 @@ export const inboxCountOptions = (organizationId: string, userId: string) =>
       refetchInterval: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY],
+      // A deleted matter takes its signals along.
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
       scope: { type: "organization", organizationId, userId },
     },
   );
@@ -67,7 +72,14 @@ export const inboxSignalOptions = (
       staleTime: INBOX_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
+      // It names its assignee while they are a member.
+      resources: [
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
       scope: { type: "organization", organizationId, userId },
     },
   );

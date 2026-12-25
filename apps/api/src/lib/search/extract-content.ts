@@ -64,6 +64,10 @@ import {
 } from "@/api/lib/files/darkline";
 import { PDF_WORKER_PARSE_ERROR_EXIT_CODE } from "@/api/lib/files/pdf-worker-protocol";
 import {
+  type ModelPdfCheck,
+  readShownPdfText,
+} from "@/api/lib/files/visible-pdf";
+import {
   ZIP_NAME_CODE_PAGE_ENV,
   type ZipNameCodePage,
 } from "@/api/lib/files/zip-name-code-page";
@@ -230,6 +234,8 @@ type ExtractFileTextResultOptions = {
   maxRssBytes?: number;
   /** Standalone chat uploads have no separately filed attachment documents. */
   includeContainerAttachments?: boolean;
+  /** Told what the hidden-text check found, for a file that is a PDF. */
+  onPdfCheck?: (check: ModelPdfCheck) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
   /** The reading organization's (`readZipNameCodePage`). */
@@ -357,6 +363,7 @@ const extractTextInWorker = async (
     maxChars = LIMITS.extractedContentMaxChars,
     maxRssBytes,
     includeContainerAttachments = false,
+    onPdfCheck,
     signal,
     timeoutMs = LIMITS.extractionTimeoutMs,
     zipNameCodePage,
@@ -370,12 +377,37 @@ const extractTextInWorker = async (
   }
 
   let remainingMs = timeoutMs;
+  if (normalizedMimeType === PDF_MIME_TYPE) {
+    const checked = await readShownPdfText(new Uint8Array(buffer), timeoutMs, {
+      maxRssBytes,
+      ...(signal ? { signal } : {}),
+    });
+    if (checked.isErr()) {
+      return Result.err(
+        extractionWorkerError(checked.error, {
+          mimeType: normalizedMimeType,
+          sizeBytes: buffer.byteLength,
+        }),
+      );
+    }
+    onPdfCheck?.(checked.value.check);
+    remainingMs = checked.value.remainingMs;
+    if (checked.value.shown !== null) {
+      const { pages, scannedPages } = checked.value.shown;
+      // As below: a scanned page needs recognition before the text is whole.
+      return Result.ok(
+        scannedPages.length > 0
+          ? null
+          : pages.join(OCR_PAGE_SEPARATOR).trim().slice(0, maxChars) || null,
+      );
+    }
+  }
   if (normalizedMimeType === PDF_MIME_TYPE && hasNativePdfWorker()) {
     const started = performance.now();
     const pages = await readDarklinePages({
       stdin: new Blob([buffer]),
       maxRssBytes,
-      timeoutMs,
+      timeoutMs: remainingMs,
       ...(signal ? { signal } : {}),
     });
     if (pages.isErr()) {
@@ -395,7 +427,7 @@ const extractTextInWorker = async (
     }
     remainingMs = Math.max(
       1,
-      Math.floor(timeoutMs - (performance.now() - started)),
+      Math.floor(remainingMs - (performance.now() - started)),
     );
     // A blank separator and a scanned page both have no text. Let the
     // existing classifier distinguish them before requesting OCR.
