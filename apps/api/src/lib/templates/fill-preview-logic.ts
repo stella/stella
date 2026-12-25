@@ -39,6 +39,8 @@ export type FillPreviewLogicProps = {
   getOrgAISettings?: MemberCaller["getOrgAISettings"] | undefined;
   /** The AI action owner's collaborators; the running service's when omitted. */
   completionDeps?: ((safeDb: SafeDb) => MemberCallsDeps) | undefined;
+  /** Ends the fill's model work: its request's own limit. */
+  operationSignal?: AbortSignal | undefined;
 };
 
 /** What the preview renders: the filled text plus the same diagnostics a
@@ -72,6 +74,7 @@ export const fillPreviewLogic = async ({
   body: { values: parsed, applyLetterhead },
   getOrgAISettings,
   completionDeps,
+  operationSignal,
 }: FillPreviewLogicProps): Promise<
   ResultType<FillPreviewResult, HandlerError>
 > => {
@@ -115,6 +118,7 @@ export const fillPreviewLogic = async ({
       scopedDb,
       feature: "templates.fill_preview",
       documentLanguages: source.documentLanguages,
+      operationSignal,
       getOrgAISettings,
       completionDeps,
     }),

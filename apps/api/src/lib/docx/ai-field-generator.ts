@@ -205,6 +205,13 @@ const requestForComputer = async (
   }));
 };
 
+/** What a field is named with that its fill had no time left for. */
+const FIELD_NOT_REACHED = {
+  type: "failed",
+  reason: "interrupted",
+  message: AI_FIELD_GENERATION_FAILURE_MESSAGE,
+} as const satisfies AiFieldDraft;
+
 /** Whether a refused condition found nothing to ask, or a computer that failed. */
 const undecidedReasonOf = ({
   reason,
@@ -416,7 +423,12 @@ export const buildAiFieldGenerator = ({
   if (calls === null && !orgAIConfig && !hasTanStackInstanceProvider()) {
     return undefined;
   }
+  // Read each time: the fill can end while one of its fields is written.
+  const isOver = () => operationSignal?.aborted === true;
   return async ({ prompt, values, documentText, item, maxLength }) => {
+    if (isOver()) {
+      return FIELD_NOT_REACHED;
+    }
     // Injected only for fields that opted in via aiSeesDocument; omitted
     // entirely otherwise so non-opted fields cost the same tokens as before.
     const documentSection =
@@ -489,49 +501,54 @@ Reply with only the text for this field — no preamble, no quotes, no markdown.
       }
       // The cloud's own draft also says why it failed, which its text cannot.
       const cloud: { draft: AiFieldDraft | null } = { draft: null };
-      const written = await calls.run(async ({ deadlineMs, deps, place }) =>
-        Result.ok(
-          await generateCustomerText(
-            {
-              ...place,
-              userId: admission.userId,
-              admission,
-              dataClass: "customer",
-              task: "short-text",
-              orgAIConfig,
-              managedAIResidency,
-              organizationId,
-              tenantWorkspaceIds,
-              analytics: aiAnalytics,
-              caching: fieldCaching(organizationId),
-              finishPolicy: "require-complete",
-              serviceTier: "standard",
-              abortSignal: operationSignal,
-              deadlineMs,
-              prompt: fieldPrompt,
-              onComputer: async () =>
-                await requestForComputer({
-                  instruction: prompt,
-                  prompt: fieldPrompt,
-                  skillContext,
-                  system: undefined,
-                }),
-            },
-            {
-              generateText: async () => {
-                cloud.draft = await draftInCloud();
-                return cloud.draft.type === "drafted" ? cloud.draft.value : "";
+      const written = await calls.run({
+        signal: operationSignal,
+        call: async ({ deadlineMs, deps, place }) =>
+          Result.ok(
+            await generateCustomerText(
+              {
+                ...place,
+                userId: admission.userId,
+                admission,
+                dataClass: "customer",
+                task: "short-text",
+                orgAIConfig,
+                managedAIResidency,
+                organizationId,
+                tenantWorkspaceIds,
+                analytics: aiAnalytics,
+                caching: fieldCaching(organizationId),
+                finishPolicy: "require-complete",
+                serviceTier: "standard",
+                abortSignal: operationSignal,
+                deadlineMs,
+                prompt: fieldPrompt,
+                onComputer: async () =>
+                  await requestForComputer({
+                    instruction: prompt,
+                    prompt: fieldPrompt,
+                    skillContext,
+                    system: undefined,
+                  }),
               },
-              ...deps,
-            },
+              {
+                generateText: async () => {
+                  cloud.draft = await draftInCloud();
+                  return cloud.draft.type === "drafted"
+                    ? cloud.draft.value
+                    : "";
+                },
+                ...deps,
+              },
+            ),
           ),
-        ),
-      );
+      });
       if (Result.isError(written)) {
         return {
           type: "failed",
           reason: "generation-failed",
           message: written.error.message,
+          code: written.error.code,
         };
       }
       return (
@@ -542,6 +559,9 @@ Reply with only the text for this field — no preamble, no quotes, no markdown.
         })
       );
     } catch (error) {
+      if (isOver()) {
+        return FIELD_NOT_REACHED;
+      }
       aiAnalytics?.captureError(error);
       return {
         type: "failed",
@@ -610,7 +630,12 @@ export const buildAiConditionDecider = ({
   ) {
     return undefined;
   }
+  // Read each time: the fill can end while a condition is decided.
+  const isOver = () => operationSignal?.aborted === true;
   return async ({ prompt, values }) => {
+    if (isOver()) {
+      return { decidedBy: "undecided", reason: "failed" };
+    }
     try {
       const skillToolsResult = await prepareConditionSkills(
         prompt,
@@ -671,8 +696,9 @@ export const buildAiConditionDecider = ({
                 },
               }),
             )
-          : await calls.run(
-              async ({ cloudAnswers, deadlineMs, deps, place }) =>
+          : await calls.run({
+              signal: operationSignal,
+              call: async ({ cloudAnswers, deadlineMs, deps, place }) =>
                 await decide({
                   ...question,
                   generation: {
@@ -691,7 +717,7 @@ export const buildAiConditionDecider = ({
                     },
                   },
                 }),
-            );
+            });
       if (Result.isError(answered)) {
         return {
           decidedBy: "undecided",
@@ -711,7 +737,9 @@ export const buildAiConditionDecider = ({
           }
         : { decidedBy: "generative_model", value };
     } catch (error) {
-      aiAnalytics?.captureError(error);
+      if (!isOver()) {
+        aiAnalytics?.captureError(error);
+      }
       return { decidedBy: "undecided", reason: "failed" };
     }
   };
@@ -836,7 +864,12 @@ export const buildAiOccurrenceAdapter = ({
   if (calls === null && !orgAIConfig && !hasTanStackInstanceProvider()) {
     return undefined;
   }
+  // Read each time: the fill can end while an occurrence is adapted.
+  const isOver = () => operationSignal?.aborted === true;
   return async (input) => {
+    if (isOver()) {
+      return { type: "failed" };
+    }
     const instruction = input.prompt ?? "";
     const adaptPrompt = buildAdaptPrompt(input, documentLanguages);
     try {
@@ -872,47 +905,50 @@ export const buildAiOccurrenceAdapter = ({
       const adapted =
         calls === null
           ? Result.ok(await adaptInCloud())
-          : await calls.run(async ({ deadlineMs, deps, place }) =>
-              Result.ok(
-                (
-                  await generateCustomerObject(
-                    {
-                      ...place,
-                      userId: admission.userId,
-                      admission,
-                      dataClass: "customer",
-                      task: "short-text",
-                      orgAIConfig,
-                      managedAIResidency,
-                      organizationId,
-                      tenantWorkspaceIds,
-                      analytics: aiAnalytics,
-                      caching: fieldCaching(organizationId),
-                      serviceTier: "standard",
-                      abortSignal: operationSignal,
-                      deadlineMs,
-                      system: ADAPT_SYSTEM_PROMPT,
-                      prompt: adaptPrompt,
-                      outputSchema: occurrenceRenderingsSchema,
-                      onComputer: async () =>
-                        await requestForComputer({
-                          instruction,
-                          prompt: adaptPrompt,
-                          skillContext,
-                          system: ADAPT_SYSTEM_PROMPT,
-                        }),
-                    },
-                    {
-                      generateObject: async (options) =>
-                        v.parse(options.outputSchema, await adaptInCloud()),
-                      ...deps,
-                    },
-                  )
-                ).object,
-              ),
-            );
+          : await calls.run({
+              signal: operationSignal,
+              call: async ({ deadlineMs, deps, place }) =>
+                Result.ok(
+                  (
+                    await generateCustomerObject(
+                      {
+                        ...place,
+                        userId: admission.userId,
+                        admission,
+                        dataClass: "customer",
+                        task: "short-text",
+                        orgAIConfig,
+                        managedAIResidency,
+                        organizationId,
+                        tenantWorkspaceIds,
+                        analytics: aiAnalytics,
+                        caching: fieldCaching(organizationId),
+                        serviceTier: "standard",
+                        abortSignal: operationSignal,
+                        deadlineMs,
+                        system: ADAPT_SYSTEM_PROMPT,
+                        prompt: adaptPrompt,
+                        outputSchema: occurrenceRenderingsSchema,
+                        onComputer: async () =>
+                          await requestForComputer({
+                            instruction,
+                            prompt: adaptPrompt,
+                            skillContext,
+                            system: ADAPT_SYSTEM_PROMPT,
+                          }),
+                      },
+                      {
+                        generateObject: async (options) =>
+                          v.parse(options.outputSchema, await adaptInCloud()),
+                        ...deps,
+                      },
+                    )
+                  ).object,
+                ),
+            });
       if (Result.isError(adapted)) {
-        return { type: "failed", message: adapted.error.message };
+        const { code, message } = adapted.error;
+        return { type: "failed", message, code };
       }
       const { renderings } = adapted.value;
       if (renderings.length !== input.occurrences.length) {
@@ -923,7 +959,9 @@ export const buildAiOccurrenceAdapter = ({
         ? { type: "failed" }
         : { type: "adapted", renderings: trimmed };
     } catch (error) {
-      aiAnalytics?.captureError(error);
+      if (!isOver()) {
+        aiAnalytics?.captureError(error);
+      }
       return { type: "failed" };
     }
   };

@@ -82,7 +82,11 @@ import { createExtractProcuracao } from "@/api/handlers/contacts/extract-procura
 import { createSuggestPlacements } from "@/api/handlers/entities/placements/suggest";
 import { createExtractLibraryTitlePage } from "@/api/handlers/library/title-pages/extract";
 import { createSuggestPrompt } from "@/api/handlers/properties/prompt/suggest";
-import { processReportExport } from "@/api/handlers/reports/report-export-queue";
+import { initBuiltinReportTemplates } from "@/api/handlers/reports/builtin-templates";
+import {
+  processReportExport,
+  reportExportStart,
+} from "@/api/handlers/reports/report-export-queue";
 import { createExportViewReport } from "@/api/handlers/reports/views/export";
 import { createRefineSearchEndpoint } from "@/api/handlers/search/refine";
 import { createSummarizeSearchEndpoint } from "@/api/handlers/search/summarize";
@@ -125,7 +129,11 @@ import {
   recordAIExecution,
   UNRECORDED_RAN_ON,
 } from "@/api/lib/ai-execution/execution-records";
-import { openMemberAction } from "@/api/lib/ai-execution/member-action";
+import {
+  type MemberCallsStart,
+  openMemberAction,
+  openMemberCalls,
+} from "@/api/lib/ai-execution/member-action";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
@@ -144,7 +152,12 @@ import {
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import {
+  buildAiConditionDecider,
+  buildAiFieldGenerator,
+} from "@/api/lib/docx/ai-field-generator";
 import { extractTextForPreview } from "@/api/lib/docx/extract-text";
+import { resolveAiFields } from "@/api/lib/docx/resolve-ai-fields";
 import { refusedByComputer } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -157,7 +170,10 @@ import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-a
 import * as reportExportQueue from "@/api/lib/report-export-enqueue";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedReportExportId } from "@/api/lib/safe-id-boundaries";
-import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
+import {
+  buildTemplateFillAiWiring,
+  WEB_FILL_MS,
+} from "@/api/lib/templates/template-fill-usage";
 import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
@@ -381,6 +397,8 @@ const seedTemplateFile = async () => {
 const FILLED_TEMPLATE = createSafeId<"template">();
 const REPORT_TEMPLATE = createSafeId<"template">();
 const REPORT_VIEW = createSafeId<"workspaceView">();
+/** The built-in report with a summary that a model writes. */
+const NARRATIVE_REPORT = "table-report";
 const AI_FIELD_MARKER = '{{ summary | ai("Summarize the lease") }}';
 
 /** Store a template of the member's with one paragraph per given text. */
@@ -1084,14 +1102,17 @@ const driveFill = async (completionDeps: ProofCompletionDeps) => {
 
 /** Queue an export of the proof's report and return its id. */
 const queueExport = async (
-  templateId: SafeId<"template"> = REPORT_TEMPLATE,
+  template: SafeId<"template"> | { builtin: string } = REPORT_TEMPLATE,
 ) => {
   const id = brandPersistedReportExportId(Bun.randomUUIDv7());
   await testDb.insert(reportExports).values({
     id,
     workspaceId: ids.wsA1,
     requestedBy: ids.userA1,
-    templateRef: { type: "stored", templateId },
+    templateRef:
+      typeof template === "string"
+        ? { type: "stored", templateId: template }
+        : { type: "builtin", key: template.builtin },
     viewId: REPORT_VIEW,
     layout: {
       type: "table",
@@ -1112,26 +1133,29 @@ const queueExport = async (
   return id;
 };
 
+const exportActor = (exportId: SafeId<"reportExport">) => ({
+  ...createRootRunActor(
+    {
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+      runId: exportId,
+    },
+    brandPersistedReportExportId,
+    applicationRoleDatabase(testDb),
+  ),
+  exportId,
+});
+
 /** Run a queued export as its worker does, and read what became of it. */
 const runExport = async (
   deps: ProofCompletionDeps,
   exportId: SafeId<"reportExport">,
   loadSettings = async () =>
     await Promise.resolve(keylessSettings(organization.status)),
+  startsOn?: MemberCallsStart,
 ) => {
-  const actor = {
-    ...createRootRunActor(
-      {
-        organizationId: ids.orgA,
-        workspaceId: ids.wsA1,
-        userId: ids.userA1,
-        runId: exportId,
-      },
-      brandPersistedReportExportId,
-      applicationRoleDatabase(testDb),
-    ),
-    exportId,
-  };
+  const actor = exportActor(exportId);
   await processReportExport(actor, {
     admission: admitFixtureModelDispatch({
       userId: ids.userA1,
@@ -1143,6 +1167,7 @@ const runExport = async (
     format: "docx",
     aiNarrative: true,
     ai: { completionDeps: deps, loadSettings },
+    ...(startsOn === undefined ? {} : { startsOn }),
   });
   const row = await testDb.query.reportExports.findFirst({
     where: { id: { eq: exportId } },
@@ -2107,6 +2132,15 @@ const setAgents = async (agents: "on" | "off") => {
     );
 };
 
+/**
+ * The kinds whose whole result comes from one place: a computer that took the
+ * first run and gave no answer ends them, whatever cloud model there is.
+ */
+const KINDS_OF_ONE_PLACE: ReadonlySet<ActionKind> = new Set<ActionKind>([
+  "report-export.background",
+  "report-export.start",
+]);
+
 describe("every owned completion kind runs on the member's computer", () => {
   test("the drivers cover exactly the owned kinds, each declared a completion", () => {
     expect(Object.keys(OWNED_KIND_DRIVERS).toSorted()).toEqual(
@@ -2191,18 +2225,23 @@ describe("every owned completion kind runs on the member's computer", () => {
         const bell = createComputerBell();
         const computer = serveComputer(binding, behaviour, runBell, bell);
         const { cloud, deps } = proofDeps(runBell, bell);
-        const result = await afterStopping(
-          computer,
-          OWNED_KIND_DRIVERS[kind](deps),
-        );
+        const stays = starts > 0 && KINDS_OF_ONE_PLACE.has(kind);
+        const run = afterStopping(computer, OWNED_KIND_DRIVERS[kind](deps));
+        const outcome = stays
+          ? await rejectionOf(run)
+          : (await run).ranOn.target;
         expect({
           policy,
           agents,
           behaviour,
           starts: computer.received.length,
         }).toEqual({ policy, agents, behaviour, starts });
-        expect(result.ranOn).toEqual({ target: "cloud" });
-        expect(cloud.dispatches).toBe(1);
+        if (stays) {
+          expect(outcome).toBeInstanceOf(KindRefusedError);
+        } else {
+          expect(outcome).toBe("cloud");
+        }
+        expect(cloud.dispatches).toBe(stays ? 0 : 1);
         await disconnect(binding.desktopId);
       }
       await setPolicy("preferred");
@@ -2752,6 +2791,99 @@ describe("work of many AI texts on the member's computer", () => {
       )
       .returning();
 
+  /** The model work of one export, as its worker opens it. */
+  const openWork = async (completionDeps: ProofCompletionDeps) => {
+    const settings = aiWorkSettings(keylessSettings(ORG_AI_CONFIG_STATUS.ok));
+    const { managedAIResidency, orgAIConfig } = settings;
+    const { calls } = await openMemberCalls({
+      actionKind: "report-export.background",
+      completionDeps,
+      mode: "background",
+      organizationId: ids.orgA,
+      reads: null,
+      safeDb: memberSafeDb(),
+      settings,
+      task: "short-text",
+      userId: ids.userA1,
+    });
+    const shared = {
+      admission: admitFixtureModelDispatch({
+        userId: ids.userA1,
+        organizationId: ids.orgA,
+        actionKind: "report-export.background",
+        modelTier: MANAGED_MODEL_TIER.standard,
+      }),
+      calls,
+      managedAIResidency,
+      operationSignal: new AbortController().signal,
+      orgAIConfig,
+      organizationId: ids.orgA,
+      tenantWorkspaceIds: [],
+    };
+    return {
+      generateAiValue: buildAiFieldGenerator(shared),
+      decideAiCondition: buildAiConditionDecider(shared),
+    };
+  };
+
+  type SaveFillOptions = {
+    templateId: SafeId<"template">;
+    signal?: AbortSignal;
+  };
+
+  /** Fill a template into the fixture's matter, as its member. */
+  const saveFill = async (
+    deps: ProofCompletionDeps,
+    { templateId, signal }: SaveFillOptions,
+  ): Promise<unknown> =>
+    await createFillTemplateToWorkspace(deps).handler(
+      asTestRaw<never>(
+        createTestHandlerContext<Record<string, unknown>>({
+          audit: () => undefined,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          ...inMatter(),
+          getOrgAISettings: async () =>
+            await Promise.resolve(keylessSettings(ORG_AI_CONFIG_STATUS.ok)),
+          params: { workspaceId: ids.wsA1, templateId },
+          body: { values: {} },
+          request: new Request(
+            "https://api.example.test/fills",
+            signal === undefined ? {} : { signal },
+          ),
+        }),
+      ),
+    );
+
+  /** No computer; `onText` runs before the cloud writes each text. */
+  const cloudAlone = async (
+    onText: (options: {
+      abortSignal?: AbortSignal | undefined;
+    }) => Promise<void>,
+  ) => {
+    await setPolicy("off");
+    const { cloud, deps } = proofDeps(
+      createLocalRunBell(),
+      createComputerBell(),
+    );
+    return {
+      cloud,
+      deps: (safeDb: SafeDb): ProofDeps => {
+        const base = deps(safeDb);
+        return {
+          ...base,
+          generateText: async (options) => {
+            await onText(options);
+            return await base.generateText(options);
+          },
+        };
+      },
+      [Symbol.asyncDispose]: async () => {
+        await setPolicy("preferred");
+      },
+    };
+  };
+
   test("a fill waits for a place on a full computer, then writes every field", async () => {
     withoutKey();
     const templateId = createSafeId<"template">();
@@ -3000,6 +3132,268 @@ describe("work of many AI texts on the member's computer", () => {
     expect(sent).toContain("Write in the firm's lease style.");
     expect(sent).toContain("references/examples.md");
     expect(sent).not.toContain("load-skill");
+  });
+
+  test("long work gives the computer's places in the order of asking, beside other work of the same member", async () => {
+    withoutKey();
+    // Ten answers take the five minutes that one call may take.
+    const workTime = createTestClock();
+    await using served = await serving([
+      {
+        type: "answer",
+        text: "Written.",
+        beforeAnswer: async () => await workTime.advance(30_000),
+      },
+    ]);
+    const fast = (safeDb: SafeDb): ProofDeps => ({
+      ...served.deps(safeDb),
+      now: workTime.now,
+    });
+    const writeRows = async (count: number) => {
+      const { generateAiValue } = await openWork(fast);
+      const rows = Array.from({ length: count }, (_, index) => ({ index }));
+      const { errors } = await resolveAiFields({
+        values: { rows },
+        fields: [{ path: "rows.text", inputType: "text", aiPrompt: "Write" }],
+        generate: generateAiValue,
+      });
+      expect(errors).toEqual([]);
+      expect(rows).toEqual(
+        Array.from({ length: count }, (_, index) => ({
+          index,
+          text: "Written.",
+        })),
+      );
+    };
+    await Promise.all([writeRows(60), writeRows(20)]);
+    expect(served.computer.received).toHaveLength(80);
+    expect(served.cloud.dispatches).toBe(0);
+  });
+
+  test("conditions asked at once stay on the computer that took the first and failed", async () => {
+    withCloudModel();
+    await using served = await serving([{ type: "finish", outcome: "failed" }]);
+    const { decideAiCondition } = await openWork(served.deps);
+    const decided = await Promise.all(
+      ["first", "second", "third"].map(
+        async (prompt) =>
+          await decideAiCondition?.({ prompt, fieldPath: prompt, values: {} }),
+      ),
+    );
+    expect(decided).toEqual(
+      Array.from({ length: 3 }, () => ({
+        decidedBy: "undecided",
+        reason: "failed",
+      })),
+    );
+    expect(served.computer.received).toHaveLength(1);
+    expect(served.cloud.dispatches).toBe(0);
+  });
+
+  test("an export whose computer fails on the first text ends there, although a cloud model could answer", async () => {
+    withCloudModel();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "report", fieldMarkers(2));
+    await using served = await serving([{ type: "finish", outcome: "failed" }]);
+    const failed = await runExport(served.deps, await queueExport(templateId));
+    expect(failed).toMatchObject({ status: "failed", resultS3Key: null });
+    expect(codeOfMessage(failed.error ?? "")).toBe(
+      AI_FAILURE_CODES.local_runner_failed,
+    );
+    expect(served.computer.received).toHaveLength(1);
+    expect(served.cloud.dispatches).toBe(0);
+  });
+
+  test("a field too long for the computer leaves the others of its fill to it", async () => {
+    withoutKey();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", fieldMarkers(2));
+    await using served = await serving([{ type: "answer", text: "Written." }]);
+    let starts = 0;
+    const filled = await fillTemplate((safeDb) => {
+      const base = served.deps(safeDb);
+      return {
+        ...base,
+        control: {
+          ...base.control,
+          startCompletionRun: async (options) => {
+            starts += 1;
+            return starts === 1
+              ? Result.ok({ type: "too_large" as const })
+              : await base.control.startCompletionRun(options);
+          },
+        },
+      };
+    }, templateId);
+    expect(filled.aiFieldErrors).toHaveLength(1);
+    expect(filled.paragraphs.at(1)?.text).toBe("Written.");
+  });
+
+  /** No computer; the member loses the matter once the cloud wrote one text. */
+  const leavingAfterFirstCloudText = async () => {
+    await setPolicy("preferred");
+    const { cloud, deps } = proofDeps(
+      createLocalRunBell(),
+      createComputerBell(),
+    );
+    const left: (typeof workspaceMembers.$inferSelect)[] = [];
+    return {
+      cloud,
+      left,
+      deps: (safeDb: SafeDb): ProofDeps => {
+        const base = deps(safeDb);
+        return {
+          ...base,
+          generateText: async (options) => {
+            const text = await base.generateText(options);
+            left.push(...(await leaveMatter()));
+            return text;
+          },
+        };
+      },
+      [Symbol.asyncDispose]: async () => {
+        await setAgents("on");
+        if (left.length > 0) {
+          await testDb.insert(workspaceMembers).values(left);
+        }
+      },
+    };
+  };
+
+  for (const agents of ["on", "off"] as const) {
+    test(`the cloud writes no further text for a member who left the matter, with agents ${agents}`, async () => {
+      withCloudModel();
+      const reportId = createSafeId<"template">();
+      await seedTemplate(reportId, "report", fieldMarkers(3));
+      {
+        await using work = await leavingAfterFirstCloudText();
+        await setAgents(agents);
+        const failed = await runExport(work.deps, await queueExport(reportId));
+        expect(failed).toMatchObject({ status: "failed", resultS3Key: null });
+        expect(failed.error).toContain("no longer have access");
+        expect(work.cloud.dispatches).toBe(1);
+      }
+      const documentId = createSafeId<"template">();
+      await seedTemplate(documentId, "document", fieldMarkers(3));
+      await using work = await leavingAfterFirstCloudText();
+      await setAgents(agents);
+      await saveFill(work.deps, { templateId: documentId });
+      expect(work.left).toHaveLength(1);
+      expect(work.cloud.dispatches).toBe(1);
+    });
+  }
+
+  test("a report whose narrative no AI of the deployment can write is completed without it", async () => {
+    testState.setConfig("USE_MOCK_AI", false);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    await setPolicy("preferred");
+    await initBuiltinReportTemplates();
+    const { cloud, deps } = proofDeps(
+      createLocalRunBell(),
+      createComputerBell(),
+    );
+    const done = await runExport(
+      deps,
+      await queueExport({ builtin: NARRATIVE_REPORT }),
+    );
+    expect(done).toMatchObject({ status: "completed", error: null });
+    expect(cloud.dispatches).toBe(0);
+  });
+
+  test("an export is planned on the computer that will take it, and one planned in the cloud asks none", async () => {
+    withCloudModel();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "report", fieldMarkers(1));
+    const ai = (completionDeps: ProofCompletionDeps) => ({
+      completionDeps,
+      loadSettings: async () =>
+        await Promise.resolve(keylessSettings(ORG_AI_CONFIG_STATUS.ok)),
+    });
+    const exportId = await queueExport(templateId);
+    const actor = exportActor(exportId);
+    {
+      await using served = await serving([
+        { type: "answer", text: "Written." },
+      ]);
+      expect(await reportExportStart(actor, { ai: ai(served.deps) })).toBe(
+        "computer",
+      );
+      expect(
+        await reportExportStart(actor, {
+          ai: ai(served.deps),
+          aiNarrative: false,
+        }),
+      ).toBe("cloud");
+      const done = await runExport(served.deps, exportId, undefined, "cloud");
+      expect(done).toMatchObject({ status: "completed" });
+      expect(served.computer.received).toEqual([]);
+      expect(served.cloud.dispatches).toBe(1);
+    }
+    await using none = await cloudAlone(async () => await Promise.resolve());
+    expect(await reportExportStart(actor, { ai: ai(none.deps) })).toBe("cloud");
+  });
+
+  test("a fill ends within its request, with the fields it had no time for named", async () => {
+    withCloudModel();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", fieldMarkers(6));
+    const fillLimit = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    let asked = 0;
+    await using slow = await cloudAlone(async ({ abortSignal }) => {
+      asked += 1;
+      if (asked <= 2) {
+        return;
+      }
+      // The fill's time ends while the cloud works on the third text.
+      const ended = Promise.withResolvers<never>();
+      abortSignal?.addEventListener("abort", () =>
+        ended.reject(abortSignal.reason),
+      );
+      fillLimit.abort(new DOMException("ended", "TimeoutError"));
+      await ended.promise;
+    });
+    const limits = spyOn(AbortSignal, "timeout").mockImplementation((ms) =>
+      ms === WEB_FILL_MS ? fillLimit.signal : timeout(ms),
+    );
+    try {
+      const filled = await fillTemplate(slow.deps, templateId);
+      const written = filled.paragraphs.filter(
+        ({ text }) => text === "Cloud narrative.",
+      );
+      expect(written).toHaveLength(2);
+      expect(filled.aiFieldErrors).toHaveLength(4);
+      expect(slow.cloud.dispatches).toBe(2);
+    } finally {
+      limits.mockRestore();
+    }
+  });
+
+  test("a fill whose client has gone stores no document", async () => {
+    withCloudModel();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", fieldMarkers(3));
+    const client = new AbortController();
+    await using slow = await cloudAlone(async () => await Promise.resolve());
+    const documents = async () =>
+      await testDb.$count(entities, eq(entities.workspaceId, ids.wsA1));
+    const before = await documents();
+    await saveFill(
+      (safeDb) => {
+        const base = slow.deps(safeDb);
+        return {
+          ...base,
+          generateText: async (options) => {
+            const text = await base.generateText(options);
+            client.abort();
+            return text;
+          },
+        };
+      },
+      { templateId, signal: client.signal },
+    );
+    expect(slow.cloud.dispatches).toBe(1);
+    expect(await documents()).toBe(before);
   });
 
   test("an export whose computer leaves halfway fails with the reason, stores no file and never moves to a cloud model", async () => {
@@ -3253,7 +3647,9 @@ describe("an action a member waits for, answered from text", () => {
       };
       expect(
         await rejectionOf(OWNED_KIND_DRIVERS[kind](tooLarge)),
-      ).toMatchObject({ code: AI_FAILURE_CODES.local_runner_turn_too_large });
+      ).toMatchObject({
+        code: AI_FAILURE_CODES.local_runner_turn_too_large,
+      });
       expect(await computer.runs()).toEqual([]);
       expect(computer.cloud.dispatches).toBe(0);
     });
@@ -3580,7 +3976,9 @@ describe("an action a member waits for, answered from text", () => {
     const refused = proofDeps(runBell, bell);
     expect(
       await rejectionOf(OWNED_KIND_DRIVERS[kind](refused.deps)),
-    ).toMatchObject({ code: "usage_limit_exceeded" });
+    ).toMatchObject({
+      code: "usage_limit_exceeded",
+    });
     expect(refused.cloud.dispatches).toBe(0);
 
     // Without a cloud model that would answer, only the computer can.

@@ -12,10 +12,9 @@ import {
   chatLocalRunLimitSchema,
 } from "@stll/api-contract/chat-run-target";
 import { pushEach } from "@stll/collections";
-import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
-import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   actionComputerSide,
   type ActionPlaceDeps,
@@ -50,10 +49,7 @@ import {
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
-import {
-  DatabaseError,
-  type HandlerError,
-} from "@/api/lib/errors/tagged-errors";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -189,18 +185,18 @@ export type CustomerCompletionDeps = Pick<
    */
   session?: CompletionSession | undefined;
   /**
-   * What a full computer means where no cloud model stands behind it: the
-   * call waits for a place there until its deadline, for an action that asks
-   * for more at once than the computer takes. Refused at once when omitted.
-   */
-  whenBusy?: "wait" | undefined;
-  /**
-   * Read right before each run starts, after any wait for a place: why the
-   * computer may no longer be asked, or null. An error refuses a member
-   * nothing may run for any more.
+   * Read right before each run starts: why the computer may no longer be
+   * asked, or null. An error refuses a member nothing may run for any more.
    */
   beforeRun?:
-    | (() => Promise<Result<ComputerGap | null, HandlerError | SafeDbError>>)
+    | (() => Promise<Result<ComputerGap | null, ActionUnavailableError>>)
+    | undefined;
+  /**
+   * Read before a cloud model answers what the chosen computer did not: an
+   * error is the refusal of a call that may not go there.
+   */
+  beforeFallback?:
+    | ((gap: ComputerGap) => Promise<Result<void, ActionUnavailableError>>)
     | undefined;
 };
 
@@ -593,6 +589,7 @@ const runOnDesktop = async ({
   const outcome = started.value;
   switch (outcome.type) {
     case "assigned":
+      deps.session?.began();
       break;
     case "no_computer":
       return gapAnswer({ type: "went_away" });
@@ -741,56 +738,10 @@ const askedOfComputer = async <TOptions extends OwnedOptions>(
   return { ...rest, ...asked.value };
 };
 
-type WhileBusyOptions<T> = {
-  deps: CustomerCompletionDeps;
-  options: OwnedOptions;
-  cloud: SettledCloudSide;
-  budget: ReturnType<typeof completionBudget>;
-  attempt: () => Promise<T>;
-  isBusy: (outcome: T) => boolean;
-};
-
-/** One attempt on the computer, repeated while it is full and the call waits. */
-const whileBusy = async <T>({
-  deps,
-  options,
-  cloud,
-  budget,
-  attempt,
-  isBusy,
-}: WhileBusyOptions<T>): Promise<T> => {
-  const waits = deps.whenBusy === "wait" && cloud.type !== "usable";
-  const signal = AbortSignal.any([
-    options.admission.signal,
-    ...(options.abortSignal === undefined ? [] : [options.abortSignal]),
-  ]);
-  for (;;) {
-    const outcome = await attempt();
-    const left = budget.desktopDeadline - deps.now();
-    // A place that comes later than this leaves no time for an answer.
-    if (!waits || !isBusy(outcome) || left <= MIN_DESKTOP_REMAINING_MS) {
-      return outcome;
-    }
-    await sleepUntilAborted(
-      Math.min(deps.pollMs, left - MIN_DESKTOP_REMAINING_MS),
-      signal,
-    );
-    if (signal.aborted) {
-      throw new CompletionCancelledError();
-    }
-  }
-};
-
-type ComputerSideOfOptions = {
-  options: OwnedOptions;
-  cloud: SettledCloudSide;
-  budget: ReturnType<typeof completionBudget>;
-};
-
 /** Whether the member's computer takes this call, as the request's session keeps it. */
 const computerSideOf = async (
   deps: CustomerCompletionDeps,
-  { options, cloud, budget }: ComputerSideOfOptions,
+  options: OwnedOptions,
 ): Promise<ComputerSide> => {
   const { actionKind, organizationId, userId } = options.admission;
   const standing = standingGap({ actionKind, userId });
@@ -804,15 +755,7 @@ const computerSideOf = async (
   }
   const { session, ...read } = deps;
   const choose = async () =>
-    await whileBusy({
-      deps,
-      options,
-      cloud,
-      budget,
-      attempt: async () =>
-        await actionComputerSide(read, { actionKind, userId, organizationId }),
-      isBusy: (side) => side.type === "gap" && side.gap.type === "busy",
-    });
+    await actionComputerSide(read, { actionKind, userId, organizationId });
   return session === undefined
     ? await choose()
     : await session.computer(choose);
@@ -907,6 +850,22 @@ const cloudRecord = (
   };
 };
 
+/** Where a call goes that its chosen computer did not answer. */
+const afterComputer = async (
+  deps: CustomerCompletionDeps,
+  gap: ComputerGap,
+  cloud: SettledCloudSide,
+): Promise<PlaceWithoutComputer> => {
+  const place = placeWithoutComputer(gap, cloud);
+  if (place.type === "none" || deps.beforeFallback === undefined) {
+    return place;
+  }
+  const allowed = await deps.beforeFallback(gap);
+  return Result.isError(allowed)
+    ? { type: "none", refusal: allowed.error }
+    : place;
+};
+
 /** The run id of the newest completion an answer came from. */
 type DesktopResult<TValue> = {
   value: TValue;
@@ -971,7 +930,7 @@ const generateCustomerTextOnce = async (
     readComputer: async () =>
       await withGenerationDeadline(
         { deadlineMs: budget.cloudDeadline() },
-        async () => await computerSideOf(deps, { options, cloud, budget }),
+        async () => await computerSideOf(deps, options),
       ),
   });
   if (place.type !== "computer") {
@@ -984,11 +943,12 @@ const generateCustomerTextOnce = async (
     computer,
     outputSchema: null,
     budget,
-    cloud,
   });
   if (answered.type === "gap") {
     stopOnGap(deps, answered.gap);
-    return await withoutComputer(placeWithoutComputer(answered.gap, cloud));
+    return await withoutComputer(
+      await afterComputer(deps, answered.gap, cloud),
+    );
   }
   return {
     text: answered.result.value,
@@ -1003,8 +963,8 @@ const generateCustomerTextOnce = async (
 /**
  * Whether a computer gap ends the computer's part in a shared request session.
  * Every gap type is decided here so a new gap cannot be forgotten:
- * - It does when the member turned agents off, or the computer refused, hit its
- *   limit or stopped answering. `lost` counts too, also for an unlinked
+ * - It does when the member turned agents off, or the computer hit its limit or
+ *   stopped answering. `lost` counts too, also for an unlinked
  *   computer: a `CompletionSession` keeps the one computer it chose, so asking
  *   it again would only fail.
  * - It does not when the gap may be this call's alone: its input or action, a
@@ -1028,7 +988,7 @@ const GAP_STOPS_COMPUTER = {
   not_reached: true,
   lost: true,
   failed: true,
-  too_large: true,
+  too_large: false,
   timed_out: true,
   invalid_answer: false,
 } as const satisfies Record<ComputerGap["type"], boolean>;
@@ -1048,6 +1008,9 @@ const stopOnGap = (deps: CustomerCompletionDeps, gap: ComputerGap) => {
 export type CompletionSession = KeptComputer & {
   /** The computer stopped serving this request. */
   stop: (gap: ComputerGap) => void;
+  /** The computer took a run of this request, whatever comes of it. */
+  began: () => void;
+  hasBegun: () => boolean;
   /** One call finished, with where it ran. */
   record: (execution: AIExecutionRecord) => void;
   /** Where the request's calls ran so far; null before any call. */
@@ -1056,13 +1019,24 @@ export type CompletionSession = KeptComputer & {
   executions: () => readonly AIExecutionRecord[];
 };
 
-export const createCompletionSession = (): CompletionSession => {
+type CompletionSessionOptions = {
+  /**
+   * Whether a computer found full is what the request keeps, or each call
+   * asks again until one is chosen.
+   */
+  whenFull?: "keep" | "ask-again";
+};
+
+export const createCompletionSession = ({
+  whenFull = "keep",
+}: CompletionSessionOptions = {}): CompletionSession => {
   // Read after each await: another call of the request may stop the
   // computer while this one waits for the choice.
   const state: {
     chosen: Promise<ComputerSide> | null;
     stopped: ComputerGap | null;
-  } = { chosen: null, stopped: null };
+    began: boolean;
+  } = { chosen: null, stopped: null, began: false };
   const executions: AIExecutionRecord[] = [];
   const stopped = (): ComputerSide | null =>
     state.stopped === null ? null : { type: "gap", gap: state.stopped };
@@ -1074,11 +1048,22 @@ export const createCompletionSession = (): CompletionSession => {
       }
       state.chosen ??= choose();
       const chosen = await state.chosen;
+      if (
+        whenFull === "ask-again" &&
+        chosen.type === "gap" &&
+        chosen.gap.type === "busy"
+      ) {
+        state.chosen = null;
+      }
       return stopped() ?? chosen;
     },
     stop: (gap) => {
       state.stopped ??= gap;
     },
+    began: () => {
+      state.began = true;
+    },
+    hasBegun: () => state.began,
     record: (execution) => {
       executions.push(execution);
     },
@@ -1198,7 +1183,7 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
     readComputer: async () =>
       await withGenerationDeadline(
         { deadlineMs: budget.cloudDeadline() },
-        async () => await computerSideOf(deps, { options, cloud, budget }),
+        async () => await computerSideOf(deps, options),
       ),
   });
   if (place.type !== "computer") {
@@ -1207,7 +1192,9 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
   const { computer } = place;
   const jsonSchema = toTanStackValibotSchema(options.outputSchema)[
     "~standard"
-  ].jsonSchema.input({ target: "draft-07" });
+  ].jsonSchema.input({
+    target: "draft-07",
+  });
   const onComputer = await askedOfComputer(options);
   type Attempt =
     | { type: "valid"; object: v.InferOutput<TSchema>; runId: string }
@@ -1220,7 +1207,6 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
       computer,
       outputSchema: jsonSchema,
       budget,
-      cloud,
     });
     if (answered.type === "gap") {
       return answered;
@@ -1271,10 +1257,12 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
       };
     case "gap":
       stopOnGap(deps, settled.gap);
-      return await withoutComputer(placeWithoutComputer(settled.gap, cloud));
+      return await withoutComputer(
+        await afterComputer(deps, settled.gap, cloud),
+      );
     case "invalid":
       return await withoutComputer(
-        placeWithoutComputer({ type: "invalid_answer" }, cloud),
+        await afterComputer(deps, { type: "invalid_answer" }, cloud),
       );
     default:
       settled satisfies never;
@@ -1292,20 +1280,9 @@ type RunOnDesktopOptions = {
   computer: MemberComputer;
   outputSchema: Readonly<Record<string, unknown>> | null;
   budget: ReturnType<typeof completionBudget>;
-  cloud: SettledCloudSide;
 };
 
-const runOnDesktopWithRecord = async (
-  run: RunOnDesktopOptions,
-): Promise<RecordedAnswer> =>
-  await whileBusy({
-    ...run,
-    attempt: async () => await runOnceOnDesktop(run),
-    isBusy: (answered) =>
-      answered.type === "gap" && answered.gap.type === "busy",
-  });
-
-const runOnceOnDesktop = async ({
+const runOnDesktopWithRecord = async ({
   deps,
   options,
   computer,

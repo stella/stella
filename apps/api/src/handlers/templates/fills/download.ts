@@ -10,6 +10,7 @@ import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { fillByIdLogic } from "@/api/lib/templates/fill-by-id-logic";
 import { deliverTemplateFill } from "@/api/lib/templates/fill-delivery";
+import { webFillSignal } from "@/api/lib/templates/template-fill-usage";
 
 const fillByIdBodySchema = v.object({
   values: jsonObjectSchema,
@@ -72,6 +73,7 @@ const fillTemplateById = createSafeRootHandler(
       body,
       query,
       recordAuditEvent,
+      operationSignal: webFillSignal(request),
     });
     const delivered = yield* Result.await(
       deliverTemplateFill({

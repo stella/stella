@@ -137,6 +137,22 @@ type TemplateFillAiWiring = {
   aiFill: AiFillAdmission<HandlerError>;
 };
 
+/**
+ * How long the model work of a fill inside one web request may take, on the
+ * member's computer and in the cloud together. The load balancer ends the
+ * request after 60 s: the rest is for reading the template, converting the
+ * document and storing it.
+ */
+export const WEB_FILL_MS = 48_000;
+
+/**
+ * The `operationSignal` of a fill that answers one web request. What is not
+ * written when it ends is named in the result; a client that has gone ends it
+ * at once.
+ */
+export const webFillSignal = ({ signal }: Pick<Request, "signal">) =>
+  AbortSignal.any([signal, AbortSignal.timeout(WEB_FILL_MS)]);
+
 /** What a member needs in a matter whose data a fill reads for a model. */
 const FILL_READS_PERMISSIONS = {
   workspace: ["read"],

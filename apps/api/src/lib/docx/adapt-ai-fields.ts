@@ -51,6 +51,7 @@ type AiOccurrenceAdaptation =
       type: "failed";
       /** Why, where the adapter knows more than that it failed. */
       message?: string | undefined;
+      code?: AiFieldError["code"];
     };
 
 export type AiOccurrenceAdapter = (input: {
@@ -168,6 +169,9 @@ export const adaptAiFields = async ({
         ]
           .filter(Boolean)
           .join(" "),
+        ...(adaptation.type === "failed" && adaptation.code !== undefined
+          ? { code: adaptation.code }
+          : {}),
       });
       continue;
     }

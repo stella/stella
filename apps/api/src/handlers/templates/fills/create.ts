@@ -43,7 +43,10 @@ import {
   fillTemplateDocx,
   loadStoredTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
-import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
+import {
+  buildTemplateFillAiWiring,
+  webFillSignal,
+} from "@/api/lib/templates/template-fill-usage";
 
 const fillToWorkspaceParamsSchema = workspaceParams({
   templateId: resourceIdSchema("template"),
@@ -116,9 +119,11 @@ export const createFillTemplateToWorkspace = (
       body,
       getOrgAISettings,
       recordAuditEvent,
+      request,
     } = snapshotOperationInput(context);
     const organizationId = session.activeOrganizationId;
     const { templateId } = params;
+    const operationSignal = webFillSignal(request);
 
     if (Object.values(body.values).some(containsNull)) {
       return Result.err(
@@ -182,6 +187,7 @@ export const createFillTemplateToWorkspace = (
               scopedDb,
               workspaceId,
               feature: "templates.fill",
+              operationSignal,
               getOrgAISettings,
               completionDeps,
             }),
@@ -226,6 +232,17 @@ export const createFillTemplateToWorkspace = (
           // the full rejection so a client can render the right control per
           // field and retry with all of them at once.
           requiredFields: filled.requiredFieldsRejection,
+        }),
+      );
+    }
+
+    // Nobody would learn of the document, and asking again would store another.
+    if (request.signal.aborted) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "conflict",
+          message: "The request ended before the document was stored.",
         }),
       );
     }
@@ -338,7 +355,11 @@ export const createFillTemplateToWorkspace = (
       // AI-decided conditions nothing settled: their blocks were rendered as
       // if false, so the person who filled the template has to decide them.
       undecidedConditions: diagnostics.undecidedConditions.map(
-        ({ path, label, reason }) => ({ path, label, reason }),
+        ({ path, label, reason }) => ({
+          path,
+          label,
+          reason,
+        }),
       ),
       // Directives the renderer could not apply: the saved document renders
       // them wrong, so the person who filled the template has to fix them.

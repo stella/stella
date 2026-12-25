@@ -127,60 +127,74 @@ export const previewMemberConditions = async ({
         userId,
         workspaceId: null,
       };
-      return await calls.run(async ({ cloudAnswers, deps, place }) => {
-        const { expiry, ...limit } = cloudAnswers
-          ? {
-              timeoutMs: CLOUD_PREVIEW_TIMEOUT_MS,
-              expiry: AbortSignal.timeout(CLOUD_PREVIEW_TIMEOUT_MS),
-            }
-          : {
-              timeoutMs: COMPUTER_PREVIEW_TIMEOUT_MS,
-              expiry: AbortSignal.timeout(COMPUTER_PREVIEW_TIMEOUT_MS),
-            };
-        if (cloudAnswers) {
-          // The cloud answers within the seconds a computer would only
-          // begin in, so a preview does not spend them there first.
-          deps.session?.stop({ type: "timed_out" });
-        }
-        return await decideConditions({
-          fields,
-          values,
-          orgAIConfig,
-          skillContext: { organizationId, userId, safeDb },
-          abortSignal: AbortSignal.any([abortSignal, signal, expiry]),
-          ...limit,
-          generation: {
-            // A deployment with a decision model alone asks it still.
-            completion:
-              refusal === null ? { ...deps, ...place } : CONDITION_DECISION_ID,
-            dataClass: "customer",
-            userId,
+      // The wait for a place on the computer comes out of the same seconds.
+      const previewSignal = AbortSignal.any([
+        abortSignal,
+        signal,
+        AbortSignal.timeout(COMPUTER_PREVIEW_TIMEOUT_MS),
+      ]);
+      return await calls.run({
+        signal: previewSignal,
+        call: async ({ cloudAnswers, deps, place }) => {
+          const limit = cloudAnswers
+            ? {
+                timeoutMs: CLOUD_PREVIEW_TIMEOUT_MS,
+                abortSignal: AbortSignal.any([
+                  previewSignal,
+                  AbortSignal.timeout(CLOUD_PREVIEW_TIMEOUT_MS),
+                ]),
+              }
+            : {
+                timeoutMs: COMPUTER_PREVIEW_TIMEOUT_MS,
+                abortSignal: previewSignal,
+              };
+          if (cloudAnswers) {
+            // The cloud answers within the seconds a computer would only
+            // begin in, so a preview does not spend them there first.
+            deps.session?.stop({ type: "timed_out" });
+          }
+          return await decideConditions({
+            fields,
+            values,
             orgAIConfig,
-            managedAIResidency,
-            organizationId,
-            admission,
-            tenantWorkspaceIds: [],
-            task: "classify",
-            serviceTier: "standard",
-            caching: resolveCaching({
-              promptCachingEnabled: false,
-              task: "classify",
-              scopeKey: templateId,
-            }),
-            prompt: "Decide the template conditions from the supplied values.",
-            analytics: createTanStackAIAnalyticsCallbacks({
+            skillContext: { organizationId, userId, safeDb },
+            ...limit,
+            generation: {
+              // A deployment with a decision model alone asks it still.
+              completion:
+                refusal === null
+                  ? { ...deps, ...place }
+                  : CONDITION_DECISION_ID,
               dataClass: "customer",
-              feature: "templates.preview-conditions",
-              modelTask: "classify",
+              userId,
               orgAIConfig,
-              modelTier: admission.modelTier,
+              managedAIResidency,
               organizationId,
-              traceId: Bun.randomUUIDv7(),
-              usageMetering,
-            }),
-          },
-          usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
-        });
+              admission,
+              tenantWorkspaceIds: [],
+              task: "classify",
+              serviceTier: "standard",
+              caching: resolveCaching({
+                promptCachingEnabled: false,
+                task: "classify",
+                scopeKey: templateId,
+              }),
+              prompt:
+                "Decide the template conditions from the supplied values.",
+              analytics: createTanStackAIAnalyticsCallbacks({
+                dataClass: "customer",
+                feature: "templates.preview-conditions",
+                modelTask: "classify",
+                orgAIConfig,
+                modelTier: admission.modelTier,
+                organizationId,
+                traceId: Bun.randomUUIDv7(),
+                usageMetering,
+              }),
+            },
+            usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
+          });
+        },
       });
     });
     if (Result.isError(admitted)) {

@@ -16,6 +16,7 @@ import type {
   ModelActionAdmitter,
 } from "@/api/lib/rate-limit/model-action-admission";
 import type { decideTemplateConditions } from "@/api/lib/templates/template-decide-conditions";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -80,6 +81,7 @@ const previewFixture = ({
     authorizeUsage,
     createAdmitter,
     decideConditions,
+    completionDeps: cloudOnlyCompletionDeps,
   });
   const run = async (
     values: Record<string, unknown>,

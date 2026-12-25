@@ -28,6 +28,10 @@ import { buildReportData } from "@/api/handlers/reports/build-report-data";
 import type { BuiltinReportTemplate } from "@/api/handlers/reports/builtin-templates";
 import { getBuiltinReportTemplate } from "@/api/handlers/reports/builtin-templates";
 import { notifyReportExportStatus } from "@/api/handlers/reports/report-export-notification";
+import {
+  createReportExportPlaces,
+  REPORT_EXPORT_CONCURRENCY,
+} from "@/api/handlers/reports/report-export-places";
 import type { ReportLinkBase } from "@/api/handlers/reports/spec/render-report-spec";
 import {
   hasNarrativeSection,
@@ -43,6 +47,8 @@ import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completi
 import {
   type MemberCalls,
   type MemberCallsDeps,
+  type MemberCallsStart,
+  memberCallsStart,
   openMemberCalls,
 } from "@/api/lib/ai-execution/member-action";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
@@ -88,7 +94,10 @@ import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { hasCurrentMemberPermission } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
+import {
+  returnUnplacedJob,
+  runBackgroundJob,
+} from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import {
   claimReportExport,
@@ -127,7 +136,6 @@ import {
 } from "@/api/lib/templates/template-fill-service";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
 
-const WORKER_CONCURRENCY = 2;
 const ERROR_MESSAGE_MAX_CHARS = 1000;
 const DOCX_TO_PDF_ERROR = "Failed to convert the report to PDF.";
 const NOTIFICATION_RECONCILE_INTERVAL_MS = 60_000;
@@ -177,27 +185,42 @@ export const initReportExportWorker = ({ db }: BullMqWorkerContext) => {
     storeClass: "durable-coordination",
   });
 
+  const places = createReportExportPlaces();
+
   const worker = new BullMqWorker<ReportExportJobData>(
     REPORT_EXPORT_QUEUE_NAME,
     async (job) => {
       const actor = brandActor(job.data);
-      // The export's period action was drawn when it was queued; the job
-      // takes a background slot. Its steps bound their own time.
-      await runBackgroundJob({
-        actionKind: "report-export.background",
-        organizationId: actor.organizationId,
-        userId: actor.userId,
-        organizationStateDb: actor.writeDb,
-        job,
-        signal: new AbortController().signal,
-        run: async (signal, admission) =>
-          await processReportExport(actor, { ...job.data, admission, signal }),
+      const placed = await places.run({
+        startsOn: async () =>
+          await reportExportStart(actor, { aiNarrative: job.data.aiNarrative }),
+        // The export's period action was drawn when it was queued; the job
+        // takes a background slot. Its steps bound their own time.
+        run: async (startsOn) =>
+          await runBackgroundJob({
+            actionKind: "report-export.background",
+            organizationId: actor.organizationId,
+            userId: actor.userId,
+            organizationStateDb: actor.writeDb,
+            job,
+            signal: new AbortController().signal,
+            run: async (signal, admission) =>
+              await processReportExport(actor, {
+                ...job.data,
+                admission,
+                signal,
+                startsOn,
+              }),
+          }),
       });
+      if (placed === "no_place") {
+        await returnUnplacedJob(job);
+      }
     },
     {
       errorLog: { event: "report_export.worker_error" },
       connection: workerConnection,
-      concurrency: WORKER_CONCURRENCY,
+      concurrency: REPORT_EXPORT_CONCURRENCY,
     },
   );
 
@@ -273,7 +296,7 @@ export const initReportExportWorker = ({ db }: BullMqWorkerContext) => {
   });
 
   logger.info("report_export.worker_started", {
-    concurrency: String(WORKER_CONCURRENCY),
+    concurrency: String(REPORT_EXPORT_CONCURRENCY),
   });
 
   return {
@@ -340,6 +363,29 @@ const REPORT_AI_DEPS: ReportAiDeps = {
     ),
 };
 
+/**
+ * Where an export would have its text written now. One without AI text asks
+ * no computer; a template that calls no model is not told apart here.
+ */
+export const reportExportStart = async (
+  actor: ExportActor,
+  {
+    ai: { completionDeps, loadSettings } = REPORT_AI_DEPS,
+    aiNarrative = true,
+  }: { ai?: ReportAiDeps; aiNarrative?: boolean | undefined },
+): Promise<MemberCallsStart> =>
+  aiNarrative
+    ? await memberCallsStart({
+        actionKind: "report-export.background",
+        completionDeps,
+        organizationId: actor.organizationId,
+        safeDb: actor.writeSafeDb,
+        settings: aiWorkSettings(await loadSettings(actor)),
+        task: "short-text",
+        userId: actor.userId,
+      })
+    : "cloud";
+
 export const processReportExport = async (
   actor: ExportActor,
   data: Pick<ReportExportJobData, "aiNarrative" | "format"> & {
@@ -348,6 +394,8 @@ export const processReportExport = async (
     signal: AbortSignal;
     /** The AI work's collaborators; the running service's when omitted. */
     ai?: ReportAiDeps;
+    /** The kind of place the export has in its process. */
+    startsOn?: MemberCallsStart;
   },
 ): Promise<void> => {
   const { exportId } = actor;
@@ -396,6 +444,7 @@ export const processReportExport = async (
         format: data.format,
         aiNarrative: data.aiNarrative ?? true,
         aiDeps: data.ai ?? REPORT_AI_DEPS,
+        startsOn: data.startsOn,
       }),
     catch: (cause) => cause,
   });
@@ -560,6 +609,7 @@ const runExport = async ({
   format,
   aiNarrative,
   aiDeps,
+  startsOn,
 }: {
   actor: ExportActor;
   admission: ModelDispatchAdmission;
@@ -568,6 +618,7 @@ const runExport = async ({
   format: ReportExportFormat;
   aiNarrative: boolean;
   aiDeps: ReportAiDeps;
+  startsOn: MemberCallsStart | undefined;
 }): Promise<void> => {
   const layout = parseStoredViewLayout(row.layout);
   if (layout.type !== "table") {
@@ -616,7 +667,7 @@ const runExport = async ({
 
   // A deterministic export passes no AI admission: its fill calls no model.
   const ai = aiNarrative
-    ? buildReportAi({ actor, admission, aiDeps, signal })
+    ? buildReportAi({ actor, admission, aiDeps, signal, startsOn })
     : null;
   const filled = await fillReport({
     actor,
@@ -907,6 +958,17 @@ type ReportAi = {
 };
 
 /**
+ * Whether a refusal under usable settings means that this deployment has no AI
+ * for the member: neither a cloud model nor a computer. Their reports are then
+ * written without the narrative; a computer that is there but cannot answer
+ * now fails the export with its reason.
+ */
+const hasNoAI = ({ reason }: ActionUnavailableError): boolean =>
+  reason.type === "not_connected" ||
+  reason.type === "organization_off" ||
+  reason.type === "feature_off";
+
+/**
  * The AI work of a narrative export, on the computer of the member who
  * started it or in the cloud: opened only when the template calls a model, so
  * one without AI fields needs neither.
@@ -916,17 +978,22 @@ const buildReportAi = ({
   admission,
   aiDeps: { completionDeps, loadSettings },
   signal,
+  startsOn,
 }: {
   actor: ExportActor;
   admission: ModelDispatchAdmission;
   aiDeps: ReportAiDeps;
   signal: AbortSignal;
+  startsOn: MemberCallsStart | undefined;
 }): ReportAi => {
   const { organizationId, userId, workspaceId } = actor;
   const safeDb = actor.writeSafeDb;
-  const opened: { calls: MemberCalls | null } = { calls: null };
+  const opened: {
+    calls: MemberCalls | null;
+    refusal: ActionUnavailableError | null;
+  } = { calls: null, refusal: null };
   return {
-    refusal: () => opened.calls?.refusal() ?? null,
+    refusal: () => opened.calls?.refusal() ?? opened.refusal,
     // The job's background admission already holds the whole export.
     aiFill: async (fill) => {
       const settings = aiWorkSettings(await loadSettings(actor));
@@ -942,11 +1009,16 @@ const buildReportAi = ({
         },
         safeDb,
         settings,
+        startsOn,
         task: "short-text",
         userId,
       });
       if (refusal !== null && orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {
         return { type: "refused", rejection: refusal };
+      }
+      if (refusal !== null && hasNoAI(refusal)) {
+        opened.refusal = refusal;
+        return { type: "admitted", value: await fill({}) };
       }
       opened.calls = calls;
       const shared = {

@@ -38,7 +38,10 @@ import {
 import { containsNull } from "@/api/lib/templates/template-data";
 import { fillDiagnosticsOf } from "@/api/lib/templates/template-fill-completion";
 import { fillTemplateDocx } from "@/api/lib/templates/template-fill-service";
-import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
+import {
+  buildTemplateFillAiWiring,
+  webFillSignal,
+} from "@/api/lib/templates/template-fill-usage";
 import { scanTemplateOutput } from "@/api/lib/templates/validate-template-output";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -64,6 +67,8 @@ type FillProps = {
   userId: SafeId<"user">;
   body: { file: File; values: string };
   query: { format?: "docx" | "pdf"; applyLetterhead?: "true" | "false" };
+  /** Ends the fill's model work: its request's own limit. */
+  operationSignal?: AbortSignal | undefined;
 };
 
 const TEMPLATE_FILL_FAILED = failureSink({
@@ -101,6 +106,7 @@ export const fillHandler = async ({
   userId,
   body: { file, values: valuesJson },
   query: { format = "docx", applyLetterhead },
+  operationSignal,
 }: FillProps): Promise<Response | RenderedTemplateFill> => {
   if (file.type !== DOCX_MIME_TYPE) {
     return new Response(
@@ -174,6 +180,7 @@ export const fillHandler = async ({
       safeDb,
       scopedDb,
       feature: "templates.fill",
+      operationSignal,
     }),
   });
 
@@ -340,6 +347,7 @@ const fillTemplateHandler = createSafeRootHandler(
             userId: user.id,
             body,
             query,
+            operationSignal: webFillSignal(request),
           }),
         catch: (cause) =>
           new HandlerError({

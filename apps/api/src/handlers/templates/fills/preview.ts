@@ -7,6 +7,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { fillPreviewLogic } from "@/api/lib/templates/fill-preview-logic";
+import { webFillSignal } from "@/api/lib/templates/template-fill-usage";
 
 const fillPreviewBodySchema = v.object({
   values: jsonObjectSchema,
@@ -57,6 +58,7 @@ export const createFillTemplatePreview = (
       params,
       body,
       getOrgAISettings,
+      request,
     }) {
       const preview = yield* Result.await(
         fillPreviewLogic({
@@ -68,6 +70,7 @@ export const createFillTemplatePreview = (
           body,
           getOrgAISettings,
           completionDeps,
+          operationSignal: webFillSignal(request),
         }),
       );
       return Result.ok(preview);

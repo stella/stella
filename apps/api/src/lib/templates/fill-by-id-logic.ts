@@ -48,6 +48,8 @@ export type FillByIdLogicProps = {
   };
   query: { format?: "docx" | "pdf" };
   recordAuditEvent: AuditRecorder;
+  /** Ends the fill's model work: its request's own limit. */
+  operationSignal?: AbortSignal | undefined;
 };
 
 /** `templates.fills.download`'s fill logic: the shared fill pipeline plus this
@@ -65,6 +67,7 @@ export const fillByIdLogic = async function* ({
   body: { values, clauseOverrides, applyLetterhead },
   query: { format = "docx" },
   recordAuditEvent,
+  operationSignal,
 }: FillByIdLogicProps) {
   if (Object.values(values).some(containsNull)) {
     return Result.err(
@@ -96,6 +99,7 @@ export const fillByIdLogic = async function* ({
       safeDb,
       scopedDb,
       feature: "templates.fill",
+      operationSignal,
       documentLanguages: source.documentLanguages,
     }),
   });
