@@ -184,6 +184,9 @@ packages/business-registries/src/cpf/validation.ts
 packages/business-registries/src/default-formats.ts
 packages/business-registries/src/fi/registration-history.ts
 packages/business-registries/src/format-clauses.ts
+packages/business-registries/src/fr/client.ts
+packages/business-registries/src/fr/errors.ts
+packages/business-registries/src/fr/section.ts
 packages/calculations/src/index.ts
 packages/chat-limits/src/index.ts
 packages/chat/src/html-to-markdown.ts

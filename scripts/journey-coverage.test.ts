@@ -122,7 +122,7 @@ describe("a change to what stella can do", () => {
         state(["screen:/time"], { exceptions: [exception(["screen:/time"])] }),
         { base },
       ),
-    ).toEqual(["Restore the journey that covers screen:/time"]);
+    ).toEqual([expect.stringMatching(/^screen:\/time was covered: /u)]);
   });
 
   test("the list of gaps takes no new entry", () => {

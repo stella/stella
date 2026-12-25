@@ -1,5 +1,31 @@
 # @stll/cli
 
+## 9.21.0
+
+### Minor Changes
+
+- [#12580](https://github.com/stella/stella/pull/12580) [`dc40515`](https://github.com/stella/stella/commit/dc40515e3af93c3da4f3ebf07dbe8a6dd16c3526) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability time-entries report-get` also counts the entries in the range that await the signed-in user's approval.
+
+- [#12537](https://github.com/stella/stella/pull/12537) [`c115072`](https://github.com/stella/stella/commit/c1150725237e61a7ed82d2c2e3c1edddc69e8f6b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability docx-suggestions list` names in `draftHolder` who has a pending suggestion's change in an unfinished browser draft. `docx-suggestions resolve` and `docx-suggestions revert` say with a `reason` why a suggestion was left as it is, and `resolve` accepts the caller's `editSessionId`.
+
+- [#12484](https://github.com/stella/stella/pull/12484) [`e7a4984`](https://github.com/stella/stella/commit/e7a498408943ae9c9064697de72c2d2ac58607c6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability organization-settings ai-availability-get` also reports whether the member's own computer is ready to run AI actions, or why not, and which kinds of action it runs.
+
+### Patch Changes
+
+- [#12561](https://github.com/stella/stella/pull/12561) [`2aec156`](https://github.com/stella/stella/commit/2aec156d4c82b0215342747fb7d3750d10d90caf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability search-history delete` and `clear` no longer need `expectedOrganizationId` and `expectedUserId`. Both stay accepted, and are compared when sent.
+
+- [#12335](https://github.com/stella/stella/pull/12335) [`3e8be31`](https://github.com/stella/stella/commit/3e8be318a19a77292e9e108e80d717d59cb8d3e0) Thanks [@carlomarmo](https://github.com/carlomarmo)! - The default `read_document` response includes recognised legal citations, text offsets, available page numbers, `citationsStatus`, and links to uniquely matched authorities, with `citations_cursor` and `nextCitationsCursor` for reading pages beyond the first 100 occurrences.
+
+- [#12557](https://github.com/stella/stella/pull/12557) [`de56127`](https://github.com/stella/stella/commit/de56127f24aebc10fe7660b50fae0180977d59b3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability sharepoint links-get` reports `lastCheck`: `missed` means the last check could not read the file, so a document shown in sync may be out of date.
+
+- [#12461](https://github.com/stella/stella/pull/12461) [`2d1c1c6`](https://github.com/stella/stella/commit/2d1c1c6c11dbd8ff62b3b0d682122d33d52bd73b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The registry snapshot includes `search_library` and `read_library_section`. CLI commands are unchanged.
+
+- [#12568](https://github.com/stella/stella/pull/12568) [`00f2794`](https://github.com/stella/stella/commit/00f2794322bba2bf2159676d1dd8cbfbb3d95c74) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Statute reads say where the source prints something their text does not carry: `textComplete`, `textGaps` with the places and kinds, and a marker at each place in the text.
+
+- [#12336](https://github.com/stella/stella/pull/12336) [`534458e`](https://github.com/stella/stella/commit/534458e568a5f31ab75a3354f6c7dae97144f5ae) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `missing-end` to the reasons a statute version's window is reported as inconsistent.
+
+- [#12574](https://github.com/stella/stella/pull/12574) [`eab8a9a`](https://github.com/stella/stella/commit/eab8a9a69c3b06fb35a752a2c9ea160289a589d9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `number-series.create` as supporting keyed retries in the capability catalog.
+
 ## 9.20.0
 
 ### Minor Changes
