@@ -226,7 +226,7 @@ const SettingsRow = (props: SettingsRowProps) => {
         )}
         {rendersSomething(children) && (
           <span
-            className="ms-auto flex shrink-0 items-center gap-2"
+            className="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2"
             data-slot="settings-row-control"
           >
             {children}

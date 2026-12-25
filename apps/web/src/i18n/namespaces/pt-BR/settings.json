@@ -1265,7 +1265,7 @@
         "lockedThrough": "Fechar todos os meses até (inclusive)",
         "lockedThroughHelp": "Ninguém pode alterar o tempo registrado em um mês fechado.",
         "minimumUnit": "Arredondar o tempo para cima até",
-        "minimumUnitHelp": "Cada registro é faturado em frações desta duração.",
+        "minimumUnitHelp": "Cada registro é faturado em múltiplos desta duração.",
         "narrativeRequired": "Exigir uma descrição",
         "narrativeRequiredHelp": "É preciso informar o que foi feito antes de salvar um registro.",
         "title": "Registro de tempo"
