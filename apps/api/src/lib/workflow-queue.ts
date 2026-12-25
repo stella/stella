@@ -90,10 +90,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { broadcast } from "@/api/lib/sse";
-import {
-  collectWorkflowTargetIds,
-  coversEveryDocument,
-} from "@/api/lib/workflow-target-queries";
+import { collectWorkflowTargets } from "@/api/lib/workflow-target-queries";
 import {
   authorizeExtractionStart,
   extractionStartIdentity,
@@ -837,7 +834,7 @@ const planAndEnqueueWorkflow = async (
     );
     await runStateStore.extendPlanningLease({ runLockTtlSec, workspaceId });
 
-    const targetEntityIds = await collectWorkflowTargetIds({
+    const { freshnessScope, targetEntityIds } = await collectWorkflowTargets({
       inputEntityIds,
       inputOrder,
       scopedDb,
@@ -854,14 +851,6 @@ const planAndEnqueueWorkflow = async (
     const planPropertyIds = executionPlan.flatMap((level) =>
       level.flatMap((batch) => batch.properties.map((p) => p.id)),
     );
-    // A column is up to date only once every document has its answer: a run
-    // for some of them leaves it stale for the rest.
-    const freshnessScope =
-      !inputEntityIds ||
-      inputEntityIds.length === 0 ||
-      (await coversEveryDocument({ scopedDb, targetEntityIds, workspaceId }))
-        ? "workspace"
-        : "cells";
     const done =
       claim === "held"
         ? await readDoneDocuments({ requestId, runStateStore, workspaceId })

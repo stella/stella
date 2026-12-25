@@ -16,6 +16,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
 import { resolveWorkflowTargetEntityIds } from "@/api/lib/workflow-targets";
 import type { WorkflowTargetEntityRow } from "@/api/lib/workflow-targets";
+import type { WorkflowFinalizationManifest } from "@/api/lib/workflow/run-state-store";
 
 type FullWorkflowTargetCursor = {
   createdAt: string;
@@ -196,63 +197,67 @@ const countFullWorkflowTargets = async ({
   return row.value;
 };
 
-type CollectWorkflowTargetIdsOptions = {
+type CollectWorkflowTargetsOptions = {
   inputEntityIds: readonly SafeId<"entity">[] | undefined;
   inputOrder: readonly SafeId<"entity">[] | undefined;
   scopedDb: ScopedDb;
   workspaceId: SafeId<"workspace">;
 };
 
-export const collectWorkflowTargetIds = async ({
+type WorkflowTargets = {
+  targetEntityIds: SafeId<"entity">[];
+  /**
+   * `workspace` where the run reaches every document of the matter. A column
+   * is up to date only then: a run for some documents leaves it stale for the
+   * rest.
+   */
+  freshnessScope: WorkflowFinalizationManifest["freshnessScope"];
+};
+
+export const collectWorkflowTargets = async ({
   inputEntityIds,
   inputOrder,
   scopedDb,
   workspaceId,
-}: CollectWorkflowTargetIdsOptions) => {
+}: CollectWorkflowTargetsOptions): Promise<WorkflowTargets> => {
   if (inputEntityIds !== undefined && inputEntityIds.length > 0) {
-    return resolveWorkflowTargetEntityIds({
-      entityRows: await fetchExplicitWorkflowTargetRows({
-        inputEntityIds,
-        scopedDb,
-        workspaceId,
-      }),
+    const entityRows = await fetchExplicitWorkflowTargetRows({
       inputEntityIds,
-      inputOrder,
+      scopedDb,
+      workspaceId,
     });
+    // A target can also be an entity of another kind, and one named twice may
+    // be read twice.
+    const documents = new Set(
+      entityRows.flatMap(({ id, kind }) => (kind === "document" ? [id] : [])),
+    );
+    const documentsOfMatter = await scopedDb((tx) =>
+      tx.$count(
+        entities,
+        and(
+          eq(entities.workspaceId, workspaceId),
+          eq(entities.kind, "document"),
+        ),
+      ),
+    );
+    return {
+      targetEntityIds: resolveWorkflowTargetEntityIds({
+        entityRows,
+        inputEntityIds,
+        inputOrder,
+      }),
+      freshnessScope:
+        documents.size >= documentsOfMatter ? "workspace" : "cells",
+    };
   }
-  return await collectFullWorkflowTargetIds({
-    createdAtCutoff: await readFullWorkflowSnapshotCursor({ scopedDb }),
-    scopedDb,
-    workspaceId,
-  });
-};
-
-/** Whether a run over these entities reaches every document of the matter. */
-export const coversEveryDocument = async ({
-  scopedDb,
-  targetEntityIds,
-  workspaceId,
-}: {
-  scopedDb: ScopedDb;
-  targetEntityIds: readonly SafeId<"entity">[];
-  workspaceId: SafeId<"workspace">;
-}): Promise<boolean> => {
-  const documents = await scopedDb((tx) =>
-    tx.$count(
-      entities,
-      and(eq(entities.workspaceId, workspaceId), eq(entities.kind, "document")),
-    ),
-  );
-  if (documents > targetEntityIds.length) {
-    return false;
-  }
-  // A target can also be an entity of another kind.
-  const targets = await fetchExplicitWorkflowTargetRows({
-    inputEntityIds: targetEntityIds,
-    scopedDb,
-    workspaceId,
-  });
-  return targets.filter(({ kind }) => kind === "document").length >= documents;
+  return {
+    targetEntityIds: await collectFullWorkflowTargetIds({
+      createdAtCutoff: await readFullWorkflowSnapshotCursor({ scopedDb }),
+      scopedDb,
+      workspaceId,
+    }),
+    freshnessScope: "workspace",
+  };
 };
 
 export const countWorkflowTargetEntities = async ({
