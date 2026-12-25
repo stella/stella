@@ -207,6 +207,11 @@ test(
     await page.goto(`/knowledge/library/${work.id}/${edition.id}`, {
       waitUntil: "commit",
     });
+    // It opens at the title; the sentence is in the section after it.
+    await page
+      .getByRole("article")
+      .getByRole("button", { name: "Returning the land", exact: true })
+      .click(ready);
     await expect(page.getByText(SENTENCE).first()).toBeVisible(ready);
     await page
       .getByRole("button", { name: "Book details", exact: true })
