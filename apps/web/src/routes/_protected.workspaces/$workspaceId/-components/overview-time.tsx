@@ -225,13 +225,7 @@ const TeamWeekList = ({
   return (
     <List className="flex-1 [&>li:first-child]:flex-1">
       <WeekTotal minutes={totalMinutes}>
-        {totalMinutes > 0 && (
-          <WeekDays
-            people={people}
-            pointedAt={pointedAt}
-            weekStart={weekStart}
-          />
-        )}
+        <WeekDays people={people} pointedAt={pointedAt} weekStart={weekStart} />
       </WeekTotal>
       {shown.map(({ color, image, minutes, name, userId }) => (
         <ListItem
