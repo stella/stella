@@ -62,11 +62,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import {
-  APIError,
-  isUnconfirmedWriteError,
-  unwrapApiResponse,
-} from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import {
   INVOICE_ISSUE_ERROR_KEYS,
   invoiceIssueFixOf,
@@ -315,24 +311,24 @@ type InvoiceComposerProps = {
 type SaveOutcome = "saved" | "refused" | "unconfirmed";
 type SaveProgress = "saving" | SaveOutcome;
 
+const FIRST_REFUSAL_STATUS = 400;
 const FIRST_SERVER_ERROR_STATUS = 500;
 
 /**
- * A gateway can answer for a server that goes on saving, a repeated request can
- * find its first attempt still being answered, and an answer that cannot be
- * read (a protocol failure without a refusal's status) can confirm a save.
+ * Only the server's own refusal says that nothing was saved. A reply can be
+ * lost or unreadable, a gateway can answer for a server that goes on saving,
+ * and a repeated request can find its first attempt still being answered.
  */
 const saveOutcomeOf = (error: unknown): SaveOutcome => {
   if (error === null) {
     return "saved";
   }
-  return isUnconfirmedWriteError(error) ||
-    (APIError.is(error) &&
-      (error.status >= FIRST_SERVER_ERROR_STATUS ||
-        (error.transportKind === "protocol" && error.status === 0) ||
-        error.code === IDEMPOTENCY_IN_PROGRESS_CODE))
-    ? "unconfirmed"
-    : "refused";
+  return APIError.is(error) &&
+    error.status >= FIRST_REFUSAL_STATUS &&
+    error.status < FIRST_SERVER_ERROR_STATUS &&
+    error.code !== IDEMPOTENCY_IN_PROGRESS_CODE
+    ? "refused"
+    : "unconfirmed";
 };
 
 type WorkBeingSaved<TWork> = {
