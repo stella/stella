@@ -688,18 +688,24 @@ test("records loading landmarks in English and Czech", async ({
         )
         .toMatchObject(origin);
       if ("pending" in sample) {
+        const ready = sample.ready?.[landmark];
+        expect(
+          ready,
+          `${sample.locale} ${sample.route} ready ${landmark}`,
+        ).toBeTruthy();
+        const standing = { top: ready?.top, left: ready?.left };
         expect
           .soft(
             sample.pending[landmark],
             `${sample.locale} ${sample.route} pending ${landmark}`,
           )
-          .toMatchObject(origin);
+          .toMatchObject(standing);
         expect
           .soft(
             sample.stepped?.[landmark],
             `${sample.locale} ${sample.route} settled ${landmark}`,
           )
-          .toMatchObject(origin);
+          .toMatchObject(standing);
       }
     }
   }

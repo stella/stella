@@ -6,7 +6,7 @@ import cs from "../../src/i18n/langs/cs.json" with { type: "json" };
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDelete, apiPost, apiPut, E2E_API_ORIGIN } from "./api";
 import { setPresentationPrefs } from "./presentation-prefs";
-import { captureLandmarks } from "./stable-geometry";
+import { captureLandmarks, waitForStableGeometry } from "./stable-geometry";
 import { createBrowserErrorCollector } from "./test";
 
 const VIEWPORT = { width: 1440, height: 900 };
@@ -359,6 +359,15 @@ export const measureLoadingGeometry = async ({
                   .click();
               }
               await expect(next).toBeEnabled();
+              if (surface.type === "filter") {
+                await waitForStableGeometry(
+                  page,
+                  page.locator(Object.values(surface.landmarks).join(", ")),
+                );
+              }
+              // The open fold stands over the entries, so the page that
+              // reloads is measured against itself as it stands now.
+              const ready = await captureLandmarks(page, surface.landmarks);
               const isDataRequest = (url: URL) =>
                 url.pathname === surface.apiPath;
               const gate = Promise.withResolvers<undefined>();
@@ -384,6 +393,7 @@ export const measureLoadingGeometry = async ({
                   serverDocumentLanguage,
                   server,
                   loaded,
+                  ready,
                   pending,
                   stepped,
                 });
