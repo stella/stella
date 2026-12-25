@@ -81,7 +81,6 @@ import { applySendThreadSettingsOnTx } from "@/api/handlers/chat/send-thread-set
 import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
 import {
-  type ChatRewriteKeeping,
   chatRewriteKeepingOnTx,
   keepChatMessageRewriteOnTx,
   rewriteTooLongError,
@@ -1677,61 +1676,38 @@ const checkServerStartedTurnPlaceOnTx = async ({
     : "moved";
 };
 
-const removeRewrittenMessagesOnTx = async ({
-  keeping,
-  kind,
-  recordAuditEvent,
-  removedMessageIds,
-  replacedMessageId,
+const requireServerStartedTurnPlaceOnTx = async ({
+  source,
   threadId,
   tx,
-  userId,
-  workspaceId,
 }: {
-  keeping: ChatRewriteKeeping;
-  kind: ChatMessageRewriteKind;
-  recordAuditEvent: AuditRecorder;
-  removedMessageIds: readonly SafeId<"chatMessage">[];
-  replacedMessageId: SafeId<"chatMessage">;
+  source: ChatTurnSource;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-  userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | null;
-}): Promise<void> => {
-  await keepChatMessageRewriteOnTx({
-    editorUserId: userId,
-    keeping,
-    kind,
-    recordAuditEvent,
-    removedMessageIds,
-    replacedMessageId,
+}): Promise<
+  Result<void, HandlerError<404> | ServerStartedTurnPlaceChangedError>
+> => {
+  const placeCheck = await checkServerStartedTurnPlaceOnTx({
+    source,
     threadId,
     tx,
-    workspaceId,
   });
-  if (removedMessageIds.length === 0) {
-    return;
+  switch (placeCheck) {
+    case "same-place":
+      return Result.ok();
+    case "thread-gone":
+      return Result.err(chatThreadNotFound());
+    case "moved":
+      return Result.err(
+        new ServerStartedTurnPlaceChangedError({
+          message:
+            "The chat moved to a different place before the turn was accepted",
+        }),
+      );
+    default:
+      placeCheck satisfies never;
+      return panic("Unhandled server-started turn place check");
   }
-  await tx
-    .delete(chatMessages)
-    .where(
-      and(
-        eq(chatMessages.threadId, threadId),
-        inArray(chatMessages.id, removedMessageIds),
-      ),
-    );
-  // One truncation is one audit group: the deletions are recorded together so
-  // they share a single groupId.
-  await recordAuditEvent(
-    tx,
-    removedMessageIds.map((deletedMessageId) => ({
-      action: AUDIT_ACTION.DELETE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-      resourceId: deletedMessageId,
-      workspaceId,
-      metadata: { threadId, reason: "truncate_for_replay" },
-    })),
-  );
 };
 
 /**
@@ -1785,6 +1761,57 @@ const takeTurnSourceOnTx = async ({
     default:
       source satisfies never;
       return panic("Unhandled chat turn source");
+  }
+};
+
+const claimTurnSourceOnTx = async ({
+  command,
+  placement,
+  source,
+  threadId,
+  tx,
+  userMessageId,
+}: {
+  command: ChatCommandIdentity | undefined;
+  placement: ChatMemberMessagePlacement;
+  source: ChatTurnSource;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  userMessageId: SafeId<"chatMessage">;
+}): Promise<Result<void, HandlerError<409> | ChatCommandReplayedError>> => {
+  const taken = await takeTurnSourceOnTx({
+    placement,
+    source,
+    threadId,
+    tx,
+    userMessageId,
+  });
+  if (taken !== "taken" && command !== undefined) {
+    const replayed = await chatCommandReceiptOutcomeOnTx({
+      command,
+      threadId,
+      tx,
+    });
+    if (replayed !== undefined) {
+      return Result.err(replayed);
+    }
+  }
+  switch (taken) {
+    case "taken":
+      return Result.ok();
+    case "not-due":
+      return Result.err(serverStartedTurnNotDue());
+    case "turn-awaiting-member":
+    case "queued-ahead":
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          ...MEMBER_MESSAGE_REFUSAL[taken],
+        }),
+      );
+    default:
+      taken satisfies never;
+      return panic("Unhandled turn source");
   }
 };
 
@@ -1898,56 +1925,24 @@ export const persistAcceptedMessageWithClaim = async ({
             (await receipted()) ?? refuseTurn("history-changed"),
           );
         }
-        const placeCheck = await checkServerStartedTurnPlaceOnTx({
+        const place = await requireServerStartedTurnPlaceOnTx({
           source: turnAcceptance.source,
           threadId: turnAcceptance.threadId,
           tx,
         });
-        switch (placeCheck) {
-          case "same-place":
-            break;
-          case "thread-gone":
-            return Result.err(chatThreadNotFound());
-          case "moved":
-            return Result.err(
-              new ServerStartedTurnPlaceChangedError({
-                message:
-                  "The chat moved to a different place before the turn was accepted",
-              }),
-            );
-          default:
-            placeCheck satisfies never;
-            return panic("Unhandled server-started turn place check");
+        if (Result.isError(place)) {
+          return place;
         }
-        const taken = await takeTurnSourceOnTx({
+        const taken = await claimTurnSourceOnTx({
+          command,
           placement: placement.type,
           source: turnAcceptance.source,
           threadId: turnAcceptance.threadId,
           tx,
           userMessageId: turnAcceptance.userMessageId,
         });
-        if (taken !== "taken") {
-          const replayed = await receipted();
-          if (replayed !== undefined) {
-            return Result.err(replayed);
-          }
-        }
-        switch (taken) {
-          case "taken":
-            break;
-          case "not-due":
-            return Result.err(serverStartedTurnNotDue());
-          case "turn-awaiting-member":
-          case "queued-ahead":
-            return Result.err(
-              new HandlerError({
-                status: 409,
-                ...MEMBER_MESSAGE_REFUSAL[taken],
-              }),
-            );
-          default:
-            taken satisfies never;
-            return panic("Unhandled turn source");
+        if (Result.isError(taken)) {
+          return taken;
         }
         const { recordAuditEvent, threadId, userId, workspaceId } =
           persistenceProps;
@@ -1976,7 +1971,8 @@ export const persistAcceptedMessageWithClaim = async ({
                   removedMessageIds: deleteMessageIds,
                   // Kept before anything is replaced or removed, as it stood.
                   removeMessages: async () => {
-                    await removeRewrittenMessagesOnTx({
+                    await keepChatMessageRewriteOnTx({
+                      editorUserId: userId,
                       keeping: rewrite.keeping,
                       kind: rewrite.kind,
                       recordAuditEvent,
@@ -1984,9 +1980,31 @@ export const persistAcceptedMessageWithClaim = async ({
                       replacedMessageId: turnAcceptance.userMessageId,
                       threadId,
                       tx,
-                      userId,
                       workspaceId,
                     });
+                    if (deleteMessageIds.length === 0) {
+                      return;
+                    }
+                    await tx
+                      .delete(chatMessages)
+                      .where(
+                        and(
+                          eq(chatMessages.threadId, threadId),
+                          inArray(chatMessages.id, deleteMessageIds),
+                        ),
+                      );
+                    // One truncation is one audit group: the deletions are
+                    // recorded together so they share a single groupId.
+                    await recordAuditEvent(
+                      tx,
+                      deleteMessageIds.map((deletedMessageId) => ({
+                        action: AUDIT_ACTION.DELETE,
+                        resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
+                        resourceId: deletedMessageId,
+                        workspaceId,
+                        metadata: { threadId, reason: "truncate_for_replay" },
+                      })),
+                    );
                   },
                 },
           turnAcceptance,
