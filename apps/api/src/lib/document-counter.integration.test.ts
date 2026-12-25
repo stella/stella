@@ -498,6 +498,29 @@ describe("matter read", () => {
     });
 
     expect(read).toMatchObject({ stampedVersionCount: 1 });
+    // Every matter load carries this answer: a field added here is a choice.
+    expect(Object.keys(read).toSorted()).toEqual([
+      "billingNarrativeLanguage",
+      "billingReference",
+      "client",
+      "clientId",
+      "color",
+      "createdAt",
+      "documentNamingEnabled",
+      "externalChangeKey",
+      "externalId",
+      "externalSource",
+      "id",
+      "importedAt",
+      "lastActivityAt",
+      "leadUserId",
+      "name",
+      "organizationId",
+      "reference",
+      "stampedVersionCount",
+      "status",
+      "visibility",
+    ]);
   });
 });
 

@@ -12,8 +12,14 @@ import {
 } from "@/api/db/schema";
 import { resetLocalCaseLawConfigForTesting } from "@/api/lib/case-law/local-case-law-config";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
+import type { LegislationReadTransaction } from "@/api/lib/legislation-public-read-db";
+import { actProvisionsReaderFor } from "@/api/lib/library/act-provisions";
 import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
 
 import {
   SECTION_51_VERSION_DATE,
@@ -46,9 +52,9 @@ test("local seeding creates searchable Czech statute versions and converges on r
     expect(rows).toHaveLength(SEEDED_ROWS);
     expect(new Set(rows.map(({ eli }) => eli))).toEqual(
       new Set([
-        "/eli/cz/sb/2012/89",
-        "/eli/cz/sb/2006/262",
-        "/eli/cz/sb/2024/998",
+        "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+        "https://www.e-sbirka.cz/eli/cz/sb/2006/262",
+        "https://www.e-sbirka.cz/eli/cz/sb/2024/998",
       ]),
     );
     for (const eli of new Set(rows.map((row) => row.eli))) {
@@ -58,8 +64,12 @@ test("local seeding creates searchable Czech statute versions and converges on r
       ).toEqual(
         new Set(
           {
-            "/eli/cz/sb/2006/262": ["2020-01-01", SECTION_51_VERSION_DATE],
-            "/eli/cz/sb/2024/998": SYNTHETIC_PROCEDURE_ACT_VERSIONS,
+            "https://www.e-sbirka.cz/eli/cz/sb/2006/262": [
+              "2020-01-01",
+              SECTION_51_VERSION_DATE,
+            ],
+            "https://www.e-sbirka.cz/eli/cz/sb/2024/998":
+              SYNTHETIC_PROCEDURE_ACT_VERSIONS,
           }[eli] ?? ["2020-01-01", "2024-01-01"],
         ),
       );
@@ -72,12 +82,13 @@ test("local seeding creates searchable Czech statute versions and converges on r
     }
     const currentWorkVersion = rows.find(
       ({ eli, versionValidFrom }) =>
-        eli === "/eli/cz/sb/2006/262" &&
+        eli === "https://www.e-sbirka.cz/eli/cz/sb/2006/262" &&
         versionValidFrom === SECTION_51_VERSION_DATE,
     );
     const historicalWorkVersion = rows.find(
       ({ eli, versionValidFrom }) =>
-        eli === "/eli/cz/sb/2006/262" && versionValidFrom === "2020-01-01",
+        eli === "https://www.e-sbirka.cz/eli/cz/sb/2006/262" &&
+        versionValidFrom === "2020-01-01",
     );
     expect(currentWorkVersion?.documentAst).toEqual(section51StatuteAst);
     expect(currentWorkVersion?.effectiveDate).toBe(SECTION_51_VERSION_DATE);
@@ -92,7 +103,24 @@ test("local seeding creates searchable Czech statute versions and converges on r
       readNamedLegislationWorks(tx, { query: "89/2012", country: "CZE" }),
     );
     expect(named).toHaveLength(1);
-    expect(named.at(0)?.eli).toBe("/eli/cz/sb/2012/89");
+    expect(named.at(0)?.eli).toBe("https://www.e-sbirka.cz/eli/cz/sb/2012/89");
+    // A citation finds a seeded act under the address it is stored by.
+    const provisions = await actProvisionsReaderFor(
+      async (read) =>
+        await withPublicLawReaderRole(
+          db,
+          async (tx) => await read(asTestRaw<LegislationReadTransaction>(tx)),
+        ),
+    )({
+      eli: "https://www.e-sbirka.cz/eli/cz/sb/2024/998",
+      jurisdiction: "CZE",
+      citedOn: "2023-06-30",
+    });
+    const cited = provisions.unwrap();
+    const anchors =
+      cited.type === "provisions" ? cited.anchors : new Set<string>();
+    expect(anchors.has("par_2-odst_1")).toBe(true);
+    expect(anchors.has("par_3")).toBe(false);
     expect(
       (await db.select().from(legislationWorkNames)).length,
     ).toBeGreaterThanOrEqual(4);

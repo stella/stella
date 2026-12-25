@@ -78,6 +78,7 @@ const documentWith = (
   kind: "document",
   name: `${id}.pdf`,
   parentId: null,
+  entityFeatureGate: "open",
   versions,
 });
 
@@ -230,6 +231,7 @@ describe("getFolderSubtree", () => {
     kind: "folder",
     name: id,
     parentId,
+    entityFeatureGate: "open",
     versions: [version({ id: `version_${id}`, fields: [] })],
   });
 

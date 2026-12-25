@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { AvtWorkspaceView } from "@/lib/workspaces/view-layout";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -111,7 +112,7 @@ const renderButton = (answers: Answers) => {
     fireEvent.click(button);
     await waitFor(settled);
     await waitFor(() => expect(client.isMutating()).toBe(0));
-    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    await waitFor(() => expect(isDisabledControl(button)).toBe(false));
   };
   return { loads, notices, opens, press };
 };

@@ -6,7 +6,7 @@ import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 
-test("sidebar color picker stays open when custom colors are expanded", async ({
+test("sidebar color picker saves a palette color and shows it when reopened", async ({
   page,
   request,
 }) => {
@@ -43,29 +43,26 @@ test("sidebar color picker stays open when custom colors are expanded", async ({
     await expect(
       colorTrigger.locator('[class~="animate-attention-flash"]'),
     ).toHaveCount(1);
-    await colorPicker.getByRole("button", { name: "Show more" }).click();
-
-    const customColorInput = page.getByRole("textbox", {
-      name: "Custom hex color",
-    });
-    await expect(customColorInput).toBeVisible();
+    const teal = colorPicker.getByRole("button", { exact: true, name: "Teal" });
 
     const colorUpdate = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
         response.url().includes(`/workspaces/${workspace.id}`),
     );
-    await customColorInput.fill("12AB34");
+    await teal.click();
     const colorUpdateResponse = await colorUpdate;
     expect(colorUpdateResponse.ok()).toBe(true);
     const saved = await apiGet<ApiOk<"v1/workspaces/:workspaceId", "get">>(
       request,
       `/workspaces/${workspace.id}`,
     );
-    expect(saved.color).toBe("#12AB34");
+    expect(saved.color).toBe("--option-teal");
 
-    await expect(customColorInput).toHaveValue("12AB34");
-    await expect(customColorInput).toBeVisible();
+    // Choosing a color closes the picker; opened again, it shows the choice.
+    await expect(colorPicker).toBeHidden();
+    await colorTrigger.click();
+    await expect(teal).toHaveAttribute("aria-pressed", "true");
     await expect(page).toHaveURL(
       new RegExp(`/workspaces/${workspace.id}/${workspace.viewId}$`, "u"),
     );

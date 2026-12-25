@@ -25,7 +25,7 @@ import type {
 
 import { getInternalPropertyId } from "@/components/workspaces/internal-ids.logic";
 import { resolveOptionColor } from "@/components/workspaces/property-utils";
-import { TASK_STATUS_OPTION_COLORS } from "@/components/workspaces/tasks/task-detail-constants";
+import { TASK_STATUS_DOT_COLORS } from "@/components/workspaces/tasks/task-detail-constants";
 import type { PropertyOptionColor } from "@/lib/api-contract";
 import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
 
@@ -70,9 +70,12 @@ const statusGroup = (
   labels: TaskStatusLabels,
 ): KanbanBuiltInGroup<WorkspaceEntity> => ({
   id: getInternalPropertyId("status"),
-  options: TASK_STATUS_ORDER.map((status) =>
-    toGroupOption(status, labels[status], TASK_STATUS_OPTION_COLORS[status]),
-  ),
+  options: TASK_STATUS_ORDER.map((status) => ({
+    value: status,
+    label: labels[status],
+    color: TASK_STATUS_DOT_COLORS[status],
+    colorBg: `color-mix(in srgb, ${TASK_STATUS_DOT_COLORS[status]} 12%, var(--background))`,
+  })),
   selectRows: (rows) => rows.filter((row) => row.kind === "task"),
 });
 

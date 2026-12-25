@@ -708,6 +708,8 @@ describe("policy coverage", () => {
     "entity_deletion_cleanup_requests",
     // A member appends their own library uses; only the counts are readable.
     "library_usage_events",
+    // A request records the work its write owes; the owner does it.
+    "owed_work",
     "template_deletion_cleanup_requests",
   ]);
   // History tables whose writes belong to a privileged operation.

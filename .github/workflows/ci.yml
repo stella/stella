@@ -419,7 +419,7 @@ jobs:
       # merge group validates the queued tree, so it needs no patch identity.
       - name: Checkout patch-id inputs
         if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           fetch-depth: 0
@@ -946,7 +946,7 @@ jobs:
         # blobs a step reads at a comparison commit (a `git show
         # <base>:<file>`, say). Jobs that never look past HEAD keep the
         # default shallow checkout.
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1749,7 +1749,7 @@ jobs:
       input_hash: ${{ steps.generate.outputs.input_hash || steps.cached.outputs.input_hash }}
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           persist-credentials: false
           submodules: recursive
@@ -1849,7 +1849,7 @@ jobs:
       &quick-checks-steps # parser-version-guard reads Git history, so the checkout is full.
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1930,7 +1930,7 @@ jobs:
         env:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Reads classification tooling at the workflow revision."
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -2088,7 +2088,7 @@ jobs:
       # Pull helpers follow the workflow revision; Dockerfiles follow the tested source.
       - name: Checkout workflow tooling
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -2256,7 +2256,7 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -2427,9 +2427,25 @@ jobs:
         run: bash scripts/check-bun-library-outputs.sh
 
       - name: Rebuild every npm package to verify identical tarball bytes
+        id: npm_tarballs
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}
         timeout-minutes: 20
-        run: bash scripts/check-publish-reproducibility.sh
+        run: |
+          set -euo pipefail
+          bash scripts/check-publish-reproducibility.sh "$RUNNER_TEMP/npm-tarballs"
+          {
+            echo "paths<<TARBALLS"
+            find "$RUNNER_TEMP/npm-tarballs" -name '*.tgz' | sort
+            echo "TARBALLS"
+          } >> "$GITHUB_OUTPUT"
+
+      # An undeclared import resolves inside this workspace and fails in an
+      # isolated install of the published package.
+      - name: Published files declare their imports
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') && steps.npm_tarballs.outcome == 'success' }}
+        uses: stella/.github/.github/actions/npm-declared-imports@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        with:
+          packages: ${{ steps.npm_tarballs.outputs.paths }}
 
       - name: npm release jobs match the package dependency graph
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}
@@ -2618,7 +2634,7 @@ jobs:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -2919,7 +2935,7 @@ jobs:
           CI_CHECK_CONTEXT: "Uses event target or Git base/merge-base rather than only the current input tree."
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name == 'pull_request') && steps.policy.outcome == 'success' }}
         # The repository owner publishes this versioned shared contract.
-        uses: stella/.github/.github/actions/changeset-policy@a4f213c17b1859653b66b5cecb061c02bc8ea656 # v1.8.0
+        uses: stella/.github/.github/actions/changeset-policy@47e71d31b98ea7d10389970b77dabc7ed754ca0c # v1.8.0
         with:
           release-paths: ${{ steps.policy.outputs.release_paths }}
           generated-paths: ${{ steps.policy.outputs.generated_paths }}
@@ -3149,7 +3165,7 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -3564,7 +3580,7 @@ jobs:
       - &full_checkout_input_sha
         id: checkout
         name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -3878,7 +3894,7 @@ jobs:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -4085,7 +4101,7 @@ jobs:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -4241,7 +4257,7 @@ jobs:
 
       - &checkout_service_tooling
         name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -4585,7 +4601,7 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -4605,7 +4621,7 @@ jobs:
             scripts/migration-index-awaiting-reader.json
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -4662,7 +4678,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -4808,7 +4824,7 @@ jobs:
       actions: write
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           persist-credentials: false
           # The candidate image bundles the template-pack content submodule;
@@ -4841,7 +4857,7 @@ jobs:
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -5172,14 +5188,14 @@ jobs:
       - *ci_image_mirror_login
       - &setup_bun_cached
         name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           bun-version-file: package.json
           save: ${{ github.ref == 'refs/heads/main' }}
 
       - &checkout_workflow_tooling
         name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -5385,7 +5401,7 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
@@ -5562,7 +5578,7 @@ jobs:
       - name: Checkout
         id: checkout
         timeout-minutes: 7
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
@@ -6256,7 +6272,7 @@ jobs:
       actions: write
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
@@ -6274,7 +6290,7 @@ jobs:
       - *setup_bun_cached
 
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -6973,7 +6989,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           persist-credentials: false
 
@@ -6990,7 +7006,7 @@ jobs:
           bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh "$CI_COMPARISON_BASE"
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -7574,7 +7590,7 @@ jobs:
       # Reporting only: the verdict above is unchanged.
       - name: Setup Bun for the failure digest
         if: failure() && steps.outcome.outcome == 'failure'
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: .workflow-tooling/package.json

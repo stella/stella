@@ -11,7 +11,9 @@ import {
 } from "../packages/scripts/src/syntax-tree.ts";
 import {
   inspectMutationQuerySources,
+  installedQueryLibrary,
   isMutationQueryCensusSource,
+  queryLibraryGaps,
 } from "./mutation-query-census";
 
 const OWNER = {
@@ -884,4 +886,30 @@ test("a named function's callback parameter takes precedence over its self-bindi
       .flatMap(({ writes }) => writes)
       .map(({ route }) => route),
   ).toEqual(["/audit", "/entities/:workspaceId/rename"]);
+});
+
+const installedLibrary = await installedQueryLibrary(
+  path.resolve(import.meta.dir, ".."),
+);
+
+test("every export of the query library is a known reader or none", () => {
+  expect(queryLibraryGaps(installedLibrary)).toEqual([]);
+});
+
+test("a new, a renamed and a removed query primitive are reported", () => {
+  expect(
+    queryLibraryGaps({
+      exports: [
+        ...installedLibrary.exports.filter((name) => name !== "useQueries"),
+        "useManyQueries",
+      ],
+      clientMethods: [...installedLibrary.clientMethods, "streamQuery"],
+      observerMethods: [...installedLibrary.observerMethods, "setQuery"],
+    }),
+  ).toEqual([
+    "@tanstack/react-query useManyQueries is not classified as a reader or not",
+    "@tanstack/react-query useQueries no longer exists",
+    "QueryClient streamQuery is not classified as a reader or not",
+    "A query observer's setQuery is not classified as a reader or not",
+  ]);
 });

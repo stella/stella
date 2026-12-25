@@ -1,5 +1,6 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { MarkPageText } from "@stll/api-contract/pdf-mark-placement";
 import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { sha256Hex } from "@stll/sha256/browser";
@@ -9,6 +10,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type DocumentAnnotationsKey = {
   entityId: string;
@@ -60,25 +62,40 @@ const ANNOTATIONS_PAGE_SIZE = 100;
  * file of another version, each naming where it was placed.
  */
 export const documentAnnotationsOptions = (key: DocumentAnnotationsKey) =>
-  queryOptions({
-    queryKey: documentAnnotationKeys.forFile(key),
-    queryFn: async ({ signal }) =>
-      await collectAnnotationPages(async (cursor) => {
-        const page = await api
-          .entities({ workspaceId: toSafeId<"workspace">(key.workspaceId) })
-          .entity({ entityId: toSafeId<"entity">(key.entityId) })
-          .field({ fieldId: toSafeId<"field">(key.fieldId) })
-          .annotations.get({
-            query: {
-              limit: ANNOTATIONS_PAGE_SIZE,
-              ...(cursor === undefined ? {} : { cursor }),
-            },
-            fetch: { signal },
-          });
-        return unwrapApiResponse(page);
-      }),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: documentAnnotationKeys.forFile(key),
+      queryFn: async ({ signal }) =>
+        await collectAnnotationPages(async (cursor) => {
+          const page = await api
+            .entities({ workspaceId: toSafeId<"workspace">(key.workspaceId) })
+            .entity({ entityId: toSafeId<"entity">(key.entityId) })
+            .field({ fieldId: toSafeId<"field">(key.fieldId) })
+            .annotations.get({
+              query: {
+                limit: ANNOTATIONS_PAGE_SIZE,
+                ...(cursor === undefined ? {} : { cursor }),
+              },
+              fetch: { signal },
+            });
+          return unwrapApiResponse(page);
+        }),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.LEGAL_READER_ANNOTATION,
+        // Marks on the file's other versions come along.
+        RESOURCE_TYPE.ENTITY_VERSION,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
+      // Each names its author, who is listed while a member.
+      organizationReads: {
+        organizationId: key.viewer.organizationId,
+        resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
+      },
+    },
+  );
 
 export type DocumentAnnotation = Awaited<
   ReturnType<
@@ -140,25 +157,29 @@ export const documentMarkPagesOptions = ({
   pageNumbers,
   pdfOffsetVersion,
 }: DocumentMarkPagesArgs) =>
-  queryOptions({
-    queryKey: documentAnnotationKeys.markPages(
-      file?.fileId ?? null,
-      pageNumbers,
-      pdfOffsetVersion,
-    ),
-    queryFn:
-      file === undefined || pageNumbers.length === 0
-        ? skipToken
-        : async ({ signal }) =>
-            await readMarkPages({
-              // The worker takes the bytes it is sent; the viewer keeps its own.
-              bytes: file.buffer.slice(0),
-              pageNumbers,
-              pdfOffsetVersion,
-              signal,
-            }),
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: documentAnnotationKeys.markPages(
+        file?.fileId ?? null,
+        pageNumbers,
+        pdfOffsetVersion,
+      ),
+      queryFn:
+        file === undefined || pageNumbers.length === 0
+          ? skipToken
+          : async ({ signal }) =>
+              await readMarkPages({
+                // The worker takes the bytes it is sent; the viewer keeps its own.
+                bytes: file.buffer.slice(0),
+                pageNumbers,
+                pdfOffsetVersion,
+                signal,
+              }),
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+    // Read from the file's own bytes, which never change under its id.
+    { type: "independent" },
+  );
 
 /** The same read for pages a selection covers, which always runs. */
 export const selectedMarkPagesOptions = ({
@@ -168,19 +189,23 @@ export const selectedMarkPagesOptions = ({
   file: MarkedFile;
   pageNumbers: readonly number[];
 }) =>
-  queryOptions({
-    queryKey: documentAnnotationKeys.markPages(
-      file.fileId,
-      pageNumbers,
-      DARKLINE_OFFSET_VERSION,
-    ),
-    queryFn: async ({ signal }) =>
-      await readMarkPages({
-        // The worker takes the bytes it is sent; the viewer keeps its own.
-        bytes: file.buffer.slice(0),
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: documentAnnotationKeys.markPages(
+        file.fileId,
         pageNumbers,
-        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
-        signal,
-      }),
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+        DARKLINE_OFFSET_VERSION,
+      ),
+      queryFn: async ({ signal }) =>
+        await readMarkPages({
+          // The worker takes the bytes it is sent; the viewer keeps its own.
+          bytes: file.buffer.slice(0),
+          pageNumbers,
+          pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+          signal,
+        }),
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+    // Read from the file's own bytes, which never change under its id.
+    { type: "independent" },
+  );
