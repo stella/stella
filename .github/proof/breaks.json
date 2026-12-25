@@ -1,0 +1,51 @@
+[
+  {
+    "tag": "@core-two-factor-required",
+    "file": "apps/api/src/lib/db/two-factor-access.ts",
+    "search": "    case TWO_FACTOR_ACCESS_STATUS.setupRequired:\n      return true;",
+    "replace": "    case TWO_FACTOR_ACCESS_STATUS.setupRequired:\n      return false;",
+    "expect": "the list of matters"
+  },
+  {
+    "tag": "@core-two-factor-required",
+    "file": "apps/api/src/lib/db/two-factor-access.ts",
+    "search": "  return current.covered ? \"covered\" : \"not_covered\";",
+    "replace": "  return \"covered\";",
+    "expect": "Set up two-factor authentication for your own account first, or sign in through your organization's SSO."
+  },
+  {
+    "tag": "@core-two-factor-required",
+    "file": "apps/web/src/routes/-protected-guard.ts",
+    "search": "  if (heldForTwoFactorSetup && location.pathname !== TWO_FACTOR_SETUP_PATH) {",
+    "replace": "  if (heldForTwoFactorSetup && location.pathname === \"/none\") {",
+    "expect": "the colleague is held on the account security page"
+  },
+  {
+    "tag": "@core-company-sign-in",
+    "file": "apps/api/src/lib/auth/sso-domain-verify.ts",
+    "search": "      (chunks) => chunks.join(\"\").trim() === txtValue,",
+    "replace": "      (chunks) => chunks.join(\"\").trim().startsWith(txtValue),",
+    "expect": "another record proves nothing"
+  },
+  {
+    "tag": "@core-company-sign-in",
+    "file": "apps/api/src/lib/db/sso-management.ts",
+    "search": "      entityID: params.urls.spMetadataUrlFor(providerId),",
+    "replace": "      entityID: params.urls.spMetadataUrlFor(\"other\"),",
+    "expect": "the provider is asked with the values the guide showed"
+  },
+  {
+    "tag": "@core-company-sign-in",
+    "file": "apps/web/src/routes/_protected.settings/organization/-components/sso/sso-setup.logic.ts",
+    "search": "      : providers.find((entry) => entry.providerId === connectionId);",
+    "replace": "      : undefined;",
+    "expect": "the second press goes on with the saved connection"
+  },
+  {
+    "tag": "@core-company-sign-in",
+    "file": "apps/api/src/lib/db/sso-management.ts",
+    "search": "  stored.samlConfig === requested.samlConfig;",
+    "replace": "  stored.samlConfig !== requested.samlConfig;",
+    "expect": "the second press goes on with the saved connection"
+  }
+]
