@@ -1,6 +1,10 @@
 import { createStore } from "zustand";
 
 import { createSubmitFingerprint } from "@/lib/idempotency/idempotent-submit-fingerprint";
+import {
+  readSubmittedFiles,
+  submittedFileToken,
+} from "@/lib/idempotency/submitted-files";
 
 export const createSubmitIntent = (createKey: () => string) => {
   const keys = new Map<string, string>();
@@ -69,7 +73,7 @@ type SentDay = { day: string; key: string };
  * A refused request therefore keeps its key and its day too.
  */
 export const createSubmitState = (createToken: () => string) => {
-  const fingerprint = createSubmitFingerprint(createToken);
+  const fingerprint = createSubmitFingerprint(submittedFileToken);
   const intents = new Map<string, SubmitIntent>();
   /** By `undatedRequest`; observable, because a form shows the day it sends. */
   const sentDays = createStore<ReadonlyMap<string, SentDay>>(() => new Map());
@@ -156,6 +160,11 @@ export const runSubmit = async <TBody, TResult>({
   request,
   send,
 }: SubmitRunOptions<TBody, TResult> & { state: SubmitState }) => {
+  // A submission without unread files is on its way before this returns.
+  const reading = readSubmittedFiles(body);
+  if (reading !== undefined) {
+    await reading;
+  }
   const prepared =
     request === undefined
       ? state.prepare({ body, operation })
