@@ -110,7 +110,10 @@ test(
         await correct(12, 26);
         await expect.poll(() => replyLost, ready).toBe(true);
         await expect(
-          page.getByRole("heading", { name: /^Network error\./u }),
+          page.getByRole("heading", {
+            name: "The date could not be saved",
+            exact: true,
+          }),
           "the person hears that the reply is missing",
         ).toBeVisible(ready);
         await page.reload({ waitUntil: "commit" });
