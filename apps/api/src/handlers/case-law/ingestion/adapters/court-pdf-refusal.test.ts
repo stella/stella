@@ -170,7 +170,7 @@ describe("a court PDF that needs a person", () => {
       };
       const refusedUrl = refused === 0 ? file.url : second;
       testFetchState.set(
-        asFetchMock(async (input) => {
+        asFetchMock(async (input: string | URL | Request) => {
           const url = input instanceof Request ? input.url : String(input);
           return new Response(
             url === refusedUrl ? unsettledPdf() : readablePdf(),
