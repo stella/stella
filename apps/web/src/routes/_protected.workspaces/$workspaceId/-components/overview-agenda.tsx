@@ -252,7 +252,7 @@ const AgendaRow = ({
         { label, icon: <SquareCheckIcon />, onClick: open },
         ...(canUpdate ? [status] : []),
       ]}
-      label={label}
+      label={t("common.actions")}
     >
       <ListItem className="relative isolate" surface="pressable">
         {canUpdate ? (

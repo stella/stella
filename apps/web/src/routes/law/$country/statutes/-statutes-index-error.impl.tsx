@@ -15,11 +15,9 @@ import {
   activeStatuteFilterCount,
   withStatuteFilter,
 } from "@/features/statutes/statute-filters.logic";
-import {
-  changeStatutesIndexQuery,
-  STATUTE_MAX_QUERY_LENGTH,
-} from "@/features/statutes/statute-index-search.logic";
-import type { StatutesIndexSearch } from "@/features/statutes/statute-index-search.logic";
+import { changeStatutesIndexQuery } from "@/features/statutes/statute-index-search.logic";
+import { STATUTE_MAX_QUERY_LENGTH } from "@/features/statutes/statute-index-search.schema";
+import type { StatutesIndexSearch } from "@/features/statutes/statute-index-search.schema";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
