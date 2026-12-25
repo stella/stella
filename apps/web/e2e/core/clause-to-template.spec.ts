@@ -175,7 +175,10 @@ test(
     await expect(
       page.getByText(CLAUSE_TITLE, { exact: true }).first(),
     ).toBeVisible(ready);
-    await expect(syncButton).toHaveCount(0);
+    await expect(
+      syncButton,
+      "the synced link is still current after a reload",
+    ).toHaveCount(0);
     const { links } = await apiGet<
       ApiOk<"v1/templates/:templateId/clauses", "get">
     >(request, `/templates/${template.id}/clauses`);
