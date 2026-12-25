@@ -77,8 +77,8 @@
     "use-intl": "catalog:"
   },
   "devDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
-    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
+    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.1",
     "@base-ui/react": "catalog:",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
