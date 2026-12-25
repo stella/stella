@@ -1,0 +1,512 @@
+// A write records the work it still owes with its own commit. Each test commits
+// a real write whose process ends there, runs the scheduler task afterwards
+// and reads the work done, once.
+
+import { panic, Result } from "better-result";
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { and, eq, sql } from "drizzle-orm";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { sha256Hex } from "@stll/sha256/node";
+import { createTestState } from "@stll/test-state";
+
+import { user } from "@/api/db/auth-schema";
+import type { SafeDb } from "@/api/db/safe-db";
+import {
+  entities,
+  entityVersions,
+  flowDefinitions,
+  flowRuns,
+  legalListItems,
+  legalLists,
+  mcpConnectors,
+  mcpUserConnections,
+  notifications,
+  owedWork,
+  workspaceMembers,
+} from "@/api/db/schema";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import createItemComment from "@/api/handlers/lists/items/comments/create";
+import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
+import presignUpload from "@/api/handlers/uploads/create";
+import finalizeUpload from "@/api/handlers/uploads/update";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { createVersionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
+import * as flowQueue from "@/api/lib/flows/flow-run-queue";
+import {
+  defineOwedWork,
+  OWED_WORK_MAX_ATTEMPTS,
+  oweWork,
+  runOwedWork,
+} from "@/api/lib/idempotency/owed-work";
+import type { DeletedMcpConnectionCredentials } from "@/api/lib/mcp-upstream/connections";
+import type { McpTokenRevocationOutcome } from "@/api/lib/mcp-upstream/revocation";
+import { createTokenRevocationWork } from "@/api/lib/mcp-upstream/token-revocation-work";
+import { logger } from "@/api/lib/observability/logger";
+import { createRootSafeDb, createRootScopedDb } from "@/api/lib/root-scoped-db";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import {
+  createOwedWorkTask,
+  RUN_OWED_WORK_TASK,
+} from "@/api/lib/scheduler/tasks/owed-work";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import {
+  connectOwner,
+  disconnectOwner,
+} from "@/api/tests/helpers/owner-connection";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
+const DUE_AT = new Date("2026-12-24T00:00:00Z");
+
+let testDb: TestDatabase;
+let ids: TestIds;
+let store: FakeS3;
+
+// timeout: starting the test database initializes the PGlite schema
+testState.beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+}, 120_000);
+
+testState.beforeAll(() => {
+  store = startFakeS3();
+});
+
+beforeEach(() => {
+  connectOwner(null);
+});
+
+afterEach(async () => {
+  disconnectOwner();
+  await testDb.delete(owedWork);
+});
+
+afterAll(async () => {
+  store.stop();
+  await releaseRlsFixture();
+});
+
+const memberDb = () =>
+  asTestRaw<SafeDb>(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+
+const member = () => ({
+  audit: async () => undefined,
+  recordAuditEvent: async () => undefined,
+  getAccessibleWorkspaces: async () => [
+    { id: ids.wsA1, status: "active" as const },
+  ],
+  getActiveWorkspaceIds: async () => [ids.wsA1],
+  getWorkspaceAccess: async () => ({
+    id: ids.wsA1,
+    status: "active" as const,
+  }),
+  safeDb: memberDb(),
+  scopedDb: createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: ids.userA1 },
+  workspaceId: ids.wsA1,
+});
+
+const owed = async (sourceId: string) =>
+  await testDb
+    .select({ kind: owedWork.kind, attempts: owedWork.attempts })
+    .from(owedWork)
+    .where(eq(owedWork.sourceId, sourceId));
+
+/** Runs the task once the time its first holder had is over. */
+const runDue = async (task = createOwedWorkTask()): Promise<void> => {
+  await testDb
+    .update(owedWork)
+    .set({ runAt: sql`now() - interval '1 minute'` });
+  await task({
+    db: executeRowsDatabase(testDb),
+    dueAt: DueSlot.of({ nextRunAt: DUE_AT }),
+    job: createLeasedSchedulerJobFixture({
+      id: `test.${RUN_OWED_WORK_TASK}`,
+      task: RUN_OWED_WORK_TASK,
+      nextRunAt: DUE_AT,
+    }),
+    logger,
+    payload: null,
+    runId: createSafeId<"schedulerJobRun">(),
+    scheduleContinuation: () => undefined,
+    signal: new AbortController().signal,
+  });
+};
+
+type UploadPurpose =
+  | { purpose: "entity_create"; propertyId: SafeId<"property"> }
+  | { purpose: "entity_version"; entityId: SafeId<"entity"> };
+
+/** Uploads a document of `words`; the process ends with its commit. */
+const upload = async (purpose: UploadPurpose, words: string) => {
+  const bytes = Buffer.from(
+    await minimalDocx(`<w:p><w:r><w:t>${words}</w:t></w:r></w:p>`),
+  );
+  const grant = await presignUpload.handler(
+    createTestHandlerContext<Parameters<typeof presignUpload.handler>[0]>({
+      ...member(),
+      body: {
+        ...purpose,
+        name: "Nájem.docx",
+        mimeType: DOCX_MIME_TYPE,
+        size: bytes.byteLength,
+        sha256Hex: sha256Hex(bytes),
+      },
+    }),
+  );
+  if (!("uploadId" in grant)) {
+    return panic("The upload was refused", grant);
+  }
+  const put = await fetch(grant.url, {
+    method: "PUT",
+    body: bytes,
+    headers: grant.headers,
+  });
+  expect(put.status).toBe(200);
+  const answer = await withLostCommitEffects(
+    async () =>
+      await finalizeUpload.handler(
+        createTestHandlerContext<Parameters<typeof finalizeUpload.handler>[0]>({
+          ...member(),
+          params: {
+            workspaceId: ids.wsA1,
+            uploadId: toSafeId<"pendingUpload">(grant.uploadId),
+          },
+        }),
+      ),
+  );
+  if (!("entityId" in answer)) {
+    return panic("The upload was not finished", answer);
+  }
+  return toSafeId<"entity">(answer.entityId);
+};
+
+const newDocument = async (words: string) =>
+  await upload(
+    { purpose: "entity_create", propertyId: ids.filePropertyA1 },
+    words,
+  );
+
+test("a flow an upload triggers starts later, once", async () => {
+  const definitionId = createSafeId<"flowDefinition">();
+  await testDb.insert(flowDefinitions).values({
+    id: definitionId,
+    organizationId: ids.orgA,
+    name: "Shrnutí nahraných smluv",
+    steps: [
+      {
+        kind: "ai",
+        name: "Shrnutí",
+        prompt: "Shrň smlouvu.",
+        includeDocuments: true,
+      },
+    ],
+    trigger: { type: "file-upload", workspaceIds: null, fileExtensions: null },
+    enabled: true,
+    createdByUserId: ids.userA1,
+  });
+  const queue = spyOn(flowQueue, "enqueueFlowStep").mockResolvedValue();
+  const runs = async () =>
+    await testDb
+      .select({ id: flowRuns.id })
+      .from(flowRuns)
+      .where(eq(flowRuns.definitionId, definitionId));
+  try {
+    const entityId = await newDocument("Smlouva o nájmu");
+    expect(await runs()).toEqual([]);
+    expect(await owed(entityId)).toEqual([
+      { kind: "upload_flows", attempts: 0 },
+    ]);
+
+    await runDue();
+
+    const started = await runs();
+    expect(started).toHaveLength(1);
+    expect(queue).toHaveBeenCalledTimes(1);
+    expect(await owed(entityId)).toEqual([]);
+
+    // The process ended after the start and before the row was removed.
+    await testDb.transaction(async (tx) => {
+      await oweWork(tx, {
+        kind: "upload_flows",
+        sourceId: entityId,
+        organizationId: ids.orgA,
+        payload: { entityId, workspaceId: ids.wsA1, fileName: "Nájem.docx" },
+      });
+    });
+    await runDue();
+    expect(await runs()).toEqual(started);
+  } finally {
+    queue.mockRestore();
+    await testDb
+      .delete(flowRuns)
+      .where(eq(flowRuns.definitionId, definitionId));
+    await testDb
+      .delete(flowDefinitions)
+      .where(eq(flowDefinitions.id, definitionId));
+  }
+});
+
+test("a version gets its word counts later", async () => {
+  const entityId = await newDocument("Nájemné činí deset tisíc korun");
+  await upload(
+    { purpose: "entity_version", entityId },
+    "Nájemné činí dvanáct tisíc korun",
+  );
+  const latest = async () => {
+    const [row] = await testDb
+      .select({
+        id: entityVersions.id,
+        added: entityVersions.diffWordsAdded,
+        removed: entityVersions.diffWordsRemoved,
+      })
+      .from(entityVersions)
+      .where(
+        and(
+          eq(entityVersions.entityId, entityId),
+          eq(entityVersions.versionNumber, 2),
+        ),
+      );
+    return row ?? panic("The version was not stored");
+  };
+  const saved = await latest();
+  expect(saved).toMatchObject({ added: null, removed: null });
+  expect(await owed(saved.id)).toEqual([{ kind: "version_diff", attempts: 0 }]);
+
+  await runDue(
+    createOwedWorkTask({
+      version_diff: createVersionDiffWork((options) =>
+        createRootScopedDb(options, executeRowsDatabase(testDb)),
+      ),
+    }),
+  );
+
+  expect(await latest()).toEqual({ id: saved.id, added: 1, removed: 1 });
+  expect(await owed(saved.id)).toEqual([]);
+});
+
+test("a colleague a comment mentions is told later, once", async () => {
+  const listId = createSafeId<"legalList">();
+  const itemEntityId = createSafeId<"entity">();
+  await testDb
+    .insert(workspaceMembers)
+    .values({ workspaceId: ids.wsA1, userId: ids.userA2 });
+  const [colleague = panic("Missing colleague")] = await testDb
+    .select({ email: user.email })
+    .from(user)
+    .where(eq(user.id, ids.userA2));
+  await testDb.insert(legalLists).values({
+    id: listId,
+    workspaceId: ids.wsA1,
+    name: "Chronologie",
+    status: "active",
+    createdBy: ids.userA1,
+  });
+  await testDb.insert(entities).values({
+    id: itemEntityId,
+    workspaceId: ids.wsA1,
+    kind: "task",
+    listItemType: "fact",
+    name: "Podpis smlouvy",
+    createdBy: ids.userA1,
+    agendaKind: "task",
+    status: "open",
+    priority: "none",
+    agendaSource: "manual",
+  });
+  await testDb.insert(legalListItems).values({
+    entityId: itemEntityId,
+    workspaceId: ids.wsA1,
+    listId,
+    position: "a",
+    addedBy: ids.userA1,
+  });
+
+  const comment = await withLostCommitEffects(
+    async () =>
+      await createItemComment.handler(
+        createTestHandlerContext<
+          Parameters<typeof createItemComment.handler>[0]
+        >({
+          ...member(),
+          body: {
+            listId,
+            itemEntityId,
+            body: `@${colleague.email} prosím ověřit datum`,
+          },
+        }),
+      ),
+  );
+  if (!("id" in comment)) {
+    return panic("The comment was refused", comment);
+  }
+  const commentId = comment.id;
+  const told = async () =>
+    await testDb
+      .select({ userId: notifications.userId, kind: notifications.kind })
+      .from(notifications)
+      .where(eq(notifications.idempotencyKey, `mention:${commentId}`));
+  expect(await told()).toEqual([]);
+
+  await runDue();
+
+  expect(await told()).toEqual([{ userId: ids.userA2, kind: "mention" }]);
+  expect(await owed(commentId)).toEqual([]);
+
+  // The process ended after the notification and before the row was removed.
+  await testDb.transaction(async (tx) => {
+    await oweWork(tx, {
+      kind: "list_comment_mention",
+      sourceId: commentId,
+      organizationId: ids.orgA,
+      payload: { commentId, workspaceId: ids.wsA1 },
+    });
+  });
+  await runDue();
+  expect(await told()).toHaveLength(1);
+  return undefined;
+});
+
+test("a removed connection's tokens are revoked later, until the provider agrees", async () => {
+  const connectorId = createSafeId<"mcpConnector">();
+  const connectionId = createSafeId<"mcpUserConnection">();
+  const stored = {
+    accessTokenEncrypted: Buffer.from([0, 255, 1, 128]),
+    accessTokenIv: Buffer.from([1, 2, 3]),
+    refreshTokenEncrypted: Buffer.from([254, 7]),
+    refreshTokenIv: Buffer.from([4, 5, 6]),
+    oauthResourceUrl: "https://mcp.example.test",
+    oauthAuthorizationServerUrl: "https://auth.example.test",
+  };
+  await testDb.insert(mcpConnectors).values({
+    id: connectorId,
+    slug: `removed-${connectorId}`,
+    organizationId: ids.orgA,
+    displayName: "Registry",
+    description: "",
+    url: "https://mcp.example.test",
+    authType: "oauth2",
+  });
+  await testDb.insert(mcpUserConnections).values({
+    id: connectionId,
+    organizationId: ids.orgA,
+    connectorId,
+    userId: ids.userA1,
+    status: "connected",
+    ...stored,
+  });
+  const asked: DeletedMcpConnectionCredentials[] = [];
+  const answers: McpTokenRevocationOutcome[] = [
+    { type: "discovery_failed", error: new TypeError("unreachable") },
+    { type: "attempted", revoked: ["refresh_token"], failed: [] },
+  ];
+  const task = createOwedWorkTask({
+    mcp_token_revocation: createTokenRevocationWork({
+      createRootSafeDb: (options) =>
+        createRootSafeDb(options, executeRowsDatabase(testDb)),
+      revocableMcpConnectionFromDeleted: async ({ deleted }) => {
+        asked.push(deleted);
+        return await Promise.resolve(
+          Result.ok({
+            type: "none",
+            responseDisposition: "normal",
+            writePolicy: "ask_before_writing",
+            allowedTools: null,
+            connectorId,
+            description: "",
+            displayName: "Registry",
+            slug: "registry",
+            url: "https://mcp.example.test",
+            userConnectionId: connectionId,
+          }),
+        );
+      },
+      revokeMcpConnectionTokens: async () =>
+        await Promise.resolve(
+          answers.shift() ?? panic("The provider was asked again"),
+        ),
+    }),
+  });
+
+  await withLostCommitEffects(
+    async () =>
+      await deleteMcpConnection.handler(
+        createTestHandlerContext<
+          Parameters<typeof deleteMcpConnection.handler>[0]
+        >({ ...member(), params: { connectionId } }),
+      ),
+  );
+  expect(
+    await testDb.$count(
+      mcpUserConnections,
+      eq(mcpUserConnections.id, connectionId),
+    ),
+  ).toBe(0);
+  expect(await owed(connectionId)).toHaveLength(1);
+
+  await runDue(task);
+  expect(await owed(connectionId)).toEqual([
+    { kind: "mcp_token_revocation", attempts: 1 },
+  ]);
+  await runDue(task);
+  expect(await owed(connectionId)).toEqual([]);
+  await runDue(task);
+
+  expect(answers).toEqual([]);
+  expect(asked).toHaveLength(2);
+  expect(asked.at(1)).toMatchObject({
+    ...stored,
+    userConnectionId: connectionId,
+    connectorId,
+  });
+});
+
+test("work that keeps failing is given up after its attempts", async () => {
+  const commentId = createSafeId<"legalListItemComment">();
+  await testDb.transaction(async (tx) => {
+    await oweWork(tx, {
+      kind: "list_comment_mention",
+      sourceId: commentId,
+      organizationId: ids.orgA,
+      payload: { commentId, workspaceId: ids.wsA1 },
+    });
+  });
+  let attempts = 0;
+  const failing = defineOwedWork("list_comment_mention", async () => {
+    attempts += 1;
+    return await Promise.resolve(Result.err(new TypeError("unreachable")));
+  });
+  const db = executeRowsDatabase(testDb);
+
+  expect(await runOwedWork(db, failing, { sourceId: commentId })).toBe(
+    "retried",
+  );
+  // A late start finds the attempt made and leaves the row to the task.
+  expect(await runOwedWork(db, failing, { sourceId: commentId })).toBe("taken");
+  const task = createOwedWorkTask({ list_comment_mention: failing });
+  for (let round = 1; round < OWED_WORK_MAX_ATTEMPTS; round += 1) {
+    expect(await owed(commentId)).toEqual([
+      { kind: "list_comment_mention", attempts: round },
+    ]);
+    // db-await-in-loop: each round is one later run of the task
+    await runDue(task);
+  }
+
+  expect(await owed(commentId)).toEqual([]);
+  expect(attempts).toBe(OWED_WORK_MAX_ATTEMPTS);
+});

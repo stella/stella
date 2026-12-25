@@ -212,6 +212,8 @@ const POST_BOOTSTRAP_INSERT_ONLY_TABLES = new Set([
   // Library uses: the request role records its own, never reads or changes
   // one; counts come from the projection and the owner purges expired rows.
   "library_usage_events",
+  // The request role records the work its write owes; the owner does it.
+  "owed_work",
 ]);
 
 // Invoker-maintained projections may track state changes; deletion is owned

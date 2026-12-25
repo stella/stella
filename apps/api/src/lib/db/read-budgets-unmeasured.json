@@ -169,6 +169,12 @@
     }
   },
   {
+    "id": "job:owedWork.run.minute",
+    "reason": {
+      "type": "tenant-unmeasured"
+    }
+  },
+  {
     "id": "job:chat.reapOwnerlessTurns.minute",
     "reason": {
       "type": "tenant-unmeasured"

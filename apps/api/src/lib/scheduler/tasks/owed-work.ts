@@ -1,0 +1,35 @@
+import type { OwedWorkKind } from "@/api/db/schema";
+import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
+import { uploadFlowsWork } from "@/api/lib/flows/upload-flows-work";
+import { drainOwedWork, type OwedWork } from "@/api/lib/idempotency/owed-work";
+import { commentMentionWork } from "@/api/lib/lists/comment-mention-work";
+import { tokenRevocationWork } from "@/api/lib/mcp-upstream/token-revocation-work";
+import type { SchedulerTask } from "@/api/lib/scheduler/types";
+
+export const RUN_OWED_WORK_TASK = "owedWork.run" as const;
+
+/** Rows per run: each is worked on alone, and a version may be a large file. */
+const OWED_WORK_BATCH = 20;
+
+const OWED_WORKS = {
+  upload_flows: uploadFlowsWork,
+  version_diff: versionDiffWork,
+  list_comment_mention: commentMentionWork,
+  mcp_token_revocation: tokenRevocationWork,
+} satisfies Record<OwedWorkKind, OwedWork>;
+
+export const createOwedWorkTask =
+  (replaced: Partial<Record<OwedWorkKind, OwedWork>> = {}): SchedulerTask =>
+  async ({ db, logger, signal }) => {
+    const counts = await drainOwedWork({
+      db,
+      works: { ...OWED_WORKS, ...replaced },
+      limit: OWED_WORK_BATCH,
+      signal,
+    });
+    if (Object.values(counts).some((count) => count > 0)) {
+      logger.info("scheduler.owed_work_run", counts);
+    }
+  };
+
+export const runOwedWorkTask: SchedulerTask = createOwedWorkTask();
