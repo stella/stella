@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 
+import { answered } from "../helpers/answered";
 import { apiGet, apiPost, apiPut } from "../helpers/api";
 import { e2eEnv } from "../helpers/env";
 import { signInToFeatureOrganization } from "../helpers/feature-organization";
@@ -193,15 +194,15 @@ test(
             exact: true,
           }),
         ).toBeVisible(ready);
-        const repeated = page.waitForResponse(
-          (response) =>
-            response.request().method() === "POST" &&
-            new URL(response.url()).pathname.replace(/\/$/u, "") ===
-              `/v1/lists/${matter.id}/claim-rechecks`,
-          ready,
+        await answered(
+          page,
+          {
+            ...ready,
+            method: "POST",
+            path: `/v1/lists/${matter.id}/claim-rechecks`,
+          },
+          async () => await recheck.click(ready),
         );
-        await recheck.click(ready);
-        expect((await repeated).ok()).toBe(true);
         await expect(claim(NO_BENEFIT, "Contradicted")).toBeVisible(ready);
         const readHistory = async (claimId: string) => {
           const { items } = await apiGet<
@@ -243,9 +244,18 @@ test(
           refused.status,
           `a contradicted claim is no routine claim: ${refused.body}`,
         ).toBe(409);
-        await page
-          .getByRole("button", { name: /^Accept \d+ routine claims?$/u })
-          .click(ready);
+        await answered(
+          page,
+          {
+            ...ready,
+            method: "POST",
+            path: `/v1/lists/${matter.id}/claim-reviews/bulk`,
+          },
+          async () =>
+            await page
+              .getByRole("button", { name: /^Accept \d+ routine claims?$/u })
+              .click(ready),
+        );
         await expect(
           claim(SIGNED, "Supported, reviewed"),
           "the routine claims are accepted together",
@@ -277,9 +287,21 @@ test(
         await fact
           .getByRole("button", { name: "Actions", exact: true })
           .click(ready);
-        await page
-          .getByRole("menuitem", { name: "Hold out of scoring", exact: true })
-          .click(ready);
+        await answered(
+          page,
+          {
+            ...ready,
+            method: "PUT",
+            path: `/v1/lists/${matter.id}/item-fact-details`,
+          },
+          async () =>
+            await page
+              .getByRole("menuitem", {
+                name: "Hold out of scoring",
+                exact: true,
+              })
+              .click(ready),
+        );
         await expect(fact).toContainText("Held for review", ready);
 
         await page
