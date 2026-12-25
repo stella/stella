@@ -191,6 +191,10 @@
       "types": "./src/it-constitutional.ts",
       "import": "./src/it-constitutional.ts"
     },
+    "./court-pdf-report": {
+      "types": "./src/court-pdf-report.ts",
+      "import": "./src/court-pdf-report.ts"
+    },
     "./court-pdf-text": {
       "types": "./src/court-pdf-text.ts",
       "import": "./src/court-pdf-text.ts"

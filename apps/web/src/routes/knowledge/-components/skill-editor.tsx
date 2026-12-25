@@ -493,12 +493,14 @@ const SkillTextGuard = ({
         ({ failure }) => failure !== "conflict",
       );
     },
+    onSessionChange: { type: "covered" },
     surface: "skill-editor",
   });
   useUnsavedWork({
     guard: "decide-navigation",
     isDirty: work.isDirty,
     leavesWork: ({ current, next }) => current.pathname !== next.pathname,
+    onSessionChange: { type: "save", save: work.settle },
     shouldBlockNavigation: async () => {
       if (await work.settle()) {
         return false;
