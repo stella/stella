@@ -23,8 +23,11 @@ const { QueryClient } = await import("@tanstack/react-query");
 const { rootKeys } = await import("@/lib/auth-query-options");
 const { installSessionChangeListener } =
   await import("@/lib/account/session-change-listener");
-const { listenForSessionDocumentRestore } =
+const { endSessionPage, listenForSessionDocumentRestore } =
   await import("@/lib/account/session-document");
+const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { setLeavePhase } = await import("@/hooks/open-work");
+const { SESSION_CHANGE } = await import("@/lib/account/session-signal");
 const { installUserScopedStorage } =
   await import("@/lib/account/install-user-scoped-storage");
 const { releaseUserStorage } =
@@ -48,6 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setLeavePhase("idle");
   document.documentElement.hidden = false;
 });
 
@@ -138,6 +142,7 @@ describe("session document restoration", () => {
       expect(document.documentElement.hidden).toBe(true);
     });
     const stop = installSessionChangeListener(queryClient, {
+      endPage: () => undefined,
       listen: () => () => undefined,
       onRestore: listenForSessionDocumentRestore,
       isHidden: () => false,
@@ -154,6 +159,37 @@ describe("session document restoration", () => {
     } finally {
       stop();
       reload.mockRestore();
+      queryClient.clear();
+    }
+  });
+
+  test("a sign-out in another tab ends the page, and nothing on it asks", async () => {
+    const queryClient = installOwner("member-one");
+    const releaseWork = holdUnsavedWork("chat-draft");
+    const left = Promise.withResolvers<{ asked: boolean; hidden: boolean }>();
+    const stop = installSessionChangeListener(queryClient, {
+      listen: (onSignal) => {
+        onSignal(SESSION_CHANGE.signedOut);
+        return () => undefined;
+      },
+      onRestore: () => () => undefined,
+      isHidden: () => false,
+      onVisible: () => () => undefined,
+      endPage: endSessionPage,
+      reloadDocument: () => {
+        left.resolve({
+          asked: !window.dispatchEvent(
+            new Event("beforeunload", { cancelable: true }),
+          ),
+          hidden: document.documentElement.hidden,
+        });
+      },
+    });
+    try {
+      expect(await left.promise).toEqual({ asked: false, hidden: true });
+    } finally {
+      stop();
+      releaseWork();
       queryClient.clear();
     }
   });

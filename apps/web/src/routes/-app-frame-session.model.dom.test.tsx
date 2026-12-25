@@ -287,6 +287,7 @@ const createDocument = ({ href, tabId, reload }: DocumentOptions) => {
     reloadDocumentAt: reload,
   });
   const uninstallListener = installSessionChangeListener(queryClient, {
+    endPage: () => undefined,
     listen: (onSignal) => listenForSessionChange(onSignal, tabId),
     onRestore: () => () => undefined,
     isHidden: () => false,

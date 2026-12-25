@@ -19,6 +19,7 @@ GlobalRegistrator.register({ url: SHOWN });
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { openDocument, startDocument } =
   await import("@/lib/account/document-load");
+const { hideSessionDocument } = await import("@/lib/account/session-document");
 
 let loads: string[] = [];
 let releaseWork: (() => void) | undefined;
@@ -44,6 +45,7 @@ afterEach(() => {
   mock.restore();
   releaseWork?.();
   releaseWork = undefined;
+  document.documentElement.hidden = false;
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -84,7 +86,7 @@ test.each([
   ],
   ["the page on screen", "/chat/example?tab=notes", `reload ${SHOWN}`],
 ])("%s loads as a new document", (_name, href, load) => {
-  startDocument(href);
+  startDocument(href, { onStay: () => undefined });
   expect(loads).toEqual([load]);
 });
 
@@ -97,7 +99,7 @@ test.each([
   "data:text/html,page",
   "",
 ])("an address that is no path of this site leads home: %p", (href) => {
-  startDocument(href);
+  startDocument(href, { onStay: () => undefined });
   expect(loads).toEqual([`replace ${ORIGIN}/`]);
 });
 
@@ -110,6 +112,44 @@ test.each(["/workspaces#section=2", "/chat/example?tab=notes#section=2"])(
     expect(window.location.href).toBe(SHOWN);
   },
 );
+
+test.each([
+  ["another page", "/workspaces", "/contacts"],
+  ["a passage, then another page", "/chat/example?tab=notes#a", "/contacts"],
+  [
+    "a passage, then another passage",
+    "/chat/example?tab=notes#a",
+    "/chat/example?tab=notes#b",
+  ],
+])(
+  "whoever stays ends every load asked for meanwhile: %s",
+  async (_name, first, second) => {
+    releaseWork = holdUnsavedWork("file-upload");
+    const opened = [openDocument(first), openDocument(second)];
+    expect(await Promise.all(opened.map(settles))).toEqual(["stays", "stays"]);
+    expect(loads).toHaveLength(2);
+    expect(window.location.href).toBe(SHOWN);
+  },
+);
+
+test("whoever stays after the router moved on gets the page they had", async () => {
+  window.history.replaceState(null, "", "/workspaces");
+  releaseWork = holdUnsavedWork("file-upload");
+  const guarded = Promise.withResolvers<undefined>();
+  startDocument("/workspaces", {
+    shown: "/chat/example?tab=notes",
+    onStay: () => guarded.resolve(undefined),
+  });
+  await openDocument("/contacts");
+  await guarded.promise;
+  expect(window.location.href).toBe(SHOWN);
+});
+
+test("a page whose session is over is not gone back to", async () => {
+  releaseWork = holdUnsavedWork("file-upload");
+  hideSessionDocument();
+  expect(await settles(openDocument("/auth"))).toBe("waits");
+});
 
 test("a page nobody keeps waits for the next document", async () => {
   expect(await settles(openDocument("/workspaces"))).toBe("waits");

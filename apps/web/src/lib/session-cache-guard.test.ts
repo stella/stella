@@ -107,20 +107,23 @@ const createClient = (
 ) => {
   const queryClient = new QueryClient();
   const reloads: string[] = [];
+  /** The page each load names as the one to come back to. */
+  const shownPages: (string | undefined)[] = [];
   const location = { pathname: page };
   installSessionCacheGuard(queryClient, {
     isAuthFlowPage: () => isAuthFlowPathname(location.pathname),
     reloadDocument: () => {
       reloads.push(location.pathname);
     },
-    reloadDocumentAt: (href, onStay) => {
+    reloadDocumentAt: (href, { shown, onStay }) => {
       reloads.push(href);
+      shownPages.push(shown);
       if (answer === "stay") {
         onStay();
       }
     },
   });
-  return { queryClient, reloads, location };
+  return { queryClient, reloads, shownPages, location };
 };
 
 /** What a sidebar shows first for the list (the cached pages, if any), then
@@ -281,6 +284,7 @@ describe("sign-in and the client cache", () => {
     ).toBe("stay");
     await goOn();
     expect(client.reloads).toEqual(["/workspaces", "/workspaces"]);
+    expect(client.shownPages).toEqual(["/chat", "/chat"]);
   });
 
   test("a page named with a fragment reloads at that address", async () => {

@@ -28,9 +28,25 @@ test("rejects an address of another site, which asks for one by itself", async (
           "{path}` });",
         'const D = "https://d.example/";',
         "const d = () => redirect({ href: D });",
+        'const e = () => redirect({ href: " https://e.example/" });',
       ].join("\n"),
     ),
-  ).toEqual([1, 2, 3, 5]);
+  ).toEqual([1, 2, 3, 5, 6]);
+});
+
+/** A value in a template of the linted source. */
+const VALUE = ["$", "{value}"].join("");
+
+test("rejects an address whose start only the browser knows", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      [
+        `const a = (value) => redirect({ href: \`${VALUE}/a\` });`,
+        `const b = (value) => redirect({ href: \`/b/${VALUE}\` });`,
+      ].join("\n"),
+    ),
+  ).toEqual([1]);
 });
 
 test("follows options through a variable, a spread and a helper", async () => {
