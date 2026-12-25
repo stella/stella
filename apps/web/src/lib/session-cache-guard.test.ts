@@ -3,6 +3,7 @@ import {
   QueryClient,
   QueryObserver,
 } from "@tanstack/react-query";
+import { isRedirect } from "@tanstack/react-router";
 import { afterAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -100,7 +101,10 @@ const threadsOptions = groupedChatThreadsOptions({
 
 /** A client as the app builds it, with a page on screen and a record of the
  *  document loads it asks for. */
-const createClient = (page: string) => {
+const createClient = (
+  page: string,
+  { answer = "leave" }: { answer?: "leave" | "stay" } = {},
+) => {
   const queryClient = new QueryClient();
   const reloads: string[] = [];
   const location = { pathname: page };
@@ -109,8 +113,11 @@ const createClient = (page: string) => {
     reloadDocument: () => {
       reloads.push(location.pathname);
     },
-    reloadDocumentAt: (href) => {
+    reloadDocumentAt: (href, onStay) => {
       reloads.push(href);
+      if (answer === "stay") {
+        onStay();
+      }
     },
   });
   return { queryClient, reloads, location };
@@ -250,6 +257,30 @@ describe("sign-in and the client cache", () => {
       await nextNavigation(client.queryClient, { pathname: "/chat" }),
     ).toBe("pending");
     expect(client.reloads).toEqual(["/chat"]);
+  });
+
+  test("whoever stays with unsaved work keeps the page they had, and only that one", async () => {
+    signedIn = "member-a";
+    const client = createClient("/chat", { answer: "stay" });
+    await refreshAuthQueries(client.queryClient);
+    expect(
+      await nextNavigation(client.queryClient, { pathname: "/chat" }),
+    ).toBe("stay");
+    await signInAs(client, "member-b");
+    client.reloads.length = 0;
+
+    const goOn = async () =>
+      await nextNavigation(client.queryClient, { pathname: "/workspaces" });
+    const kept = await goOn();
+    expect(isRedirect(kept) ? kept.options : kept).toMatchObject({
+      href: "/chat",
+      replace: true,
+    });
+    expect(
+      await nextNavigation(client.queryClient, { pathname: "/chat" }),
+    ).toBe("stay");
+    await goOn();
+    expect(client.reloads).toEqual(["/workspaces", "/workspaces"]);
   });
 
   test("a page named with a fragment reloads at that address", async () => {
@@ -650,9 +681,6 @@ describe("the app wires the guard in", () => {
     const router = webSource("router.tsx");
     expect(router).toContain("installSessionCacheGuard(queryClient, {");
     expect(router).toContain("reloadDocumentAt: startDocument,");
-    expect(webSource("lib/account/document-load.ts")).toContain(
-      "window.history.replaceState(",
-    );
   });
 
   test("the root route checks every navigation", () => {

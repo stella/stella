@@ -17,6 +17,53 @@ test("rejects a redirect that asks for a new document", async () => {
   ).toEqual([1, 2, 3]);
 });
 
+test("rejects an address of another site, which asks for one by itself", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      [
+        'const a = () => redirect({ href: "https://a.example/" });',
+        'const b = () => redirect({ href: "//b.example/" });',
+        "const c = (path) => redirect({ href: `https://c.example/$" +
+          "{path}` });",
+        'const D = "https://d.example/";',
+        "const d = () => redirect({ href: D });",
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2, 3, 5]);
+});
+
+test("follows options through a variable, a spread and a helper", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      [
+        'const kept = { to: "/a", reloadDocument: true };',
+        "const a = () => redirect(kept);",
+        "const b = () => redirect({ ...kept, throw: true });",
+        'const c = () => ({ to: "/c", reloadDocument: true });',
+        "const d = (flag) => {",
+        "  const options = { reloadDocument: flag };",
+        "  return redirect({ ...options, throw: true });",
+        "};",
+      ].join("\n"),
+    ),
+  ).toEqual([1, 4, 6]);
+});
+
+test("knows a redirect under another import name", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      [
+        'import { redirect as leave } from "@tanstack/react-router";',
+        'const a = () => leave({ href: "https://a.example/" });',
+        'const b = (flag) => leave({ to: "/b", reloadDocument: flag });',
+      ].join("\n"),
+    ),
+  ).toEqual([2, 3]);
+});
+
 test("allows a redirect in the page and a navigation a person starts", async () => {
   expect(
     await lintSingleRule(
@@ -25,6 +72,9 @@ test("allows a redirect in the page and a navigation a person starts", async () 
         'const a = () => redirect({ to: "/a", replace: true });',
         'const b = async () => await navigate({ to: "/b", reloadDocument: true });',
         "const c = (handoff) => redirect({ ...handoff.options, throw: true });",
+        'const d = () => redirect({ to: "/d", reloadDocument: false });',
+        'const e = () => redirect({ href: "/e?next=https://e.example/" });',
+        "const f = (reloadDocument) => ({ reloadDocument });",
       ].join("\n"),
     ),
   ).toEqual([]);
