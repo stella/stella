@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-time-costs",
+    "file": "apps/api/src/handlers/time-entries/suggestions/decisions/create.ts",
+    "search": "      durationMinutes: body.decision.durationMinutes,",
+    "replace": "      durationMinutes: cluster.durationMinutes,",
+    "expect": "the corrected time is recorded"
+  },
+  {
+    "tag": "@core-playbook-catalogue",
+    "file": "apps/web/src/routes/knowledge/-member/member-playbooks-page.tsx",
+    "search": "search.intent === \"useStarter\" ? search.starter : undefined",
+    "replace": "search.intent === \"useStarter\" ? search.playbook : undefined",
+    "expect": "the picked playbook waits after the sign-in"
+  },
+  {
+    "tag": "@core-usage-counted",
+    "file": "apps/web/src/routes/_protected.settings/-organization.usage.page.tsx",
+    "search": "remaining: format.number(data.remainingUsageUnits),",
+    "replace": "remaining: format.number(monthlyAllowance),",
+    "expect": "the page counts what the chat used"
+  }
+]
