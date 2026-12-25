@@ -142,7 +142,7 @@
     "./visual-bridge-policy": "./src/visual-bridge-policy.ts",
     "./generated-visual": "./src/generated-visual.ts",
     "./stella-mcp-app": "./src/stella-mcp-app.ts",
-    "./browser-control-json-schema": "./src/browser-control-json-schema.ts",
+    "./chat-page-tools": "./src/chat-page-tools.ts",
     "./chat": "./src/chat.ts",
     "./chat-approved-call": "./src/chat-approved-call.ts",
     "./chat-response-headers": "./src/chat-response-headers.ts",

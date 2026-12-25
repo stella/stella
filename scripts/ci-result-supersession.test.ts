@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
 import { REQUIRED_RECORD_KEYS } from "./ci-required-record";
-import { renderResultInputs } from "./ci-result-inputs";
+import { readOutcomeScript, renderResultInputs } from "./ci-result-inputs";
 
 // ci-result's outcome step, run as CI runs it, against a GitHub API served
 // from fixtures: a run whose required jobs were all cancelled is green only
@@ -51,7 +51,7 @@ if (!outcome?.run || !outcome.env || !Array.isArray(result?.needs)) {
   panic("Missing ci-result/Evaluate CI outcome");
 }
 const needs = result.needs;
-const script = outcome.run;
+const script = readOutcomeScript(outcome.run);
 const staticEnv = Object.fromEntries(
   Object.entries(outcome.env).filter(([, value]) => !value.includes("${{")),
 );

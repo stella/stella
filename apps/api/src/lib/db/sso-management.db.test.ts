@@ -15,6 +15,7 @@ import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
 } from "@/api/db/schema";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import {
   createOrganizationOidcProvider,
@@ -74,6 +75,16 @@ const clock = createTestClock({
 });
 const unique = (prefix: string) =>
   `${prefix}-${Bun.randomUUIDv7().replaceAll("-", "").slice(-10)}`;
+
+/** An audit recorder that keeps what it is given. */
+const auditTrail = () => {
+  const events: AuditEvent[] = [];
+  const recordAuditEvent: AuditRecorder = async (_tx, event) => {
+    events.push(...(Array.isArray(event) ? event : [event]));
+    await Promise.resolve();
+  };
+  return { events, recordAuditEvent };
+};
 
 let testDb: TestDatabase;
 
@@ -407,6 +418,7 @@ describe("sso-management", () => {
       cert: sampleCert,
       domains: [domain],
       urls,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(unverified.isErr()).toBe(true);
 
@@ -434,6 +446,7 @@ describe("sso-management", () => {
       cert: sampleCert,
       domains: [domain],
       urls,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(created.isOk()).toBe(true);
     if (!created.isOk()) {
@@ -451,6 +464,127 @@ describe("sso-management", () => {
     );
     expect(discovered).toHaveLength(1);
     expect(discovered.at(0)?.protocol).toBe("saml");
+  });
+
+  /** An organization with verified domains, and the connection it saves. */
+  const samlConnectionOf = async (providerId: string) => {
+    const userId = await insertUser(`${unique("saml")}@saml.example.com`);
+    const organizationId = await insertOrg("SAML Org");
+    const domains = [
+      `${unique("first")}.example.com`,
+      `${unique("second")}.example.com`,
+    ];
+    for (const domain of domains) {
+      const claim = (
+        await createOrganizationSsoDomain(testDb, {
+          organizationId,
+          createdBy: userId,
+          domain,
+        })
+      ).unwrap();
+      (
+        await recordOrganizationSsoDomainCheck(testDb, {
+          organizationId,
+          domainId: claim.id,
+          verified: true,
+          checkedAt: new Date(clock.now()),
+        })
+      ).unwrap();
+    }
+    const trail = auditTrail();
+    return {
+      events: trail.events,
+      connection: {
+        organizationId,
+        userId,
+        providerId,
+        displayName: "Example identity provider",
+        issuer: "https://idp.example.com/entity",
+        entryPoint: "https://idp.example.com/sso/saml",
+        cert: "-----BEGIN CERTIFICATE-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END CERTIFICATE-----",
+        domains,
+        urls,
+        recordAuditEvent: trail.recordAuditEvent,
+      },
+    };
+  };
+
+  const storedConnections = async (providerId: string) =>
+    await testDb
+      .select()
+      .from(ssoProvider)
+      .where(eq(ssoProvider.providerId, providerId));
+
+  test("a repeated save of a SAML connection answers with the stored one", async () => {
+    const providerId = `sso_saml_${unique("repeat")}`;
+    const { connection, events } = await samlConnectionOf(providerId);
+    const first = (
+      await createOrganizationSamlProvider(testDb, connection)
+    ).unwrap();
+    const before = await storedConnections(providerId);
+
+    const repeated = (
+      await createOrganizationSamlProvider(testDb, connection)
+    ).unwrap();
+
+    expect(repeated).toEqual(first);
+    expect(await storedConnections(providerId)).toEqual(before);
+    expect(before).toHaveLength(1);
+    expect(events.map(({ resourceId }) => resourceId)).toEqual([first.id]);
+  });
+
+  test("a taken connection ID refuses other values and other organizations alike", async () => {
+    const providerId = `sso_saml_${unique("taken")}`;
+    const { connection, events } = await samlConnectionOf(providerId);
+    (await createOrganizationSamlProvider(testDb, connection)).unwrap();
+    const before = await storedConnections(providerId);
+    const other = await samlConnectionOf(providerId);
+
+    const otherValues = [
+      { displayName: "Another name" },
+      { issuer: "https://other.example.com/entity" },
+      { entryPoint: "https://idp.example.com/sso/other" },
+      { cert: connection.cert.replace("MIIB", "MIIC") },
+      { domains: connection.domains.slice(0, 1) },
+    ];
+    const refusals = await Promise.all([
+      ...otherValues.map(
+        async (changed) =>
+          await createOrganizationSamlProvider(testDb, {
+            ...connection,
+            ...changed,
+          }),
+      ),
+      createOrganizationSamlProvider(testDb, other.connection),
+    ]);
+
+    const answers = refusals.map((refusal) =>
+      refusal.isErr()
+        ? { reason: refusal.error.reason, message: refusal.error.message }
+        : refusal.value.id,
+    );
+    expect(answers).toEqual(
+      answers.map(() => ({
+        reason: "provider_already_exists",
+        message: "A sign-in connection with this ID already exists",
+      })),
+    );
+    expect(await storedConnections(providerId)).toEqual(before);
+    expect(events).toHaveLength(1);
+    expect(other.events).toHaveLength(0);
+  });
+
+  test("a repeated save needs its domains verified before any answer", async () => {
+    const providerId = `sso_saml_${unique("domains")}`;
+    const { connection } = await samlConnectionOf(providerId);
+    (await createOrganizationSamlProvider(testDb, connection)).unwrap();
+
+    const refused = await createOrganizationSamlProvider(testDb, {
+      ...connection,
+      domains: ["unverified.example.com"],
+    });
+
+    expect(refused.isErr() && refused.error.reason).toBe("invalid_config");
   });
 
   test("discovery names the organization and its provider kind only once a domain is verified", async () => {
