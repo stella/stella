@@ -3,12 +3,15 @@ import { panic } from "better-result";
 import { createRequire } from "node:module";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 
+/** What a task returns is its rest, when that is a function. */
+type ReactTask = (didTimeout: boolean) => unknown;
+
 type ReactScheduler = {
   unstable_IdlePriority: number;
   unstable_NormalPriority: number;
   unstable_scheduleCallback: (
     priority: number,
-    callback: () => void,
+    callback: ReactTask,
     options?: { delay: number },
   ) => unknown;
 };
@@ -84,7 +87,7 @@ export const drainReactScheduler = async (): Promise<void> => {
 };
 
 /** Longer than the turn Testing Library yields after a wait has ended. */
-const LATE_REACT_WORK_MS = 25;
+const LATE_REACT_WORK_NS = 25_000_000;
 
 /**
  * Lets React's scheduled work, effects among it, run a little later than React
@@ -92,14 +95,20 @@ const LATE_REACT_WORK_MS = 25;
  * lasts depends on the machine; a test that reads what an effect records
  * without waiting for it passes only while it is short. React DOM takes the
  * scheduler's function when it is first loaded, so this runs in a preload.
+ *
+ * A task that is not due hands itself back to the scheduler. The scheduler's
+ * own `delay` waits on a timer: one started under fake timers is gone with
+ * them, and the scheduler then waits for it for good.
  */
 export const delayReactWork = (): void => {
   const scheduler = loadReactScheduler();
   const schedule = scheduler.unstable_scheduleCallback;
-  scheduler.unstable_scheduleCallback = (priority, callback, options) =>
-    schedule(priority, callback, {
-      delay: Math.max(options?.delay ?? 0, LATE_REACT_WORK_MS),
-    });
+  scheduler.unstable_scheduleCallback = (priority, callback, options) => {
+    const due = Bun.nanoseconds() + LATE_REACT_WORK_NS;
+    const whenDue: ReactTask = (didTimeout) =>
+      Bun.nanoseconds() < due ? whenDue : callback(didTimeout);
+    return schedule(priority, whenDue, options);
+  };
 };
 
 /**
