@@ -487,6 +487,9 @@ const testTranslationOutput = (
       expect(runReads).toHaveLength(1);
       if (transition === "reopen-completed") {
         fireEvent.click(screen.getByText(messages.common.dismiss));
+        await waitFor(() =>
+          expect(screen.queryByRole("dialog") === null).toBeTrue(),
+        );
         fireEvent.click(screen.getByText(messages.common.open));
         await waitFor(() =>
           expect(
