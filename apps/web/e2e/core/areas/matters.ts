@@ -22,6 +22,7 @@ const tags = {
   columnReview: "@core-column-review",
   workHandover: "@core-work-handover",
   inboxSignals: "@core-inbox-signals",
+  boardPreset: "@core-board-preset",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -50,6 +51,18 @@ const listedMatters = v.object({
 export const mattersArea = {
   tags,
   required: {
+    // The reply to the first save is lost on purpose; the repeated one counts.
+    [tags.boardPreset]: [
+      "place-card",
+      "navigation",
+      "table-rows",
+      "save-view-preset",
+      "create-view",
+      "navigation",
+      "columns",
+      "views",
+      "view-presets",
+    ],
     [tags.visibility]: [
       "update-matter",
       "matter",
@@ -251,6 +264,14 @@ export const mattersArea = {
     [tags.inboxSignals]: { queues: ["document-deadline-scouts"] },
   },
   writes: {
+    "place-card": {
+      pattern: /^PATCH \/v1\/fields\/(?<workspaceId>[^/]+)\/kanban-placement$/u,
+      domain: "fields",
+    },
+    "save-view-preset": {
+      pattern: /^PUT \/v1\/view-templates\/(?<workspaceId>[^/]+)$/u,
+      domain: "view-templates",
+    },
     "snooze-signal": {
       pattern: /^POST \/v1\/signals\/(?<signalId>[^/]+)\/snoozes$/u,
       domain: "signals",
@@ -539,6 +560,8 @@ export const mattersArea = {
   },
   asks: {},
   reads: {
+    // Presets belong to the person; the matter only opens the list.
+    "view-presets": { pattern: /^GET \/v1\/view-templates\/[^/]+$/u },
     signal: { pattern: /^GET \/v1\/signals\/(?<signalId>[^/]+)$/u },
     columns: { pattern: /^GET \/v1\/properties\/(?<workspaceId>[^/]+)$/u },
     "table-rows": {
