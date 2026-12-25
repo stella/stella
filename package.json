@@ -99,6 +99,7 @@
     "check:aggregate-locks": "bun scripts/check-aggregate-locks.ts",
     "check:aggregate-mutations": "bun scripts/check-aggregate-mutations.ts",
     "check:web-write-coverage": "bun scripts/check-web-write-coverage.ts",
+    "check:read-bindings": "bun scripts/check-mutation-query-invalidation.ts --read-bindings",
     "check:write-contracts": "bun scripts/check-write-contracts.ts",
     "check:mcp-surface-compat": "bash scripts/check-mcp-surface-compat.sh",
     "check:split-buttons": "bun scripts/check-split-buttons.ts",
