@@ -144,6 +144,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/template-categories" },
   { method: "PUT", path: "/v1/template-recipes" },
   { method: "PUT", path: "/v1/templates" },
+  { method: "PUT", path: "/v1/templates/:templateId/clauses" },
   { method: "PUT", path: "/v1/templates/blank" },
   { method: "PUT", path: "/v1/templates/style-set" },
   { method: "PUT", path: "/v1/time-entries/:workspaceId" },
