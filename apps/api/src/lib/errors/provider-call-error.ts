@@ -117,6 +117,8 @@ export const PROVIDER_CALL_FAILURE_REASON = {
   turn_too_large: "usage_limited",
   local_runner_not_reached: "provider_unavailable",
   local_runner_relinked: "provider_unavailable",
+  local_runner_turned_off: "provider_unavailable",
+  local_runner_unlinked: "provider_unavailable",
   local_runner_restoring: "provider_unavailable",
   local_runner_folder_unavailable: "provider_unavailable",
   local_runner_no_computer: "provider_unavailable",

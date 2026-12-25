@@ -818,6 +818,39 @@ describe("with no usable cloud model", () => {
       {
         type: "ended",
         view: {
+          state: "lost",
+          rejectReason: null,
+          lostReason: "turned_off_by_member",
+        },
+      },
+      "feature_off",
+    ],
+    [
+      {
+        type: "ended",
+        view: {
+          state: "lost",
+          rejectReason: null,
+          lostReason: "computer_unlinked",
+        },
+      },
+      "lost",
+    ],
+    [
+      {
+        type: "ended",
+        view: {
+          state: "lost",
+          rejectReason: null,
+          lostReason: "access_removed",
+        },
+      },
+      "lost",
+    ],
+    [
+      {
+        type: "ended",
+        view: {
           state: "rejected",
           rejectReason: "at_capacity",
           lostReason: null,
@@ -912,6 +945,59 @@ describe("with no usable cloud model", () => {
       { type: "failed" },
     ]);
     expect(fake.started).toHaveLength(1);
+  });
+
+  test("turning agents off mid-request stops the computer for later calls in the same session", async () => {
+    const turnedOff = {
+      type: "ended" as const,
+      view: {
+        state: "lost" as const,
+        rejectReason: null,
+        lostReason: "turned_off_by_member" as const,
+      },
+    };
+    // Without a cloud model: call 2 gets feature_off without starting on the computer.
+    const noCloud = fakeDeps({
+      cloud,
+      answers: [turnedOff, { type: "text", text: "never asked" }],
+    });
+    const noCloudDeps = { ...noCloud.deps, session: createCompletionSession() };
+    const first = await refusalOf({ ...noCloud, deps: noCloudDeps });
+    const second = await refusalOf({ ...noCloud, deps: noCloudDeps });
+    expect([first.reason, second.reason]).toEqual([
+      { type: "feature_off" },
+      { type: "feature_off" },
+    ]);
+    expect(noCloud.started).toHaveLength(1);
+
+    // With a cloud model: call 2 goes straight to cloud with member_disallows.
+    const withCloud = fakeDeps({
+      answers: [turnedOff, { type: "text", text: "never asked" }],
+    });
+    const withCloudDeps = {
+      ...withCloud.deps,
+      session: createCompletionSession(),
+    };
+    const firstCloud = await generateCustomerText(textOptions(), withCloudDeps);
+    const secondCloud = await generateCustomerText(
+      textOptions(),
+      withCloudDeps,
+    );
+    expect([firstCloud.execution, secondCloud.execution]).toEqual([
+      {
+        actionKind: "time-entries.polish-narrative",
+        target: "cloud",
+        model: "short-text",
+        fallbackReason: "member_disallows",
+      },
+      {
+        actionKind: "time-entries.polish-narrative",
+        target: "cloud",
+        model: "short-text",
+        fallbackReason: "member_disallows",
+      },
+    ]);
+    expect(withCloud.started).toHaveLength(1);
   });
 
   test("an action no computer runs keeps the cloud's own refusal", async () => {

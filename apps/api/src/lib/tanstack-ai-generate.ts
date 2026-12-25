@@ -1643,6 +1643,8 @@ const PROVIDER_OWNED_ERROR_KIND = {
   turn_too_large: false,
   local_runner_not_reached: false,
   local_runner_relinked: false,
+  local_runner_turned_off: false,
+  local_runner_unlinked: false,
   local_runner_restoring: false,
   local_runner_folder_unavailable: false,
   local_runner_no_computer: false,

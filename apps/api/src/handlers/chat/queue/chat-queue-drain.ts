@@ -7,6 +7,7 @@ import {
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import {
@@ -40,6 +41,7 @@ import {
   readDrainableChatQueueHeadOnTx,
   releaseComputerAwayHoldOfHeadOnTx,
 } from "@/api/lib/db/chat-queue-gate";
+import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -379,7 +381,14 @@ const sendNextQueuedChatMessage = async ({
       write,
     });
 
-  if (runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
+  if (
+    runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud &&
+    isFeatureEnabled(
+      caller.featureAccessSnapshot,
+      DESKTOP_RUNNER_FEATURE_ID,
+      owner,
+    )
+  ) {
     const route = await dependencies.routeLocalRun({
       owner: {
         organizationId: caller.session.activeOrganizationId,

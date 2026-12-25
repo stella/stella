@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { chatBackgroundTasksChangedRealtimeEvent } from "@stll/api-contract";
+import { Temporal } from "@stll/time";
 
 import { readComputerAwayThreadsOfSender, rootDb } from "@/api/db/root";
 import { envBase } from "@/api/env-base";
@@ -28,6 +29,8 @@ import {
   type DesktopRunnerGateway,
   desktopRunnerUnavailable,
 } from "@/api/lib/desktop-runner/gateway";
+import { endRunsWithoutAccess } from "@/api/lib/desktop-runner/run-access";
+import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createRedisClient } from "@/api/lib/redis-client";
@@ -86,6 +89,69 @@ export const getDesktopRunnerControl = (): {
   return { control, runBell: getRunBell() };
 };
 
+/**
+ * Ring each thread held as `computer-away` whose head belongs to this member
+ * so the drain decides whether it can go now. If this read fails, the 60 s
+ * sweep tries the same threads.
+ */
+const ringComputerAwayThreads = async ({
+  organizationId,
+  userId,
+}: RunOwner) => {
+  const threads = await Result.tryPromise(
+    async () =>
+      await readComputerAwayThreadsOfSender({
+        organizationId,
+        userId,
+      }),
+  );
+  if (Result.isError(threads)) {
+    observeFailure(threads.error, {
+      sink: COMPUTER_READY_RING_SINK,
+      ctx: {
+        feature: "chat.queue",
+        organizationId,
+      },
+    });
+    return;
+  }
+  for (const threadId of threads.value) {
+    ringChatQueue(threadId);
+  }
+};
+
+/**
+ * Something that lets the member's agents run just ended: end what may no
+ * longer run now rather than at the next sweep, which does it if this fails.
+ * Called after the change committed; it returns at once.
+ */
+export const endRunsWithoutAccessSoon = (owner: RunOwner): void => {
+  detached(
+    async () =>
+      await endRunsWithoutAccess({
+        db: rootDb,
+        doorbell: getDoorbell(),
+        runBell: getRunBell(),
+        owner,
+        now: new Date(Temporal.Now.instant().epochMilliseconds),
+      }),
+    "desktop-runner.access-ended",
+  );
+};
+
+/**
+ * The member turned agents on their computers off: their runs end, and a
+ * message that waits for a computer is refused rather than sent once agents
+ * are on again.
+ */
+export const localAgentsTurnedOff = (owner: RunOwner): void => {
+  endRunsWithoutAccessSoon(owner);
+  detached(
+    async () => await ringComputerAwayThreads(owner),
+    "chat-queue.agents-turned-off",
+  );
+};
+
 let gateway: DesktopRunnerGateway | null = null;
 
 /** Start accepting runner sockets in this task; called once by the server boot. */
@@ -106,28 +172,10 @@ export const startDesktopRunnerGateway = async () => {
       // thread held as computer-away whose head belongs to this member so the
       // drain decides whether it can go now. If this read fails, the 60 s
       // sweep tries the same threads.
-      detached(async () => {
-        const threads = await Result.tryPromise(
-          async () =>
-            await readComputerAwayThreadsOfSender({
-              organizationId: owner.organizationId,
-              userId: owner.userId,
-            }),
-        );
-        if (Result.isError(threads)) {
-          observeFailure(threads.error, {
-            sink: COMPUTER_READY_RING_SINK,
-            ctx: {
-              feature: "chat.queue",
-              organizationId: owner.organizationId,
-            },
-          });
-          return;
-        }
-        for (const threadId of threads.value) {
-          ringChatQueue(threadId);
-        }
-      }, "chat-queue.computer-ready");
+      detached(
+        async () => await ringComputerAwayThreads(owner),
+        "chat-queue.computer-ready",
+      );
     },
     instanceId: INSTANCE_ID,
     authorize: authorizeRunnerWith(authorizeDesktopAccount),
