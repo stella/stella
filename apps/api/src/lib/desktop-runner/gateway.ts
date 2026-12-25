@@ -124,6 +124,12 @@ export type DesktopRunnerGatewayOptions = {
    * an open chat reads it again; nobody by default.
    */
   announceBackgroundTasks?: (owner: RunnerBinding) => void;
+  /**
+   * Tells an account a computer of theirs reported about its harnesses (after
+   * `welcome` with harnesses, or on `harness.status`), so messages waiting on
+   * that member can be tried; nobody by default.
+   */
+  announceComputerReady?: (owner: RunnerBinding) => void;
   /** This API task, the address other tasks ring. */
   instanceId: string;
   authorize: AuthorizeDesktopRunner;
@@ -353,6 +359,9 @@ export const createDesktopRunnerGateway = (
     },
     announceBackgroundTasks: (owner: RunnerBinding) => {
       options.announceBackgroundTasks?.(owner);
+    },
+    announceComputerReady: (owner: RunnerBinding) => {
+      options.announceComputerReady?.(owner);
     },
   };
 

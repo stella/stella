@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -14,9 +14,11 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
   type DueQueuedChatMessage,
   holdDueChatQueueOnTx,
+  releaseComputerAwayHoldOfHeadOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -40,9 +42,9 @@ type DueQueueHead = DueQueuedChatMessage & {
 };
 
 /**
- * The thread's first queued message when the queue's gate is open for it:
- * no hold and no active turn (`readChatQueueGateOnTx` decides again under
- * the member's own connection and the thread lock).
+ * The thread's first queued message when the drain may try it: no active turn,
+ * and either no hold or a `computer-away` hold (`readDrainableChatQueueHeadOnTx`
+ * decides again under the member's own connection and the thread lock).
  */
 export const readDueQueueHeadOnTx = async ({
   threadId,
@@ -63,7 +65,7 @@ export const readDueQueueHeadOnTx = async ({
       .where(
         and(
           eq(chatQueuedMessages.threadId, threadId),
-          sql`NOT EXISTS (SELECT 1 FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId})`,
+          sql`NOT EXISTS (SELECT 1 FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId} AND ${chatQueueHolds.reason} <> ${CHAT_QUEUE_HOLD_REASON.computerAway})`,
           sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
         ),
       )
@@ -115,6 +117,74 @@ export const sweepThreadsWithDueQueueOnTx = async ({
     .where(and(inArray(chatQueuedMessages.threadId, due), mark.setWhere))
     .returning({ threadId: chatQueuedMessages.threadId });
   return [...new Set(swept.map(({ threadId }) => threadId))];
+};
+
+/**
+ * Threads held for `computer-away` whose head queued message (`position = 1`)
+ * belongs to `(organizationId, userId)` and has no active turn. Read-only:
+ * the drain alone decides whether each thread's message can go now.
+ */
+export const readComputerAwayThreadsOfSenderOnTx = async ({
+  organizationId,
+  tx,
+  userId,
+}: {
+  organizationId: SafeId<"organization">;
+  tx: Transaction;
+  userId: SafeId<"user">;
+}): Promise<SafeId<"chatThread">[]> => {
+  const rows = await tx
+    .select({ threadId: chatQueueHolds.threadId })
+    .from(chatQueueHolds)
+    .innerJoin(
+      chatQueuedMessages,
+      and(
+        eq(chatQueuedMessages.threadId, chatQueueHolds.threadId),
+        eq(chatQueuedMessages.position, 1),
+      ),
+    )
+    .where(
+      and(
+        eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
+        eq(chatQueuedMessages.organizationId, organizationId),
+        eq(chatQueuedMessages.userId, userId),
+        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueueHolds.threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
+      ),
+    );
+  return rows.map(({ threadId }) => threadId);
+};
+
+/**
+ * Up to `limit` threads held for `computer-away` with no active turn, after
+ * `afterThreadId` in thread-id order. Read-only: no runner prefilter is
+ * applied so a thread that can run without a computer (cancelled head leaving
+ * a cloud send, unreadable target, departed member) is never skipped; the
+ * drain alone decides and leaves still-waiting holds untouched.
+ */
+export const sweepComputerAwayThreadsOnTx = async ({
+  afterThreadId,
+  limit,
+  tx,
+}: {
+  afterThreadId: SafeId<"chatThread"> | null;
+  limit: number;
+  tx: Transaction;
+}): Promise<SafeId<"chatThread">[]> => {
+  const rows = await tx
+    .select({ threadId: chatQueueHolds.threadId })
+    .from(chatQueueHolds)
+    .where(
+      and(
+        eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
+        afterThreadId === null
+          ? undefined
+          : gt(chatQueueHolds.threadId, afterThreadId),
+        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueueHolds.threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
+      ),
+    )
+    .orderBy(asc(chatQueueHolds.threadId))
+    .limit(limit);
+  return rows.map(({ threadId }) => threadId);
 };
 
 /**
@@ -223,6 +293,10 @@ export const holdQueueOfUnavailableMemberOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<void> => {
+  if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
+    return;
+  }
+  await releaseComputerAwayHoldOfHeadOnTx({ head, threadId, tx });
   await holdDueChatQueueOnTx({
     head,
     hold: {
