@@ -13,12 +13,9 @@ import { SecretInput } from "@/components/secret-input";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
 import { INVALID_SIGN_IN_CODE } from "@/lib/account/auth-code-report";
 import { useAnalytics } from "@/lib/analytics/provider";
-import {
-  authClient,
-  HTTP_TOO_MANY_REQUESTS,
-  isTwoFactorRedirect,
-} from "@/lib/auth-client";
+import { authClient, isTwoFactorRedirect } from "@/lib/auth-client";
 import { detached } from "@/lib/detached";
+import { HTTP_TOO_MANY_REQUESTS } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { emailSchema, schemaFormOptions, toFormErrors } from "@/lib/schema";

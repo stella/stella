@@ -207,7 +207,7 @@ export const isCancellation = (error: unknown): boolean => {
 
 const MAX_API_RETRY_COUNT = 3;
 const CLIENT_ERROR_STATUS = 400;
-const TOO_MANY_REQUESTS_STATUS = 429;
+export const HTTP_TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR_STATUS = 500;
 
 const isClientErrorStatus = (status: number): boolean =>
@@ -235,7 +235,7 @@ export const shouldRetryAPIRequest = (
       return (
         ApiProtocolFailure.is(error.cause) &&
         error.cause.method === "GET" &&
-        (error.cause.httpStatus === TOO_MANY_REQUESTS_STATUS ||
+        (error.cause.httpStatus === HTTP_TOO_MANY_REQUESTS ||
           error.cause.httpStatus >= SERVER_ERROR_STATUS)
       );
     }
@@ -249,7 +249,7 @@ export const shouldRetryAPIRequest = (
   return (
     failureCount < MAX_API_RETRY_COUNT &&
     (!APIError.is(error) ||
-      error.status === TOO_MANY_REQUESTS_STATUS ||
+      error.status === HTTP_TOO_MANY_REQUESTS ||
       error.status >= 500)
   );
 };

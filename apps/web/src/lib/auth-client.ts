@@ -39,6 +39,7 @@ import { ssrApiHeaders } from "@/lib/account/ssr-api-headers";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { browserAuthBaseUrl } from "@/lib/api-url";
+import { HTTP_TOO_MANY_REQUESTS } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import {
   notifyUserError,
@@ -49,8 +50,6 @@ import {
   getSignedOauthQueryFromHash,
   isSignedOauthQueryRefusal,
 } from "@/lib/oauth-provider";
-
-export const HTTP_TOO_MANY_REQUESTS = 429;
 
 const withOauthQueryFromHash = (ctx: {
   body?: unknown;

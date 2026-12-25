@@ -1,10 +1,13 @@
 import { sleep } from "@stll/concurrency/sleep";
 
 import { detached } from "@/lib/detached";
-import { APIError, isCancellation } from "@/lib/errors/api";
+import {
+  APIError,
+  HTTP_TOO_MANY_REQUESTS,
+  isCancellation,
+} from "@/lib/errors/api";
 import { transformUnknownError } from "@/lib/errors/client";
 
-const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_REQUEST_TIMEOUT = 408;
 const HTTP_CONFLICT = 409;
 /** Another organization is open in the browser (`@stll/api-contract/page-member`). */

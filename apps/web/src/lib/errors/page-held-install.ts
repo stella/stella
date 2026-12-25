@@ -8,10 +8,13 @@ import {
   continueInOpenOrganization,
   reopenPageOrganization,
 } from "@/lib/account/session-change";
-import { HTTP_TOO_MANY_REQUESTS } from "@/lib/auth-client";
 import { refreshAuthQueries } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
-import { APIError, isSessionRefusal } from "@/lib/errors/api";
+import {
+  APIError,
+  HTTP_TOO_MANY_REQUESTS,
+  isSessionRefusal,
+} from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import {
   endPageHeldNotice,
