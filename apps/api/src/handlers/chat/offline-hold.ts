@@ -45,7 +45,6 @@ import {
   deleteUploadedChatFiles,
   type UploadedChatFile,
 } from "@/api/handlers/chat/upload-files";
-import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -61,7 +60,13 @@ import {
 } from "@/api/lib/db/chat-queue-gate";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure-sinks";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+
+const offlineHoldCleanupFailed = failureSink({
+  name: "chat.offline-hold.cleanup",
+  policy: "grade",
+});
 
 type HoldDirectSendOutcome =
   | { type: "proceed" }
@@ -353,10 +358,10 @@ export const holdDirectSendWhenComputerAway = async ({
       workspaceId,
     });
     if (Result.isError(cleaned)) {
-      captureError(
-        cleaned.error,
-        handlerErrorContext("chat.offline-hold.cleanup", { threadId }),
-      );
+      observeFailure(cleaned.error, {
+        sink: offlineHoldCleanupFailed,
+        ctx: { feature: "chat.queue", step: "offline-hold-cleanup", threadId },
+      });
     }
   }
   if (outcome.created) {

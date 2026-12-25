@@ -109,6 +109,22 @@ export type QueuedMessageRemoval =
 export const computerAwayExpiryOf = (sentAt: Date): Date =>
   new Date(sentAt.getTime() + CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS);
 
+const readThreadQueueHoldOnTx = async (
+  tx: Transaction,
+  threadId: SafeId<"chatThread">,
+) =>
+  (
+    await tx
+      .select({
+        reason: chatQueueHolds.reason,
+        queuedMessageId: chatQueueHolds.queuedMessageId,
+        refusalCode: chatQueueHolds.refusalCode,
+      })
+      .from(chatQueueHolds)
+      .where(eq(chatQueueHolds.threadId, threadId))
+      .limit(1)
+  ).at(0);
+
 /**
  * Sync the thread's hold after its head message (`position = 1`) leaves
  * position 1 (removed or moved away):
@@ -128,16 +144,7 @@ export const syncQueueHoldAfterHeadChangeOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<void> => {
-  const hold = (
-    await tx
-      .select({
-        reason: chatQueueHolds.reason,
-        queuedMessageId: chatQueueHolds.queuedMessageId,
-      })
-      .from(chatQueueHolds)
-      .where(eq(chatQueueHolds.threadId, threadId))
-      .limit(1)
-  ).at(0);
+  const hold = await readThreadQueueHoldOnTx(tx, threadId);
   if (hold === undefined) {
     return;
   }
@@ -145,16 +152,7 @@ export const syncQueueHoldAfterHeadChangeOnTx = async ({
     hold.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
     hold.queuedMessageId === previousHeadId
   ) {
-    // audit: skip — the refused head left position 1; the drain inspects the new head
-    await tx
-      .delete(chatQueueHolds)
-      .where(
-        and(
-          eq(chatQueueHolds.threadId, threadId),
-          eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.sendRefused),
-          eq(chatQueueHolds.queuedMessageId, previousHeadId),
-        ),
-      );
+    await releaseChatQueueOnTx({ threadId, tx });
     return;
   }
   if (hold.reason === CHAT_QUEUE_HOLD_REASON.computerAway) {
@@ -386,16 +384,7 @@ export const resumeChatQueueOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<void> => {
-  const hold = (
-    await tx
-      .select({
-        reason: chatQueueHolds.reason,
-        refusalCode: chatQueueHolds.refusalCode,
-      })
-      .from(chatQueueHolds)
-      .where(eq(chatQueueHolds.threadId, threadId))
-      .limit(1)
-  ).at(0);
+  const hold = await readThreadQueueHoldOnTx(tx, threadId);
   if (
     hold?.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
     hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired

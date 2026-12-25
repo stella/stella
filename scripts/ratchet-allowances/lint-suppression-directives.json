@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 2,
+  "reason": "Clock-cutoff predicates comparing hold_expires_at <= now in expireComputerAwayHoldsOnTx use the caller's injected clock rather than a round-tripped database timestamp."
+}
