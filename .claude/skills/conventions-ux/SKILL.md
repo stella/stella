@@ -340,17 +340,27 @@ touch equivalent.
   second tint under it; a window closes with the system's own controls, with
   no "x" of ours beside them. [review]
 
-**Start with the label alone.** Remove any sentence that repeats a heading,
-button or visible state. If someone still needs a fact to choose safely,
-put one short line beside the choice. Keep further explanation in
-on-demand help. Prefer a clear label over an unfamiliar icon that needs
-a tooltip to make sense.
+**Start with the label alone; say each fact once per page.** Remove any
+sentence that repeats a heading, button or visible state. An explanatory line
+is right only when a person needs that fact to choose safely: then put one
+short line beside the choice. Keep further explanation in on-demand help.
+Prefer a clear label over an unfamiliar icon that needs a tooltip to make
+sense. `agent:drive` lists words a page shows twice under "Worth a second
+look"; it is advice, you decide.
+[test: apps/web/e2e/unit/second-look.test.ts]
 
 ## Typography Polish
 
 Headings are `Heading` (`@stll/ui/heading`): one light `display` or `title`
 leads a screen, and `section`, `label` and `note` only name things.
 `heading-owner` rejects a heading styled by hand.
+
+No text is drawn in capitals: a small heading reads "Firm setup", never
+"FIRM SETUP". `no-css-capitals` rejects the `uppercase` class and
+`text-transform: uppercase`, and Stylelint rejects it in stylesheets. A code
+whose letters are capitals (EN, PDF) is written that way in its value, by the
+code that owns it.
+[test: .oxlint-plugins/__tests__/no-css-capitals.test.ts]
 
 The base stylesheet applies `-webkit-font-smoothing: antialiased` globally for
 crisper macOS text on light backgrounds. Numbers that change in place
@@ -480,6 +490,12 @@ error next to the field.
   (`<TruncatedText lines={2}>` with `min-w-0` on the column), and collapse a
   long list into a count that opens a popover ("15 permissions"). The
   trailing actions stay on screen at every width. [review]
+- **A long list beside other content shows its first rows, then "Show 7
+  more".** `CappedItems` (`@stll/ui/capped-items`, in the web app
+  `@/components/capped-items`) owns the cap, the words and where focus goes; a
+  list that would hide a single row shows it. A page's own collection and a
+  table page instead.
+  [test: packages/ui/src/components/capped-items.dom.test.tsx]
 - **Status is a dot plus a label** (`ListItemStatus` with a tone). The
   label carries the meaning; colour is never the only signal. [review]
 - **Anything people look up by name gets search.** Use
