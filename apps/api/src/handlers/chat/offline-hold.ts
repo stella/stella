@@ -15,7 +15,6 @@ import {
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatQueuedMessages, chatQueueHolds, chatTurns } from "@/api/db/schema";
-import type { PersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
 import {
   type ChatSendRequest,
   type QueuedChatSend,
@@ -41,6 +40,7 @@ import {
   type SendThreadSettings,
 } from "@/api/handlers/chat/send-thread-settings";
 import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
+import type { PersistableChatMessage } from "@/api/handlers/chat/types";
 import {
   deleteUploadedChatFiles,
   type UploadedChatFile,

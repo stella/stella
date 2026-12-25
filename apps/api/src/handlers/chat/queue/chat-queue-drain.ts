@@ -18,6 +18,7 @@ import {
   sweepComputerAwayThreads,
   sweepThreadsWithDueChatQueue,
 } from "@/api/db/root";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
 import {
   type LocalRunRoute,
@@ -297,7 +298,10 @@ const checkLocalRunBeforeDrain = async ({
   runTarget,
   threadId,
 }: {
-  caller: ResolvedServerStartedMember;
+  caller: {
+    session: { activeOrganizationId: SafeId<"organization"> };
+    user: { id: SafeId<"user"> };
+  };
   dependencies: ChatQueueDrainDependencies;
   head: { createdAt: Date; id: SafeId<"chatMessage"> };
   heldComputerAway: boolean;
@@ -306,12 +310,7 @@ const checkLocalRunBeforeDrain = async ({
     allowComputerAway?: boolean,
   ) => Promise<ChatQueueSendOutcome>;
   loadLocalRunSettings: () => ReturnType<typeof readLocalRunSettings>;
-  runTarget: Extract<
-    Awaited<ReturnType<typeof turnRunTarget>> extends Result<infer V, unknown>
-      ? V["runTarget"]
-      : never,
-    { kind: "local" }
-  >;
+  runTarget: LocalRunTarget;
   threadId: SafeId<"chatThread">;
 }): Promise<ChatQueueSendOutcome | null> => {
   const localRunSettings = await loadLocalRunSettings();
@@ -364,7 +363,7 @@ const checkLocalRunBeforeDrain = async ({
 
 /** Read the organization's local run settings at most once per drain pass. */
 const createLocalRunSettingsLoader = (
-  safeDb: ResolvedServerStartedMember["safeDb"],
+  safeDb: SafeDb,
   organizationId: SafeId<"organization">,
 ) => {
   let cached: Awaited<ReturnType<typeof readLocalRunSettings>> | undefined;

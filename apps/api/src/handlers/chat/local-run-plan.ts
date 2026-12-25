@@ -109,8 +109,9 @@ const refuse = (
 ) => Result.err(new HandlerError({ status, code, message }));
 
 export const resolveLocalRunControl = (
-  runtime?: Pick<DesktopRunnerRuntime, "control">,
-): DesktopRunnerControl => (runtime ?? getDesktopRunnerControl()).control;
+  runtime?: Pick<ReturnType<typeof getDesktopRunnerControl>, "control">,
+): ReturnType<typeof getDesktopRunnerControl>["control"] =>
+  (runtime ?? getDesktopRunnerControl()).control;
 
 /**
  * Check that a turn bound for the member's computer may be asked for at all,
