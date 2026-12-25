@@ -43,12 +43,22 @@ export function OrganizationGeneralPage() {
       identifiers={
         <>
           <IdentifierRow
-            action={<CopyIdentifier text={organization.slug} />}
+            action={
+              <CopyIdentifier
+                label={t("settings.organization.copyHandle")}
+                text={organization.slug}
+              />
+            }
             title={t("settings.organization.slug.title")}
             value={organization.slug}
           />
           <IdentifierRow
-            action={<CopyIdentifier text={organization.id} />}
+            action={
+              <CopyIdentifier
+                label={t("settings.organization.copyOrganizationId")}
+                text={organization.id}
+              />
+            }
             description={t("settings.organization.organizationIdHint")}
             title={t("admin.organizationId")}
             value={organization.id}
@@ -61,8 +71,15 @@ export function OrganizationGeneralPage() {
   );
 }
 
-const CopyIdentifier = ({ text }: { text: string }) => (
+/** Reads Copy, and says what it copies: the page has one for each identifier. */
+const CopyIdentifier = ({ label, text }: { label: string; text: string }) => (
   <CopyActionSlot>
-    <CopyControl labelWidth="shown" size="sm" text={text} variant="ghost" />
+    <CopyControl
+      accessibleLabel={label}
+      labelWidth="shown"
+      size="sm"
+      text={text}
+      variant="ghost"
+    />
   </CopyActionSlot>
 );

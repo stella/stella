@@ -706,6 +706,7 @@
       "auditLogsAllActions": "Kõik toimingud",
       "auditLogsAnyone": "Kõik",
       "auditLogsBefore": "Enne",
+      "auditLogsChangedTo": "muudetud väärtuseks",
       "auditLogsCopyEntryId": "Kopeeri kirje ID",
       "auditLogsDeletedResource": "kustutatud {kind}",
       "auditLogsEmpty": "Tegevusi veel pole.",
@@ -966,6 +967,8 @@
       "connections": {
         "noneOffered": "SharePoint ja OneDrive ei ole selles paigalduses seadistatud. Paluge paigalduse haldajal need seadistada."
       },
+      "copyHandle": "Kopeeri lühinimi",
+      "copyOrganizationId": "Kopeeri ID",
       "dataBoxes": {
         "description": "Nendest postkastidest saadetud sõnumid registreeritakse väljaminevatena, neile saadetud sõnumid sissetulevatena. Muudatused kehtivad ka juba registreeritud sõnumitele.",
         "invalid": "Andmepostkasti ID koosneb seitsmest tähest või numbrist.",

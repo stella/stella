@@ -706,6 +706,7 @@
       "auditLogsAllActions": "Visi veiksmai",
       "auditLogsAnyone": "Bet kas",
       "auditLogsBefore": "Prieš",
+      "auditLogsChangedTo": "pakeista į",
       "auditLogsCopyEntryId": "Kopijuoti įrašo ID",
       "auditLogsDeletedResource": "ištrintas {kind}",
       "auditLogsEmpty": "Veiklos kol kas nėra.",
@@ -966,6 +967,8 @@
       "connections": {
         "noneOffered": "SharePoint ir OneDrive šiame diegime nesukonfigūruoti. Paprašykite diegimą prižiūrinčio asmens juos sukonfigūruoti."
       },
+      "copyHandle": "Kopijuoti trumpąjį pavadinimą",
+      "copyOrganizationId": "Kopijuoti ID",
       "dataBoxes": {
         "description": "Pranešimai, išsiųsti iš šių dėžučių, registruojami kaip siunčiami, o joms išsiųsti – kaip gaunami. Pakeitimai taikomi ir jau užregistruotiems pranešimams.",
         "invalid": "Duomenų dėžutės ID sudaro septynios raidės arba skaitmenys.",

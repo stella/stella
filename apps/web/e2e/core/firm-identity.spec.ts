@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { panic } from "better-result";
 import * as v from "valibot";
 
@@ -25,6 +26,11 @@ const { organizationSlug: TAKEN_HANDLE } =
   MARKETING_LOCALE_ACCOUNTS[PRIMARY_MARKETING_LOCALE];
 const LETTERHEAD_MARKER = "Lindqvist and Oduya, attorneys";
 const DOCUMENT_NAME = "Letter to the landlord";
+
+/** The countries as an entry of the activity log records them. */
+const recordedCountries = v.array(
+  v.strictObject({ countryCode: v.string(), isPrimary: v.boolean() }),
+);
 
 const createdDocument = v.object({ entityId: v.string() });
 
@@ -332,15 +338,51 @@ test(
     await page
       .getByRole("textbox", { name: "Item type", exact: true })
       .fill("organization settings", ready);
-    const entry = (text: string) =>
-      page.getByRole("listitem").getByRole("button").filter({ hasText: text });
-    await expect(
-      entry(`Slug: ${oldHandle} → ${newHandle}`),
+    // One person's changes to one item, one after another, stand as one row.
+    const settingsChanges = page.getByRole("button", { name: /\d+ times/u });
+    await expect(settingsChanges).toHaveCount(1, ready);
+    await settingsChanges.click(ready);
+    await page.getByRole("button", { name: /^Show all \d+$/u }).click(ready);
+    const changesOf = (field: string) =>
+      page.getByRole("row").filter({
+        has: page.getByRole("cell", { name: field, exact: true }),
+      });
+    const beforeAndAfter = async (row: Locator) => {
+      const [, before, after] = await row.getByRole("cell").allInnerTexts();
+      return { before, after };
+    };
+    const handleChanges = changesOf("Slug");
+    await expect(handleChanges).toHaveCount(1, ready);
+    expect(
+      await beforeAndAfter(handleChanges),
       "the activity log keeps the old and the new handle",
-    ).toHaveCount(1, ready);
+    ).toEqual({ before: oldHandle, after: newHandle });
+
+    const countryChanges = changesOf("Practice Jurisdictions");
     await expect(
-      entry("Practice Jurisdictions:"),
+      countryChanges,
       "every change of the countries has its own entry",
     ).toHaveCount(3, ready);
+    const countries = (text: string | undefined) =>
+      v
+        .parse(recordedCountries, JSON.parse(text ?? ""))
+        .toSorted((left, right) =>
+          left.countryCode.localeCompare(right.countryCode),
+        );
+    const recorded = await Promise.all(
+      (await countryChanges.all()).map(async (row) => {
+        const { before, after } = await beforeAndAfter(row);
+        return { before: countries(before), after: countries(after) };
+      }),
+    );
+    const germany = { countryCode: "DE", isPrimary: false };
+    const germanyLeads = { countryCode: "DE", isPrimary: true };
+    const czechia = { countryCode: "CZ", isPrimary: false };
+    const czechiaLeads = { countryCode: "CZ", isPrimary: true };
+    expect(recorded, "the latest change of the countries comes first").toEqual([
+      { before: [czechia, germanyLeads], after: [czechiaLeads, germany] },
+      { before: [germanyLeads], after: [czechia, germanyLeads] },
+      { before: [], after: [germanyLeads] },
+    ]);
   },
 );

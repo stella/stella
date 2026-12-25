@@ -446,7 +446,7 @@ export function AuditLogsPage() {
       });
   const pagingDisabled = !matchesNothing && (isFetching || isPlaceholderData);
 
-  let entries: AuditLogEntriesState;
+  let entries: AuditLogEntriesState | AuditLogFailure;
   if (matchesNothing) {
     entries = { type: "rows", items: [] };
   } else {
@@ -572,22 +572,29 @@ export function AuditLogsPage() {
 
   return (
     <AuditLogShell
-      entries={
-        <AuditLogEntries
-          empty={
-            <CollectionEmpty
-              filters={{ active: isNarrowed, onClear: clearFilters }}
-              layout="list"
-              noRecords={t(
-                filterPerformer === ALL_PERFORMERS
-                  ? "settings.organization.auditLogsEmpty"
-                  : "settings.organization.auditLogsEmptyPeople",
-              )}
-              search={null}
-            />
-          }
-          state={entries}
-        />
+      log={
+        entries.type === "error"
+          ? { type: "failure", feedback: <QueryViewFeedback view={entries} /> }
+          : {
+              type: "entries",
+              entries: (
+                <AuditLogEntries
+                  empty={
+                    <CollectionEmpty
+                      filters={{ active: isNarrowed, onClear: clearFilters }}
+                      layout="list"
+                      noRecords={t(
+                        filterPerformer === ALL_PERFORMERS
+                          ? "settings.organization.auditLogsEmpty"
+                          : "settings.organization.auditLogsEmptyPeople",
+                      )}
+                      search={null}
+                    />
+                  }
+                  state={entries}
+                />
+              ),
+            }
       }
       exportAction={
         <Button
@@ -661,9 +668,13 @@ export function AuditLogsPage() {
 type AuditLogPage = Awaited<ReturnType<typeof fetchAuditLogs>>;
 type AuditLogItem = AuditLogPage["items"][number];
 
+type AuditLogFailure = Extract<
+  QueryView<AuditLogPage, Error>,
+  { type: "error" }
+>;
+
 type AuditLogEntriesState =
   | { type: "pending"; previousPageEmpty: boolean }
-  | Extract<QueryView<AuditLogPage, Error>, { type: "error" }>
   | { type: "rows"; items: readonly AuditLogItem[] };
 
 function AuditLogEntries({
@@ -680,12 +691,6 @@ function AuditLogEntries({
     case "pending":
       return (
         <AuditLogSkeletonDay rows={state.previousPageEmpty ? 1 : undefined} />
-      );
-    case "error":
-      return (
-        <SettingsPanel>
-          <QueryViewFeedback view={state} />
-        </SettingsPanel>
       );
     case "rows":
       if (state.items.length === 0) {

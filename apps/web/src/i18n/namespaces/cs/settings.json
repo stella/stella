@@ -706,6 +706,7 @@
       "auditLogsAllActions": "Všechny akce",
       "auditLogsAnyone": "Kdokoli",
       "auditLogsBefore": "Před",
+      "auditLogsChangedTo": "změněno na",
       "auditLogsCopyEntryId": "Kopírovat ID záznamu",
       "auditLogsDeletedResource": "smazaná položka: {kind}",
       "auditLogsEmpty": "Zatím žádná aktivita.",
@@ -966,6 +967,8 @@
       "connections": {
         "noneOffered": "SharePoint a OneDrive nejsou pro tuto instalaci nastaveny. Požádejte toho, kdo ji spravuje, aby je nastavil."
       },
+      "copyHandle": "Kopírovat krátký název",
+      "copyOrganizationId": "Kopírovat ID",
       "dataBoxes": {
         "description": "Zprávy odeslané z těchto schránek se zakládají jako odchozí, zprávy do nich jako příchozí. Změny se projeví i u již založených zpráv.",
         "invalid": "ID datové schránky má sedm písmen nebo číslic.",

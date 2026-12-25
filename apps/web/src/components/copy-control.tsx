@@ -419,6 +419,11 @@ export const CopyControlButton = ({
 type CopyControlProps = CopyButtonProps & {
   /** The value the control copies. */
   text: string;
+  /**
+   * What assistive technology calls the control, where several stand on one
+   * page: the visible label with what it copies ("Copy handle").
+   */
+  accessibleLabel?: string | undefined;
 };
 
 /**
@@ -426,6 +431,7 @@ type CopyControlProps = CopyButtonProps & {
  * Copied where the reader pressed it; only a failed copy raises a toast.
  */
 export const CopyControl = ({
+  accessibleLabel,
   icon,
   iconClassName,
   iconOnly,
@@ -436,7 +442,7 @@ export const CopyControl = ({
   ...buttonProps
 }: CopyControlProps) => {
   const control = useCopyControl({ payload: text });
-  const currentLabel = useCopyControlLabel(control, label);
+  const currentLabel = useCopyControlLabel(control, accessibleLabel ?? label);
   return renderCopyButton({
     buttonProps,
     content: text,

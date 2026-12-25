@@ -706,6 +706,7 @@
       "auditLogsAllActions": "كل الإجراءات",
       "auditLogsAnyone": "أي شخص",
       "auditLogsBefore": "قبل",
+      "auditLogsChangedTo": "تغيّر إلى",
       "auditLogsCopyEntryId": "نسخ معرّف الإدخال",
       "auditLogsDeletedResource": "{kind} محذوف",
       "auditLogsEmpty": "لا يوجد نشاط بعد.",
@@ -966,6 +967,8 @@
       "connections": {
         "noneOffered": "لم يتم إعداد SharePoint وOneDrive لهذه النسخة. اطلب ممن يديرها إعدادهما."
       },
+      "copyHandle": "نسخ الاسم المختصر",
+      "copyOrganizationId": "نسخ المعرّف",
       "dataBoxes": {
         "description": "تُحفظ الرسائل المرسلة من هذه الصناديق كرسائل صادرة، والمرسلة إليها كرسائل واردة. تسري التغييرات أيضًا على الرسائل المحفوظة بالفعل.",
         "invalid": "يتكون معرّف صندوق البيانات من سبعة أحرف أو أرقام.",

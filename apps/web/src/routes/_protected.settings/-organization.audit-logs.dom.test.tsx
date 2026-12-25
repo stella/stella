@@ -13,18 +13,38 @@ import { toSafeId } from "@/lib/safe-id";
 import type { fetchAuditLogs } from "@/routes/_protected.settings/organization/-queries/audit-logs";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { groupAuditLogDays, groupAuditLogRuns, resolveAuditResourceTypeFilter } =
   await import("./-organization.audit-logs.logic");
-const { AuditActionSentence, AuditLogRow, AuditResourceLabel } =
+const { AuditActionSentence, AuditLogRow, AuditLogsPage, AuditResourceLabel } =
   await import("./-organization.audit-logs.page");
 
-afterEach(cleanup);
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = originalFetch;
+});
 afterAll(async () => await unregisterDomEnvironment());
 
 type AuditLogItem = Awaited<ReturnType<typeof fetchAuditLogs>>["items"][number];
+
+const USER = {
+  activeOrganizationId: "org_1234567890",
+  email: "dana@example.test",
+  id: "user_1234567890",
+  image: null,
+  name: "Dana Example",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 
 const slugChange = {
   id: toSafeId<"auditLog">("0198c000-0000-7000-8000-000000000001"),
@@ -68,7 +88,7 @@ test("a closed row says who changed what, and when", () => {
 
   const row = view.getByRole("button", { expanded: false });
   expect(row.textContent).toContain("Dana Example");
-  expect(row.textContent).toContain("Status: before → after");
+  expect(row.textContent).toContain("Status: before changed to after");
   expect(row.textContent).not.toContain("old-slug");
   expect(row.textContent).toContain("9:30");
   expect(row.textContent).not.toContain("resource_1234567890");
@@ -94,7 +114,9 @@ test("an opened row gives the complete ids and the recorded kind", () => {
 test("an entry without changes shows no empty change", () => {
   const view = renderRow({ ...slugChange, changes: null });
 
-  expect(view.getByRole("button").textContent).not.toContain("→");
+  expect(view.getByRole("button").textContent).not.toContain(
+    messages.settings.organization.auditLogsChangedTo,
+  );
   expect(view.queryByText("-")).toBeNull();
 });
 
@@ -165,6 +187,32 @@ test("a long run lists five entries until all are asked for", () => {
   expect(shownIds()).toEqual(
     [7, 6, 5, 4, 3, 2, 1].map((n) => `0198c000-0000-7000-8000-00000000000${n}`),
   );
+});
+
+test("a log that could not be read says so outside the list", async () => {
+  globalThis.fetch = Object.assign(
+    async () => Response.json({ message: "Unavailable" }, { status: 503 }),
+    { preconnect: () => undefined },
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <AuthenticatedUserProvider user={USER}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AuditLogsPage />
+          </FormattingProvider>
+        </IntlProvider>
+      </AuthenticatedUserProvider>
+    </QueryClientProvider>,
+  );
+
+  const retry = await view.findByRole("button", {
+    name: messages.common.retry,
+  });
+  expect(retry.closest("ul")).toBeNull();
 });
 
 test("runs join only neighbours alike and keep every entry in order", () => {

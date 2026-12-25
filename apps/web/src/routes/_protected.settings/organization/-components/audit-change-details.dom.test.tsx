@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import arabicMessages from "@/i18n/langs/ar.json";
 import czechMessages from "@/i18n/langs/cs.json";
 import messages from "@/i18n/langs/en.json";
 
@@ -85,7 +86,25 @@ test("the summary reads the first change as before and after, then counts the re
     changesStatus: AUDIT_CHANGES_STATUS.visible,
   });
   expect(view.getByTestId("summary").textContent).toBe(
-    "Status: completed → pending+1 more",
+    "Status: completed changed to pending+1 more",
+  );
+});
+
+test("the arrow from before to after turns with the reading direction", () => {
+  const view = mountSummary(
+    {
+      changes: { status: { old: "completed", new: "pending" } },
+      changesStatus: AUDIT_CHANGES_STATUS.visible,
+    },
+    { locale: "ar", localizedMessages: arabicMessages },
+  );
+  const summary = view.getByTestId("summary");
+  expect(summary.textContent).not.toContain("→");
+  expect(summary.textContent).toContain(
+    arabicMessages.settings.organization.auditLogsChangedTo,
+  );
+  expect(summary.querySelector("svg")?.getAttribute("class")).toContain(
+    "rtl:-scale-x-100",
   );
 });
 

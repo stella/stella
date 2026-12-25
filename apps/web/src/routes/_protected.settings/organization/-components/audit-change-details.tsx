@@ -8,6 +8,8 @@ import {
   AccordionPanel,
   AccordionTrigger,
 } from "@stll/ui/accordion";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { ArrowRightIcon } from "@stll/ui/icons";
 import {
   Table,
   TableBody,
@@ -59,7 +61,14 @@ export const AuditChangeSummary = ({
   return (
     <span className="flex min-w-0 items-baseline gap-2">
       <TruncatedText>
-        {t(highlight.label)}: <bdi>{highlight.before ?? emptyValue}</bdi> →{" "}
+        {t(highlight.label)}: <bdi>{highlight.before ?? emptyValue}</bdi>{" "}
+        <DirectionalIcon
+          className="inline size-3 align-baseline"
+          icon={ArrowRightIcon}
+        />
+        <span className="sr-only">
+          {t("settings.organization.auditLogsChangedTo")}
+        </span>{" "}
         <bdi>{highlight.after ?? emptyValue}</bdi>
       </TruncatedText>
       {highlight.more > 0 && (

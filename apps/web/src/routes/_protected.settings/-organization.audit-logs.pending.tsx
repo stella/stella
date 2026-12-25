@@ -68,17 +68,19 @@ type AuditLogShellProps = {
   /** The filters, then the closed fold with the rarer ones. */
   filters: ReactNode;
   phase: RouteRowsPhase;
-  /** The days, or what stands in their place. */
-  entries: ReactNode;
+  /** The days (or their one empty row), or why they could not be read. */
+  log:
+    | { type: "entries"; entries: ReactNode }
+    | { type: "failure"; feedback: ReactNode };
   /** The steps between pages, where there is more than one. */
   paging?: ReactNode;
 };
 
 /** The activity log's layout, in both phases. */
 export const AuditLogShell = ({
-  entries,
   exportAction,
   filters,
+  log,
   paging,
   phase,
 }: AuditLogShellProps) => (
@@ -90,15 +92,19 @@ export const AuditLogShell = ({
     />
     <SettingsSection>
       {filters}
-      <SettingsPanel inset="flush">
-        <ul
-          aria-busy={phase !== "rows" || undefined}
-          className={cn("divide-y", phase === "stale" && "opacity-56")}
-          data-slot="audit-log-entries"
-        >
-          {entries}
-        </ul>
-      </SettingsPanel>
+      {log.type === "failure" ? (
+        <SettingsPanel>{log.feedback}</SettingsPanel>
+      ) : (
+        <SettingsPanel inset="flush">
+          <ul
+            aria-busy={phase !== "rows" || undefined}
+            className={cn("divide-y", phase === "stale" && "opacity-56")}
+            data-slot="audit-log-entries"
+          >
+            {log.entries}
+          </ul>
+        </SettingsPanel>
+      )}
       {paging}
     </SettingsSection>
   </>
@@ -166,13 +172,13 @@ const AuditLogFilterFaces = () => (
 export const AuditLogsPending = framePendingView(() => (
   <SettingsPagePending area="organization">
     <AuditLogShell
-      entries={<AuditLogSkeletonDay />}
       exportAction={
         <ButtonFace size="default" variant="outline">
           <PendingText id="settings.organization.auditLogsExport" />
         </ButtonFace>
       }
       filters={<AuditLogFilterFaces />}
+      log={{ type: "entries", entries: <AuditLogSkeletonDay /> }}
       phase="skeleton"
     />
   </SettingsPagePending>

@@ -706,6 +706,7 @@
       "auditLogsAllActions": "Todas as ações",
       "auditLogsAnyone": "Qualquer pessoa",
       "auditLogsBefore": "Antes",
+      "auditLogsChangedTo": "alterado para",
       "auditLogsCopyEntryId": "Copiar o ID da entrada",
       "auditLogsDeletedResource": "{kind} excluído",
       "auditLogsEmpty": "Ainda não há atividade.",
@@ -966,6 +967,8 @@
       "connections": {
         "noneOffered": "SharePoint e OneDrive não estão configurados nesta instalação. Peça a quem a administra para configurá-los."
       },
+      "copyHandle": "Copiar nome curto",
+      "copyOrganizationId": "Copiar ID",
       "dataBoxes": {
         "description": "As mensagens enviadas destas caixas são arquivadas como enviadas; as enviadas para elas, como recebidas. As alterações também valem para mensagens já arquivadas.",
         "invalid": "Um ID de caixa de dados tem sete letras ou dígitos.",
