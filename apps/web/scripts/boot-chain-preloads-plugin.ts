@@ -15,10 +15,6 @@ import {
   BOOT_CHAIN_MODULES,
   mapBootChainModules,
 } from "../src/boot/chain-preloads";
-import {
-  domainMessageLoaders,
-  MESSAGE_DOMAINS,
-} from "../src/i18n/langs/loaders.gen";
 
 const BOOT_CHAIN_PRELOADS_MODULE = "virtual:stella-boot-chain-preloads";
 const RESOLVED_MODULE = `\0${BOOT_CHAIN_PRELOADS_MODULE}`;
@@ -116,10 +112,36 @@ export const bootChainChunks = ({
 // through the generated loaders and the folio editor catalog itself.
 const CATALOG_LOADERS_SOURCE = "src/i18n/langs/loaders.gen.ts";
 const CATALOG_STORE_SOURCE = "src/i18n/i18n-store.ts";
-const domainCatalogSpecifier = (locale: string, domain: string) =>
-  `../namespaces/${locale}/${domain}.json`;
+const DOMAIN_CATALOG_PATH = /\/namespaces\/(?<locale>[^/]+)\/[^/]+\.json$/u;
 const folioCatalogSpecifier = (locale: string) =>
   `@stll/folio-react/messages/${locale}`;
+
+/**
+ * The catalogs the generated loaders import, by locale. Read from the bundle:
+ * importing the loaders here would make every catalog a dependency of the
+ * Vite config, and each text edit would restart the dev server.
+ */
+export const domainCatalogsByLocale = (
+  importedIds: Iterable<string>,
+): Map<string, string[]> => {
+  const byLocale = new Map<string, string[]>();
+  for (const id of importedIds) {
+    const locale =
+      DOMAIN_CATALOG_PATH.exec(id.replaceAll("\\", "/"))?.groups?.["locale"] ??
+      panic(`${CATALOG_LOADERS_SOURCE} imports ${id}, which is no catalog`);
+    const ids = byLocale.get(locale);
+    if (ids === undefined) {
+      byLocale.set(locale, [id]);
+    } else {
+      ids.push(id);
+    }
+  }
+  const domainCounts = new Set([...byLocale.values()].map((ids) => ids.length));
+  if (domainCounts.size !== 1) {
+    panic(`${CATALOG_LOADERS_SOURCE} imports different domains per locale`);
+  }
+  return byLocale;
+};
 
 export const bootChainPreloadsPlugin = (): Plugin => {
   let preloads: BootChainPreloads | undefined;
@@ -192,29 +214,21 @@ export const bootChainPreloadsPlugin = (): Plugin => {
           ? id
           : panic(`${importer.id} does not import ${specifier} dynamically`);
       };
-      const locales = Object.keys(domainMessageLoaders);
-      if (loaders.imports.size !== locales.length * MESSAGE_DOMAINS.length) {
-        panic(`${CATALOG_LOADERS_SOURCE} imports catalogs no locale lists`);
-      }
       const chunksOf = lazyImportChunks(chunks);
       const catalogs = Object.fromEntries(
         await Promise.all(
-          locales.map(async (locale) => {
-            const moduleIds = await Promise.all([
-              ...MESSAGE_DOMAINS.map(
-                async (domain) =>
-                  await resolveCatalog(
-                    domainCatalogSpecifier(locale, domain),
-                    loaders,
-                  ),
-              ),
-              resolveCatalog(folioCatalogSpecifier(locale), store),
-            ]);
-            return [
-              locale,
-              chunksOf(moduleIds).map((fileName) => `${base}${fileName}`),
-            ] as const;
-          }),
+          [...domainCatalogsByLocale(loaders.imports)].map(
+            async ([locale, domainCatalogs]) => {
+              const moduleIds = [
+                ...domainCatalogs,
+                await resolveCatalog(folioCatalogSpecifier(locale), store),
+              ];
+              return [
+                locale,
+                chunksOf(moduleIds).map((fileName) => `${base}${fileName}`),
+              ] as const;
+            },
+          ),
         ),
       );
       preloads = {
