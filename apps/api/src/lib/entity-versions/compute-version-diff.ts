@@ -175,8 +175,6 @@ const countVersionDiff = async (
   const { scopedDb, workspaceId, entityId, versionId } = options;
   await scopedDb(
     async (tx) =>
-      // audit: skip — derived diff stats cache, not a user-facing state
-      // change; runs detached after the audited version write
       await updateEntityVersion({
         tx,
         workspaceId,
