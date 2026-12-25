@@ -8,6 +8,7 @@ import { apiGet, apiPut, apiUploadDocx } from "../helpers/api";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
 import { e2eEnv } from "../helpers/env";
 import { signInToFeatureOrganization } from "../helpers/feature-organization";
+import { closeNotice } from "../helpers/notice";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import {
@@ -114,26 +115,27 @@ test(
         });
         await openFacts();
         await page
-          .getByRole("button", { name: "Extract from documents", exact: true })
+          .getByRole("button", { name: "Fill in from documents", exact: true })
           .click(ready);
         const dialog = page.getByRole("dialog", {
-          name: "Extract facts from documents",
+          name: "Fill in from documents",
         });
         await dialog
           .getByRole("checkbox", { name: DOCUMENT_NAME })
           .click(ready);
         const start = dialog.getByRole("button", {
-          name: "Extract facts from 1 document",
+          name: "Find facts in 1 document",
           exact: true,
         });
         await loseFirstReply(page, `/v1/lists/${matter.id}/fact-extractions`);
         await start.click(ready);
-        await expect(
-          page.getByRole("heading", {
-            name: "Could not start the fact extraction",
-            exact: true,
-          }),
-        ).toBeVisible(ready);
+        const startFailed = page.getByRole("heading", {
+          name: "Could not start the fact extraction",
+          exact: true,
+        });
+        await expect(startFailed).toBeVisible(ready);
+        // The notice can lie over the button that starts the run again.
+        await closeNotice(page, startFailed, ready);
         await start.click(ready);
         await expect(dialog).toBeHidden(ready);
 
@@ -188,13 +190,15 @@ test(
           await expect(proposal(fact)).toHaveCount(0, ready);
         };
         await decide(APPROVED_FACT, "Accept");
-        await expect(
-          page.getByRole("heading", { name: /^Network error\./u }),
-        ).toBeVisible(ready);
+        const replyMissing = page.getByRole("heading", {
+          name: /^Network error\./u,
+        });
+        await expect(replyMissing).toBeVisible(ready);
         await expect(
           recorded(APPROVED_FACT),
           "the accepted fact is in the list although its reply was lost",
         ).toHaveCount(1, ready);
+        await closeNotice(page, replyMissing, ready);
         await decide(WITNESS_FACT, "Accept");
         await decide(PAYMENT_FACT, "Decline");
 
