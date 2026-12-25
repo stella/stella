@@ -1,14 +1,9 @@
 /**
- * Apportion a time entry's total minutes across N splits by percentage.
- *
- * Uses the largest-remainder method over the whole duration so the result stays
- * proportional and always sums to `totalMinutes` exactly (never over-allocates,
- * unlike independently rounding each split). Any split whose proportional share
- * floors to zero is lifted to one minute by borrowing from the largest split;
- * callers guarantee `totalMinutes >= percentages.length`, so every deficit can
- * be covered. Percentages are expected to sum to 100 (validated at the boundary).
+ * Share out whole minutes by percentage with the largest-remainder method, so
+ * the shares always sum to `totalMinutes` exactly. A share may be zero.
+ * Percentages are expected to sum to 100 (validated at the boundary).
  */
-export const apportionSplitDurations = (
+export const apportionMinutes = (
   totalMinutes: number,
   percentages: readonly number[],
 ): number[] => {
@@ -24,9 +19,22 @@ export const apportionSplitDurations = (
       .slice(0, remainder)
       .map((entry) => entry.index),
   );
-  const durations = ideal.map(
+  return ideal.map(
     (value, index) => Math.floor(value) + (bumped.has(index) ? 1 : 0),
   );
+};
+
+/**
+ * Apportion a time entry's logged minutes across its splits. Any split whose
+ * share is zero is lifted to one minute by borrowing from the largest split;
+ * callers guarantee `totalMinutes >= percentages.length`, so every deficit can
+ * be covered.
+ */
+export const apportionSplitDurations = (
+  totalMinutes: number,
+  percentages: readonly number[],
+): number[] => {
+  const durations = apportionMinutes(totalMinutes, percentages);
 
   for (let index = 0; index < durations.length; index += 1) {
     while ((durations[index] ?? 0) < 1) {

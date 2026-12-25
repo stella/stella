@@ -34,6 +34,9 @@ type RecordedRequest = {
 };
 const requests: RecordedRequest[] = [];
 let successfulUpload = false;
+/** The next reservation is stored, and its answer never arrives. */
+let loseTreeAnswer = false;
+const reservedTreeKeys = new Set<string>();
 
 const readBody = async (request: Request): Promise<unknown> => {
   const contentType = request.headers.get("content-type") ?? "";
@@ -100,6 +103,15 @@ const fetchImplementation = Object.assign(
       ) {
         throw new Error("expected a reserved upload file");
       }
+      const replayKey = request.headers.get("Idempotency-Key") ?? "";
+      if (reservedTreeKeys.has(replayKey)) {
+        return Response.json({ directories: [], files: [] });
+      }
+      reservedTreeKeys.add(replayKey);
+      if (loseTreeAnswer) {
+        loseTreeAnswer = false;
+        throw new TypeError("connection lost");
+      }
       return Response.json({
         directories: [],
         files: [
@@ -112,6 +124,18 @@ const fetchImplementation = Object.assign(
             headers: {},
           },
         ],
+      });
+    }
+    if (
+      successfulUpload &&
+      request.method === "POST" &&
+      pathname.endsWith("/presign")
+    ) {
+      return Response.json({
+        uploadId: "019a0000-0000-7000-8000-000000000110",
+        url: "https://upload.example.test/file",
+        expiresAt: "2026-10-27T00:00:00.000Z",
+        headers: {},
       });
     }
     if (
@@ -457,6 +481,8 @@ afterEach(async () => {
   await act(async () => cleanup());
   await act(async () => stellaToast.dismiss());
   successfulUpload = false;
+  loseTreeAnswer = false;
+  reservedTreeKeys.clear();
   requests.length = 0;
 });
 afterAll(async () => {
@@ -519,7 +545,7 @@ describe("OS file drops in the Files view", () => {
     client.clear();
   });
 
-  test("a dropped file uploads successfully without replay headers", async () => {
+  test("a dropped file creates the first file column and reserves its upload under keys", async () => {
     successfulUpload = true;
     const { mounted, client } = await mountFilesView();
     const emptySpace = mounted.getByTestId("empty-space");
@@ -537,13 +563,47 @@ describe("OS file drops in the Files view", () => {
     const propertyRequest = requests.find(({ pathname }) =>
       pathname.startsWith("/v1/properties/"),
     );
-    expect(propertyRequest?.replayKey).toBeNull();
-    expect(
-      requests.some(({ pathname }) => pathname.endsWith("/entity-create/tree")),
-    ).toBe(true);
+    const treeRequest = requests.find(({ pathname }) =>
+      pathname.endsWith("/entity-create/tree"),
+    );
+    expect(propertyRequest?.replayKey).toBeString();
+    expect(treeRequest?.replayKey).toBeString();
+    expect(treeRequest?.replayKey).not.toBe(propertyRequest?.replayKey);
     expect(
       requests.some(({ pathname }) => pathname.endsWith("/finalize")),
     ).toBe(true);
+    client.clear();
+  });
+
+  test("a file dropped again after a lost answer repeats its reservation and uploads once", async () => {
+    successfulUpload = true;
+    loseTreeAnswer = true;
+    const { mounted, client } = await mountFilesView();
+    const emptySpace = mounted.getByTestId("empty-space");
+    const file = new File(["brief"], "brief.txt", { type: "text/plain" });
+    const dropFile = () => {
+      dispatchDrag("drop", emptySpace, hoverWithOsFile(emptySpace, file));
+    };
+    const uploadedMessage =
+      englishMessages.workspaces.files.uploadedSuccessfully;
+
+    dropFile();
+    await mounted.findByText(englishMessages.common.networkError);
+    expect(mounted.queryByText(uploadedMessage)).toBeNull();
+
+    dropFile();
+    await mounted.findByText(uploadedMessage);
+    const treeKeys = requests
+      .filter(({ pathname }) => pathname.endsWith("/entity-create/tree"))
+      .map(({ replayKey }) => replayKey);
+    expect(treeKeys).toHaveLength(2);
+    expect(new Set(treeKeys).size).toBe(1);
+    expect(
+      requests.filter(({ pathname }) => pathname.endsWith("/presign")),
+    ).toMatchObject([{ body: { parentId: currentFolderId } }]);
+    expect(
+      requests.filter(({ pathname }) => pathname.endsWith("/finalize")),
+    ).toHaveLength(1);
     client.clear();
   });
 

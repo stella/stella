@@ -152,7 +152,7 @@ const NAMED_KEY_LABELS = new Map<string, string>([
   ["Comma", ","],
   ["Delete", "⌦"],
   ["End", "End"],
-  ["Enter", "↩"],
+  ["Enter", "↵"],
   ["Equal", "="],
   ["Escape", "Esc"],
   ["Home", "Home"],

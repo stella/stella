@@ -13,9 +13,10 @@ import { REQUEST_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
 import type { UserInputChatToolName } from "@stll/api-contract/chat-tool-activity";
 import type { chatResumeSnapshotSchema } from "@stll/chat/resume-contract";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
 import { nextChatThreadTick } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
@@ -29,7 +30,7 @@ const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
 export const threadId = toChatThreadId("thread-member-wait");
 export const threadRef = { scope: "global", threadId } as const;
 export const activeOrganizationId = "org_test";
-export const context = { allowMissingThread: true };
+export const context = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
 export const assistantMessageId = "11111111-1111-4111-8111-111111111111";
 export const TOOL_CALL_ID = "tool-wait";
 export const RUN_ID = "run-wait";
@@ -311,7 +312,7 @@ export const streamMemberWait = async (
   await started.stream;
   const acquire = (
     data: ChatThreadFetched,
-    surface: ChatThreadOptionsContext = context,
+    surface: ChatSurfaceContext = context,
   ) =>
     acquireChatRuntime({
       activeOrganizationId,
