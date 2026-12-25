@@ -1139,6 +1139,21 @@ const REJECTED_WHILE_A_COPY_IS_WRITTEN: Step[] = [
   { do: "leave" },
 ];
 
+/** The person leaves before the answer to an acceptance, so the list is read
+ *  again and written to at once. */
+const LEFT_BEFORE_THE_ACCEPTANCE_IS_ANSWERED: Step[] = [
+  { do: "save" },
+  { do: "arrive", which: 0 },
+  { do: "finish" },
+  { do: "arrive", which: 0 },
+  { do: "accept", text: "term", mode: "direct", isLost: false },
+  { do: "arrive", which: 0 },
+  { do: "leave" },
+  { do: "arrive", which: 0 },
+  { do: "undo" },
+  { do: "accept", text: "term", mode: "direct", isLost: true },
+];
+
 test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every order", async () => {
   await assertProperty(
     "a save names the suggestions in its bytes, and a version accepts the ones in it, in every order",
@@ -1146,6 +1161,12 @@ test("a save names the suggestions in its bytes, and a version accepts the ones 
       fc.array(anyStep, { minLength: 6, maxLength: 24 }),
       runSteps,
     ),
-    { numRuns: 500, examples: [[REJECTED_WHILE_A_COPY_IS_WRITTEN]] },
+    {
+      numRuns: 500,
+      examples: [
+        [REJECTED_WHILE_A_COPY_IS_WRITTEN],
+        [LEFT_BEFORE_THE_ACCEPTANCE_IS_ANSWERED],
+      ],
+    },
   );
 });
