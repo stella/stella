@@ -6,7 +6,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -243,22 +243,27 @@ test("one bulk deletion takes at most 500 contacts", () => {
   expect(accepts(501)).toBe(false);
 });
 
-test("the client of an archived matter is refused and stays", async () => {
+test.each([
+  { matters: 1, named: "1 matter" },
+  { matters: 2, named: "2 matters" },
+])("the client of $named, archived, is refused and stays", async (row) => {
   const clientId = await seedContact("Pavel Dvořák");
-  const matterId = await seedClosedMatter(clientId);
+  const matterIds = await Promise.all(
+    Array.from(
+      { length: row.matters },
+      async () => await seedClosedMatter(clientId),
+    ),
+  );
   await testDb
     .update(workspaces)
     .set({ status: "archived" })
-    .where(eq(workspaces.id, matterId));
+    .where(inArray(workspaces.id, matterIds));
   expect(
-    await deleteUnaudited(clientId, {
-      userId: colleagueId,
-      matterIds: [matterId],
-    }),
+    await deleteUnaudited(clientId, { userId: colleagueId, matterIds }),
   ).toEqual({
     code: 409,
     response: {
-      message: "Reassign or delete 1 matter before deleting this contact",
+      message: `Reassign or delete ${row.named} before deleting this contact`,
     },
   });
   expect(await contactExists(clientId)).toBe(true);
