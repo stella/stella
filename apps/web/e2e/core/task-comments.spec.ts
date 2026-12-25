@@ -62,6 +62,10 @@ test(
       .toEqual([{ body: `Please check this, @${COLLEAGUE}`, named }]);
     // The words leave the box once they are stored.
     await expect(box).toHaveText("", ready);
+    // A poll can overlap the write it waits for: read again once it is done.
+    expect(await stored()).toEqual([
+      { body: `Please check this, @${COLLEAGUE}`, named },
+    ]);
 
     await expect
       .poll(async () => {
@@ -115,5 +119,6 @@ test(
     await expect(confirm).toBeHidden(ready);
     await expect(reopened.box).toBeVisible(ready);
     await expect(kept).toHaveCount(0, ready);
+    expect(await stored(member.api)).toEqual([]);
   },
 );
