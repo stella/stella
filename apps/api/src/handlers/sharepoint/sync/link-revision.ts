@@ -31,25 +31,24 @@ export const LINK_REVISION_COLUMNS = {
 } as const;
 
 /** Matches each link that nothing wrote since its revision. */
-export const linksAtRevisions = (
-  revisions: readonly LinkRevision[],
-): SQL | undefined =>
-  revisions.length === 0
-    ? sql`false`
-    : and(
-        // One index scan finds the rows; the tuples then compare each.
-        inArray(
-          sharepointFileLinks.id,
-          revisions.map(({ id }) => id),
-        ),
-        sql`(${sharepointFileLinks.id}, ${sharepointFileLinks.generation}, ${sharepointFileLinks.updatedAt}) in (${sql.join(
-          revisions.map(
-            ({ id, generation, updatedAt }) =>
-              sql`(${id}::uuid, ${generation}::integer, ${updatedAt}::timestamptz)`,
-          ),
-          sql`, `,
-        )})`,
-      );
+export const linksAtRevisions = (revisions: readonly LinkRevision[]): SQL => {
+  if (revisions.length === 0) {
+    return sql`false`;
+  }
+  // One index scan finds the rows; the tuples then compare each.
+  const listed = inArray(
+    sharepointFileLinks.id,
+    revisions.map(({ id }) => id),
+  );
+  const unchanged = sql`(${sharepointFileLinks.id}, ${sharepointFileLinks.generation}, ${sharepointFileLinks.updatedAt}) in (${sql.join(
+    revisions.map(
+      ({ id, generation, updatedAt }) =>
+        sql`(${id}::uuid, ${generation}::integer, ${updatedAt}::timestamptz)`,
+    ),
+    sql`, `,
+  )})`;
+  return sql`(${listed} and ${unchanged})`;
+};
 
 type ReadWrittenRevisionOptions = {
   linkId: SafeId<"sharepointFileLink">;
