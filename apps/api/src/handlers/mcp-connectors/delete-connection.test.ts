@@ -106,7 +106,8 @@ describe("disconnect with upstream revocation", () => {
     const { answer, events, recorded } = await disconnect([removedRow]);
 
     expect(answer).toEqual({ id: connectionId });
-    expect(events).toEqual(["delete", "owe", "audit"]);
+    // One transaction holds all three, so their order says nothing.
+    expect(events.toSorted()).toEqual(["audit", "delete", "owe"]);
     expect(recorded).toEqual([
       expect.objectContaining({
         kind: "mcp_token_revocation",

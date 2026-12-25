@@ -19,6 +19,8 @@ import {
   mcpOAuthClients,
   mcpOAuthState,
   mcpUserConnections,
+  ORGANIZATION_ACCESS_STATE,
+  organizationAccessStates,
 } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { createConnectMcpConnectorHandler } from "@/api/handlers/mcp-connectors/connect";
@@ -72,6 +74,11 @@ const seed = async ({ client: { db }, connected }: SeedOptions) => {
     name: "Connector removal",
     slug: organizationId,
     createdAt: dbClock.now(),
+  });
+  // An organization has its access state before its first member.
+  await db.insert(organizationAccessStates).values({
+    organizationId,
+    state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
   });
   for (const id of [connectingId, colleagueId]) {
     // db-await-in-loop: two members of one fixture
