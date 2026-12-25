@@ -342,7 +342,6 @@
   },
   "no-direct-status-set/no-direct-status-set": {
     "apps/api/scripts/seed-matter-activity.ts": 2,
-    "apps/api/src/handlers/bilingual-translations/create-run.ts": 1,
     "apps/api/src/handlers/case-law/erasure.ts": 1,
     "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts": 7,
     "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts": 5,
@@ -387,8 +386,7 @@
     "apps/api/src/handlers/properties/update.ts": 2,
     "apps/api/src/handlers/rates/arrangement/update.ts": 1,
     "apps/api/src/handlers/reports/report-export-notification.ts": 2,
-    "apps/api/src/handlers/reports/report-export-queue.ts": 3,
-    "apps/api/src/handlers/reports/views/export.ts": 1,
+    "apps/api/src/handlers/reports/report-export-queue.ts": 2,
     "apps/api/src/handlers/sharepoint/oauth-callback.ts": 1,
     "apps/api/src/handlers/signals/transition.ts": 1,
     "apps/api/src/handlers/skills/proposals/review.ts": 1,
