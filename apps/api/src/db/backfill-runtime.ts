@@ -83,7 +83,7 @@ export {
 type Query = IndicatorQuery;
 
 /**
- * How governed work contends on the table it names, which decides the load
+ * How governed work contends on the tables it writes, which decides the load
  * signals that hold it.
  *
  * - `write`: it writes the table's rows. A long transaction holding a lock on
@@ -92,17 +92,26 @@ type Query = IndicatorQuery;
  * - `shared-read`: it only reads the table under shared locks and writes
  *   elsewhere. Neither signal describes contention it can cause or suffer, so
  *   neither holds it.
+ * - `ordinary-saves`: it repeats the small write a person's own save makes,
+ *   one record per transaction with a bounded wait for its locks. A lock held
+ *   for long fails that one record instead of queueing the work, and
+ *   autovacuum meets no more pages than it does from saves, so no table
+ *   decides it and it names none.
  *
- * The IO and byte balance and the configured busy windows hold both kinds:
+ * The IO and byte balance and the configured busy windows hold every kind:
  * they describe the database as a whole, which every reader shares.
  */
 export const BACKFILL_TABLE_CONTENTION = {
   WRITE: "write",
   SHARED_READ: "shared-read",
+  ORDINARY_SAVES: "ordinary-saves",
 } as const;
 
-export type BackfillTableContention =
-  (typeof BACKFILL_TABLE_CONTENTION)[keyof typeof BACKFILL_TABLE_CONTENTION];
+/** The kinds of work that name the table they contend on. */
+export type BackfillTableContention = Exclude<
+  (typeof BACKFILL_TABLE_CONTENTION)[keyof typeof BACKFILL_TABLE_CONTENTION],
+  typeof BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES
+>;
 
 export type BackfillRunStatus = ReturnType<typeof backfillHeartbeat> & {
   transitionEvent?: "backfill.yielded" | "backfill.resumed";
@@ -897,34 +906,90 @@ const indicatorFailureCause = (error: unknown): IndicatorFailureCause => {
   return "execute_denied";
 };
 
-type DatabaseLoadVerdictReaderOptions = {
+type UnconfiguredEbsOptions = {
+  verdict: Verdict;
+  now: number;
+  warn: IndicatorWarningReporter;
+};
+
+const warnUnconfiguredEbs = async ({
+  verdict,
+  now,
+  warn,
+}: UnconfiguredEbsOptions): Promise<void> => {
+  const { envDbLoadGate } = await import("../env-db-load-gate");
+  if (
+    verdict.signals.some(
+      ({ indicator, kind }) =>
+        indicator === "ebs_balance" && kind === "unknown",
+    ) &&
+    resolveEbsConfiguration(envDbLoadGate).type === "missing"
+  ) {
+    warnIndicatorFailure({
+      failureCause: "ebs_signal_unconfigured",
+      now,
+      warn,
+    });
+  }
+};
+
+type LoadVerdictSettings = {
+  config?: HealthConfig;
+  clock?: () => number;
+  readEbsSignal?: () => Promise<Signal>;
+  warn: IndicatorWarningReporter;
+};
+
+/** Work whose load no single table describes: it names none and asks none. */
+type OrdinarySavesLoad = {
+  tableContention: typeof BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES;
+  tableName?: never;
+  db?: never;
+};
+
+type TableLoad = {
   db: {
     transaction: <Value>(
       work: (tx: Transaction) => Promise<Value>,
       options?: CreateIngestionDbOptions,
     ) => Promise<Value>;
   };
+  /** A table `stella_ingestion` may read: the database refuses any other. */
   tableName: string;
-  config?: HealthConfig;
-  clock?: () => number;
-  readEbsSignal?: () => Promise<Signal>;
-  warn: IndicatorWarningReporter;
   /** How the work contends on `tableName`; `write` when omitted. */
   tableContention?: BackfillTableContention;
 };
 
+type DatabaseLoadVerdictReaderOptions = LoadVerdictSettings &
+  (OrdinarySavesLoad | TableLoad);
+
 /** The database owns the aggregate indicator boundary; unavailable reads hold. */
 export const createDatabaseLoadVerdictReader = ({
-  db,
-  tableName,
   config = loadGateHealthConfig(),
   clock = () => Temporal.Now.instant().epochMilliseconds,
   readEbsSignal,
   warn,
-  tableContention = BACKFILL_TABLE_CONTENTION.WRITE,
-}: DatabaseLoadVerdictReaderOptions) => {
+  ...load
+}: DatabaseLoadVerdictReaderOptions): ((
+  options?: CreateIngestionDbOptions,
+) => Promise<Verdict>) => {
   const sharedReadEbsSignal =
     readEbsSignal ?? createCachedEbsSignalReader({ clock, config });
+  if (load.tableContention === BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES) {
+    return async () => {
+      const verdict = combine([
+        await sharedReadEbsSignal(),
+        busyWindow({ now: clock, config }),
+      ]);
+      await warnUnconfiguredEbs({ verdict, now: clock(), warn });
+      return verdict;
+    };
+  }
+  const {
+    db,
+    tableName,
+    tableContention = BACKFILL_TABLE_CONTENTION.WRITE,
+  } = load;
   return async (options?: CreateIngestionDbOptions) => {
     // Pooled reads own their operation budget; concurrent callers cannot replace
     // one another's schema-lane deadline or abort signal.
@@ -976,19 +1041,7 @@ export const createDatabaseLoadVerdictReader = ({
         sharedReadEbsSignal,
       });
       const verdict = await read();
-      const { envDbLoadGate } = await import("../env-db-load-gate");
-      const missingEbs =
-        verdict.signals.some(
-          ({ indicator, kind }) =>
-            indicator === "ebs_balance" && kind === "unknown",
-        ) && resolveEbsConfiguration(envDbLoadGate).type === "missing";
-      if (missingEbs) {
-        warnIndicatorFailure({
-          failureCause: "ebs_signal_unconfigured",
-          now: clock(),
-          warn,
-        });
-      }
+      await warnUnconfiguredEbs({ verdict, now: clock(), warn });
       return await admitCaseLawPopulationMaintenance({
         query: indicators.query,
         warn,
