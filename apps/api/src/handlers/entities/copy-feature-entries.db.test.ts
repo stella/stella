@@ -312,6 +312,8 @@ test("a colleague without lists moves a folder; the fact they cannot see stays c
   expect(after.find(({ id }) => id === factId)).toMatchObject({
     gate: "legal-lists",
     listItemType: "fact",
+    // Its folder is gone, so it moves up to the matter itself.
+    parentId: null,
     workspaceId: ids.wsA1,
   });
   expect(await factsOfColleague()).toEqual([]);
