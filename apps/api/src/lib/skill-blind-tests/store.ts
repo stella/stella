@@ -579,6 +579,15 @@ export const failBlindTest = async (
   return changed.type === "transitioned";
 };
 
+/** Fails a test whose queue gave no answer. False when a worker has taken it
+ *  all the same: the test is then its worker's. */
+export const failUnqueuedBlindTest = async (
+  tx: Transaction,
+  key: WorkerKey,
+): Promise<boolean> =>
+  (await failBlindTest(tx, key, "enqueue_failed", ["queued"])) ||
+  (await readBlindTestState(tx, key)) === null;
+
 const requestAudit =
   (
     key: BlindTestKey,
