@@ -272,10 +272,6 @@ export const NO_NATIVE_UI_REGISTRY = {
     "a coloured backdrop of a screen's own is reported there",
   ),
   "fluted-glass-artwork": notComponent("the brand glass's drawing"),
-  "hex-color-picker": owned(
-    nativeRuleId("color-picker"),
-    "the native colour input is reported by the colour picker rule",
-  ),
   heading: owned(
     "heading-owner/heading-owner",
     "a heading element styled by hand is reported there",
@@ -765,7 +761,6 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   frame: webOnly("a web layout surface; screens lay out with View"),
   heading: webOnly("a phone screen sets its titles with Text"),
-  "hex-color-picker": webOnly("the app does not edit colours"),
   "highlighted-textarea": webOnly(
     "the web's highlighted editing field; the app composes with Textarea",
   ),

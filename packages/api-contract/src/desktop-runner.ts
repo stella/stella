@@ -828,11 +828,28 @@ const boundedAttachmentName = (name: string) => {
     .join("")}${suffix}`;
 };
 
+/** Names Windows keeps for devices, whatever extension follows. */
+const WINDOWS_DEVICE_NAME =
+  /^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(?=\.|$)/iu;
+const CONTROL_CHARACTERS = /\p{Cc}/gu;
+/** Windows drops these from a name's end, so the file would not be found. */
+const FINAL_DOT_OR_SPACE = /[. ]$/u;
+
+/** The name as both macOS and Windows can create it. */
+const portableAttachmentName = (name: string) => {
+  const kept = boundedAttachmentName(
+    name
+      .replaceAll(CONTROL_CHARACTERS, "_")
+      .replace(WINDOWS_DEVICE_NAME, (device) => `_${device}`),
+  );
+  return kept.replace(FINAL_DOT_OR_SPACE, "_");
+};
+
 export const desktopRunnerAttachmentPath = (
   fileId: string,
   sanitizedFileName: string,
 ): string =>
-  `attachments/${fileId}/${boundedAttachmentName(sanitizedFileName)}`;
+  `attachments/${fileId}/${portableAttachmentName(sanitizedFileName)}`;
 
 /**
  * A file to copy before the run starts. The link is signed when the command is

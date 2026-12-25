@@ -194,9 +194,9 @@ test.each([
 );
 
 test.each([
-  { color: "--option-red", expected: "var(--option-red)" },
-  { color: "#336699", expected: "#336699" },
-  { color: null, expected: "var(--option-amber)" },
+  { color: "--option-blue", expected: 'fill="var(--option-blue-soft)"' },
+  { color: "#336699", expected: "color-mix(in srgb, #336699," },
+  { color: null, expected: 'fill="var(--option-violet-soft)"' },
 ])(
   "matter search identities preserve their colour: %j",
   ({ color, expected }) => {
@@ -221,6 +221,6 @@ test.each([
     expect(markup).toContain('data-slot="matter-tile"');
     expect(markup).toContain("aria-hidden");
     expect(markup).toContain(">C</text>");
-    expect(markup).toContain(`color-mix(in srgb, ${expected},`);
+    expect(markup).toContain(expected);
   },
 );

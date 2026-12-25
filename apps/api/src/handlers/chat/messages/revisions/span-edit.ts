@@ -54,6 +54,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selection";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -72,6 +74,7 @@ const config = {
   actionAdmission: { type: "handler", actionKind: "chat.span-edit" },
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(SPAN_EDIT_TIMEOUT_MS),
   access: "read",
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: revisionParams,
@@ -178,6 +181,7 @@ const buildSpanGenerationOptions = ({
   anchor,
   answer,
   body,
+  deadlineMs,
   instruction,
   loadedThread,
   orgAISettings,
@@ -192,6 +196,7 @@ const buildSpanGenerationOptions = ({
   anchor: { selected: string };
   answer: string;
   body: { start: number; end: number };
+  deadlineMs: number;
   instruction: string;
   loadedThread: Parameters<typeof threadTenantWorkspaceIds>[0];
   orgAISettings: ReturnType<typeof aiWorkSettings>;
@@ -234,7 +239,7 @@ const buildSpanGenerationOptions = ({
     requestSignal,
     ...(actionSignal ? [actionSignal] : []),
   ]),
-  deadlineMs: SPAN_EDIT_TIMEOUT_MS,
+  deadlineMs,
 });
 
 export const createProposeMessageSpanEdit = ({
@@ -261,6 +266,10 @@ export const createProposeMessageSpanEdit = ({
       request,
       getOrgAISettings,
     } = ctx;
+    const budget = createRequestBudget({
+      workMs: SPAN_EDIT_TIMEOUT_MS,
+      signal: request.signal,
+    });
     const orgAISettings = aiWorkSettings(await getOrgAISettings());
     const { orgAIConfig, orgAIConfigStatus } = orgAISettings;
 
@@ -366,6 +375,7 @@ export const createProposeMessageSpanEdit = ({
       anchor,
       answer,
       body,
+      deadlineMs: yield* budget.remaining(),
       instruction,
       loadedThread: loaded.thread,
       orgAISettings,

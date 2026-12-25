@@ -24,14 +24,6 @@ const ColorPickerFixture = () => {
     <main>
       <ColorPicker
         columns={2}
-        labels={{
-          area: "Color",
-          areaValue: ({ brightness, saturation }) =>
-            `Saturation ${saturation}%, brightness ${brightness}%`,
-          customHex: "Custom hex color",
-          hue: "Hue",
-          more: "Custom color",
-        }}
         onSelect={setValue}
         presets={PRESETS}
         trigger={<button type="button">Choose color</button>}

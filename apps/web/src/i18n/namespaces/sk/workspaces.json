@@ -343,7 +343,6 @@
         "assignedOnly": "Otvoriť ho môžu iba ľudia priradení k tomuto spisu."
       },
       "description": "Súbory tu budú môcť čítať všetci, ktorí môžu otvoriť tento spis, aj ľudia, ktorým ich SharePoint otvoriť nedovolí.",
-      "more": "a {count, plural, one {# ďalšia osoba} few {# ďalšie osoby} many {# ďalšej osoby} other {# ďalších osôb}}",
       "readers": "Okrem vás:",
       "title": "Kto bude môcť čítať tieto súbory?"
     },
@@ -562,6 +561,7 @@
     "hardDeadlineOverdue": "Pevná lehota prekročená",
     "linkEntity": "Prepojiť položku",
     "linkedEntities": "Prepojené položky",
+    "markDone": "Označiť ako hotovú",
     "myTasksTitle": "Moje úlohy",
     "myWorkTitle": "Moja práca",
     "newDeadline": "Nová lehota",
@@ -1100,6 +1100,7 @@
         "title": "Čo chcete sledovať?"
       }
     },
+    "matterActions": "Akcie so spisom",
     "matterInfo": "Informácie o spise",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisov} many {# spisu}}",
     "members": {
@@ -1176,9 +1177,7 @@
           "team": "Tím"
         },
         "list": {
-          "actor": "Aktér",
-          "dateTime": "Dátum a čas",
-          "provenance": "Pôvod"
+          "actor": "Aktér"
         },
         "loading": "Načítava sa…",
         "provenance": {
@@ -1232,13 +1231,12 @@
       "askAboutMatter": "Spýtať sa na spis",
       "matterDetails": "Detaily spisu",
       "membersCount": "{count, plural, one {# člen} few {# členovia} other {# členov} many {# člena}}",
-      "nextDeadline": "Ďalší termín",
+      "noRecentDocuments": "V poslednom čase sa nezmenil žiadny dokument",
       "noUpcomingTasks": "Žiadne nadchádzajúce úlohy",
-      "openTasks": "Otvorená agenda",
       "recentActivity": "Nedávna aktivita",
+      "runningWorkflows": "{count, plural, one {# bežiaci pracovný postup} few {# bežiace pracovné postupy} many {# bežiaceho pracovného postupu} other {# bežiacich pracovných postupov}}",
       "timeAndTeam": "Čas a tím",
       "timeThisWeek": "Čas tento týždeň",
-      "totalDocuments": "Celkom dokumentov",
       "totalItems": "Položky",
       "totalThisWeek": "Celkom tento týždeň",
       "upcomingTasks": "Nadchádzajúca agenda"

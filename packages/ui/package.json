@@ -126,7 +126,6 @@
     "./frame": "./src/components/frame.tsx",
     "./file-size": "./src/lib/file-size.ts",
     "./highlighted-textarea": "./src/components/highlighted-textarea.tsx",
-    "./hex-color-picker": "./src/components/hex-color-picker.tsx",
     "./heading": "./src/components/heading.tsx",
     "./icon-row": "./src/components/icon-row.tsx",
     "./icons": "./src/icons.ts",
@@ -311,7 +310,6 @@
     "./components/field": "./src/components/field.tsx",
     "./components/form": "./src/components/form.tsx",
     "./components/frame": "./src/components/frame.tsx",
-    "./components/hex-color-picker": "./src/components/hex-color-picker.tsx",
     "./components/input": {
       "react-native": "./src/components/input.native.tsx",
       "default": "./src/components/input.tsx"

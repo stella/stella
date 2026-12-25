@@ -21,14 +21,13 @@ import {
 import { SelectFallback } from "@/components/workspaces/properties/select-fallback";
 import { SelectColorIcon } from "@/components/workspaces/properties/shared";
 import {
+  optionColorOf,
   optionColors,
+  paletteColorAt,
   resolveOptionColor,
 } from "@/components/workspaces/property-utils";
 import type { PropertyOptionColor } from "@/lib/api-contract";
 import type { SelectPropertyOption } from "@/lib/types";
-
-const colorAt = (index: number): PropertyOptionColor =>
-  optionColors[index % optionColors.length] ?? "gray";
 
 type InlineOptionEditorProps = {
   options: SelectPropertyOption[];
@@ -81,7 +80,7 @@ export const InlineOptionEditor = ({
     pushOptions(
       values.map((value, index) => ({
         value,
-        color: colorAt(options.length + index),
+        color: paletteColorAt(options.length + index),
       })),
     );
     setDraft("");
@@ -99,7 +98,7 @@ export const InlineOptionEditor = ({
     }
     const rowId = allocateRowId();
     setRowIds((current) => [...current, rowId]);
-    pushOptions([{ value, color: colorAt(options.length) }]);
+    pushOptions([{ value, color: paletteColorAt(options.length) }]);
     setDraft("");
   };
 
@@ -223,6 +222,7 @@ const OptionRow = ({
 }: OptionRowProps) => {
   const t = useTranslations();
   const [draft, setDraft] = useState(option.value);
+  const selectedColor = optionColorOf(option.color);
 
   return (
     <li className="bg-card group flex items-center gap-2 rounded-md border py-1 ps-1 pe-1.5 text-sm">
@@ -237,13 +237,13 @@ const OptionRow = ({
           />
         </PopoverTrigger>
         <PopoverPopup padding="xs" side="top">
-          <div className="grid grid-cols-8 gap-0.5">
+          <div className="grid grid-cols-9 gap-0.5">
             {optionColors.map((color) => (
               <PopoverClose
                 key={color}
                 render={
                   <Button
-                    data-pressed={color === option.color ? true : undefined}
+                    data-pressed={color === selectedColor ? true : undefined}
                     onClick={() => {
                       if (color !== option.color) {
                         onPickColor(color);

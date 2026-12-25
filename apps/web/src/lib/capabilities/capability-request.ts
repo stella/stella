@@ -99,6 +99,7 @@ export type AppOnlyWriteId =
   | "organization-settings.document-designs.remove"
   | "organization-settings.document-designs.upload"
   | "style-sets.preview-design"
+  | "organization-settings.law-suggestions.update"
   | "organization-settings.local-runs.update"
   | "organization-settings.my-citation-style.update"
   | "organization-settings.verification-decision-model.update"

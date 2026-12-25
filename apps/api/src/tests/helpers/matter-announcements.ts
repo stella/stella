@@ -1,3 +1,4 @@
+import type { ResourceType } from "@stll/api-contract";
 import { REALTIME_EVENT_TYPE } from "@stll/api-contract/realtime-events";
 
 import { startSse, stopSse } from "@/api/lib/sse";
@@ -7,11 +8,11 @@ import {
 } from "@/api/lib/sse-broadcast";
 
 /**
- * Records which matters are told that their correspondence changed, as every
+ * Records which matters are told that a resource of theirs changed, as every
  * other API process would hear it. One recorder per test process: it starts
  * the process's event delivery until `stop`.
  */
-export const recordCorrespondenceAnnouncements = () => {
+export const recordMatterAnnouncements = (resourceType: ResourceType) => {
   const matters: string[] = [];
   const publisher = createSseBroadcastPublisher({
     createClient: () => ({
@@ -22,7 +23,8 @@ export const recordCorrespondenceAnnouncements = () => {
         const payload = parseRedisPayload(raw);
         if (
           payload?.scope === "workspace" &&
-          payload.event.type === REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED
+          payload.event.type === REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED &&
+          payload.event.resourceType === resourceType
         ) {
           matters.push(payload.id);
         }
