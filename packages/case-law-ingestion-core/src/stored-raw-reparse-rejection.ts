@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] a rejection tag names a replay outcome; no citation is read from it.
+// parser-output-unchanged: the unsettled-document tag names a file that was not read; parsed payloads are the same.
 // parser-output-unchanged: The rejection tag distinguishes a held CourtListener record without changing published payloads.
 // parser-output-unchanged: the replay rejection values move unchanged from ingestion-types.
 /**
@@ -16,6 +18,11 @@ export const STORED_RAW_REPARSE_REJECTION = {
   UNSUPPORTED_CONTENT: "unsupported-content",
   /** The payload parsed to nothing that could be stored as a decision. */
   NO_DOCUMENT: "no-document",
+  /**
+   * The stored file's pages do not settle what its text is. It says nothing
+   * about whether the file holds a document, so a stored one always stays.
+   */
+  UNSETTLED_DOCUMENT: "unsettled-document",
   /** Repeated primary text makes the decision's structure ambiguous. */
   UNRESOLVED_OVERLAP: "unresolved-overlap",
   /** The payload is a supplement to another decision, not one of its own. */

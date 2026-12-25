@@ -40,6 +40,8 @@ type TextOptions = {
   size: number;
   font?: string;
   rotate?: number;
+  /** How far the top leans to the right, by height: 0.2 makes italics. */
+  slant?: number;
 };
 class FixturePage {
   private readonly commands: string[] = [];
@@ -68,13 +70,14 @@ class FixturePage {
   }
   drawText(
     text: string,
-    { x, y, size, font = "Helvetica", rotate = 0 }: TextOptions,
+    { x, y, size, font = "Helvetica", rotate = 0, slant = 0 }: TextOptions,
   ) {
     const radians = (rotate * Math.PI) / 180;
     const c = +Math.cos(radians).toFixed(6);
     const s = +Math.sin(radians).toFixed(6);
+    const up = [slant * c - s, slant * s + c].map((part) => +part.toFixed(6));
     this.commands.push(
-      `BT /${font} ${size} Tf ${c} ${s} ${-s} ${c} ${x} ${y} Tm ${this.encode(text)} Tj ET`,
+      `BT /${font} ${size} Tf ${c} ${s} ${up.join(" ")} ${x} ${y} Tm ${this.encode(text)} Tj ET`,
     );
   }
   operators(commands: string) {
