@@ -9,6 +9,7 @@ import {
   libraryWorks,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import {
   AUDIT_RESOURCE_TYPE,
   type AuditRecorder,
@@ -118,7 +119,7 @@ const collectionWorkflow = async (
     const audit: AuditRecorder = async (tx, event) => {
       if (compete) {
         // Keep the first change uncommitted until the other handler reaches its lock.
-        pending.push(compete());
+        pending.push(runInProcessScope(compete));
         await waitForBlockedPid(observer.sql, { holdingPid, waitingPid });
       }
       await record(tx, event);
