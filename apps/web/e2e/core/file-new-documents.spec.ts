@@ -6,6 +6,7 @@ import { Temporal } from "@stll/time";
 
 import { apiGet, apiPost, apiUploadDocx } from "../helpers/api";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
+import { loseFirstReply } from "../helpers/lost-reply";
 import { dropNativeFiles } from "../helpers/native-file-drop";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -188,23 +189,12 @@ test(
       ).toBeVisible(ready);
     }
 
-    // 3. Folders are suggested. The first answer never arrives.
-    let replyLost = false;
-    await page.route(
-      ({ pathname }) =>
-        pathname.replace(/\/$/u, "") ===
-        `/v1/entities/${matter.id}/organize-suggestions`,
-      async (route) => {
-        if (replyLost || route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        const reply = await route.fetch(ready);
-        expect(reply.ok()).toBe(true);
-        await route.abort("connectionreset");
-        replyLost = true;
-      },
-    );
+    // 3. Folders are suggested. The first answer never arrives, and the page
+    // asks again by itself.
+    const asked = await loseFirstReply(page, {
+      method: "POST",
+      path: `/v1/entities/${matter.id}/organize-suggestions`,
+    });
     await page
       .getByRole("button", { name: "Organize files", exact: true })
       .click(ready);
@@ -213,20 +203,13 @@ test(
       .getByRole("button", { name: "Generate AI suggestions", exact: true })
       .click(ready);
     await expect(
-      dialog.getByText(
-        "AI suggestions could not be generated. Check AI configuration and try again.",
-        { exact: true },
-      ),
-      "the person hears that no suggestion came",
-    ).toBeVisible(ready);
-    expect(replyLost).toBe(true);
-    await dialog
-      .getByRole("button", { name: "Retry", exact: true })
-      .click(ready);
-    await expect(
       dialog.getByRole("button", { name: FOLDER, exact: true }),
       "the files are grouped by what their descriptions say",
     ).toBeVisible(ready);
+    expect(asked, "the lost question is asked once more").toHaveLength(2);
+    await expect(
+      dialog.getByText(/^AI suggestions could not be generated\./u),
+    ).toHaveCount(0);
     await expect(dialog.getByText(/judged by name only/u)).toHaveCount(0);
     await dialog
       .getByRole("button", { name: "Apply changes", exact: true })
