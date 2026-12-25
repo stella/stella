@@ -30,6 +30,7 @@ const WORDS = {
   comment_added: "Updated",
   fact_details_set: "Updated",
   list_item_updated: "Updated",
+  occurred_on_set: "Updated",
   review_recorded: "Reviewed",
   sample_case_fact_created: "Updated",
   source_added: "Added · Document",
