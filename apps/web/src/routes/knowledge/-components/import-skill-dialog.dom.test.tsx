@@ -217,6 +217,6 @@ test("two packs that fail at once are both offered again with their keys", async
   const keys = uploadsOf(sent).map(({ key }) => key);
   expect(keys).toHaveLength(4);
   // The second pack is offered first, so its key is the first to repeat.
-  expect(keys.slice(2)).toEqual([keys[1], keys[0]]);
+  expect(keys.slice(2)).toEqual(keys.slice(0, 2).toReversed());
   expect(keys[1]).not.toBe(keys[0]);
 });
