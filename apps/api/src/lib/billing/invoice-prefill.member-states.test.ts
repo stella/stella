@@ -125,7 +125,7 @@ describe("the address an invoice prints", () => {
   ])("%s", (_name, addresses, line1) => {
     expect(
       buyerSnapshotFromContact({
-        displayName: "Kamenictví Horák s.r.o.",
+        displayName: "Vzorový klient s.r.o.",
         registrationNumber: null,
         taxId: null,
         vatId: null,

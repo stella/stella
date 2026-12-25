@@ -192,14 +192,30 @@ describe("readInvoiceDocumentLines", () => {
     ]);
     // 21 % of 5 000.00 is 1 050.00; the court fee carries no VAT.
     const totals = {
-      netAmountMinor: 530_000,
-      vatAmountMinor: 105_000,
-      grossAmountMinor: 635_000,
+      netAmountMinor: cents(530_000),
+      vatAmountMinor: cents(105_000),
+      grossAmountMinor: cents(635_000),
+      vatBreakdown: [
+        {
+          vatRateBps: 2100,
+          vatTreatment: "domestic_vat" as const,
+          netAmountMinor: cents(500_000),
+          vatAmountMinor: cents(105_000),
+          grossAmountMinor: cents(605_000),
+        },
+        {
+          vatRateBps: 0,
+          vatTreatment: "domestic_vat" as const,
+          netAmountMinor: cents(30_000),
+          vatAmountMinor: cents(0),
+          grossAmountMinor: cents(30_000),
+        },
+      ],
     };
-    expect(document.totals).toMatchObject(totals);
+    expect(document.totals).toEqual(totals);
     expect(
       readInvoiceTotals({ ...invoice, lines: [storedLine, fixedFee] }),
-    ).toMatchObject(totals);
+    ).toEqual(totals);
   });
 
   test("gives the entries of an invoice from before lines their hours, rate and amount", () => {
@@ -283,12 +299,28 @@ describe("readInvoiceDocumentLines", () => {
     ]);
     // 5 000.00 at 21 %, then 4 500.00 and 110.00 without VAT.
     const totals = {
-      netAmountMinor: 961_000,
-      vatAmountMinor: 105_000,
-      grossAmountMinor: 1_066_000,
+      netAmountMinor: cents(961_000),
+      vatAmountMinor: cents(105_000),
+      grossAmountMinor: cents(1_066_000),
+      vatBreakdown: [
+        {
+          vatRateBps: 2100,
+          vatTreatment: "domestic_vat" as const,
+          netAmountMinor: cents(500_000),
+          vatAmountMinor: cents(105_000),
+          grossAmountMinor: cents(605_000),
+        },
+        {
+          vatRateBps: 0,
+          vatTreatment: "domestic_vat" as const,
+          netAmountMinor: cents(461_000),
+          vatAmountMinor: cents(0),
+          grossAmountMinor: cents(461_000),
+        },
+      ],
     };
-    expect(document.totals).toMatchObject(totals);
-    expect(readInvoiceTotals(legacy)).toMatchObject(totals);
+    expect(document.totals).toEqual(totals);
+    expect(readInvoiceTotals(legacy)).toEqual(totals);
   });
 
   test("each attached entry is billed once: by its line, or by itself only before invoices had lines", () => {

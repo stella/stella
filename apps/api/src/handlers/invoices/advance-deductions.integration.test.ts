@@ -621,21 +621,41 @@ describe("how much of an advance is left", () => {
       },
     ]);
     // 24 200.00 + 11 200.00 - 1 000.01.
-    expect(await read(invoiceId)).toMatchObject({
+    const detail = await read(invoiceId);
+    expect(detail).toMatchObject({
       totalAmount: 3_439_999,
-      advanceDeductions: [
-        {
-          advanceInvoiceId: advanceId,
-          amount: 100_001,
-          buckets: [expect.anything(), expect.anything()],
-        },
-      ],
+      advanceDeductions: [{ advanceInvoiceId: advanceId, amount: 100_001 }],
       totals: {
         netAmountMinor: 2_915_253,
         vatAmountMinor: 524_746,
         grossAmountMinor: 3_439_999,
       },
     });
+    if (!("advanceDeductions" in detail)) {
+      return panic("Expected an invoice detail", { detail });
+    }
+    // The read promises no order of the rates within an advance.
+    expect(
+      detail.advanceDeductions
+        .flatMap(({ buckets }) => buckets)
+        .toSorted((left, right) => right.vatRateBps - left.vatRateBps),
+    ).toEqual([
+      {
+        vatRateBps: 2100,
+        vatTreatment: "domestic_vat",
+        netAmountMinor: cents(56_498),
+        vatAmountMinor: cents(11_864),
+        grossAmountMinor: cents(68_362),
+      },
+      {
+        vatRateBps: 1200,
+        vatTreatment: "domestic_vat",
+        netAmountMinor: cents(28_249),
+        vatAmountMinor: cents(3390),
+        grossAmountMinor: cents(31_639),
+      },
+    ]);
+    return undefined;
   });
 
   test("an advance is not taken off work billed at another VAT rate", async () => {

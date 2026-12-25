@@ -560,19 +560,57 @@ describe("invoice payments", () => {
     expect((await readStored(invoiceId))?.status).toBe(status);
   });
 
-  test("a payment dated after today is refused, one dated today is taken", async () => {
+  test("a payment dated today in the organization's time zone is taken, one dated a day later is refused", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
-    const tomorrow = Temporal.Now.plainDateISO("Pacific/Kiritimati")
-      .add({ days: 1 })
-      .toString();
-    const refused = await record(invoiceId, { amount: 100, paidOn: tomorrow });
-    expect(refused).toMatchObject({ code: 422 });
-    expect(await storedPayments(invoiceId)).toEqual([]);
-    // The refusal names the organization's own today as the last allowed day.
-    const today =
-      /\d{4}-\d{2}-\d{2}/u.exec(JSON.stringify(refused))?.at(0) ??
-      panic("Expected the last allowed day", { refused });
-    paymentIdOf(await record(invoiceId, { amount: 100, paidOn: today }));
+    // Until 10:00 UTC it is still yesterday in Pago Pago (UTC-11); from then
+    // on it is already tomorrow on Kiritimati (UTC+14). The organization's day
+    // is therefore never the UTC day, and never ends while the test runs.
+    const zone =
+      Temporal.Now.zonedDateTimeISO("UTC").hour < 10
+        ? "Pacific/Pago_Pago"
+        : "Pacific/Kiritimati";
+    const timeZone = parseTimeZoneId(zone) ?? panic("Unknown test time zone");
+    const settings = await testDb.query.organizationSettings.findFirst({
+      where: { organizationId: { eq: ids.orgA } },
+      columns: { timeZone: true },
+    });
+    await testDb
+      .insert(organizationSettings)
+      .values({ organizationId: ids.orgA, timeZone })
+      .onConflictDoUpdate({
+        target: organizationSettings.organizationId,
+        set: { timeZone },
+      });
+    try {
+      const today = Temporal.Now.plainDateISO(zone);
+      expect(
+        await record(invoiceId, {
+          amount: 100,
+          paidOn: today.add({ days: 1 }).toString(),
+        }),
+      ).toMatchObject({
+        code: 422,
+        response: { message: "A payment cannot be dated in the future" },
+      });
+      expect(await storedPayments(invoiceId)).toEqual([]);
+      paymentIdOf(
+        await record(invoiceId, { amount: 100, paidOn: today.toString() }),
+      );
+      expect(await storedPayments(invoiceId)).toEqual([
+        { amount: cents(100), voided: null },
+      ]);
+    } finally {
+      if (settings === undefined) {
+        await testDb
+          .delete(organizationSettings)
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+      } else {
+        await testDb
+          .update(organizationSettings)
+          .set({ timeZone: settings.timeZone })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+      }
+    }
   });
 
   test("a paid invoice stays paid while its payments cover what a credit note leaves of it", async () => {
