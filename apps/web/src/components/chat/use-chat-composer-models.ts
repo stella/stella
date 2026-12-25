@@ -180,7 +180,14 @@ type ThreadChoice = {
   owner: ComposerChoiceOwner<ModelPersistError>;
   /** The cache entry its page last read it from. */
   queryKey: UseChatComposerModelsOptions["queryKey"];
-  start: ThreadStart;
+  /**
+   * Where its turns start, by `read`, the chat as the cache holds it. What
+   * shows, picks or sends a place asks here, so all compose on one start; the
+   * start kept so far is nobody else's to read.
+   */
+  startFor: (read: StoredChatModels | undefined) => ThreadStart;
+  /** Keeps the start `read` decides, once that is up to date. */
+  keepStart: (read: StoredChatModels | undefined) => void;
   /** The wait for the read that decides the start, shared by all who need it. */
   reading: Promise<boolean> | null;
   /** Starts the turns where the member picked, with no choice to store it in. */
@@ -350,8 +357,7 @@ const isPlaceRead = ({
 type StoredChoiceShownOptions = {
   queryClient: QueryClient;
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
-  runOn: ComposerRunOn;
-  start: ThreadStart;
+  startFor: ThreadChoice["startFor"];
   threadRef: ChatThreadRef;
 };
 
@@ -359,15 +365,14 @@ type StoredChoiceShownOptions = {
 const storedChoiceShown = ({
   queryClient,
   queryKey,
-  runOn,
-  start,
+  startFor,
   threadRef,
 }: StoredChoiceShownOptions): ComposerChoice | null => {
   const read = queryClient.getQueryData(queryKey);
   return read === undefined
     ? null
     : choiceOf(read, {
-        start: startAsRead({ read, runOn, start }),
+        start: startFor(read),
         anonymized: getChatSendMode(threadRef) === CHAT_SEND_MODE.anonymized,
       });
 };
@@ -389,11 +394,14 @@ const createThreadChoice = ({
   runOn,
   threadRef,
 }: CreateThreadChoiceOptions): ThreadChoice => {
+  let kept: ThreadStart = { type: "undecided" };
+  const startFor: ThreadChoice["startFor"] = (read) =>
+    startAsRead({ read, runOn, start: kept });
   const created: ThreadChoice = {
     owner: createComposerChoice<ModelPersistError>({
       write: async (choice) => await writeChatThreadModel(threadRef, choice),
       stored: (choice) => {
-        created.start = { type: "stored" };
+        kept = { type: "stored" };
         applyChatModelChange({
           ...choice,
           queryClient,
@@ -417,14 +425,16 @@ const createThreadChoice = ({
             }),
         }),
       failed,
-      shown: () =>
-        storedChoiceShown({ ...created, queryClient, runOn, threadRef }),
+      shown: () => storedChoiceShown({ ...created, queryClient, threadRef }),
     }),
     queryKey,
-    start: { type: "undecided" },
+    startFor,
+    keepStart: (read) => {
+      kept = startFor(read);
+    },
     reading: null,
     startOn: (target) => {
-      created.start = { type: "picked", target };
+      kept = { type: "picked", target };
     },
   };
   return created;
@@ -479,7 +489,7 @@ const chatSendWait = ({
       targetOf(
         {
           owner,
-          start: startAsRead({ read, runOn, start: thread.start }),
+          start: thread.startFor(read),
           anonymized: getChatSendMode(threadRef) === CHAT_SEND_MODE.anonymized,
         },
         read,
@@ -489,13 +499,17 @@ const chatSendWait = ({
       ),
     );
   };
-  const isStartKnown = () =>
-    runOn === "cloud_only" ||
-    isPlaceRead({
-      desired: owner.desired(),
-      start: thread.start,
-      stored: queryClient.getQueryData(queryKey),
-    });
+  const isStartKnown = () => {
+    const stored = queryClient.getQueryData(queryKey);
+    return (
+      runOn === "cloud_only" ||
+      isPlaceRead({
+        desired: owner.desired(),
+        start: thread.startFor(stored),
+        stored,
+      })
+    );
+  };
   const isStartUnreadable = () =>
     !isStartKnown() && queryClient.getQueryState(queryKey)?.status === "error";
   const readStart = async (): Promise<boolean> => {
@@ -623,11 +637,11 @@ export const useChatComposerModels = ({
       return created;
     })();
   thread.queryKey = queryKey;
-  const start = startAsRead({ read: stored, runOn, start: thread.start });
+  const start = thread.startFor(stored);
   // A read from before something it depends on changed is on its way again:
   // it is shown until then, and the new one decides.
   if (queryClient.getQueryState(queryKey)?.isInvalidated !== true) {
-    thread.start = start;
+    thread.keepStart(stored);
   }
   const anonymized = useChatAnonymized(threadRef);
   const passedOver = passedOverComputer(start);
@@ -728,7 +742,7 @@ export const useChatComposerModels = ({
     const current = queryClient.getQueryData(queryKey);
     if (current !== undefined) {
       owner.pick(
-        choiceOf(current, { start: thread.start, anonymized }),
+        choiceOf(current, { start: thread.startFor(current), anonymized }),
         change,
       );
       return;

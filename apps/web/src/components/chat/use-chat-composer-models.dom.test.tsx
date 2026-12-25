@@ -728,18 +728,61 @@ test("a new chat keeps its start until its first send, whatever a later read wou
   expect(result.current.getRunTarget()).toEqual(CODEX);
 });
 
-test("a new chat opened on a read from before its settings changed starts where the new read says", async () => {
-  serve({ computers: codexReady });
-  const { result, queryClient, queryKey } = renderNewChat(
-    startsOn(CODEX, "available"),
-  );
-  // Before the first render that holds it, the read is out of date.
+/** Has the first read out of date before the first render that holds it. */
+const outdateFirstRead = ({
+  queryClient,
+}: Pick<ReturnType<typeof renderComposer>, "queryClient">) => {
   const unsubscribe = queryClient.getQueryCache().subscribe(({ query }) => {
     if (query.state.data !== undefined && !query.state.isInvalidated) {
       unsubscribe();
       query.invalidate();
     }
   });
+};
+
+test.each([
+  { name: "before it is read again", isReadAgain: false },
+  { name: "after reading it again failed", isReadAgain: true },
+])(
+  "a model picked on an anonymized new chat whose read is out of date, $name, keeps it on stella",
+  async ({ isReadAgain }) => {
+    const server = serve({ computers: codexReady });
+    setChatAnonymized(threadRef, true);
+    const { result, queryClient, queryKey } = renderNewChat(startsOn(CODEX));
+    outdateFirstRead({ queryClient });
+    await waitFor(() => expect(result.current.runTarget).toEqual(IN_CLOUD));
+    if (isReadAgain) {
+      const failed = Promise.reject(new TypeError("Failed to fetch"));
+      storedReads.set(queryKey[2], failed);
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey, exact: true });
+      });
+      expect(queryClient.getQueryState(queryKey)?.status).toBe("error");
+    }
+
+    act(() => {
+      result.current.models.selectModel({
+        model: CLOUD_MODEL,
+        reasoningEffort: null,
+      });
+    });
+    expect(result.current.runTarget).toEqual(IN_CLOUD);
+    await server.releaseNext();
+    (await result.current.awaitPendingSelection()).unwrap();
+
+    expect(server.patches).toEqual([
+      { model: CLOUD_MODEL, reasoningEffort: null, runTarget: IN_CLOUD },
+    ]);
+    expect(result.current.getRunTarget()).toEqual(IN_CLOUD);
+  },
+);
+
+test("a new chat opened on a read from before its settings changed starts where the new read says", async () => {
+  serve({ computers: codexReady });
+  const { result, queryClient, queryKey } = renderNewChat(
+    startsOn(CODEX, "available"),
+  );
+  outdateFirstRead({ queryClient });
   await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
 
   act(() => {
