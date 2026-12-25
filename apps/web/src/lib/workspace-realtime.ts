@@ -291,9 +291,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // overview included, refresh.
     changedEntity: "entityId",
   },
-  // A comment written, rewritten or deleted on a task: its readers refresh
-  // with the task's.
-  changeTaskComment: {
+  // A comment's readers refresh with its task's.
+  createTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  updateTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  deleteTaskComment: {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },

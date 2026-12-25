@@ -42,7 +42,7 @@ export const useCreateTaskComment = (task: TaskRef) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const createComment = resourceMutation({
-    mutation: "changeTaskComment",
+    mutation: "createTaskComment",
     queryClient,
     mutationFn: async (
       {
@@ -87,7 +87,7 @@ export const useUpdateTaskComment = (task: TaskRef) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const { mutateAsync } = useResourceMutation({
-    resource: { mutation: "changeTaskComment" },
+    resource: { mutation: "updateTaskComment" },
     mutationFn: async ({
       commentId,
       content,
@@ -123,7 +123,7 @@ export const useUpdateTaskComment = (task: TaskRef) => {
 /** The confirm dialog names a failure, so this leaves the error to it. */
 export const useDeleteTaskComment = (task: TaskRef) => {
   const { mutateAsync } = useResourceMutation({
-    resource: { mutation: "changeTaskComment" },
+    resource: { mutation: "deleteTaskComment" },
     mutationFn: async ({
       commentId,
       entityId,
