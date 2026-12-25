@@ -822,6 +822,65 @@ const withoutLeadingZeros = (digits: string): string =>
   digits.replace(/^0+(?=\d)/u, "");
 
 /**
+ * The words the publisher sets between two dockets of one decision, in its
+ * 24 languages: "and" and "to". A closed list, since any other word there
+ * says something else of the second number ("formerly", "against", "of").
+ */
+const DOCKET_JOINING_WORDS = [
+  "and|et|und|a|i|oraz|ir|és|un|ja|och|en|e|και|y|și|и|in|u|agus|og",
+  "to|à|bis|až|do|iki|līdz|kuni|till|tot|tot en met|έως|până la|до|sa|go",
+  "i od|in od|e da|un no",
+].join("|");
+
+/**
+ * A docket as a list prints it. Its year may stand on a later one only; one
+ * without a court letter has at most three digits, so no year reads as one.
+ */
+const LISTED = String.raw`(?:[A-Z]\s*[-‑–]\s*\d{1,4}|\d{1,3})(?:\s*[/‑–-]\s*\d{2}(?!\d))?`;
+
+/** A comma, a dash between two whole dockets or a joining word. */
+const LIST_SEPARATOR = String.raw`\.?(?:\s*[,;]\s*(?:(?:od|da|and)\s+)?|\s*[–—-]\s*|\s+(?:${DOCKET_JOINING_WORDS})\s+)`;
+
+/** The capitals of a procedure after a docket: `P`, `P-DEP`, `P(R)`. */
+const PROCEDURE = String.raw`(?:\.?\s\p{Lu}[\p{Lu}‑()-]*)*`;
+
+/**
+ * A statement that is a list of dockets and nothing else with a number in it:
+ * `Joined Cases C-584/10 P, C-593/10 P and C-595/10 P`, `C-615/20. és
+ * C-671/20. sz. egyesített ügyek`. A date, a law's number or a second case
+ * named in passing leaves the statement unread.
+ */
+const DOCKET_LIST = new RegExp(
+  String.raw`^\D*?(?<![\p{L}\d‑–-])(?<list>${LISTED}(?:${PROCEDURE}${LIST_SEPARATOR}${LISTED})*)\D*$`,
+  "u",
+);
+
+/** One docket of such a list; its year may stand on a later one only. */
+const LISTED_DOCKET =
+  /(?:(?<letter>[A-Z])\s*[-‑–]\s*)?(?<number>\d{1,4})(?:\s*[/‑–-]\s*(?<year>\d{2})(?!\d))?/gu;
+
+/**
+ * The dockets a list states, as the Court writes them. Cases of one year
+ * print it once, at the last of them: `211 and 212/83, 77 and 78/84`.
+ */
+const listedDockets = (statement: string): readonly string[] => {
+  const list = DOCKET_LIST.exec(statement)?.groups?.["list"] ?? "";
+  const dockets: string[] = [];
+  let shared: string | undefined;
+  for (const { groups } of [...list.matchAll(LISTED_DOCKET)].toReversed()) {
+    const { letter, number, year = shared } = groups ?? {};
+    if (number === undefined || year === undefined) {
+      return [];
+    }
+    shared = year;
+    dockets.unshift(
+      `${letter === undefined ? "" : `${letter}-`}${withoutLeadingZeros(number)}/${year}`,
+    );
+  }
+  return dockets;
+};
+
+/**
  * The decision's case number, as the publisher states it.
  *
  * The CELEX gives the case's ordinal and year but not how it was named:
@@ -844,7 +903,11 @@ export const ecjCaseNumber = (
   if (ordinal === undefined || year === undefined) {
     return derived;
   }
+  const withoutLetter = `${withoutLeadingZeros(ordinal)}/${year}`;
   for (const statement of statements) {
+    if (listedDockets(statement).at(0) === withoutLetter) {
+      return withoutLetter;
+    }
     for (const stated of statement.matchAll(STATED_DOCKET)) {
       const { letter, number } = stated.groups ?? {};
       if (
@@ -861,22 +924,11 @@ export const ecjCaseNumber = (
 };
 
 /**
- * A statement that is a list of dockets and nothing else with a number in it,
- * in any of the publisher's languages: `Joined Cases C-584/10 P, C-593/10 P
- * and C-595/10 P`, `C-615/20. és C-671/20. sz. egyesített ügyek`. One comma or
- * one word stands between two dockets, and a procedure's capitals may follow
- * one. A date, a law's number or a second case named in passing ("C-1/20,
- * formerly C-2/19") leaves the statement unread.
- */
-const DOCKET_LIST =
-  /^\D*?(?<![\p{L}\d‑–-])(?<list>(?:[A-Z]\s*[-‑–]\s*)?\d{1,4}\s*[/‑–-]\s*\d{2}(?!\d)(?:(?:\s\p{Lu}[\p{Lu}-]*)*\.?(?:\s*[,;]\s*|\s+\p{L}+\s+)(?:[A-Z]\s*[-‑–]\s*)?\d{1,4}\s*[/‑–-]\s*\d{2}(?!\d))*)\D*$/u;
-
-/**
  * The other case numbers one decision settles, as the publisher states them.
  *
  * Joined cases end in one document, filed under the first case's CELEX, and a
  * citation may print any of their numbers, so each is an identifier of the
- * decision. Only a statement naming the decision's own docket speaks of it,
+ * decision. Only a list opening with the decision's own docket speaks of it,
  * and only dockets of the same court are read. A span ("3/57 to 7/57") gives
  * the two dockets it prints, never the ones between them.
  */
@@ -888,16 +940,10 @@ export const ecjJoinedCaseNumbers = (
   const courtOf = (docket: string): string =>
     /^[A-Z]-/u.exec(docket)?.[0] ?? "";
   for (const statement of statements) {
-    const list = DOCKET_LIST.exec(statement)?.groups?.["list"] ?? "";
-    const dockets = [...list.matchAll(STATED_DOCKET)].flatMap(({ groups }) => {
-      const { letter, number, year } = groups ?? {};
-      return number === undefined || year === undefined
-        ? []
-        : [
-            `${letter === undefined ? "" : `${letter}-`}${withoutLeadingZeros(number)}/${year}`,
-          ];
-    });
-    if (!dockets.includes(caseNumber)) {
+    const dockets = listedDockets(statement);
+    // The first case names the document; a list opening with another one
+    // speaks of another decision.
+    if (dockets.at(0) !== caseNumber) {
       continue;
     }
     for (const docket of dockets) {

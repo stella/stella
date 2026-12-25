@@ -148,6 +148,12 @@ describe("ecjCaseNumber", () => {
     { celex: "61978CJ0120", statements: ["Case 120/78."], expected: "120/78" },
     { celex: "61955CJ0008", statements: ["Case 8-55."], expected: "8/55" },
     { celex: "61987CJ0302", statements: ["Věc 302/87."], expected: "302/87" },
+    // Joined cases of one year print the year once.
+    {
+      celex: "61983CJ0172",
+      statements: ["Joined cases 172 and 226/83."],
+      expected: "172/83",
+    },
     // A case still pending in 1989 took the letter.
     {
       celex: "61988CJ0070",
@@ -234,6 +240,13 @@ describe("ecjJoinedCaseNumbers", () => {
     "Cauze conexate C-615/20 și C-671/20",
     "Kawżi magħquda C-615/20 u C-671/20",
     "Joined Cases C‑615/20 P, C‑671/20 P-RENV",
+    "Joined cases C-615/20 P(R) and C-671/20 P(R).",
+    "C-615/20. P. és C-671/20. P. sz. egyesített ügyek",
+    "Cauzele conexate C-615/20 P-C-671/20 P",
+    "Cauze conexate C-615/20 până la C-671/20",
+    "Gevoegde zaken C-615/20 tot en met C-671/20",
+    "Joined Cases C-615/20, and C-671/20",
+    "Joined Cases C‑615/20 P‑R and C‑671/20 P‑R",
   ])("%s", (statement) => {
     expect(ecjJoinedCaseNumbers("C-615/20", [statement])).toEqual(["C-671/20"]);
   });
@@ -255,8 +268,35 @@ describe("ecjJoinedCaseNumbers", () => {
     ["C-12/20", "Case C-12/20 (EEC-1/90)"],
     ["T-123/20", "Case T-123/20, formerly T-45/19."],
     ["C-185/95", "Case C-185/95 P, related to C-100/95."],
+    ["C-185/95", "Case C-185/95 P against C-100/95."],
+    ["T-123/20", "Case T-123/20 formerly T-45/19."],
+    ["7/56", "Case 7/56 of 12/07"],
+    ["7/56", "Case 7/56, 1956-57"],
+    ["7/56", "Chamber 2, 7/56"],
+    ["7/56", "12 July 7/56"],
+    // The list speaks of the case it opens with.
+    ["C-9/90", "Joined Cases C-6/90 and C-9/90"],
   ])("%s has no joined case in: %s", (caseNumber, statement) => {
     expect(ecjJoinedCaseNumbers(caseNumber, [statement])).toEqual([]);
+  });
+
+  test.each([
+    ["172/83", "Joined cases 172 and 226/83.", ["226/83"]],
+    ["8/66", "Joined cases 8 to 11-66.", ["11/66"]],
+    [
+      "211/83",
+      "Joined cases 211 and 212/83, 77 and 78/84.",
+      ["212/83", "77/84", "78/84"],
+    ],
+    ["7/56", "Case 7/56 of 12 July", []],
+  ])("%s in %s, a year printed once", (caseNumber, statement, expected) => {
+    expect(ecjJoinedCaseNumbers(caseNumber, [statement])).toEqual(expected);
+  });
+
+  // A reading that tried every split of it would never end.
+  test("a long text that is no list gives nothing", () => {
+    const text = `${"T-1/16 P and ".repeat(20_000)}(12.3.2016)`;
+    expect(ecjJoinedCaseNumbers("T-1/16", [text])).toEqual([]);
   });
 
   test("stays within what a decision can store", () => {
