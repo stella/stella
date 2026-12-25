@@ -45,6 +45,9 @@ const READER_HELPER = "resourceQueryOptions";
 const READER_HOOK_HELPER = "useResourceQuery";
 /** Readers no write refreshes: nothing saved is read, or reading costs. */
 const UNREFRESHED_READER_TYPES = new Set(["independent", "no-live-refresh"]);
+/** Hands on the `onMutate` and the `meta` of its caller, who declares them. */
+const MUTATION_FORWARDER =
+  "apps/web/src/lib/idempotency/use-idempotent-mutation.ts";
 const READER_PRIMITIVES = new Set(["queryOptions", "infiniteQueryOptions"]);
 const READER_EXECUTORS = new Set([
   ...READER_PRIMITIVES,
@@ -2684,6 +2687,119 @@ const invalidReaderHelperFindings = (
   return findings;
 };
 
+const CACHE_WRITERS = new Set(["setQueryData", "setQueriesData"]);
+
+type CacheWriteArgs = {
+  module: ModuleIndex;
+  node: Node;
+  modules: ReadonlyMap<string, ModuleIndex>;
+  seen: Set<string>;
+};
+
+/** Whether the code writes to the query cache, itself or in a function it
+ *  calls by name. */
+const writesCache = ({
+  module,
+  node,
+  modules,
+  seen,
+}: CacheWriteArgs): boolean => {
+  const called = node.type === "CallExpression" ? calleeOf(node) : node;
+  if (
+    node.type === "CallExpression" &&
+    isPropertyAccess(called) &&
+    CACHE_WRITERS.has(accessName(called))
+  ) {
+    return true;
+  }
+  if (called.type === "Identifier") {
+    const target = factoryFunction({
+      module,
+      expression: called,
+      reference: node,
+      modules,
+      seen: new Set(),
+    });
+    const key = target && functionKey(target.module, target.functionLike);
+    if (target !== undefined && key !== undefined && !seen.has(key)) {
+      seen.add(key);
+      const body = functionBody(target.functionLike);
+      if (
+        body !== undefined &&
+        writesCache({ module: target.module, node: body, modules, seen })
+      ) {
+        return true;
+      }
+    }
+  }
+  let found = false;
+  forEachChild(node, (child) => {
+    found ||= writesCache({ module, node: child, modules, seen });
+  });
+  return found;
+};
+
+type ShowsAheadArgs = {
+  module: ModuleIndex;
+  options: Node;
+  onMutate: Node;
+  modules: ReadonlyMap<string, ModuleIndex>;
+};
+
+const showsAheadError = ({
+  module,
+  options,
+  onMutate,
+  modules,
+}: ShowsAheadArgs): string | undefined => {
+  const meta = objectProperty(options, "meta");
+  const targets = meta && objectProperty(meta, "showsAhead");
+  if (targets === undefined) {
+    return "A save with an onMutate names the reads that step writes ahead: meta: { showsAhead: [{ queryKey }] }, or [] when it writes nothing to the query cache.";
+  }
+  return arrayElements(unwrap(targets))?.length === 0 &&
+    writesCache({ module, node: onMutate, modules, seen: new Set() })
+    ? "This save writes to the query cache in onMutate, so its meta.showsAhead cannot be empty."
+    : undefined;
+};
+
+/**
+ * A live refresh waits for the saves its query shows ahead, and knows them
+ * only by what they declare. Not every write behind a helper can be seen here,
+ * so every `onMutate` has to say.
+ */
+const showsAheadFindings = (
+  modules: ReadonlyMap<string, ModuleIndex>,
+): Finding[] => {
+  const findings: Finding[] = [];
+  for (const module of modules.values()) {
+    if (module.file === MUTATION_FORWARDER) {
+      continue;
+    }
+    const visit = (node: Node) => {
+      const member =
+        node.type === "ObjectExpression"
+          ? node.properties.find((item) => memberName(item) === "onMutate")
+          : undefined;
+      const reason =
+        member &&
+        showsAheadError({ module, options: node, onMutate: member, modules });
+      if (reason !== undefined) {
+        const { line, column } = module.locate(node.start);
+        findings.push({
+          id: `${module.file}:onMutate:${String(line)}:${String(column)}:shows-ahead`,
+          file: module.file,
+          reason,
+          disposition: "invalid-declaration",
+        });
+      }
+      forEachChild(node, visit);
+    };
+    visit(module.source);
+  }
+  return findings;
+};
+
 const collectReaderFindings = (
   readerStates: readonly ReaderState[],
 ): Finding[] => {
@@ -2779,6 +2895,7 @@ export const inspectMutationQueryInvalidation = (
     findings,
     invalidReaderHelperFindings(indexed, names, contractNames),
   );
+  pushEach(findings, showsAheadFindings(indexed));
   return findings.toSorted((left, right) => compareCodeUnit(left.id, right.id));
 };
 
