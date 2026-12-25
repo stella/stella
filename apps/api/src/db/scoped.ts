@@ -25,6 +25,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   holdOrganizationReference,
   organizationReferenceTransaction,
+  transactionRole,
   withAggregateSavepoint,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -210,7 +211,7 @@ export const setScopedTransactionSettings = async ({
 
   await tx.execute(
     sql`SELECT
-      set_config('role', '${sql.raw(stella.name)}', true),
+      ${transactionRole(tx, stella.name)},
       set_config('${sql.raw(SETTING_WORKSPACE_IDS)}', ${userId === null ? sql`pg_catalog.current_setting('${sql.raw(SETTING_WORKSPACE_IDS)}', true)` : sql`${wsIds}`}, true),
       set_config('${sql.raw(SETTING_WORKSPACE_ACCESS_MODE)}', ${workspaceScope.type}, true),
       set_config('${sql.raw(SETTING_ORGANIZATION_ID)}', ${organizationId}, true),
@@ -279,7 +280,7 @@ export const runScopedWorkInTransaction = async <T>({
     return await fn(scopedTx);
   });
   await tx.execute(sql`SELECT
-    set_config('role', ${previous.role}, true),
+    ${transactionRole(tx, previous.role)},
     set_config('app.organization_id', ${previous.organizationId}, true),
     set_config('app.user_id', ${previous.userId}, true),
     set_config('app.workspace_ids', ${previous.workspaceIds}, true),
@@ -673,7 +674,7 @@ export const createTenantlessDb =
         // A pooled connection may carry session defaults. Shadow them for
         // this transaction without opening an explicit workspace scope.
         sql`SELECT
-          set_config('role', '${sql.raw(stella.name)}', true),
+          ${transactionRole(tx, stella.name)},
           set_config('${sql.raw(SETTING_ORGANIZATION_ID)}', '', true),
           set_config('${sql.raw(SETTING_USER_ID)}', '', true),
           set_config('${sql.raw(SETTING_WORKSPACE_ACCESS_MODE)}', '', true),
@@ -823,7 +824,7 @@ export const createReceiptedIngestionDb = <
             return panic("Receipted transaction has no owner role");
           }
           const value = await fn(tx);
-          await tx.execute(sql`SELECT set_config('role', ${owner}, true)`);
+          await tx.execute(sql`SELECT ${transactionRole(tx, owner)}`);
           await after(tx);
           return value;
         },
