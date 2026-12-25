@@ -10,7 +10,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { harnessEventsToChunks, harnessSessionId } from "@stll/agent-engine";
@@ -162,7 +162,8 @@ type Member = {
 };
 
 /**
- * Resolves once the member's threads are indexed for search as they stand. A
+ * Resolves once the member's threads that hold a message are indexed for
+ * search as they stand. A
  * turn indexes its thread after it answered, and rows deleted under that work
  * would wait on it while it waits on them.
  */
@@ -189,6 +190,13 @@ const searchIndexed = async ({ organizationId }: Member) =>
           and(
             eq(chatThreads.organizationId, organizationId),
             isNull(chatThreadSearchDocuments.threadId),
+            // A thread without a message is indexed by nothing.
+            exists(
+              rootDb
+                .select({ id: chatMessages.id })
+                .from(chatMessages)
+                .where(eq(chatMessages.threadId, chatThreads.id)),
+            ),
           ),
         );
       return pending.length === 0;
