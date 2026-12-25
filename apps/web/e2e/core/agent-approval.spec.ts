@@ -151,7 +151,7 @@ test(
         .toBe(1);
       const [granted] = received;
       if (granted === undefined) {
-        return panic("The approved agent must receive its access");
+        panic("The approved agent must receive its access");
       }
       expect(
         granted.scope.split(" ").toSorted(),

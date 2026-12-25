@@ -15,6 +15,7 @@ import { test } from "../helpers/own-organization-test";
 import { imagePdf, readPdfPages } from "../helpers/pdf";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
+import { newWatchedPage } from "../helpers/storm-watch-fixture";
 import { openSubmenu } from "../helpers/submenu";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
@@ -39,7 +40,7 @@ const SCAN = { width: 1240, height: 1754 };
 
 /** A page as a scanner delivers it: a picture without any text. */
 const scanPage = async (browser: Browser) => {
-  const page = await browser.newPage({ viewport: SCAN });
+  const page = await newWatchedPage(browser, { viewport: SCAN });
   try {
     await page.setContent(
       `<body style="margin:120px;background:#fff;font:44px/2 Arial,sans-serif">${LINES.map((line) => `<p>${line}</p>`).join("")}</body>`,

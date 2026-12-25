@@ -163,14 +163,16 @@ test(
       await theirs.getByRole("button", { name: "Send message" }).click(ready);
       await expect(theirs).toHaveURL(THREAD_ROUTE, ready);
       const thread = new URL(theirs.url()).pathname;
+      const threadId =
+        thread.split("/").at(-1) ?? panic("The chat's address names no chat");
       const readPrivateFileId = async () => {
         const { activeTurnId, messages } = await readChatHistory(
           leaver.api,
           thread,
         );
         const [, fileId] =
-          JSON.stringify(messages).match(
-            new RegExp(`${USER_FILE_URL_PREFIX}([0-9a-f-]{36})`, "u"),
+          new RegExp(`${USER_FILE_URL_PREFIX}([0-9a-f-]{36})`, "u").exec(
+            JSON.stringify(messages),
           ) ?? [];
         return activeTurnId === null ? fileId : undefined;
       };
@@ -266,7 +268,7 @@ test(
         call: "the private chat after a new sign-in",
         answer: await apiAnswer(leaver.api, {
           method: "GET",
-          path: `/chat/threads/${thread.split("/").at(-1)}/messages`,
+          path: `/chat/threads/${threadId}/messages`,
         }),
         status: 401,
         hides: [QUESTION, PRIVATE_FILE],
