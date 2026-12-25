@@ -180,24 +180,24 @@ const startVersionFollowUpWork = ({
     file,
     context: handlerErrorContext(THUMBNAIL_KEY, fileContext),
   });
-  detached(
-    async () =>
-      computeVersionDiffStats({
-        versionId,
-        entityId,
-        scopedDb: createRootScopedDb({
-          organizationId,
-          userId,
-          workspaceIds: [workspaceId],
-        }),
-        workspaceId,
+  // loss-ok: a version without a word count only lacks that line in the list
+  detached(async () => {
+    const counted = await computeVersionDiffStats({
+      versionId,
+      entityId,
+      scopedDb: createRootScopedDb({
         organizationId,
-      }).catch((error: unknown) => {
-        const context = { versionId };
-        captureError(error, handlerErrorContext(DIFF_KEY, context));
+        userId,
+        workspaceIds: [workspaceId],
       }),
-    "entity-version.compute-version-diff-stats",
-  );
+      workspaceId,
+      organizationId,
+    });
+    if (Result.isError(counted)) {
+      const context = { versionId };
+      captureError(counted.error, handlerErrorContext(DIFF_KEY, context));
+    }
+  }, "entity-version.compute-version-diff-stats");
 };
 
 type DetectVersionEncryptionOptions = Pick<

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import {
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -411,18 +412,30 @@ const FAKE_WRITTEN_FILE = {
   text: "Rent is due quarterly.\n",
 } as const;
 
-const writtenNotes = (status: string) => ({
+/** The file `writes_output` hands the member, and its text. */
+const FAKE_OUTPUT_FILE = {
+  path: "outputs/lease-summary.md",
+  text: "The lease ends on 31 March.\n",
+} as const;
+
+type WrittenFile = { path: string; text: string };
+
+const fileAdded = ({ path: added, text }: WrittenFile, status: string) => ({
   type: "fileChange",
   id: "call-write",
-  changes: [
-    {
-      path: FAKE_WRITTEN_FILE.path,
-      kind: { type: "add" },
-      diff: `+${FAKE_WRITTEN_FILE.text}`,
-    },
-  ],
+  changes: [{ path: added, kind: { type: "add" }, diff: `+${text}` }],
   status,
 });
+
+/** A turn that writes `file` on disk, as an agent's edit does, then answers. */
+const writesFile = (file: WrittenFile, answer: string): FakeStep[] => [
+  ...freshTurn(),
+  item("started", fileAdded(file, "inProgress")),
+  { writeFile: file.path, text: file.text },
+  item("completed", fileAdded(file, "completed")),
+  item("completed", agentMessage("m-write", answer)),
+  completed(),
+];
 
 /** The context window the fake reports, as Codex does with its token usage. */
 export const FAKE_CONTEXT_WINDOW = 258_400;
@@ -1010,14 +1023,9 @@ export const FAKE_SCENARIOS = {
     },
   ],
   /** Adds a file to the working directory on disk, as an agent's edit does. */
-  writes_file: [
-    ...freshTurn(),
-    item("started", writtenNotes("inProgress")),
-    { writeFile: FAKE_WRITTEN_FILE.path, text: FAKE_WRITTEN_FILE.text },
-    item("completed", writtenNotes("completed")),
-    item("completed", agentMessage("m-write", "Wrote notes.md.")),
-    completed(),
-  ],
+  writes_file: writesFile(FAKE_WRITTEN_FILE, "Wrote notes.md."),
+  /** Adds a file to the folder whose files the member receives. */
+  writes_output: writesFile(FAKE_OUTPUT_FILE, "Wrote the lease summary."),
   /** A harness that gives no reason, here as an empty one. */
   approval_without_reason: commandApproval(""),
   blocking_question: [
@@ -1874,6 +1882,7 @@ const playLocally = (
 ): readonly FakeStep[] => {
   if ("writeFile" in step) {
     const written = path.resolve(process.cwd(), step.writeFile);
+    mkdirSync(path.dirname(written), { recursive: true });
     writeFileSync(written, step.text);
     log({ wrote: written });
     return [];
