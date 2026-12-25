@@ -10,6 +10,7 @@ import type {
   DataBoxMessageStatus,
   DataBoxParty,
 } from "@stll/api-contract/data-box";
+import { Heading } from "@stll/ui/heading";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -96,7 +97,9 @@ export const DataBoxEnvelope = ({
   return (
     <EnvelopeCard>
       <div className="col-span-full space-y-1">
-        <h2 className="text-sm font-medium">{t(titleKey)}</h2>
+        <Heading level={2} variant="label">
+          {t(titleKey)}
+        </Heading>
         {direction !== null && (
           <p className="text-muted-foreground text-xs">{t(direction)}</p>
         )}

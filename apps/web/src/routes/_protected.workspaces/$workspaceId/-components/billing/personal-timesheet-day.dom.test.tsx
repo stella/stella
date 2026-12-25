@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import type { TimeEntry } from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -13,6 +13,7 @@ const { Suspense } = await import("react");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient } = await import("@tanstack/react-query");
+const { stellaToast } = await import("@stll/ui/toast");
 const {
   draftTimeEntry,
   seedTimeEntryForms,
@@ -126,6 +127,86 @@ describe("the billable flag on the matter's day", () => {
       durationMinutes: 45,
     });
   });
+});
+
+test("saving an entry that is gone says so once and keeps the form", async () => {
+  const entries = [draftTimeEntry({ dateWorked: localISODate() })];
+  const writes = mountDay(entries);
+  const form = await openDialog(
+    `${messages.common.edit}: Review lease schedule`,
+  );
+  await act(async () => {
+    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      target: { value: "45" },
+    });
+  });
+  entries.length = 0;
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    await save(form);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(toasts).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        form
+          .getByRole("button", { name: messages.common.save })
+          .getAttribute("aria-disabled"),
+      ).toBeNull(),
+    );
+    expect(toasts).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a refused deletion says why once and keeps the entry", async () => {
+  mountDay([draftTimeEntry({ dateWorked: localISODate() })]);
+  const answer = globalThis.fetch;
+  const refused: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (...args: Parameters<typeof fetch>) => {
+      const request = new Request(...args);
+      if (request.method === "GET") {
+        return await answer(...args);
+      }
+      refused.push(request.method);
+      return Response.json(
+        { code: "time_period_locked", message: "Period locked" },
+        { status: 409 },
+      );
+    },
+    { preconnect: answer.preconnect },
+  );
+  const [remove] = await screen.findAllByRole("button", {
+    name: `${messages.common.delete}: Review lease schedule`,
+  });
+  if (remove === undefined) {
+    throw new TypeError("Expected the delete action");
+  }
+  await act(async () => {
+    fireEvent.click(remove);
+  });
+  const dialog = within(await screen.findByRole("alertdialog"));
+  const confirm = dialog.getByRole("button", { name: messages.common.delete });
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    await waitFor(() => expect(refused).toEqual(["DELETE"]));
+    await waitFor(() => expect(toasts).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(confirm.getAttribute("aria-disabled")).toBeNull(),
+    );
+    expect(toasts.mock.calls).toMatchObject([
+      [{ title: messages.billing.quickEntry.periodLocked }],
+    ]);
+    expect(screen.queryByRole("alertdialog")).toBeTruthy();
+    expect(screen.queryAllByText("Review lease schedule")).not.toEqual([]);
+  } finally {
+    toasts.mockRestore();
+  }
 });
 
 test("an entry on a closed day opens locked, with the reason", async () => {

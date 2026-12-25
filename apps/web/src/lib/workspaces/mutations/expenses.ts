@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
 import type { ExpenseCategory } from "@stll/api-contract";
 
+import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -33,6 +35,7 @@ type CreateExpenseVars = {
 
 /** `sharedSubmission` is the key of the shared flight the write runs in. */
 export const useCreateExpense = (sharedSubmission?: QueryKey) => {
+  const t = useTranslations();
   const analytics = useAnalytics();
 
   const queryClient = useQueryClient();
@@ -65,7 +68,7 @@ export const useCreateExpense = (sharedSubmission?: QueryKey) => {
         fingerprintKey: "useCreateExpense:failure",
         scope: { type: "handler", handlerId: "useCreateExpense:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, t(quickEntryRefusalKey(error)));
     },
   });
 };

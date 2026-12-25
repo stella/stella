@@ -4,9 +4,13 @@ import { Button } from "@stll/ui/button";
 import { stellaToast } from "@stll/ui/toast";
 
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
-import { APIError } from "@/lib/errors/api";
+import { APIError, isPageRefusal } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import {
+  notifyUserError,
+  notifyUserProblem,
+  reportUserVisibleError,
+} from "@/lib/errors/user-toast";
 import type { FailedUpload } from "@/lib/upload-queue";
 
 const MAX_DISPLAYED_FAILURES = 3;
@@ -59,7 +63,20 @@ export const showUploadFailureToast = ({
     )
       ? failures.at(0)?.error
       : undefined;
-    notifyUserError(refusal, title, { toastId, ...options });
+    if (refusal !== undefined) {
+      notifyUserError(refusal, title, { toastId, ...options });
+      return;
+    }
+    const reported = failures.filter(({ error }) => !isRefusedForPage(error));
+    if (reported.length === 0) {
+      // The page's own notice says what happened; nothing went wrong here.
+      stellaToast.update(toastId, { type: "warning", title, ...options });
+      return;
+    }
+    for (const { error } of reported) {
+      reportUserVisibleError(error, undefined, undefined);
+    }
+    notifyUserProblem("reported", title, { toastId, ...options });
     return;
   }
   stellaToast.update(toastId, { type: "warning", title, ...options });
@@ -131,5 +148,15 @@ const FailureList = ({
   </span>
 );
 
-const failureReason = (error: Error, fallback: string): string =>
-  APIError.is(error) ? error.message : userErrorFromThrown(error, fallback);
+/** The notice of a held page says why and what to do; the files wait here. */
+const isRefusedForPage = (error: Error): boolean =>
+  APIError.is(error) && isPageRefusal(error);
+
+const failureReason = (error: Error, fallback: string): string => {
+  if (isRefusedForPage(error)) {
+    return fallback;
+  }
+  return APIError.is(error)
+    ? error.message
+    : userErrorFromThrown(error, fallback);
+};

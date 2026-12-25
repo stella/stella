@@ -1262,6 +1262,7 @@
       "FramePanel",
       "FrameTitle"
     ],
+    "./heading": ["HEADING_VARIANT_CLASS_NAMES", "Heading"],
     "./hex-color-picker": ["HexColorPicker"],
     "./highlighted-textarea": ["HighlightedTextarea"],
     "./hooks/use-contained-handler": [
@@ -2459,6 +2460,8 @@
     "FormFace.layout": ["inline", "sections", "stack"],
     "FormFace.role": ["search"],
     "FrameTitle.tone": ["default", "destructive"],
+    "Heading.tone": ["default", "muted"],
+    "Heading.variant": ["display", "label", "note", "section", "title"],
     "HighlightedTextarea.dir": ["ltr", "rtl"],
     "InlineDropIndicator.position": ["after", "before"],
     "InputGroupAddon.align": [

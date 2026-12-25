@@ -133,6 +133,7 @@ rebuild_paths=(
   "packages/fetch/"
   "packages/portable-path/"
   "packages/sha256/"
+  "packages/skills/src/frontmatter-fence.ts"
   "packages/skills/src/frontmatter.ts"
   "packages/skills/src/network-hosts.ts"
   "packages/api-contract/src/agent-harness.ts"

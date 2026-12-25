@@ -16,6 +16,7 @@ import { stableStringify } from "@stll/stable-stringify";
 import { Button } from "@stll/ui/button";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { Field, FieldLabel } from "@stll/ui/field";
+import { Heading } from "@stll/ui/heading";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -529,29 +530,23 @@ export const ImportCandidateCard = ({
       id={`import-row-${String(row.rowNumber)}`}
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-medium">
+        <div className="flex items-center gap-1.5">
           {row.issues.length === 0 ? (
             <CheckIcon className="text-success size-4" />
           ) : (
             <AlertTriangleIcon className="text-destructive size-4" />
           )}
-          <span>
+          <Heading level={3} variant="label">
             {row.candidate.displayName.trim() ||
               t("contacts.import.rowLabel", {
                 index: format.number(row.rowNumber),
               })}
-          </span>
-          {row.candidate.displayName.trim() && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>
-                {t("contacts.importStudio.sourceRow", {
-                  index: format.number(row.rowNumber),
-                })}
-              </span>
-            </>
-          )}
-        </h3>
+            {row.candidate.displayName.trim() !== "" &&
+              ` · ${t("contacts.importStudio.sourceRow", {
+                index: format.number(row.rowNumber),
+              })}`}
+          </Heading>
+        </div>
         <Button
           aria-label={t("common.remove")}
           onClick={onRemove}

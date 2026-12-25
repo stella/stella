@@ -29,6 +29,8 @@ export const SSO_SETTINGS_REFUSAL_CODE = {
   /** Requiring SSO while some member has never signed in through it. */
   membersNotSignedIn: "sso_members_not_signed_in",
   providerNotFound: "provider_not_found",
+  /** The connection ID is taken, or was saved with other values. */
+  providerAlreadyExists: "provider_already_exists",
   domainNotFound: "domain_not_found",
   domainAlreadyExists: "domain_already_exists",
   /** Another organization has verified the domain. */

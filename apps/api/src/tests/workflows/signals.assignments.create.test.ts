@@ -52,7 +52,8 @@ testRlsWriteWorkflow(
             message: "Assignee is not a member of this organization",
           },
         },
-        retry: input("lawyer"),
+        retry: () => input("lawyer"),
+        replay: "stored-response",
         success: { ...inbox.answer(assigned), assigneeUserName: "Admin" },
         after: {
           ...inbox.before,

@@ -64,6 +64,7 @@ import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import type { ModelRunCapCode } from "@stll/api-contract/model-run-caps";
 import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
@@ -206,7 +207,7 @@ export const isCancellation = (error: unknown): boolean => {
 
 const MAX_API_RETRY_COUNT = 3;
 const CLIENT_ERROR_STATUS = 400;
-const TOO_MANY_REQUESTS_STATUS = 429;
+export const HTTP_TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR_STATUS = 500;
 
 const isClientErrorStatus = (status: number): boolean =>
@@ -234,7 +235,7 @@ export const shouldRetryAPIRequest = (
       return (
         ApiProtocolFailure.is(error.cause) &&
         error.cause.method === "GET" &&
-        (error.cause.httpStatus === TOO_MANY_REQUESTS_STATUS ||
+        (error.cause.httpStatus === HTTP_TOO_MANY_REQUESTS ||
           error.cause.httpStatus >= SERVER_ERROR_STATUS)
       );
     }
@@ -248,7 +249,7 @@ export const shouldRetryAPIRequest = (
   return (
     failureCount < MAX_API_RETRY_COUNT &&
     (!APIError.is(error) ||
-      error.status === TOO_MANY_REQUESTS_STATUS ||
+      error.status === HTTP_TOO_MANY_REQUESTS ||
       error.status >= 500)
   );
 };
@@ -612,6 +613,7 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:
     "errors.apiCodes.ssoMembersNotSignedIn",
   [SSO_SETTINGS_REFUSAL_CODE.providerNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.providerAlreadyExists]: STATUS_ERROR_KEYS.conflict,
   [SSO_SETTINGS_REFUSAL_CODE.domainNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.domainAlreadyExists]:
     "errors.apiCodes.ssoDomainAlreadyExists",
@@ -679,6 +681,7 @@ const CODE_ERROR_KEYS = {
   ...SELLER_LOGO_REFUSAL_ERROR_KEYS,
   ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
   ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
+  [PAGE_MEMBER_CHANGED_CODE]: "admin.leaveRefusedOrganizationChanged",
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:
@@ -912,6 +915,10 @@ const isAuthRefusal = ({ code, status }: AuthRefusalCandidate): boolean =>
 /** The session behind this request is gone; signing in again answers it. */
 export const isSessionRefusal = (candidate: AuthRefusalCandidate): boolean =>
   candidate.status === 401 && isAuthRefusal(candidate);
+
+/** The page shows another member than the browser's session has open. */
+export const isPageRefusal = ({ code }: Pick<APIError, "code">): boolean =>
+  code === PAGE_MEMBER_CHANGED_CODE;
 
 /**
  * Codes the auth server sets when it turns down a code the person typed. Each

@@ -32,6 +32,7 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import {
+  dropMarkdownDraftsOfMissingTabs,
   hasMarkdownDraft,
   keepMarkdownDraft,
 } from "@/components/inspector/markdown-drafts";
@@ -138,6 +139,8 @@ class FakeBroadcastChannel {
 afterEach(() => {
   // Spies created in a test stay attached if it fails before restoring them.
   mock.restore();
+  // Drafts outlive their tabs, and hold the page as unsaved work until dropped.
+  dropMarkdownDraftsOfMissingTabs(new Set());
   cleanupInspectorBroadcast?.();
   cleanupInspectorBroadcast = null;
   // The next test is a fresh page: this one's pending restore settle ends.
@@ -192,10 +195,12 @@ const installFakeBroadcastChannel = () => {
     globalThis,
     "window",
   );
+  const events = new EventTarget();
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
       BroadcastChannel: FakeBroadcastChannel,
+      addEventListener: events.addEventListener.bind(events),
       setTimeout: globalThis.setTimeout,
       clearTimeout: globalThis.clearTimeout,
       localStorage: new MemoryStorage(),

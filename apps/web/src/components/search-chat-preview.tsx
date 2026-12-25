@@ -160,7 +160,7 @@ export const SearchChatPreview = ({
   return (
     <div ref={setRoot} className="space-y-5">
       {matchSummary.count > 0 && (
-        <div className="bg-background/90 sticky top-0 z-10 ms-auto flex w-fit rounded-md border p-0.5 shadow-sm backdrop-blur">
+        <div className="bg-background sticky top-0 z-10 ms-auto flex w-fit rounded-md border p-0.5 shadow-sm">
           <SearchMatchControls
             activeIndex={shownIndex}
             matchCount={matchSummary.count}

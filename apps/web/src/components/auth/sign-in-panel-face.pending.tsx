@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import { SIGN_IN_OPTIONS } from "@stll/api-contract/sign-in-options";
 import type { SignInOption } from "@stll/api-contract/sign-in-options";
 import { ButtonFace, FaceLabelPending, InputFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { TextSeparator } from "@stll/ui/separator";
 import { cn } from "@stll/ui/utils";
 
@@ -134,12 +135,9 @@ export const SignInHeading = ({
   invitationState?: "visible" | "visible-reserved" | "hidden-reserved";
 }) => (
   <div className="mb-3 flex flex-col gap-2">
-    <h2
-      className="text-foreground text-3xl leading-tight font-light tracking-tight"
-      data-auth-heading=""
-    >
+    <Heading level={2} variant="display" data-auth-heading="">
       {title}
-    </h2>
+    </Heading>
     {invitation !== undefined && invitation !== null && (
       <p
         aria-hidden={invitationState === "hidden-reserved" || undefined}

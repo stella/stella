@@ -24,6 +24,7 @@ import {
   AccordionTrigger,
 } from "@stll/ui/accordion";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import {
   Table,
@@ -203,9 +204,9 @@ const CompanyIdentity = ({
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-lg font-semibold text-balance" dir="auto">
+          <Heading level={2} variant="section" dir="auto">
             {hit.name}
-          </h2>
+          </Heading>
           <p className="text-muted-foreground text-sm tabular-nums">
             {t(identifierLabelKey(registry))}: <bdi>{hit.id}</bdi>
           </p>
@@ -349,7 +350,9 @@ const RegistryDetails = ({ details }: { details: RegistryDetailsValue }) => {
 
   return (
     <section className="space-y-4">
-      <h3 className="text-sm font-medium">{t("common.details")}</h3>
+      <Heading level={3} variant="label">
+        {t("common.details")}
+      </Heading>
       {enrichmentUnavailable ? (
         <p className="text-muted-foreground text-sm" role="status">
           {t("search.registryDetails.enrichmentUnavailable")}
@@ -421,9 +424,9 @@ const AresGovernance = ({ company }: { company: AresCompany }) => (
   <div className="space-y-6">
     {company.actingClause ? (
       <section className="space-y-2">
-        <h3 className="text-sm font-medium">
+        <Heading level={3} variant="label">
           <RegistryDetailLabel registry="ares" detailKey="actingClause" />
-        </h3>
+        </Heading>
         <p
           className="text-sm leading-6 whitespace-pre-line select-text"
           dir="auto"
@@ -434,17 +437,14 @@ const AresGovernance = ({ company }: { company: AresCompany }) => (
     ) : null}
     {company.statutoryBodies.length > 0 ? (
       <section className="space-y-4">
-        <h3 className="text-sm font-medium">
+        <Heading level={3} variant="label">
           <RegistryDetailLabel registry="ares" detailKey="statutoryBodies" />
-        </h3>
+        </Heading>
         {company.statutoryBodies.map((body) => (
           <div className="space-y-2" key={body.organName}>
-            <h4
-              className="text-muted-foreground text-xs font-medium"
-              dir="auto"
-            >
+            <Heading level={4} tone="muted" variant="note" dir="auto">
               {body.organName}
-            </h4>
+            </Heading>
             <ul className="divide-y">
               {body.members.map((member) => (
                 <li
@@ -509,9 +509,9 @@ const AresTradeRegister = ({ rzp }: { rzp: AresCompany["rzp"] }) => {
   );
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-medium">
+      <Heading level={3} variant="label">
         <RegistryDetailLabel registry="ares" detailKey="rzp" />
-      </h3>
+      </Heading>
       {licences.size > 0 ? (
         <Accordion hiddenUntilFound={false}>
           {[...licences].map(([key, { subject, status, ...fields }]) => (

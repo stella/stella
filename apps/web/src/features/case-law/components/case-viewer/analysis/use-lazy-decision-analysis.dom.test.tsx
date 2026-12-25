@@ -160,6 +160,16 @@ const respondToAnalysis = (response: () => Promise<Response>) => {
   return requests;
 };
 
+/** Lets the read under way answer on the fake clock, and React show it. */
+const settleRead = async (client: InstanceType<typeof QueryClient>) => {
+  await act(async () => {
+    await client
+      .getQueryCache()
+      .find({ queryKey: decisionAnalysisOptions(key).queryKey })?.promise;
+    jest.advanceTimersByTime(0);
+  });
+};
+
 describe("shared lazy decision analysis", () => {
   test("re-enabling the same decision records a new completed visit after leaving", async () => {
     const timings: Parameters<Analytics["captureCaseLawAnalysisTiming"]>[0][] =
@@ -419,12 +429,7 @@ describe("shared lazy decision analysis", () => {
         wrapper: wrapperFor({ client }),
       }));
 
-      await act(async () => {
-        for (let turn = 0; turn < 10; turn += 1) {
-          jest.advanceTimersByTime(0);
-          await Promise.resolve();
-        }
-      });
+      await settleRead(client);
       expect(result.current.state).toEqual({
         status: "error",
         error: {
@@ -450,22 +455,18 @@ describe("shared lazy decision analysis", () => {
 
       await act(async () => {
         result.current.generate();
-        for (let turn = 0; turn < 10; turn += 1) {
-          jest.advanceTimersByTime(0);
-          await Promise.resolve();
-        }
+        await Promise.resolve();
       });
+      await settleRead(client);
       expect(retried.value).toBe(true);
       expect(new URL(requests[1]?.url ?? "").searchParams.get("retry")).toBe(
         "true",
       );
       await act(async () => {
         jest.advanceTimersByTime(2500);
-        for (let turn = 0; turn < 10; turn += 1) {
-          jest.advanceTimersByTime(0);
-          await Promise.resolve();
-        }
+        await Promise.resolve();
       });
+      await settleRead(client);
       expect(result.current.state.status).toBe("done");
     } finally {
       restoreRealTimers();

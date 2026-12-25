@@ -22,6 +22,7 @@ import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import {
   CheckIcon,
   EditIcon,
@@ -322,9 +323,9 @@ const InvoiceDetail = ({
       <div className="flex items-start justify-between">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-3">
-            <h2 className="text-lg font-semibold">
+            <Heading level={2} variant="section">
               {invoice.invoiceNumber ?? t("billing.invoices.statuses.draft")}
-            </h2>
+            </Heading>
             <InvoiceStatusBadge
               partiallyPaid={isPartiallyPaid(invoice)}
               settlement={invoice.settlement}
@@ -546,9 +547,9 @@ const InvoiceMatterLines = ({
                   name: matter?.name ?? "",
                 }}
               />
-              <h3 className="text-sm font-medium" dir="auto">
+              <Heading level={3} variant="label" dir="auto">
                 {matter?.name ?? t("common.matter")}
-              </h3>
+              </Heading>
             </div>
             <div className="text-muted-foreground hidden gap-2 px-4 pt-3 text-xs sm:grid sm:grid-cols-[1fr_7rem_9rem_9rem]">
               <span>{t("common.description")}</span>
@@ -875,9 +876,9 @@ const InvoiceLegacyEntries = ({
       {invoice.expenses.length > 0 && (
         <div className="rounded-lg border">
           <div className="flex items-center justify-between border-b px-4 py-3">
-            <h3 className="text-sm font-medium">
+            <Heading level={3} variant="label">
               {t("billing.invoices.linkedExpenses")}
-            </h3>
+            </Heading>
           </div>
           <ScrollArea className="h-auto">
             <Table inset="card" scroll="parent">

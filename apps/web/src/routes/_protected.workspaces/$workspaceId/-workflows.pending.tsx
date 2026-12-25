@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { useSearch } from "@tanstack/react-router";
 
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PendingText } from "@/components/pending-text";
@@ -24,9 +25,9 @@ export const WorkflowsFrame = ({ children, feedback }: WorkflowsFrameProps) => (
   <div className="flex h-full flex-col">
     {feedback}
     <header className="flex items-center justify-between border-b px-4 py-3">
-      <h1 className="text-sm font-medium">
+      <Heading level={1} variant="label">
         <PendingText id="common.workflows" />
-      </h1>
+      </Heading>
     </header>
     <ScrollArea axis="vertical" className="flex-1">
       {children}
@@ -46,15 +47,15 @@ export const WorkflowsShell = ({
   <WorkflowsFrame feedback={feedback}>
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
       <section className="space-y-2">
-        <h2 className="text-sm font-semibold">
+        <Heading level={2} variant="label">
           <PendingText id="flows.runs.launch" />
-        </h2>
+        </Heading>
         {launcher}
       </section>
       <section className="space-y-2">
-        <h2 className="text-sm font-semibold">
+        <Heading level={2} variant="label">
           <PendingText id="flows.runs.history" />
-        </h2>
+        </Heading>
         {history}
       </section>
     </div>

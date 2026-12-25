@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import type { ApiOk } from "../../helpers/route-mock";
 import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
@@ -167,6 +168,20 @@ export const documentsArea = {
     ],
   },
   writes: {
+    // The form body names the document; the reply names the stored version.
+    "save-text": {
+      pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/upload-version$/u,
+      domain: "entities",
+      creates: {
+        target: "versionId",
+        id: responseId(
+          "versionId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/upload-version",
+            "post"
+          >,
+        ),
+      },
+    },
     propose: {
       pattern:
         /^PUT \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,

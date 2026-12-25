@@ -156,7 +156,7 @@ export const inboxSignals = async ({
 
 export const SIGNAL_MISSING = {
   code: 404,
-  response: { message: "Signal not found" },
+  response: { code: "not_found", message: "Signal not found" },
 } as const;
 
 export const SIGNAL_RESOLVED = {

@@ -1,6 +1,7 @@
 import type { ComponentProps, PropsWithChildren, ReactNode, Ref } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import {
@@ -142,9 +143,9 @@ export const CoverageCountryPending = () => (
         <ButtonFace size="icon" variant="ghost">
           <ChevronRightIcon aria-hidden="true" className="rotate-90" />
         </ButtonFace>
-        <h2 className="text-base font-semibold">
+        <Heading level={2} variant="section">
           <FaceLabelPending className="w-24" />
-        </h2>
+        </Heading>
         <Skeleton className="h-5 w-20 rounded-full" />
       </>
     }

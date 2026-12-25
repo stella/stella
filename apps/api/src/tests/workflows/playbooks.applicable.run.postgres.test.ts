@@ -1,5 +1,5 @@
 import { spyOn } from "bun:test";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -9,6 +9,7 @@ import {
   playbookDefinitionVersions,
   properties,
   propertyDependencies,
+  waitingExtractionStarts,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import run from "@/api/handlers/playbooks/applicable/run";
@@ -26,6 +27,7 @@ import {
 } from "@/api/lib/workflow/playbook-positions";
 import { getRootWorkflowRunStateStore } from "@/api/lib/workflow/root-run-state-store";
 import { withContactParties } from "@/api/tests/helpers/contact-parties";
+import { extractionOrgSettings } from "@/api/tests/helpers/extraction-start-authority";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
@@ -134,11 +136,13 @@ testPostgresWriteWorkflow(
             session: { activeOrganizationId: organizationId },
             user: { id: userId },
             memberRole: sessionMemberRole("owner"),
+            // A review starts only where its extraction has a model.
+            orgAIConfig: extractionOrgSettings.orgAIConfig,
             safeDb: createSafeDb(database, scope, organizationId, userId),
             scopedDb,
             audit,
           });
-        // Another run already holds the matter, so extraction remains deferred.
+        // Another run already holds the matter, so the extraction is kept for later.
         const claim = spyOn(
           getRootWorkflowRunStateStore(),
           "tryClaim",
@@ -146,35 +150,53 @@ testPostgresWriteWorkflow(
         try {
           await verify({
             read: async () =>
-              await scopedDb(async (tx) => ({
-                columns: await tx
-                  .select({
-                    workspaceId: properties.workspaceId,
-                    name: properties.name,
-                    tool: properties.tool,
-                    input: propertyDependencies.dependsOnPropertyId,
-                    condition: propertyDependencies.condition,
-                    status: properties.status,
-                    sourceId: properties.playbookSourceId,
-                    id: properties.playbookDefinitionId,
-                  })
-                  .from(properties)
-                  .leftJoin(
-                    propertyDependencies,
-                    eq(propertyDependencies.propertyId, properties.id),
-                  )
-                  .where(eq(properties.playbookDefinitionId, id)),
-                events: await tx
+              await scopedDb(async (tx) => {
+                const events = await tx
                   .select({
                     action: auditLogs.action,
                     resourceId: auditLogs.resourceId,
                     userId: auditLogs.userId,
                   })
                   .from(auditLogs)
-                  .where(eq(auditLogs.organizationId, organizationId)),
-                claims: claim.mock.calls.map(([args]) => args.workspaceId),
-              })),
-            before: { columns: [], events: [], claims: [] },
+                  .where(eq(auditLogs.organizationId, organizationId))
+                  // One transaction writes them all, so no time orders them.
+                  .orderBy(desc(auditLogs.action));
+                const waiting = await tx
+                  .select({
+                    id: waitingExtractionStarts.id,
+                    userId: waitingExtractionStarts.requestedBy,
+                  })
+                  .from(waitingExtractionStarts)
+                  .where(eq(waitingExtractionStarts.workspaceId, workspaceId));
+                return {
+                  columns: await tx
+                    .select({
+                      workspaceId: properties.workspaceId,
+                      name: properties.name,
+                      tool: properties.tool,
+                      input: propertyDependencies.dependsOnPropertyId,
+                      condition: propertyDependencies.condition,
+                      status: properties.status,
+                      sourceId: properties.playbookSourceId,
+                      id: properties.playbookDefinitionId,
+                    })
+                    .from(properties)
+                    .leftJoin(
+                      propertyDependencies,
+                      eq(propertyDependencies.propertyId, properties.id),
+                    )
+                    .where(eq(properties.playbookDefinitionId, id)),
+                  events: events.map(({ resourceId, ...event }) => ({
+                    ...event,
+                    of: waiting.some(({ id: kept }) => kept === resourceId)
+                      ? "waiting start"
+                      : resourceId,
+                  })),
+                  waiting: waiting.map(({ userId: askedBy }) => askedBy),
+                  claims: claim.mock.calls.map(([args]) => args.workspaceId),
+                };
+              }),
+            before: { columns: [], events: [], waiting: [], claims: [] },
             refused: input(fail),
             refusal: {
               code: 500,
@@ -209,8 +231,10 @@ testPostgresWriteWorkflow(
                 },
               ],
               events: [
-                { action: AUDIT_ACTION.EXECUTE, resourceId: id, userId },
+                { action: AUDIT_ACTION.EXECUTE, of: id, userId },
+                { action: AUDIT_ACTION.CREATE, of: "waiting start", userId },
               ],
+              waiting: [userId],
               claims: [workspaceId],
             },
           });

@@ -545,6 +545,7 @@
       "Check migration coverage",
       "Checkout",
       "Configure flaky-test quarantine",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Setup Bun",
       "Test migration safety rules and historical findings"
@@ -761,6 +762,7 @@
       "Configure flaky-test quarantine",
       "Configure flaky-test quarantine for phone layouts",
       "Explain network baseline failure",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Login to GitHub Container Registry for browser images",
       "Prepare merge-base network budget",
@@ -788,6 +790,7 @@
       "Check that jobs start after their writes commit",
       "Checkout",
       "Configure flaky-test quarantine",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Login to GitHub Container Registry for browser images",
       "Prepare merge-base network budget",
@@ -1129,6 +1132,7 @@
       "Check lockfile deduplication",
       "Check trusted lifecycle dependencies",
       "Checkout",
+      "Fetch the comparison commit",
       "Install dependencies",
       "Setup Bun"
     ],

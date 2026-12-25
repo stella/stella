@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { PencilIcon } from "@stll/ui/icons";
 import { InlineSkeleton } from "@stll/ui/skeleton";
 
@@ -70,9 +71,9 @@ export const MyWeekDayShell = ({
   >
     <div className="flex min-h-8 items-center gap-3">
       <div className="me-auto flex min-w-0 flex-wrap items-baseline gap-x-3">
-        <h2 className="text-base font-medium" id="my-week-day-title">
+        <Heading level={2} variant="section" id="my-week-day-title">
           {dateLabel}
-        </h2>
+        </Heading>
         <span className="text-muted-foreground text-sm whitespace-nowrap tabular-nums">
           {duration}
         </span>

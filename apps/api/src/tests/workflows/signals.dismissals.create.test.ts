@@ -48,7 +48,8 @@ testRlsWriteWorkflow(
         before: inbox.before,
         refused: input("stranger"),
         refusal: SIGNAL_MISSING,
-        retry: input("lawyer", " Already handled "),
+        retry: () => input("lawyer", " Already handled "),
+        replay: "stored-response",
         success: inbox.answer(dismissed),
         after: {
           open: new Set([inbox.beside]),
