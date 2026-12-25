@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
+import { observeRead } from "../core/evidence";
 import { API_REQUEST_TIMEOUT_MS, E2E_API_ORIGIN } from "./api";
 
 /**
@@ -95,6 +96,22 @@ export const callMcpTool = async (
         `MCP ${call.name} -> ${String(outcome.status)}, refused: ${outcome.text}`,
       );
 };
+
+/**
+ * `callMcpTool` for a tool that only reads. A journey's evidence counts it as
+ * a read of its own, and may send it again.
+ */
+export const readMcpTool = async (
+  request: APIRequestContext,
+  call: McpToolCall,
+): Promise<McpToolResult> =>
+  await observeRead("POST", async () => {
+    const answer = await callMcpTool(request, call);
+    return {
+      response: { ok: () => true, url: () => MCP_URL },
+      value: { tool: call.name, ...answer },
+    };
+  });
 
 /** Calls a tool that must be refused and returns how it was refused. */
 export const refusedMcpTool = async (

@@ -26,6 +26,7 @@ const tags = {
   firmTools: "@core-firm-tools",
   twoFactorRequired: "@core-two-factor-required",
   companySignIn: "@core-company-sign-in",
+  agentApproval: "@core-agent-approval",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -99,6 +100,7 @@ export const accessArea = {
         "/settings/organization/matter-numbering",
       ],
     },
+    [tags.agentApproval]: { screens: ["/agent-claim"] },
   },
   required: {
     [tags.accountDeletion]: ["send", "delete-account", "navigation", "task"],
@@ -294,6 +296,9 @@ export const accessArea = {
       "download",
       "navigation",
     ],
+    // The first press's reply is lost; the second is the one seen. No page
+    // lists the access, so the agent's own read proves it.
+    [tags.agentApproval]: ["approve-agent", "agent-matters"],
   },
   writes: {
     "delete-account": {
@@ -492,9 +497,19 @@ export const accessArea = {
         /^DELETE \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)$/u,
       domain: "organization-settings",
     },
+    "approve-agent": {
+      pattern: /^POST \/agent\/identity\/confirm$/u,
+      domain: null,
+    },
   },
   asks: {},
   reads: {
+    // What an agent outside the browser reads with the access it was given.
+    "agent-matters": {
+      pattern: /^POST \/mcp$/u,
+      accepts: ({ value }) =>
+        v.is(v.object({ tool: v.literal("list_matters") }), value),
+    },
     "billing-drafts": {
       pattern: /^GET \/v1\/organization-settings\/billing-drafts$/u,
     },
