@@ -7,8 +7,15 @@
 //!
 //! The contained process holds the only lasting handle to its job. The name
 //! therefore exists exactly as long as that process does, also after the
-//! program that made the job is gone, and closing it ends nothing. A process
-//! that asks to leave the job when it starts may do so.
+//! program that made the job is gone, and closing it ends nothing.
+//!
+//! `JOB_OBJECT_LIMIT_BREAKAWAY_OK` stays set: without it, Windows refuses to
+//! start a child program that asks to run on its own
+//! (`CREATE_BREAKAWAY_FROM_JOB`), which an agent may need. On macOS, a program
+//! that starts its own session (`setsid`) leaves the process group and is left
+//! alone the same way (`packages/agent-engine/src/harness/process-tree.ts`).
+//! Ending the job therefore confirms only that every process still in the job
+//! has ended, not any process that broke away.
 //!
 //! Every call returns owned values; no native handle leaves this module.
 
@@ -83,9 +90,10 @@ pub fn contain_process(name: &str, pid: u32) -> std::io::Result<()> {
   })
 }
 
-/// Ends every process in the job called `name` and waits up to `limit` until
-/// none is left. `false` when there is no such job: the process it was made
-/// for is gone, or was never contained.
+/// Ends every process still in the job called `name` and waits up to `limit`
+/// until none remains in it (processes that broke away from the job are
+/// outside its scope). `false` when there is no such job: the process it was
+/// made for is gone, or was never contained.
 pub fn end_contained(name: &str, limit: Duration) -> std::io::Result<bool> {
   let Some(job) = open(name)? else {
     return Ok(false);

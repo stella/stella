@@ -384,6 +384,46 @@ pub type DecisionHandler = Arc<dyn Fn(&AppHandle, &FeatureGates) + Send + Sync>;
 /// Called when an installed decision changed whether the role may use AI.
 pub type AiUseHandler = Arc<dyn Fn(&AppHandle, AiUse) + Send + Sync>;
 
+/// Waits for the single next-read timer, a manual refresh, or a system wake.
+async fn wait_for_next_read(
+  wait: Duration,
+  refresh: &tokio::sync::Notify,
+  wakes: &mut tokio::sync::watch::Receiver<u64>,
+) {
+  let sleep = tokio::time::sleep(wait);
+  tokio::pin!(sleep);
+  tokio::select! {
+    () = &mut sleep => {}
+    () = refresh.notified() => {}
+    // A wake can follow a network change; the decision is read again
+    // right away instead of waiting for the timer.
+    changed = wakes.changed() => {
+      if changed.is_err() {
+        tokio::select! {
+          () = &mut sleep => {}
+          () = refresh.notified() => {}
+        }
+      }
+    }
+  }
+}
+
+/// Computes the next wait from the outcome of one read: a retry delay (honoring
+/// server `Retry-After` when present) while unanswered, or `REFRESH_INTERVAL`
+/// once decided.
+fn next_wait_after(
+  previous_retry: Option<Duration>,
+  outcome: &Outcome,
+) -> (Option<Duration>, Duration) {
+  match outcome {
+    Outcome::Decided(_) => (None, REFRESH_INTERVAL),
+    Outcome::Unknown { retry_after, .. } => {
+      let wait = retry_after.unwrap_or_else(|| next_retry(previous_retry));
+      (Some(wait), wait)
+    }
+  }
+}
+
 /// Runs the refresh loop. `on_decision` is called after every installed
 /// decision, `on_ai_use` when that changed whether the role may use AI, and
 /// `on_change` with every feature whose state changed, all after the new
@@ -396,66 +436,45 @@ pub fn start(
 ) {
   tauri::async_runtime::spawn(async move {
     let mut ai_use = AiUse::Unknown;
-    let mut interval = tokio::time::interval(REFRESH_INTERVAL);
     let mut wakes = crate::presence::subscribe_wakes();
     // Set while the last read could not happen: when to read again.
     let mut retry: Option<Duration> = None;
     loop {
-      let retrying = async {
-        match retry {
-          Some(wait) => tokio::time::sleep(wait).await,
-          None => std::future::pending().await,
-        }
-      };
-      tokio::select! {
-        _ = interval.tick() => {}
-        () = refresh_signal().notified() => {}
-        // A wake can follow a network change; the decision is read again
-        // right away instead of at the next tick.
-        _ = wakes.changed() => {}
-        () = retrying => {}
-      }
       let Some(gates) = app.try_state::<FeatureGates>() else {
         return;
       };
       let Some(generation) = gates.generation() else {
         return;
       };
-      let decision = match current_decision(&app).await {
-        Outcome::Decided(decision) => {
-          retry = None;
-          decision
-        }
-        Outcome::Unknown {
-          unconfirmed,
-          retry_after,
-        } => {
-          let wait = retry_after.unwrap_or_else(|| next_retry(retry));
+      let read = current_decision(&app).await;
+      let (next_retry_state, wait) = next_wait_after(retry, &read);
+      retry = next_retry_state;
+      let decision = match read {
+        Outcome::Decided(decision) => Some(decision),
+        Outcome::Unknown { unconfirmed, .. } => {
           tracing::info!(
             retry_in_seconds = wait.as_secs(),
             "feature access read again soon"
           );
-          retry = Some(wait);
-          let Some(unconfirmed) = unconfirmed else {
-            continue;
-          };
           unconfirmed
         }
       };
-      let Some(changed) = gates.install(generation, decision) else {
-        continue;
-      };
-      // Before any toggle is applied, so a decision is kept before the
-      // process can end.
-      on_decision(&app, gates.inner());
-      let answered = gates.ai_use();
-      if answered != ai_use {
-        ai_use = answered;
-        on_ai_use(&app, answered);
+      if let Some(decision) = decision
+        && let Some(changed) = gates.install(generation, decision)
+      {
+        // Before any toggle is applied, so a decision is kept before the
+        // process can end.
+        on_decision(&app, gates.inner());
+        let answered = gates.ai_use();
+        if answered != ai_use {
+          ai_use = answered;
+          on_ai_use(&app, answered);
+        }
+        for feature in changed {
+          on_change(&app, feature, gates.is_enabled(feature));
+        }
       }
-      for feature in changed {
-        on_change(&app, feature, gates.is_enabled(feature));
-      }
+      wait_for_next_read(wait, refresh_signal(), &mut wakes).await;
     }
   });
 }
@@ -774,5 +793,109 @@ mod tests {
       fetch(&AccountRequest::fixture(account("stella_dr_good")).await).await,
       Err(FetchFailure::Unanswered { .. })
     ));
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn retry_wait_replaces_refresh_interval_while_refresh_and_wake_read_at_once() {
+    use std::sync::Mutex;
+
+    let refresh = Arc::new(tokio::sync::Notify::new());
+    let (wakes_tx, mut wakes_rx) = tokio::sync::watch::channel(0_u64);
+    let reads = Arc::new(Mutex::new(Vec::<Duration>::new()));
+    let start_instant = tokio::time::Instant::now();
+    let answers = Arc::new(Mutex::new(std::collections::VecDeque::from([
+      Outcome::Decided(AccountDecision::SignedOut),
+      Outcome::Unknown {
+        unconfirmed: None,
+        retry_after: Some(Duration::from_secs(300)),
+      },
+      Outcome::Unknown {
+        unconfirmed: None,
+        retry_after: Some(Duration::from_secs(300)),
+      },
+      Outcome::Unknown {
+        unconfirmed: None,
+        retry_after: Some(Duration::from_secs(300)),
+      },
+      Outcome::Decided(AccountDecision::SignedOut),
+    ])));
+
+    let refresh_loop = Arc::clone(&refresh);
+    let reads_loop = Arc::clone(&reads);
+    let answers_loop = Arc::clone(&answers);
+    let task = tokio::spawn(async move {
+      let mut retry: Option<Duration> = None;
+      loop {
+        let elapsed = start_instant.elapsed();
+        reads_loop.lock().unwrap().push(elapsed);
+        let Some(read) = answers_loop.lock().unwrap().pop_front() else {
+          break;
+        };
+        let (next_retry_state, wait) = next_wait_after(retry, &read);
+        retry = next_retry_state;
+        wait_for_next_read(wait, &refresh_loop, &mut wakes_rx).await;
+      }
+    });
+
+    // Initial read happens immediately at t = 0s.
+    tokio::task::yield_now().await;
+    assert_eq!(*reads.lock().unwrap(), vec![Duration::ZERO]);
+
+    // At t = 115s, a refresh triggers a read that returns a 300s Retry-After.
+    tokio::time::advance(Duration::from_secs(115)).await;
+    refresh.notify_one();
+    tokio::task::yield_now().await;
+    assert_eq!(
+      *reads.lock().unwrap(),
+      vec![Duration::ZERO, Duration::from_secs(115)]
+    );
+
+    // The 120s refresh interval must NOT fire during the 300s retry wait.
+    tokio::time::advance(Duration::from_secs(299)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(reads.lock().unwrap().len(), 2);
+
+    // At t = 415s (300s after 115s), exactly one read occurs.
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(
+      *reads.lock().unwrap(),
+      vec![
+        Duration::ZERO,
+        Duration::from_secs(115),
+        Duration::from_secs(415),
+      ]
+    );
+
+    // A manual refresh during the next 300s wait reads at once.
+    tokio::time::advance(Duration::from_secs(10)).await;
+    refresh.notify_one();
+    tokio::task::yield_now().await;
+    assert_eq!(
+      *reads.lock().unwrap(),
+      vec![
+        Duration::ZERO,
+        Duration::from_secs(115),
+        Duration::from_secs(415),
+        Duration::from_secs(425),
+      ]
+    );
+
+    // A system wake during the next 300s wait reads at once.
+    tokio::time::advance(Duration::from_secs(10)).await;
+    wakes_tx.send(1).unwrap();
+    tokio::task::yield_now().await;
+    assert_eq!(
+      *reads.lock().unwrap(),
+      vec![
+        Duration::ZERO,
+        Duration::from_secs(115),
+        Duration::from_secs(415),
+        Duration::from_secs(425),
+        Duration::from_secs(435),
+      ]
+    );
+
+    task.abort();
   }
 }
