@@ -1,28 +1,113 @@
-// No `redirect({ reloadDocument: true })`.
+// No redirect that asks for a new document.
 //
 // The router settles such a navigation as soon as it asked the browser for the
 // next document, while the route it came from stays pending. React then retries
 // the route again and again until the next document arrives. An address that
 // differs from the one on screen only by its fragment loads no document at all.
 //
-// Flagged: a `redirect(...)` or `router.redirect(...)` call whose options set
-// `reloadDocument`.
-// Allowed: `await openDocument(href)`, which never settles; a redirect inside
-// the document.
-import type { Plugin } from "@oxlint/plugins";
+// Flagged:
+// - `reloadDocument: true` in any object but the options of a `navigate(...)`
+//   call, so options kept in a variable, spread, or returned by a helper count;
+// - a `redirect(...)` or `router.redirect(...)` call, under any import name,
+//   whose options set `reloadDocument` to anything but `false`;
+// - such a call with an `href` that names a scheme or a host, which the router
+//   turns into `reloadDocument` itself.
+// Options are followed through this file's constants.
+// Allowed: `await openDocument(href)`, which settles only when the person
+// stays; a redirect inside the document.
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   filenameForContext,
   getPropertyName,
-  isIdentifier,
+  isAstNode,
+  isIdentifierReference,
   memberPropertyName,
+  resolveVariable,
+  stableInitializer,
+  staticStringValue,
+  unwrapExpression,
 } from "./utils.ts";
+import type { AstNode } from "./utils.ts";
 
-const isRedirect = (callee) =>
-  isIdentifier(callee, "redirect") ||
-  (callee.type === "MemberExpression" &&
-    memberPropertyName(callee) === "redirect");
+const RELOAD = "reloadDocument";
+const OTHER_SITE = /^(?:[a-z][\d+.a-z-]*:|[/\\]{2})/iu;
+
+/** The name a function goes by where it is defined, whatever its import. */
+const calledName = (context: Context, callee: unknown): string | null => {
+  const node = unwrapExpression(callee);
+  if (node === null) {
+    return null;
+  }
+  if (node.type === "MemberExpression") {
+    return memberPropertyName(node);
+  }
+  if (!isIdentifierReference(node)) {
+    return null;
+  }
+  const definition = resolveVariable(context, node)?.defs.at(0)?.node;
+  return definition?.type === "ImportSpecifier"
+    ? getPropertyName(definition.imported)
+    : node.name;
+};
+
+/** What a value is, through constants of the file. */
+const valueOf = (context: Context, value: unknown): AstNode | null => {
+  const seen = new Set<AstNode>();
+  let node = unwrapExpression(value);
+  while (node !== null && isIdentifierReference(node) && !seen.has(node)) {
+    seen.add(node);
+    const variable = resolveVariable(context, node);
+    const initial = variable === null ? null : stableInitializer(variable);
+    if (initial === null) {
+      return node;
+    }
+    node = unwrapExpression(initial);
+  }
+  return node;
+};
+
+type Option = { name: string; property: AstNode; value: unknown };
+
+/** The options an object sets, those it spreads included. */
+const optionsOf = (
+  context: Context,
+  value: unknown,
+  seen = new Set<AstNode>(),
+): Option[] => {
+  const node = valueOf(context, value);
+  if (
+    node?.type !== "ObjectExpression" ||
+    !Array.isArray(node.properties) ||
+    seen.has(node)
+  ) {
+    return [];
+  }
+  seen.add(node);
+  return node.properties.filter(isAstNode).flatMap((property) => {
+    if (property.type === "SpreadElement") {
+      return optionsOf(context, property.argument, seen);
+    }
+    const name = getPropertyName(property.key);
+    return name === null ? [] : [{ name, property, value: property.value }];
+  });
+};
+
+const isLiteral = (node: AstNode | null, value: boolean) =>
+  node?.type === "Literal" && node.value === value;
+
+const leavesSite = (node: AstNode | null): boolean => {
+  const start =
+    node?.type === "TemplateLiteral" && Array.isArray(node.quasis)
+      ? staticStringValue({
+          ...node,
+          expressions: [],
+          quasis: node.quasis.slice(0, 1),
+        })
+      : staticStringValue(node);
+  return start !== null && OTHER_SITE.test(start);
+};
 
 export default {
   meta: { name: "no-document-redirect" },
@@ -37,29 +122,56 @@ export default {
         schema: [],
       },
       createOnce(context) {
+        let reported = new Set<number>();
+        const report = (node: AstNode) => {
+          const start = node.range[0];
+          if (
+            !reported.has(start) &&
+            guardEnforcesLine({
+              guard: "no-document-redirect",
+              file: filenameForContext(context),
+              line: context.sourceCode.getLocFromIndex(start).line,
+            })
+          ) {
+            reported.add(start);
+            context.report({ node, messageId: "documentRedirect" });
+          }
+        };
         return {
-          CallExpression(node) {
-            const options = node.arguments.at(0);
+          before() {
+            reported = new Set();
+          },
+          Property(node) {
             if (
-              !isRedirect(node.callee) ||
-              options?.type !== "ObjectExpression"
+              node.parent.type !== "ObjectExpression" ||
+              getPropertyName(node.key) !== RELOAD ||
+              !isLiteral(valueOf(context, node.value), true)
             ) {
               return;
             }
-            const reload = options.properties.find(
-              (property) =>
-                property.type === "Property" &&
-                getPropertyName(property.key) === "reloadDocument",
-            );
+            const call = node.parent.parent;
             if (
-              reload !== undefined &&
-              guardEnforcesLine({
-                guard: "no-document-redirect",
-                file: filenameForContext(context),
-                line: context.sourceCode.getLocFromIndex(reload.range[0]).line,
-              })
+              call.type !== "CallExpression" ||
+              calledName(context, call.callee) !== "navigate"
             ) {
-              context.report({ node: reload, messageId: "documentRedirect" });
+              report(node);
+            }
+          },
+          CallExpression(node) {
+            if (calledName(context, node.callee) !== "redirect") {
+              return;
+            }
+            for (const { name, property, value } of optionsOf(
+              context,
+              node.arguments.at(0),
+            )) {
+              const set = valueOf(context, value);
+              if (
+                (name === RELOAD && !isLiteral(set, false)) ||
+                (name === "href" && leavesSite(set))
+              ) {
+                report(property);
+              }
             }
           },
         };

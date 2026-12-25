@@ -1,5 +1,6 @@
 import { hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import { redirect } from "@tanstack/react-router";
 
 import { publicKnowledgeKeys } from "@/features/knowledge/public/public-knowledge-keys";
 import {
@@ -32,10 +33,14 @@ import { isAuthFlowPathname } from "@/lib/redirect";
  * sign-out takes both at once.
  */
 
-type ReloadDocumentAt = (href: string) => void;
+type ReloadDocumentAt = (href: string, onStay: () => void) => void;
 
 /** How each client's page loads as a new document. */
 const documentLoaders = new WeakMap<QueryClient, ReloadDocumentAt>();
+/** The address of the page this document shows. */
+const shownPages = new WeakMap<QueryClient, string>();
+/** The page a person kept when a new document was to replace it. */
+const keptPages = new WeakMap<QueryClient, string>();
 /** Clients that read another user's session than the one before. */
 const userChanged = new WeakSet<QueryClient>();
 
@@ -392,7 +397,8 @@ type SessionCacheGuardOptions = {
   isAuthFlowPage: () => boolean;
   /** Loads the page on screen again as a new document. */
   reloadDocument: () => void;
-  /** Loads `href` as a new document, whatever the page on screen. */
+  /** Loads `href` as a new document, whatever the page on screen, and tells
+   *  when the person stays with this one. */
   reloadDocumentAt: ReloadDocumentAt;
 };
 
@@ -451,6 +457,7 @@ export const installSessionCacheGuard = (
  * The next page for a different member loads as a new document, so nothing kept
  * in memory for the previous one (router, stores, providers) carries over. In
  * a document nobody claimed, sign-in and onboarding steps stay in the page.
+ * Whoever stays, when the browser asks about unsaved work, keeps their page.
  */
 export const requireFreshDocument = async ({
   queryClient,
@@ -467,11 +474,20 @@ export const requireFreshDocument = async ({
       (userChanged.has(queryClient) && !isAuthFlowPathname(location.pathname))
     )
   ) {
+    shownPages.set(queryClient, location.publicHref);
+    return;
+  }
+  if (keptPages.get(queryClient) === location.publicHref) {
     return;
   }
   // Nothing renders until the next document replaces the page.
-  reloadDocumentAt(location.publicHref);
-  await new Promise<never>(() => {
-    // Settles never: the reload replaces the page first.
+  await new Promise<void>((resolve) => {
+    reloadDocumentAt(location.publicHref, resolve);
   });
+  // The person stays: the page they kept is the only one left in this document.
+  const shown = shownPages.get(queryClient);
+  if (shown !== undefined) {
+    keptPages.set(queryClient, shown);
+    redirect({ href: shown, replace: true, throw: true });
+  }
 };

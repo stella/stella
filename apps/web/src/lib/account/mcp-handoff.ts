@@ -124,11 +124,13 @@ export const loadMcpHandoff = async () => {
       };
       return redirect({ to: "/auth/handoff", replace: true });
     case "redeemed":
-      return await openDocument(pending.destination);
+      await openDocument(pending.destination);
+      return undefined;
     case "refused":
-      return await openDocument(
+      await openDocument(
         handoffNavigationDestination(pending.destination, "refused"),
       );
+      return undefined;
     default:
       result satisfies never;
       return panic("Unhandled handoff status.");
