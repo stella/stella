@@ -155,9 +155,10 @@ export const justificationsOptions = ({
       },
     }),
     {
-      // The answer covers each document's current version, which a new or
-      // restored version moves; both are announced as the document.
+      // A justification belongs to the value of a cell and goes with it.
+      // Not refreshed by entity_version: a new or deleted version is announced for its document.
       resources: [
+        RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.FLOW_RUN,
         RESOURCE_TYPE.WORKSPACE,
         RESOURCE_TYPE.ENTITY,

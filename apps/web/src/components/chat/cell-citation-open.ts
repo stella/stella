@@ -2,7 +2,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { RegisteredRouter, useNavigate } from "@tanstack/react-router";
 import { Result } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ChatCellCitationTarget } from "@stll/api-contract";
 
 import { cellCitationFields } from "@/components/chat/cell-citation-open.logic";
@@ -14,7 +13,6 @@ import { ensureRouteQueryData } from "@/lib/react-query";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { justificationsOptions } from "@/lib/workspaces/queries/workspace";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { getCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
 import {
   cellCitationColumnHidden,
@@ -45,29 +43,13 @@ export const openCellCitation = async ({
     try: async () => {
       const [views, entity, justifications] = await Promise.all([
         ensureRouteQueryData(queryClient, viewsOptions(workspaceId)),
+        ensureRouteQueryData(queryClient, {
+          ...entityOptions(workspaceId, entityId),
+          staleTime: 0,
+        }),
         ensureRouteQueryData(
           queryClient,
-          resourceQueryOptions(
-            { ...entityOptions(workspaceId, entityId), staleTime: 0 },
-            {
-              resources: [
-                RESOURCE_TYPE.ENTITY,
-                RESOURCE_TYPE.FIELD,
-                RESOURCE_TYPE.PROPERTY,
-              ],
-              scope: { type: "workspace", workspaceId },
-            },
-          ),
-        ),
-        ensureRouteQueryData(
-          queryClient,
-          resourceQueryOptions(
-            justificationsOptions({ workspaceId, entityIds: [entityId] }),
-            {
-              resources: [RESOURCE_TYPE.FIELD],
-              scope: { type: "workspace", workspaceId },
-            },
-          ),
+          justificationsOptions({ workspaceId, entityIds: [entityId] }),
         ),
       ]);
       if (open !== latestOpen) {

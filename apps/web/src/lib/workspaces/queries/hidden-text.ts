@@ -56,6 +56,8 @@ export const hiddenTextOptions = ({
         state.data?.status === "none" ? 0 : ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
+      // Not refreshed by field: the file under a field stays the same; another file is another field.
+      // Not refreshed by entity_version: a new or deleted version is announced for its document.
       resources: [RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
     },

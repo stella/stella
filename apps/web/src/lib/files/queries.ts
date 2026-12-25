@@ -219,7 +219,11 @@ export const dataBoxPreviewOptions = (props: FileOptionsProps) =>
       },
     }),
     {
+      // A part of the message opens the document it was filed as.
+      // Not refreshed by entity_version: a new or deleted version is announced for its document.
+      // Not refreshed by organization: its own boxes tell sent from received, and any other setting would load the file again.
       resources: [
+        RESOURCE_TYPE.CORRESPONDENCE,
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.USER_FILE,

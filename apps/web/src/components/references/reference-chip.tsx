@@ -113,21 +113,12 @@ const useReferenceFacts = (reference: ChatReference): ReferenceLiveFacts => {
 
   // staleTime Infinity: one read per entity; later chips and the click
   // handler share it, so a thread full of mentions stays cheap.
-  const entityQuery = useQuery(
-    resourceQueryOptions(
-      {
-        // Without a matter there is nothing to read: the read stays off.
-        ...entityOptions(entity?.matterId ?? "", entity?.entityId ?? ""),
-        enabled: entity !== null,
-        staleTime: Number.POSITIVE_INFINITY,
-      },
-      {
-        resources: [RESOURCE_TYPE.ENTITY],
-        // A disabled read names no matter and is never refreshed.
-        scope: { type: "workspace", workspaceId: entity?.matterId ?? "" },
-      },
-    ),
-  );
+  const entityQuery = useQuery({
+    // Without a matter there is nothing to read: the read stays off.
+    ...entityOptions(entity?.matterId ?? "", entity?.entityId ?? ""),
+    enabled: entity !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   // The hint is what the transcript carried about the entity, seeded into
   // the cache as messages arrive; an entity write marks it stale with the
   // entity read beside it.

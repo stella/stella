@@ -83,6 +83,10 @@ const PASSED_THROUGH: ReadonlySet<string> = new Set([
   // Every operation on a computer's runner in one object. A read asks it for
   // the state of a run, which no resource type stands for.
   "apps/api/src/lib/desktop-runner/runtime.ts#getDesktopRunnerControl",
+  // The code page an archive's older names are read in, from the practice
+  // jurisdictions. Naming the organization would load every open file again
+  // whenever any of its settings is saved.
+  "apps/api/src/lib/files/organization-zip-name-code-page.ts#readZipNameCodePage",
   // Who last changed a library item: the id, name and picture of a member,
   // which the module joins under aliases of its own.
   "apps/api/src/lib/library/last-editor.ts#editor",

@@ -512,7 +512,15 @@ export const recentFilePreviewFieldOptions = (
         });
       },
     }),
-    { type: "independent" },
+    {
+      // The document's current file, while the reader may open it.
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId: params.workspaceId },
+    },
   );
 
 export const searchFacetOptions = (params: SearchFacetParams) =>

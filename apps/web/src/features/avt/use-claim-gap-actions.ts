@@ -13,7 +13,6 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import type {
@@ -35,7 +34,6 @@ import { createUuid } from "@/lib/uuid";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { legalListKeys } from "@/lib/workspaces/queries/legal-lists";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type GapScope = {
   workspaceId: string;
@@ -302,18 +300,10 @@ const prepareFactSource = async ({
   entityId,
   source,
 }: PrepareFactSourceOptions) => {
-  const document = await queryClient.query(
-    resourceQueryOptions(
-      {
-        ...entityOptions(workspaceId, source.documentId),
-        staleTime: 0,
-      },
-      {
-        resources: [RESOURCE_TYPE.ENTITY],
-        scope: { type: "workspace", workspaceId },
-      },
-    ),
-  );
+  const document = await queryClient.query({
+    ...entityOptions(workspaceId, source.documentId),
+    staleTime: 0,
+  });
   const body = {
     listId: toSafeId<"legalList">(listId),
     itemEntityId: toSafeId<"entity">(entityId),

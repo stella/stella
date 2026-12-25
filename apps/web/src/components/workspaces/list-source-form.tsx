@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
@@ -34,7 +33,6 @@ import {
   entityOptions,
   workspaceFilesOptions,
 } from "@/lib/workspaces/queries/entities";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ListSourceFormProps = {
   workspaceId: string;
@@ -108,18 +106,10 @@ export const ListSourceForm = ({
           files.find((file) => file.entityId === sourceEntityId)?.mimeType ===
           PDF_MIME_TYPE;
         // Resolve the version once per intent; an ambiguous retry replays this body.
-        const documentRequest = queryClient.query(
-          resourceQueryOptions(
-            {
-              ...entityOptions(workspaceId, sourceEntityId),
-              staleTime: 0,
-            },
-            {
-              resources: [RESOURCE_TYPE.ENTITY],
-              scope: { type: "workspace", workspaceId },
-            },
-          ),
-        );
+        const documentRequest = queryClient.query({
+          ...entityOptions(workspaceId, sourceEntityId),
+          staleTime: 0,
+        });
         preparation = documentRequest
           .then((document) => {
             const body: CreateSourceBody = {

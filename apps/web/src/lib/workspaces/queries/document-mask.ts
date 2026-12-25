@@ -73,6 +73,7 @@ export const documentMaskOptions = ({
       refetchOnReconnect: repeatsOnReturn,
     }),
     {
+      // Not refreshed by entity: the search reads the document's file, and a new or deleted one is announced for the files.
       resources: [
         RESOURCE_TYPE.WORKSPACE,
         RESOURCE_TYPE.FIELD,

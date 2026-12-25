@@ -98,6 +98,8 @@ export const recoveryDraftsOptions = ({
       },
     }),
     {
+      // Not refreshed by field: a draft names the document's current file, and another file is announced for the document.
+      // Not refreshed by entity_version: a new or deleted version is announced for its document.
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
     },

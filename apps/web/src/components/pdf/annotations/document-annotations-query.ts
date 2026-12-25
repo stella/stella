@@ -83,6 +83,7 @@ export const documentAnnotationsOptions = (key: DocumentAnnotationsKey) =>
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
+      // Not refreshed by field: a field only ties a mark to the file it was placed on.
       resources: [
         RESOURCE_TYPE.LEGAL_READER_ANNOTATION,
         // Marks on the file's other versions come along.
