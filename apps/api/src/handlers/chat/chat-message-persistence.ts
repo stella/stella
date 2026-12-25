@@ -1772,7 +1772,7 @@ const claimTurnSourceOnTx = async ({
   tx,
   userMessageId,
 }: {
-  command: ChatCommandIdentity | undefined;
+  command: ChatCommand | undefined;
   placement: ChatMemberMessagePlacement;
   source: ChatTurnSource;
   threadId: SafeId<"chatThread">;
