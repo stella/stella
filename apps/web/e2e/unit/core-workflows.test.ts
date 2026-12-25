@@ -1273,7 +1273,10 @@ test("upload evidence follows the finalized document through the tree, stored fi
       { workspaceId, fieldId },
     );
   try {
-    post("entity-create/tree", { files: [{ uploadId: "folder-file" }] });
+    post("entity-create/tree", {
+      directories: [{}],
+      files: [{ uploadId: "folder-file" }],
+    });
     post("presign");
     post("empty/finalize");
     post("upload/finalize", {
@@ -1331,6 +1334,7 @@ test("a folder counts once every reserved file is stored, and one document is mo
     });
   try {
     send("POST", "uploads/m/entity-create/tree", undefined, {
+      directories: [],
       files: [{ uploadId: "a" }, { uploadId: "b" }],
     });
     finalize("a", "entity_create");
@@ -1390,12 +1394,27 @@ const folderEvidence = async (
   return annotations.map(({ description }) => description);
 };
 const reservation = (...uploadIds: string[]) => ({
+  directories: [{}],
   files: uploadIds.map((uploadId) => ({ uploadId })),
 });
 
 test("an empty folder reservation is no evidence", async () => {
   expect(
     await folderEvidence(({ reserve }) => reserve("m", reservation())),
+  ).toEqual([]);
+});
+
+test("one document dropped without a folder is an upload", async () => {
+  const dropped = { directories: [], files: [{ uploadId: "a" }] };
+  expect(
+    await folderEvidence(({ reserve, store }) => {
+      reserve("m", dropped);
+      store("m", "a");
+    }),
+  ).toEqual(["upload"]);
+  expect(
+    await folderEvidence(({ reserve }) => reserve("m", dropped)),
+    "a document that was only reserved is not stored",
   ).toEqual([]);
 });
 

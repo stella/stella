@@ -271,11 +271,18 @@ const storedUpload = v.pipe(
     ({ finalizedResult: { type, entityId } }) => [type, entityId] as const,
   ),
 );
+// A drop of one document without a folder is reserved the same way. It keeps
+// nothing here, so storing it counts as `upload`.
 const reservedUploads = v.pipe(
   v.object({
+    directories: v.array(v.unknown()),
     files: v.pipe(v.array(v.object({ uploadId: identifier })), v.nonEmpty()),
   }),
-  v.transform(({ files }) => files.map(({ uploadId }) => uploadId)),
+  v.transform(({ directories, files }) =>
+    directories.length === 0 && files.length === 1
+      ? []
+      : files.map(({ uploadId }) => uploadId),
+  ),
 );
 const uploadedTree = v.object({
   items: v.array(v.object({ entityId: v.string() })),
@@ -655,6 +662,9 @@ const bindFolder = (
   }
   if (uploadIds === undefined) {
     owner.folderFiles = "unknown";
+    return;
+  }
+  if (uploadIds.length === 0) {
     return;
   }
   for (const uploadId of uploadIds) {
