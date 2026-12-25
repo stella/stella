@@ -28,9 +28,7 @@ export default {
       createOnce(context) {
         // First-week rollout: only writes on lines this change touched
         // (scripts/guard-rollouts/no-direct-ai-config-write.json).
-        const reportWrite = (
-          node: ESTree.AssignmentExpression | ESTree.Property,
-        ) => {
+        const reportWrite = (node: ESTree.Node) => {
           if (
             guardEnforcesLine({
               guard: "no-direct-ai-config-write",
