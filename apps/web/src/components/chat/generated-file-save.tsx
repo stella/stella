@@ -7,7 +7,6 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { FileCheckIcon, SaveIcon } from "@stll/ui/icons";
-import { Loader } from "@stll/ui/loader";
 import { MenuItem, MenuPopup } from "@stll/ui/menu";
 import { SplitButton } from "@stll/ui/split-button";
 import { stellaToast } from "@stll/ui/toast";
@@ -21,6 +20,7 @@ import {
 } from "@/features/chat/chat-file-documents-queries";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
@@ -53,9 +53,11 @@ const useGeneratedFileSaves = ({
   const t = useTranslations();
   const queryClient = useQueryClient();
   const canSave = usePermissions({ entity: ["create"] });
+  const { id: userId } = useAuthenticatedUser();
   const documentsOptions = chatFileDocumentsOptions({
     activeOrganizationId,
     threadRef,
+    userId,
   });
   const documentsView = queryView(
     useQuery({ ...documentsOptions, enabled: hasStoredFile }),
@@ -247,11 +249,7 @@ const GeneratedFileSaveButtons = ({
     };
   })();
   const Icon = document === undefined ? SaveIcon : FileCheckIcon;
-  const icon = saving ? (
-    <Loader className="size-3.5" label={t("common.saving")} size="sm" />
-  ) : (
-    <Icon aria-hidden="true" className="size-3.5" />
-  );
+  const icon = <Icon aria-hidden="true" className="size-3.5" />;
 
   if (!canSave && document === undefined) {
     return null;
@@ -263,14 +261,14 @@ const GeneratedFileSaveButtons = ({
         aria-label={named(primary.label)}
         disabled={busyReason !== undefined}
         disabledReason={busyReason}
+        icon={icon}
+        loading={saving}
         onClick={primary.onClick}
         size="icon-xs"
         tooltip={primary.label}
         type="button"
         variant="ghost"
-      >
-        {icon}
-      </Button>
+      />
     );
   }
   return (
@@ -288,6 +286,7 @@ const GeneratedFileSaveButtons = ({
       primaryContent="icon"
       primaryDisabledReason={busyReason}
       primaryLabel={named(primary.label)}
+      primaryLoading={saving}
       variant="ghost"
     >
       {icon}

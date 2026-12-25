@@ -474,10 +474,15 @@ export const chatKeys = {
     messageId,
     rewriteId,
   ],
-  /** Where the thread's files were saved. */
-  fileDocuments: (activeOrganizationId: string, threadRef: ChatThreadRef) => [
+  /** Where the thread's files were saved, in matters this reader can open. */
+  fileDocuments: (
+    activeOrganizationId: string,
+    userId: string,
+    threadRef: ChatThreadRef,
+  ) => [
     ...chatKeys.threadPrefix(activeOrganizationId, threadRef),
     "fileDocuments",
+    userId,
   ],
   /** Whom the owner shared one of their threads with. */
   shares: (activeOrganizationId: string, threadRef: ChatThreadRef) => [

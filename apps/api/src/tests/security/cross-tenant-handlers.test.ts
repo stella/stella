@@ -18,7 +18,10 @@ import {
 } from "@stll/api-contract";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 import { desktopBillingDraftSettingsResponseSchema } from "@stll/api-contract/desktop-billing-drafts";
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import {
   OUTBOUND_ACTION_TTL_MS,
@@ -51,6 +54,7 @@ import {
   caseLawSources,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
+  chatFileDocuments,
   chatLimitReminders,
   chatMessageRevisions,
   chatMessageRewrites,
@@ -88,6 +92,7 @@ import {
   organizationSettings,
   outboundActions,
   playbookDefinitions,
+  properties,
   pushDevices,
   recordingTranscriptionRuns,
   reportExports,
@@ -129,6 +134,8 @@ import deleteBrowserSiteNotesSite from "@/api/handlers/chat/browser-site-notes/s
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import getDecisionChatThread from "@/api/handlers/chat/decision-threads/get";
 import exportChatMessage from "@/api/handlers/chat/export/create";
+import saveChatFileDocument from "@/api/handlers/chat/file-documents/create";
+import listChatFileDocuments from "@/api/handlers/chat/file-documents/list";
 import forkChatThread from "@/api/handlers/chat/fork/create";
 import readSuggestedChatPrompts from "@/api/handlers/chat/get-suggested-prompts";
 import readChatThreadRecap from "@/api/handlers/chat/get-thread-recap";
@@ -779,6 +786,12 @@ const chatFilesZipMessageB = toSafeId<"chatMessage">(
 const chatUserFileB = toSafeId<"userFile">(
   "22222222-2222-4222-8222-2222222222f9",
 );
+// A file an answer delivered in thread B, saved in organization B's matter by
+// the cases that read where it went.
+const chatDeliveredFileB = toSafeId<"userFile">(
+  "22222222-2222-4222-8222-2222222222fa",
+);
+const chatDeliveredBytesB = new TextEncoder().encode("Delivered in thread B");
 const chatMessageRewriteB = toSafeId<"chatMessageRewrite">(
   "22222222-2222-4222-8222-2222222222e1",
 );
@@ -1698,6 +1711,7 @@ const isolationCases: IsolationCase[] = [
   ...desktopPresenceIsolationCases(),
   ...desktopCredentialIsolationCases(),
   ...readerAnswerIsolationCases(),
+  ...chatFileDocumentIsolationCases(),
   {
     name: "user file content (redirect)",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
@@ -6393,6 +6407,163 @@ const runHandler = async <TContext>(
     return error;
   }
 };
+
+/** The owner of thread B, in organization B, with no matter open to them. */
+const threadOwnerWithoutMatters = () =>
+  createWorkspaceContext({
+    activeWorkspaceIds: [],
+    organizationId: ids.orgB,
+    userId: ids.userA1,
+    workspaceId: ids.wsB1,
+  });
+
+/**
+ * Thread B is user A1's, in organization B. Its file and the matter it goes to
+ * are checked apart: the thread stays closed to organization A and to B's
+ * other member, and a matter to whoever cannot open it.
+ */
+function chatFileDocumentIsolationCases(): IsolationCase[] {
+  const s3Key = () =>
+    createUserFileKey({
+      organizationId: ids.orgB,
+      fileId: chatDeliveredFileB,
+      mimeType: PLAIN_TEXT_MIME_TYPE,
+    });
+  const deliver = async () => {
+    await testDb.insert(userFiles).values({
+      id: chatDeliveredFileB,
+      userId: ids.userA1,
+      threadId: chatThreadB,
+      fileName: "delivered.txt",
+      mimeType: PLAIN_TEXT_MIME_TYPE,
+      sizeBytes: chatDeliveredBytesB.byteLength,
+      sha256Hex: sha256Hex(chatDeliveredBytesB),
+      s3Key: s3Key(),
+    });
+    await testDb.insert(properties).values(
+      [ids.wsA1, ids.wsB1].map((workspaceId) => ({
+        id: createSafeId<"property">(),
+        workspaceId,
+        name: "Delivered file",
+        status: "fresh" as const,
+        content: { version: 1 as const, type: "file" as const },
+        tool: { version: 1 as const, type: "manual-input" as const },
+      })),
+    );
+  };
+  const deliverAndSave = async () => {
+    await deliver();
+    await testDb.insert(chatFileDocuments).values({
+      userFileId: chatDeliveredFileB,
+      workspaceId: ids.wsB1,
+      entityId: ids.entityB1,
+    });
+  };
+  const list = async (context: TestHandlerContext) =>
+    await runHandler(listChatFileDocuments, context, {
+      params: { threadId: chatThreadB },
+    });
+  /** The answer, what the store was asked to write, and the stored links. */
+  const save = async (
+    context: TestHandlerContext,
+    workspaceId: SafeId<"workspace">,
+  ) => {
+    const store = startFakeS3();
+    try {
+      store.put(
+        env.S3_BUCKET,
+        s3Key(),
+        chatDeliveredBytesB,
+        PLAIN_TEXT_MIME_TYPE,
+      );
+      const response = await runHandler(saveChatFileDocument, context, {
+        params: { threadId: chatThreadB, fileId: chatDeliveredFileB },
+        body: { workspaceId, parentId: null },
+      });
+      return {
+        response,
+        writes: store.requests.filter(({ method }) => method === "PUT").length,
+        links: await testDb.$count(
+          chatFileDocuments,
+          eq(chatFileDocuments.userFileId, chatDeliveredFileB),
+        ),
+      };
+    } finally {
+      store.stop();
+    }
+  };
+  const listCase = {
+    arrange: deliverAndSave,
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await list(sameUserWorkspaceB),
+    expectDenied: (result) =>
+      expect(result).toEqual({ type: "complete", documents: [] }),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        type: "complete",
+        documents: [
+          {
+            fileId: chatDeliveredFileB,
+            entityId: ids.entityB1,
+            workspaceId: ids.wsB1,
+          },
+        ],
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  const saveCase = {
+    arrange: deliver,
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await save(sameUserWorkspaceB, ids.wsB1),
+    expectDenied: (result) => {
+      expectStatus(404)(recordField(result, "response"));
+      expect(result).toMatchObject({ links: 0, writes: 0 });
+    },
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        links: 1,
+        response: { workspaceId: ids.wsB1 },
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  return [
+    {
+      ...listCase,
+      name: "chat file documents across organizations",
+      runAAgainstB: async ({ workspaceA }) => await list(workspaceA),
+    },
+    {
+      ...listCase,
+      name: "chat file documents to a member without access to the chat",
+      runAAgainstB: async ({ workspaceB }) => await list(workspaceB),
+    },
+    {
+      ...listCase,
+      name: "chat file documents in a matter the reader cannot open",
+      runAAgainstB: async () => await list(threadOwnerWithoutMatters()),
+    },
+    {
+      ...saveCase,
+      name: "chat file save across organizations",
+      runAAgainstB: async ({ workspaceA }) => await save(workspaceA, ids.wsA1),
+    },
+    {
+      ...saveCase,
+      name: "chat file save by a member without access to the chat",
+      runAAgainstB: async ({ workspaceB }) => await save(workspaceB, ids.wsB1),
+    },
+    {
+      ...saveCase,
+      name: "chat file save to a matter of another organization",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await save(sameUserWorkspaceB, ids.wsA1),
+    },
+    {
+      ...saveCase,
+      name: "chat file save to a matter closed to the member",
+      runAAgainstB: async () =>
+        await save(threadOwnerWithoutMatters(), ids.wsB1),
+    },
+  ];
+}
 
 function desktopPresenceIsolationCases(): IsolationCase[] {
   return [

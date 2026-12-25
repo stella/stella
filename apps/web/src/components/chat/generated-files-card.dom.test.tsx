@@ -33,6 +33,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { chatFileDocumentsOptions } =
   await import("@/features/chat/chat-file-documents-queries");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { GeneratedFilesCard } =
@@ -62,6 +64,17 @@ type RenderCardOptions = {
   threadId?: string;
 };
 
+const USER = {
+  activeOrganizationId: "org-fixture",
+  id: "user-fixture",
+  email: "member@example.test",
+  image: null,
+  name: "Fixture member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
 /** The card in a chat that saved none of its files; it reads nothing more. */
 const renderCard = ({ messageId, parts, threadId }: RenderCardOptions) => {
   const client = new QueryClient();
@@ -78,22 +91,27 @@ const renderCard = ({ messageId, parts, threadId }: RenderCardOptions) => {
   client.setQueryDefaults(roleOptions.queryKey, { staleTime: Infinity });
   client.setQueryData(roleOptions.queryKey, "owner");
   if (chat !== undefined) {
-    client.setQueryData(chatFileDocumentsOptions(chat).queryKey, {
-      type: "complete",
-      documents: [],
-    });
+    client.setQueryData(
+      chatFileDocumentsOptions({ ...chat, userId: USER.id }).queryKey,
+      {
+        type: "complete",
+        documents: [],
+      },
+    );
   }
   return render(
     <IntlProvider locale="en" messages={messages}>
       <FormattingProvider locale="en" timeZone="UTC">
         <QueryClientProvider client={client}>
-          <TooltipProvider>
-            <GeneratedFilesCard
-              chat={chat}
-              messageId={messageId}
-              parts={parts}
-            />
-          </TooltipProvider>
+          <AuthenticatedUserProvider user={USER}>
+            <TooltipProvider>
+              <GeneratedFilesCard
+                chat={chat}
+                messageId={messageId}
+                parts={parts}
+              />
+            </TooltipProvider>
+          </AuthenticatedUserProvider>
         </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>,

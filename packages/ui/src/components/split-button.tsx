@@ -21,6 +21,8 @@ type SplitButtonSharedProps = {
   onPrimaryClick: NonNullable<ComponentProps<typeof Button>["onClick"]>;
   menu: ReactNode;
   primaryDisabledReason?: string | undefined;
+  /** The action is running: its loader shows and it takes no presses. */
+  primaryLoading?: boolean | undefined;
   menuDisabled?: boolean;
   /**
    * Why the menu cannot open now. Supplied, the chevron stays focusable and
@@ -84,6 +86,7 @@ export const SplitButton = (props: SplitButtonProps) => {
     children,
     menu,
     primaryDisabledReason,
+    primaryLoading,
     menuDisabledReason,
     variant = "outline",
     size = "md",
@@ -122,6 +125,7 @@ export const SplitButton = (props: SplitButtonProps) => {
         aria-label={primaryLabel}
         className={classes.primary}
         {...primaryState}
+        loading={primaryLoading === true}
         onClick={onPrimaryClick}
         size="sm"
         tooltip={

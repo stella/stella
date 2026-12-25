@@ -230,18 +230,20 @@ const storedDocument = async (entityId: string) => {
     return null;
   }
   const { fileName, id, mimeType } = row.content;
+  const bytes = store.objects.get(
+    `${envBase.S3_BUCKET}/${createFileKey({
+      organizationId,
+      workspaceId: row.workspaceId,
+      fileId: id,
+      mimeType,
+    })}`,
+  )?.bytes;
   return {
     createdBy: row.createdBy,
     fileName,
     workspaceId: row.workspaceId,
-    bytes: store.objects.get(
-      `${envBase.S3_BUCKET}/${createFileKey({
-        organizationId,
-        workspaceId: row.workspaceId,
-        fileId: id,
-        mimeType,
-      })}`,
-    )?.bytes,
+    // A digest, so that a failure names what differs in a line.
+    sha256Hex: bytes === undefined ? null : sha256Hex(bytes),
   };
 };
 
@@ -250,21 +252,22 @@ const documentCount = async (workspaceId: SafeId<"workspace">) =>
 
 describe("saving a chat's file to a matter", () => {
   test("makes one document with the file's bytes, and the chat names it after a reload", async () => {
-    const threadId = await insertChat(sharedMatter);
+    // Its own matter: a name another test stored there would get a suffix.
+    const matter = await insertMatter("Notice periods", [owner.userId]);
+    const threadId = await insertChat(matter);
     const file = await insertFile(threadId);
-    const before = await documentCount(sharedMatter);
 
     const saved = await save({
       threadId,
       fileId: file.id,
-      workspaceId: sharedMatter,
+      workspaceId: matter,
     });
 
     expect(await storedDocument(saved.entityId)).toEqual({
-      bytes: file.bytes,
+      sha256Hex: sha256Hex(file.bytes),
       createdBy: owner.userId,
       fileName: "notice-periods.txt",
-      workspaceId: sharedMatter,
+      workspaceId: matter,
     });
     const audited = await db
       .select({
@@ -278,7 +281,7 @@ describe("saving a chat's file to a matter", () => {
         metadata: expect.objectContaining({
           provenance: { type: "chat_file", sourceFileId: file.id },
         }),
-        workspaceId: sharedMatter,
+        workspaceId: matter,
       },
     ]);
     const listed = await list(threadId);
@@ -286,15 +289,15 @@ describe("saving a chat's file to a matter", () => {
       {
         fileId: file.id,
         entityId: saved.entityId,
-        workspaceId: sharedMatter,
-        workspaceName: "Matter events",
+        workspaceId: matter,
+        workspaceName: "Notice periods",
       },
     ]);
 
     expect(
-      await save({ threadId, fileId: file.id, workspaceId: sharedMatter }),
+      await save({ threadId, fileId: file.id, workspaceId: matter }),
     ).toEqual(saved);
-    expect(await documentCount(sharedMatter)).toBe(before + 1);
+    expect(await documentCount(matter)).toBe(1);
   });
 
   test("two saves at once end with one document", async () => {
@@ -405,8 +408,8 @@ describe("saving a chat's file to a matter", () => {
       workspaceId: sharedMatter,
     });
 
-    expect((await storedDocument(saved.entityId))?.bytes).toEqual(
-      new Uint8Array(await downloaded.arrayBuffer()),
+    expect((await storedDocument(saved.entityId))?.sha256Hex).toBe(
+      sha256Hex(new Uint8Array(await downloaded.arrayBuffer())),
     );
   });
 });
@@ -535,7 +538,9 @@ describe("the chat's file and the matter's document live apart", () => {
     expect(await db.$count(userFiles, eq(userFiles.id, file.id))).toBe(1);
     const again = await save(request);
     expect(again.entityId).not.toBe(saved.entityId);
-    expect((await storedDocument(again.entityId))?.bytes).toEqual(file.bytes);
+    expect((await storedDocument(again.entityId))?.sha256Hex).toBe(
+      sha256Hex(file.bytes),
+    );
   });
 
   test("a deleted chat leaves the document and its bytes", async () => {
@@ -566,6 +571,8 @@ describe("the chat's file and the matter's document live apart", () => {
         ),
       ),
     ).toBe(0);
-    expect((await storedDocument(saved.entityId))?.bytes).toEqual(file.bytes);
+    expect((await storedDocument(saved.entityId))?.sha256Hex).toBe(
+      sha256Hex(file.bytes),
+    );
   });
 });

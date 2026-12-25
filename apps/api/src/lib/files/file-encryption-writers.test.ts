@@ -241,31 +241,33 @@ const calleeNames = (callee: Node): string[] => {
 
 type WriterSite = { key: string; encryption: string | null };
 
+/** A call that is a writer's site if one of `callees` names a writer. */
+type CandidateCall = { callees: string[]; encryption: string | null };
+
+type ModuleCalls = {
+  aliases: ReadonlySet<string>;
+  calls: CandidateCall[];
+  file: string;
+};
+
+/**
+ * Each module is read once and its tree dropped: what an exported alias names
+ * is known only after the last one, so the calls wait for it, not the trees.
+ */
 const collect = () => {
-  const files = sourceFiles();
-  const parsed = new Map(files.map((file) => [file, parse(file)]));
   const exportedAliases = new Set<string>();
-  const localAliases = new Map<string, Set<string>>();
-  for (const [file, source] of parsed) {
+  const modules: ModuleCalls[] = [];
+  const handBuiltContent: string[] = [];
+  const importsDetector = new Set<string>();
+  for (const file of sourceFiles()) {
+    const source = parse(file);
     const aliases = writerAliases(source);
-    localAliases.set(file, new Set(aliases.keys()));
     for (const [alias, exported] of aliases) {
       if (exported) {
         exportedAliases.add(alias);
       }
     }
-  }
-
-  const sites: WriterSite[] = [];
-  const handBuiltContent: string[] = [];
-  const importsDetector = new Set<string>();
-  for (const [file, source] of parsed) {
-    const names = new Set([
-      ...WRITERS,
-      ...exportedAliases,
-      ...(localAliases.get(file) ?? []),
-    ]);
-    const ordinals = new Map<string, number>();
+    const calls: CandidateCall[] = [];
     walk(source.program, (node, ancestors) => {
       if (
         node.type === "ImportDeclaration" &&
@@ -274,13 +276,11 @@ const collect = () => {
         importsDetector.add(file);
       }
       if (node.type === "CallExpression") {
-        const writer = calleeNames(node.callee).find((name) => names.has(name));
+        const callees = calleeNames(node.callee);
         const input = node.arguments.at(0);
-        if (writer === undefined || input === undefined) {
+        if (callees.length === 0 || input === undefined) {
           return;
         }
-        const ordinal = ordinals.get(writer) ?? 0;
-        ordinals.set(writer, ordinal + 1);
         const property =
           input.type === "ObjectExpression"
             ? input.properties.find(
@@ -301,7 +301,7 @@ const collect = () => {
             ? "encryption"
             : source.sourceText.slice(property.value.start, property.value.end);
         }
-        sites.push({ key: `${file}:${writer}:${ordinal}`, encryption });
+        calls.push({ callees, encryption });
       }
       // The stored file shape written by hand: it must be the minted-content
       // writer's own input.
@@ -339,7 +339,24 @@ const collect = () => {
         }
       }
     });
+    modules.push({ aliases: new Set(aliases.keys()), calls, file });
   }
+
+  const sites = modules.flatMap(({ aliases, calls, file }) => {
+    const ordinals = new Map<string, number>();
+    return calls.flatMap(({ callees, encryption }): WriterSite[] => {
+      const writer = callees.find(
+        (name) =>
+          WRITERS.has(name) || exportedAliases.has(name) || aliases.has(name),
+      );
+      if (writer === undefined) {
+        return [];
+      }
+      const ordinal = ordinals.get(writer) ?? 0;
+      ordinals.set(writer, ordinal + 1);
+      return [{ key: `${file}:${writer}:${ordinal}`, encryption }];
+    });
+  });
   return { handBuiltContent, importsDetector, sites };
 };
 

@@ -16,16 +16,18 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 type ChatFileDocumentsKey = {
   activeOrganizationId: string;
   threadRef: ChatThreadRef;
+  userId: string;
 };
 
 /** Where the files of one chat were saved, for the documents the member may open. */
 export const chatFileDocumentsOptions = ({
   activeOrganizationId,
   threadRef,
+  userId,
 }: ChatFileDocumentsKey) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: chatKeys.fileDocuments(activeOrganizationId, threadRef),
+      queryKey: chatKeys.fileDocuments(activeOrganizationId, userId, threadRef),
       queryFn: async ({ signal }) => {
         const thread = api.chat.threads({ threadId: threadRef.threadId });
         return unwrapApiResponse(
