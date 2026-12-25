@@ -869,7 +869,7 @@ if (!databaseUrl || !enabled) {
       });
       const stopBell = answerChatQueueDoorbell((threadId) => {
         rung.push(threadId);
-        // If a bug ringed on not-due, this would immediately re-enter drain.
+        // If a bug rang on not-due, this would immediately re-enter drain.
         redrain = drainer.drain(threadId);
       });
       try {
