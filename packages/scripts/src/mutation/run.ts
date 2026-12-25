@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -160,13 +161,12 @@ const runTests = async ({
     };
     const lcov = path.join(directory, "lcov.info");
     return {
-      hits: new Map(
-        existsSync(lcov)
-          ? [...parseLcov(readFileSync(lcov, "utf-8"))].map(
-              ([file, lines]) => [path.resolve(cwd, file), lines] as const,
-            )
-          : [],
-      ),
+      hits: existsSync(lcov)
+        ? parseLcov(readFileSync(lcov, "utf-8"), (file) => {
+            const absolute = path.resolve(cwd, file);
+            return existsSync(absolute) ? realpathSync(absolute) : absolute;
+          })
+        : new Map<string, Map<number, number>>(),
       loaded: existsSync(loadedMarker),
       run,
     };
@@ -205,11 +205,14 @@ type RunMutantsOptions = {
   readonly minTimeoutMs?: number;
   /** Plants only on lines the tests run, and says how often each one ran. */
   readonly coverage?: boolean;
+  /** Plants each nth fault only: a sample for a large module. */
+  readonly every?: number;
 };
 
 export const runMutants = async ({
   coverage = false,
   cwd,
+  every = 1,
   mutants: found,
   tests,
   concurrency,
@@ -238,7 +241,9 @@ export const runMutants = async ({
   }
   const runs = ({ file, line }: Mutant) =>
     !coverage || (hits.has(file) && hits.get(file)?.get(line) !== 0);
-  const mutants = found.filter(runs);
+  const reachable = found.filter(runs);
+  const mutants = reachable.filter((_, index) => index % every === 0);
+  const notTried = reachable.filter((_, index) => index % every !== 0);
   const notRun = found.filter((mutant) => !runs(mutant));
 
   const results: MutantResult[] = [];
@@ -263,5 +268,5 @@ export const runMutants = async ({
       results[index] = { mutant, outcome: outcomeOf(tried, baseline) };
     }
   }
-  return { baseline, baselineMs, hits, notRun, results };
+  return { baseline, baselineMs, hits, notRun, notTried, results };
 };

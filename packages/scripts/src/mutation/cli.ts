@@ -26,7 +26,7 @@ const { positionals, values } = parseArgs({
   args: own,
   options: {
     cwd: { default: ".", type: "string" },
-    concurrency: { default: "4", type: "string" },
+    concurrency: { default: "2", type: "string" },
     every: { default: "1", type: "string" },
     map: { default: false, type: "boolean" },
     out: { type: "string" },
@@ -43,16 +43,18 @@ const countOf = (name: string, text: string) => {
 // Bun names a loaded module by its real path.
 const cwd = realpathSync(values.cwd);
 const files = positionals.map((file) => realpathSync(path.resolve(cwd, file)));
-const mutants = files
-  .flatMap((file) => mutantsOf(file, readFileSync(file, "utf-8")))
-  .filter((_, index) => index % countOf("every", values.every) === 0);
-const { baseline, baselineMs, hits, notRun, results } = await runMutants({
-  coverage: values.map,
-  concurrency: countOf("concurrency", values.concurrency),
-  cwd,
-  mutants,
-  tests,
-});
+const mutants = files.flatMap((file) =>
+  mutantsOf(file, readFileSync(file, "utf-8")),
+);
+const { baseline, baselineMs, hits, notRun, notTried, results } =
+  await runMutants({
+    every: countOf("every", values.every),
+    coverage: values.map,
+    concurrency: countOf("concurrency", values.concurrency),
+    cwd,
+    mutants,
+    tests,
+  });
 
 const counts = new Map<string, number>();
 const catches = new Map(baseline.passed.map((id) => [id, 0]));
@@ -71,7 +73,7 @@ for (const { mutant, outcome } of results) {
 }
 const idle = [...catches].filter(([, count]) => count === 0).map(([id]) => id);
 console.log(
-  `\n${JSON.stringify(Object.fromEntries(counts))} of ${String(mutants.length)}; ${String(baseline.passed.length)} tests, ${String(idle.length)} noticed nothing; unchanged run ${String(Math.round(baselineMs))} ms`,
+  `\n${JSON.stringify(Object.fromEntries(counts))} of ${String(results.length)}; ${String(baseline.passed.length)} tests, ${String(idle.length)} noticed nothing; unchanged run ${String(Math.round(baselineMs))} ms`,
 );
 if (values.out !== undefined) {
   await Bun.write(
@@ -95,6 +97,7 @@ if (values.map) {
       outcome: outcome.type,
     })),
     ...notRun.map((mutant) => ({ ...mutant, outcome: "not-run" as const })),
+    ...notTried.map((mutant) => ({ ...mutant, outcome: "not-tried" as const })),
   ];
   const root = path.resolve(import.meta.dir, "../../../..");
   const modules: Record<string, ModuleMap> = Object.fromEntries(

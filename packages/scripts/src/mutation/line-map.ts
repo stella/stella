@@ -1,9 +1,18 @@
 // Says for each line of a module whether a test would notice it being wrong.
 import { panic } from "better-result";
 
-/** What one planted fault showed; `not-run` was not planted, no test runs it. */
+/**
+ * What one fault showed. Two kinds were not planted: no test runs a `not-run`
+ * one, and a sample left a `not-tried` one out.
+ */
 export type FaultOutcome =
-  "noticed" | "missed" | "not-run" | "not-loaded" | "timeout" | "broken";
+  | "noticed"
+  | "missed"
+  | "not-run"
+  | "not-tried"
+  | "not-loaded"
+  | "timeout"
+  | "broken";
 
 export type MappedFault = {
   readonly start: number;
@@ -25,20 +34,21 @@ export type ModuleMap = {
 /**
  * - `never-run`: no test runs the line.
  * - `unchecked`: a fault on the line went unnoticed.
- * - `unknown`: a fault on the line gave no answer, such as a timeout.
+ * - `unknown`: a fault on the line gave no answer: it timed out, or was not
+ *   tried.
  * - `checked`: every fault on the line was noticed.
  * - `plain`: the line runs and has nothing to plant a fault in.
  */
 export type LineStatus =
   "never-run" | "unchecked" | "unknown" | "checked" | "plain";
 
-/** Line hits per source file of an LCOV report, by the path it names. */
-export const parseLcov = (text: string) => {
+/** Line hits of an LCOV report by file, each named as `nameOf` gives it. */
+export const parseLcov = (text: string, nameOf: (file: string) => string) => {
   const files = new Map<string, Map<number, number>>();
   let lines: Map<number, number> | undefined;
   for (const row of text.split("\n")) {
     if (row.startsWith("SF:")) {
-      const file = row.slice(3).trim();
+      const file = nameOf(row.slice(3).trim());
       lines = files.get(file) ?? new Map();
       files.set(file, lines);
     } else if (row.startsWith("DA:")) {
@@ -58,6 +68,7 @@ const RANK: readonly FaultOutcome[] = [
   "timeout",
   "broken",
   "missed",
+  "not-tried",
   "not-loaded",
   "not-run",
 ];

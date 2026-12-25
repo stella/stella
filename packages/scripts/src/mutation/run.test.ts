@@ -165,6 +165,22 @@ test("counting coverage plants nothing on a line no test runs", async () => {
   ]);
 });
 
+test("a sample says which faults it left out", async () => {
+  const file = path.join(cwd, "subject.ts");
+  const mutants = mutantsOf(file, readFileSync(file, "utf-8"));
+  const { notTried, results } = await runMutants({
+    concurrency: 2,
+    cwd,
+    every: 3,
+    mutants,
+    tests: ["./subject.test.ts"],
+  });
+  expect(results.map(({ mutant }) => mutant)).toEqual(
+    mutants.filter((_, index) => index % 3 === 0),
+  );
+  expect(notTried).toEqual(mutants.filter((_, index) => index % 3 !== 0));
+});
+
 test("nothing is planted while the tests fail unchanged", async () => {
   expect(
     String(await rejectionOf(plant("subject.ts", "./red.test.ts"))),

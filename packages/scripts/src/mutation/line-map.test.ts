@@ -37,6 +37,8 @@ const STATUSES: readonly [
   [2, ["timeout", "missed"], "unchecked"],
   [2, ["noticed", "timeout"], "unknown"],
   [2, ["noticed", "broken"], "unknown"],
+  [2, ["noticed", "not-tried"], "unknown"],
+  [2, ["not-tried"], "unknown"],
 ];
 test.each(STATUSES)(
   "a line that ran %d times with faults %j is %s",
@@ -71,17 +73,18 @@ test("runs over different sources are not joined", () => {
   ).toThrow("measure it again");
 });
 
-test("reads line counts per file from LCOV", () => {
+test("reads line counts per file from LCOV, and adds up two names of one file", () => {
   expect([
     ...parseLcov(
-      "TN:\nSF:src/a.ts\nDA:1,2\nDA:3,0\nend_of_record\nSF:src/b.ts\nDA:1,1\nend_of_record\n",
+      "TN:\nSF:src/a.ts\nDA:1,2\nDA:3,0\nend_of_record\nSF:src/b.ts\nDA:1,1\nend_of_record\nSF:./src/a.ts\nDA:3,4\nend_of_record\n",
+      (file) => file.replace("./", ""),
     ),
   ]).toEqual([
     [
       "src/a.ts",
       new Map([
         [1, 2],
-        [3, 0],
+        [3, 4],
       ]),
     ],
     ["src/b.ts", new Map([[1, 1]])],
