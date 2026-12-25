@@ -95,6 +95,8 @@ it cannot excuse a journey.
 
 A journey in `flagged/` uses a feature that the production build leaves out.
 It runs in a part of its own, against a web build with that feature's flag on.
+The journeys that need the PDF converter stand there too, so that only this part
+starts it.
 
 Every test in this folder runs, tagged or not, and one without exactly one
 registered tag fails the run. After a re-run of the failed jobs, each part
