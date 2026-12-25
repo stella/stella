@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
@@ -8,7 +8,7 @@ import type { ChatThreadFetched } from "@/features/chat/queries";
 
 type UseChatThreadRuntimeArgs = {
   activeOrganizationId: string;
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   /** The pure-data result of `useSuspenseQuery(chatThreadOptions(...))`. */
   data: ChatThreadFetched;
   key: ChatThreadRef;

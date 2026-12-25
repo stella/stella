@@ -1321,7 +1321,10 @@ describe("the extraction's database", () => {
 
     expect(outcome).toBe("persisted");
     expect(recordLanguageMock.mock.calls).toEqual([
-      [extractionDatabase, { entityVersionId, workspaceId, language: "CS" }],
+      [
+        extractionDatabase,
+        { entityId, entityVersionId, workspaceId, language: "CS" },
+      ],
     ]);
     // A DOCX needs no OCR, so the language stamp is its only other write.
     expect(restoreManualOcrRunAfterProjectionLossMock).not.toHaveBeenCalled();
