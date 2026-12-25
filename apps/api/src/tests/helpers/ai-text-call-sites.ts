@@ -396,6 +396,7 @@ const emailSummaryDriver = textCallSiteDriver({
         traceId: "ai-text-replay",
       }),
       abortSignal: new AbortController().signal,
+      deadlineMs: 55_000,
       completion: cloudOnlyCompletionDeps(),
     });
     if (Result.isError(result)) {

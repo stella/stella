@@ -19,15 +19,19 @@ import {
   MEMORY_EXTRACTION_CARD,
   PROMPT_CACHING_CARD,
 } from "./ai-toggle-card.pending";
+import {
+  AvailableSettingCardPending,
+  LAW_SUGGESTIONS_COPY,
+  VERIFICATION_DECISION_MODEL_COPY,
+} from "./available-setting-card.pending";
 import { OrganizationInstructionsCardPending } from "./organization-instructions-card.pending";
-import { VerificationDecisionModelCardPending } from "./verification-decision-model-card.pending";
 
 /*
  * The AI provider settings (`AIConfigForm`), beside its pending phase: the
  * heading with its save action, the providers, what follows from them (the
- * role models, the save's feedback, the verification model), the
- * organization's instructions, the on/off settings as rows of one section,
- * then the DeepL and web search keys, each set apart by a rule. The live
+ * role models, the save's feedback, the verification model, law
+ * suggestions), the organization's instructions, the on/off settings as rows
+ * of one section, then the DeepL and web search keys, each set apart by a rule. The live
  * form fills the slots; the pending phase draws what every organization
  * manager sees, and leaves out what depends on the stored providers or on a
  * feature (the role models, the verification model, memory extraction),
@@ -39,7 +43,7 @@ type AIConfigFormLayoutProps = {
   saveAction: ReactNode;
   /** The providers group (or the unreadable configuration's recovery). */
   providers: ReactNode;
-  /** What follows from the providers: role models, feedback, verification. */
+  /** What follows from the providers: role models, feedback, their switches. */
   details?: ReactNode;
   instructions: ReactNode;
   promptCaching: ReactNode;
@@ -101,9 +105,14 @@ export const AIConfigCardPending = () => {
     <AIConfigFormLayout
       deepl={<DeepLKeyCardPending />}
       details={
-        admits("verification") ? (
-          <VerificationDecisionModelCardPending />
-        ) : undefined
+        <>
+          {admits("verification") && (
+            <AvailableSettingCardPending
+              {...VERIFICATION_DECISION_MODEL_COPY}
+            />
+          )}
+          <AvailableSettingCardPending {...LAW_SUGGESTIONS_COPY} />
+        </>
       }
       documentProcessing={<AIToggleCardPending {...DOCUMENT_PROCESSING_CARD} />}
       instructions={<OrganizationInstructionsCardPending />}

@@ -19,7 +19,6 @@ import {
   type CustomerObjectDeps,
   generateCustomerObject,
   ranOnOf,
-  REQUEST_ANSWER_MS,
 } from "@/api/lib/ai-execution/customer-completion";
 import {
   type AIWorkSettings,
@@ -32,9 +31,12 @@ import { readableMattersOfMember } from "@/api/lib/db/member-authority";
 import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 
 type OpenMemberActionOptions = {
+  /** The request's time, which the answer has the rest of. */
+  budget: RequestBudget;
   actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
   task: ModelTask;
   organizationId: SafeId<"organization">;
@@ -96,11 +98,12 @@ type MemberAction = {
  * nothing can run it: the member has no seat, or neither a cloud model nor
  * their computer takes it. No organization key is needed for the computer.
  *
- * The time for the answer runs from here, so what the handler reads first
- * comes out of it, and a reason still gets out before the load balancer ends
- * the request.
+ * The answer has what is left of the request's time, so what the handler reads
+ * first comes out of it, and a reason still gets out before the load balancer
+ * ends the request.
  */
 export const openMemberAction = async ({
+  budget,
   actionKind,
   task,
   organizationId,
@@ -112,7 +115,6 @@ export const openMemberAction = async ({
   Result<MemberAction, ActionUnavailableError>
 > => {
   const deps = completionDepsOfRequest(completionDeps)(safeDb);
-  const answerBy = deps.now() + REQUEST_ANSWER_MS;
   const settings = aiWorkSettings(await getOrgAISettings());
   const { managedAIResidency, orgAIConfig, orgAIConfigStatus } = settings;
   const cloud = {
@@ -187,12 +189,10 @@ export const openMemberAction = async ({
       analytics.captureError(cause);
       return aiHandlerError(cause, fallback);
     };
-    const deadlineMs = Math.floor(answerBy - deps.now());
-    if (deadlineMs <= 0) {
+    const left = budget.remaining();
+    if (Result.isError(left)) {
       return Result.err(
-        refused(
-          new ModelDeadlineExceededError({ deadlineMs: REQUEST_ANSWER_MS }),
-        ),
+        refused(new ModelDeadlineExceededError({ deadlineMs: undefined })),
       );
     }
     const generated = await Result.tryPromise({
@@ -216,7 +216,7 @@ export const openMemberAction = async ({
             prompt,
             outputSchema,
             ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-            deadlineMs,
+            deadlineMs: left.value,
             serviceTier,
           },
           deps,

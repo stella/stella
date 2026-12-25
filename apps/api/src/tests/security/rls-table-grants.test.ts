@@ -54,6 +54,8 @@ const BOOTSTRAP_COVERED_RLS_MIGRATIONS = new Set([
 // tables and derived preview passages are maintained by privileged background
 // writers, so the request role correctly receives SELECT only, not full DML.
 const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
+  // The worker counts the calls; the settings only read the day.
+  "agent_skill_law_call_days",
   // File usage is written through the owner transaction; scoped requests may
   // read only their organization's counter and object records.
   "organization_file_usage",

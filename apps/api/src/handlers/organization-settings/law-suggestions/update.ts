@@ -1,0 +1,69 @@
+import { panic, Result } from "better-result";
+import * as v from "valibot";
+
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+
+import { updateLawSuggestions } from "@/api/lib/agent-skills/law-suggestions";
+import { ownAIKeyRequiredError } from "@/api/lib/ai-config-response";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+const config = {
+  effect: "write",
+  contract: "patch",
+  description:
+    "Turn on or off suggested new wording for skills when a provision they " +
+    "cite changes. Suggestions cover changes recorded from the moment it is " +
+    "turned on, run on the organization's own AI key and wait for approval. " +
+    "Turning it on without that key is refused with ai_own_key_required; " +
+    "turning it off never is, and leaves accepted suggestions to be " +
+    "published on their day. A save that raced another administrator's is " +
+    "refused with version_conflict. Changes are audited.",
+  permissions: { organizationSettings: ["update"] },
+  accountAccess: ACCOUNT_ACCESS.accountControl,
+  // An agent that could change this could start its own background work.
+  mcp: { type: "internal", reason: "agent_autonomy_ceiling" },
+  body: v.strictObject({ enabled: v.boolean() }),
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "One column of the organization's settings row, written only while it is still on or off as read; a concurrent save fails instead of overwriting it.",
+  },
+} satisfies HandlerConfig;
+
+const updateLawSuggestionsRoute = createSafeRootHandler(
+  config,
+  async function* ({ safeDb, session, body, recordAuditEvent }) {
+    const outcome = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await updateLawSuggestions(tx, {
+            organizationId: session.activeOrganizationId,
+            enabled: body.enabled,
+            recordAuditEvent,
+          }),
+      ),
+    );
+    switch (outcome.type) {
+      case "updated":
+        return Result.ok({ enabled: outcome.enabled });
+      case "own_key_required":
+        return Result.err(ownAIKeyRequiredError());
+      case "changed":
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: API_VERSION_CONFLICT_ERROR_CODE,
+            message:
+              "The law suggestions setting changed; reload and try again",
+          }),
+        );
+      default:
+        outcome satisfies never;
+        return panic("Unhandled law suggestions outcome");
+    }
+  },
+);
+
+export default updateLawSuggestionsRoute;
