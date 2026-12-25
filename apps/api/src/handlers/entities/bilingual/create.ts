@@ -13,6 +13,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { TimeoutError } from "@stll/concurrency/with-timeout";
 
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -34,10 +35,19 @@ import { createBilingualDocxFromScanned } from "@/api/lib/file-scan/document-par
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import {
+  createRequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withTimeout } from "@/api/lib/with-timeout";
 
-const CONVERSION_TIMEOUT_MS = 60_000;
+const CONVERSION_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
+/** What storing the finished document may still take. */
 
 /** IETF-style language tag; doubles as the cloned style suffix in folio. */
 const LANGUAGE_TAG_PATTERN = "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$";
@@ -69,6 +79,7 @@ const config = {
     "Create a two-column bilingual copy of a DOCX document (source text on the left, a copy to translate on the right) as a new document.",
   permissions: { entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(CONVERSION_TIMEOUT_MS),
   realtime: entityFileRealtimeUpdates,
   mcp: {
     type: "capability",
@@ -107,6 +118,10 @@ export const createBilingualEntityHandler = (
       recordAuditEvent,
       request,
     }) {
+      const budget = createRequestBudget({
+        workMs: CONVERSION_TIMEOUT_MS,
+        signal: request.signal,
+      });
       if (body.sourceLang.toLowerCase() === body.targetLang.toLowerCase()) {
         return Result.err(
           new HandlerError({
@@ -116,8 +131,8 @@ export const createBilingualEntityHandler = (
         );
       }
 
-      const loaded = yield* Result.await(
-        dependencies.loadEntityVersionDocxBuffer({
+      const loaded = yield* (
+        await dependencies.loadEntityVersionDocxBuffer({
           safeDb,
           organizationId: session.activeOrganizationId,
           workspaceId,
@@ -125,8 +140,10 @@ export const createBilingualEntityHandler = (
           fileFieldId: body.fieldId,
           // Only the bytes are read; the copy becomes a separate document.
           allowReadOnly: true,
-        }),
-      );
+          signal: budget.signal,
+        })
+      ).mapError(budget.explain);
+      const layoutMs = yield* budget.remaining();
 
       const conversion = await Result.tryPromise({
         try: async () =>
@@ -140,13 +157,18 @@ export const createBilingualEntityHandler = (
             {
               label: "bilingual-docx",
               signal: request.signal,
-              timeoutMs: CONVERSION_TIMEOUT_MS,
+              timeoutMs: layoutMs,
             },
           ),
         catch: (error: unknown) => error,
       });
 
       if (conversion.isErr()) {
+        yield* budget.remaining();
+        // The timer can fire just before the budget's own end.
+        if (TimeoutError.is(conversion.error)) {
+          return Result.err(new RequestOutOfTimeError());
+        }
         captureError(
           conversion.error,
           handlerErrorContext(
@@ -218,21 +240,27 @@ export const createBilingualEntityHandler = (
         );
       }
 
-      const created = await dependencies.createEntityFromBuffer({
-        authority: CALLER_AUTHORIZED,
-        scopedDb,
-        organizationId: session.activeOrganizationId,
-        workspaceId,
-        userId: user.id,
-        recordAuditEvent,
-        buffer,
-        fileName,
-        mimeType: DOCX_MIME_TYPE,
-        encryption: serverBuiltFileEncryption(),
-        scanWarnings:
-          dependencies.getScanWarnings(scanResult.value) ?? undefined,
-      });
+      const created = await budget.store(
+        async () =>
+          await dependencies.createEntityFromBuffer({
+            authority: CALLER_AUTHORIZED,
+            scopedDb,
+            organizationId: session.activeOrganizationId,
+            workspaceId,
+            userId: user.id,
+            recordAuditEvent,
+            buffer,
+            fileName,
+            mimeType: DOCX_MIME_TYPE,
+            encryption: serverBuiltFileEncryption(),
+            scanWarnings:
+              dependencies.getScanWarnings(scanResult.value) ?? undefined,
+          }),
+      );
       if (Result.isError(created)) {
+        if (created.error instanceof RequestOutOfTimeError) {
+          return Result.err(created.error);
+        }
         return Result.err(
           DocumentWriteRefusedError.is(created.error)
             ? documentWriteRefusalHandlerError(created.error)

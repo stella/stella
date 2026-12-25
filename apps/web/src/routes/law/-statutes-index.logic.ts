@@ -134,11 +134,17 @@ export const loadPublicStatutesIndex = async ({
   // read for that case and the first fetch otherwise.
   const walked = cached?.pages.length ?? 0;
   const wanted = publicLawPageNumber(search.page);
-  const pages = await ensureRouteInfiniteQueryData(queryClient, {
-    ...options,
-    ...(wanted > 1 &&
-      wanted > walked && { pages: publicLawPagesToWalk(wanted, walked) }),
-  });
+  const pages = await ensureRouteInfiniteQueryData(
+    queryClient,
+    resourceQueryOptions(
+      {
+        ...options,
+        ...(wanted > 1 &&
+          wanted > walked && { pages: publicLawPagesToWalk(wanted, walked) }),
+      },
+      { type: "independent" },
+    ),
+  );
 
   return { statutes: shownStatutes(pages, search.page) };
 };

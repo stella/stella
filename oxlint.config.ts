@@ -159,13 +159,9 @@ const colourExemptions = [
   },
   {
     reason:
-      "Colour choices offered to the user: preset swatches and the picker's " +
-      "spectrum are the values a user picks from and are stored as data.",
-    files: [
-      "packages/ui/src/components/color-picker.tsx",
-      "packages/ui/src/components/hex-color-picker.tsx",
-      "apps/desktop/src/clipboard/clipboard-style.ts",
-    ],
+      "A clip group stores its colour as a hex, so the palette is written " +
+      "out; scripts/sky-palette.test.ts binds it to the theme.",
+    files: ["apps/desktop/src/clipboard/clipboard-style.ts"],
   },
   {
     reason:
@@ -2491,6 +2487,7 @@ const config = {
     "./.oxlint-plugins/no-raw-router-invalidation.ts",
     "./.oxlint-plugins/no-optional-mutation-command.ts",
     "./.oxlint-plugins/no-beforeload-redirect.ts",
+    "./.oxlint-plugins/no-document-redirect.ts",
     "./.oxlint-plugins/route-pending-component.ts",
     "./.oxlint-plugins/require-safe-route-handlers.ts",
     "./.oxlint-plugins/require-workspace-handler-config.ts",
@@ -2812,6 +2809,16 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
       rules: {
         "no-ref-callback-state-write/no-ref-callback-state-write": "error",
+      },
+    },
+    {
+      // A redirect stays in the document; `openDocument` starts the next one.
+      files: [
+        ".oxlint-plugins/__fixtures__/no-document-redirect.fixture.ts",
+        "apps/web/src/**/*.{ts,tsx}",
+      ],
+      rules: {
+        "no-document-redirect/no-document-redirect": "error",
       },
     },
     {
@@ -3433,7 +3440,6 @@ const config = {
         "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx",
         "apps/web/src/components/workspaces/cell-metadata-flags.tsx",
-        "packages/ui/src/components/hex-color-picker.tsx",
       ],
       rules: {
         "react/exhaustive-effect-dependencies": "off",
@@ -5567,7 +5573,6 @@ const config = {
         "packages/ui/src/components/fluted-glass.shared.ts",
         "packages/ui/src/components/fluted-glass.tsx",
         "packages/ui/src/components/color-picker.tsx",
-        "packages/ui/src/components/hex-color-picker.tsx",
         "**/*.test.{ts,tsx}",
       ],
       rules: {
@@ -6119,7 +6124,14 @@ const config = {
         // refresh can see them.
         "no-direct-unsaved-work-guard/no-direct-unsaved-work-guard": [
           "error",
-          { allowedFiles: ["apps/web/src/hooks/use-unsaved-work.ts"] },
+          {
+            allowedFiles: [
+              "apps/web/src/hooks/use-unsaved-work.ts",
+              // Guards nothing: it hears whether the browser asked, on the
+              // boot path, which leaves the guard itself out.
+              "apps/web/src/lib/account/document-load.ts",
+            ],
+          },
         ],
         // A `PermissionGrant` proves the caller may read; it does not change
         // what the read returns, so it is no part of a query's key.
@@ -7031,10 +7043,7 @@ const config = {
     },
     {
       // Color picker presets and gradients are color data, not theme-dependent chrome.
-      files: [
-        "packages/ui/src/**/color-picker.tsx",
-        "packages/ui/src/**/hex-color-picker.tsx",
-      ],
+      files: ["packages/ui/src/**/color-picker.tsx"],
       rules: {
         "no-inline-style-colors/no-inline-style-colors": "off",
         "no-raw-colors/no-raw-colors": "off",

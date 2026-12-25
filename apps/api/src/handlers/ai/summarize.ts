@@ -12,6 +12,11 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 
 import {
   buildEmailSummaryMessage,
@@ -30,6 +35,7 @@ const config = {
   actionAdmission: { type: "handler", actionKind: "email.summarize" },
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   // The Outlook add-in's summary button; agents read and summarize mail
   // through their own tools.
   mcp: { type: "internal", reason: "native_tool_ui" },
@@ -56,6 +62,10 @@ export const createSummarizeEmail = (completionDeps?: EmailCompletionDeps) =>
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const {
         managedAIResidency,
         orgAIConfig,
@@ -103,6 +113,7 @@ export const createSummarizeEmail = (completionDeps?: EmailCompletionDeps) =>
             traceId: Bun.randomUUIDv7(),
           }),
           abortSignal: actionSignal ?? request.signal,
+          deadlineMs: yield* budget.remaining(),
         }),
       );
 

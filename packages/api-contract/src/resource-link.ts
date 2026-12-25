@@ -72,6 +72,7 @@ export const CHAT_RESOURCE_LINK_DISPOSITION = {
   [RESOURCE_TYPE.CLAUSE_VARIANT]: { type: "unsupported" },
   [RESOURCE_TYPE.CLAUSE_VERSION]: { type: "unsupported" },
   [RESOURCE_TYPE.CONTACT]: { type: "unsupported" },
+  [RESOURCE_TYPE.CORRESPONDENCE]: { type: "unsupported" },
   [RESOURCE_TYPE.DOCUMENT_TYPE]: { type: "unsupported" },
   [RESOURCE_TYPE.ENTITY]: {
     type: "supported",
@@ -86,6 +87,7 @@ export const CHAT_RESOURCE_LINK_DISPOSITION = {
   [RESOURCE_TYPE.INVOICE]: { type: "unsupported" },
   [RESOURCE_TYPE.LEGAL_LIST]: { type: "unsupported" },
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: { type: "unsupported" },
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: { type: "unsupported" },
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: { type: "unsupported" },
   [RESOURCE_TYPE.LEGISLATION_SOURCE]: { type: "unsupported" },
   [RESOURCE_TYPE.MCP_CONNECTOR]: { type: "unsupported" },

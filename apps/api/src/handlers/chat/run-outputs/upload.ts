@@ -69,7 +69,13 @@ type RunOutputDependencies = RunCallerDependencies & {
 };
 
 const refused = (status: 401 | 403 | 404, message: string) =>
-  Result.err(new HandlerError({ status, message }));
+  Result.err(
+    new HandlerError({
+      status,
+      message,
+      ...(status === 404 ? { code: "not_found" as const } : {}),
+    }),
+  );
 
 /** The state that decides this request could not be read; the sidecar retries nothing. */
 const unreadable = (message: string, cause: unknown) =>

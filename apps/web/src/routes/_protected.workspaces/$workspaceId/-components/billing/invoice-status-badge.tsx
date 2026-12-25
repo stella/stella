@@ -10,10 +10,10 @@ import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
 const INVOICE_STATUS_STYLES = {
   draft: "bg-muted text-muted-foreground",
-  finalized: "bg-[var(--option-blue-bg)] text-[var(--option-blue-fg)]",
-  sent: "bg-[var(--option-amber-bg)] text-[var(--option-amber-fg)]",
-  paid: "bg-[var(--option-emerald-bg)] text-[var(--option-emerald-fg)]",
-  void: "bg-[var(--option-red-bg)] text-[var(--option-red-fg)]",
+  finalized: "bg-info/12 text-info-foreground",
+  sent: "bg-warning/12 text-warning-foreground",
+  paid: "bg-success/12 text-success-foreground",
+  void: "bg-destructive/12 text-destructive-foreground",
 } as const satisfies Record<InvoiceStatus, string>;
 
 type InvoiceStatusBadgeProps = {

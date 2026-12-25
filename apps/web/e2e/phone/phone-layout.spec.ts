@@ -12,6 +12,7 @@ import {
   registerDeferredE2eCleanup,
 } from "../helpers/deferred-cleanup";
 import { createUploadedDocumentRoute } from "../helpers/document";
+import { openMatterInfo } from "../helpers/matter-page";
 import { watchApiActivity } from "../helpers/network";
 import { findPhoneLayoutProblems } from "../helpers/phone-layout";
 import {
@@ -181,11 +182,9 @@ test.describe("pages fit a phone", () => {
       await page.goto(`/workspaces/${world.workspace.id}`, {
         waitUntil: "domcontentloaded",
       });
-      const openSheet = page.getByRole("button", { name: "Matter info" });
-      await expect(openSheet).toBeVisible({
+      await openMatterInfo(page, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await openSheet.click();
       // The rows load from their own queries: wait for the reference row's
       // numbering hint and the visibility row before measuring.
       await expect(
