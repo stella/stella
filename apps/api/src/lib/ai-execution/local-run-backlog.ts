@@ -47,7 +47,9 @@ export const NOT_YET_OWNED_KINDS = [
 /**
  * Kinds that already run on the member's computer without going through the
  * owner under their own name, each with the file that hands the work over and
- * the call it does that with (`owned-kinds.test.ts` reads both there).
+ * the call it does that with (`owned-kinds.test.ts` reads both there). The
+ * ratchet counts them with the backlog: a move here lowers nothing, and no
+ * other kind may join.
  */
 export const OWN_PATH_KINDS = [
   {

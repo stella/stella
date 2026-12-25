@@ -232,6 +232,7 @@ const createSeedRepository = (seed: string, branch?: string) => {
     relative: "apps/api/src/lib/ai-execution/local-run-backlog.ts",
     contents: [
       "export const NOT_YET_OWNED_KINDS = [] as const;",
+      "export const OWN_PATH_KINDS = [] as const;",
       "export const CLOUD_ONLY_DECISIONS = [] as const;",
       "export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
     ].join("\n"),
