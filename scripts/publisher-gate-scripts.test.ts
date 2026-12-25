@@ -55,6 +55,8 @@ const UNFOLLOWED_GATE_MODULES = {
   "scripts/check-oxlint-rule-coverage.ts": "Loads the lint plugins.",
   "scripts/check-published-exports.ts":
     "Loads the published packages' entries.",
+  "scripts/check-web-write-coverage.ts":
+    "Loads the web app's tables of mutations and their writes.",
   "scripts/codemod-icons.ts": "Loads the icon package.",
   "scripts/e2e-timing-reporters.ts": "Loads the browser-test configurations.",
   "scripts/generate-mobile-folio-fonts.ts": "Loads the font catalogue.",
