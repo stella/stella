@@ -103,8 +103,11 @@ const createRollingDeployment = async () => {
   return { older, current, signIn, trustCookie };
 };
 
-/** The cookies the plugin's sign-in hook reads when a browser sends `cookie`. */
-const cookiesTheHookReads = async (cookie: string | undefined) => {
+/** The cookies a plugin's after hook reads when a browser sends `cookie`. */
+const cookiesTheHookReads = async (
+  origin: string,
+  cookie: string | undefined,
+) => {
   const read: (string | null)[] = [];
   const observer = {
     id: "cookie-observer",
@@ -121,14 +124,14 @@ const cookiesTheHookReads = async (cookie: string | undefined) => {
     },
   } satisfies BetterAuthPlugin;
   const auth = betterAuth({
-    baseURL: "http://localhost:3001",
+    baseURL: origin,
     secret,
     database: memoryAdapter({ user: [], session: [], account: [] }),
     plugins: [withoutTrustedDeviceBypass(observer)],
   });
   await sendAuthRequest(
     auth,
-    new Request("http://localhost:3001/api/auth/ok", {
+    new Request(`${origin}/api/auth/ok`, {
       headers: cookie === undefined ? {} : { cookie },
     }),
   );
@@ -144,11 +147,22 @@ test.each([
   { sent: TRUST_COOKIE, read: null },
   { sent: undefined, read: null },
 ])(
-  "the hooks read every cookie but the trusted-device one: $sent",
+  "the after hooks read every cookie but the trusted-device one: $sent",
   async ({ sent, read }) => {
-    expect(await cookiesTheHookReads(sent)).toEqual([read]);
+    expect(await cookiesTheHookReads("http://localhost:3001", sent)).toEqual([
+      read,
+    ]);
   },
 );
+
+test("an https deployment's trusted-device cookie is left out by its secure name", async () => {
+  expect(
+    await cookiesTheHookReads(
+      "https://stella.example",
+      `a=1; __Secure-${TRUST_COOKIE}`,
+    ),
+  ).toEqual(["a=1"]);
+});
 
 describe("trusted-device grants", () => {
   test("a grant an older instance issued still skips the factor there", async () => {

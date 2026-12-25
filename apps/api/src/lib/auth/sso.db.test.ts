@@ -8,7 +8,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { decodeJwt } from "jose";
 import * as v from "valibot";
 
@@ -1171,7 +1171,12 @@ describe("organization SSO", () => {
     const renamed = await testDb
       .select({ id: organizationTable.id })
       .from(organizationTable)
-      .where(eq(organizationTable.name, "Renamed"));
+      .where(
+        and(
+          inArray(organizationTable.id, [open.id, required.id]),
+          eq(organizationTable.name, "Renamed"),
+        ),
+      );
     expect(renamed).toEqual([{ id: open.id }]);
 
     // A non-member learns nothing about the organization's requirement: the
