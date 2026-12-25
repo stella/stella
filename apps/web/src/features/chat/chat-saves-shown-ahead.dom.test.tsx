@@ -128,7 +128,7 @@ const saveUnderWay = async ({
     unanswered.resolve(before);
     client.clear();
   });
-  const shown = () => client.getQueryData<unknown>(queryKey);
+  const shown = () => client.getQueryData(queryKey);
   await testing.waitFor(() => expect(shown()).toEqual(before));
   testing.act(() => {
     hook.result.current();

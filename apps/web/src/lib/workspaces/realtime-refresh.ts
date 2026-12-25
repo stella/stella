@@ -2,6 +2,7 @@ import { hashKey, matchQuery, notifyManager } from "@tanstack/react-query";
 import type {
   Mutation,
   MutationCache,
+  MutationCacheNotifyEvent,
   Query,
   QueryCacheNotifyEvent,
   QueryClient,
@@ -82,6 +83,7 @@ type WaitingRefresh = {
 
 /** A cache event, with its query typed as the cache itself hands queries out. */
 type QueryEvent = QueryCacheNotifyEvent & { query: Query };
+type MutationEvent = MutationCacheNotifyEvent & { mutation?: Mutation };
 
 type RefreshTarget = { queryKey: QueryKey; context: ResourceRefreshContext };
 
@@ -301,9 +303,11 @@ const followSaves = (
     }
   };
   for (const save of mutationCache.getAll()) {
-    note(save);
+    if (save.state.status === "pending") {
+      note(save);
+    }
   }
-  queryCache.subscribe((event) => {
+  queryCache.subscribe((event: QueryEvent) => {
     if (event.type !== "updated") {
       return;
     }
@@ -339,7 +343,7 @@ const followSaves = (
       }
     }
   });
-  mutationCache.subscribe(({ type, mutation }) => {
+  mutationCache.subscribe(({ type, mutation }: MutationEvent) => {
     if (type === "added") {
       note(mutation);
       return;

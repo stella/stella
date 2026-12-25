@@ -90,6 +90,8 @@ const createHarness = () => {
     clock,
     scheduler: createRealtimeRefreshScheduler(client, clock),
     aborts: () => aborts,
+    /** A screen shows the list; returns how to leave it. */
+    open: () => observer.subscribe(() => undefined),
     leave: unsubscribe,
     close: () => {
       unsubscribe();
@@ -1003,6 +1005,8 @@ const PAGED_KEY = ["realtime-refresh-test-paged"] as const;
 const SECOND_PAGE = 0;
 const BEFORE_SAVE = 1;
 const AFTER_SAVE = 2;
+/** What a colleague adds, which only a read after it can show. */
+const COLLEAGUE_CHANGE = 10;
 
 type ReadKind = "whole" | "one more page";
 type ReadEnd = "lands" | "is cancelled" | "fails";
@@ -1077,14 +1081,14 @@ const createPagedHarness = async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  const server = { value: BEFORE_SAVE, reads: 0, isHeld: false };
+  const server = { value: BEFORE_SAVE, added: 0, reads: 0, isHeld: false };
   let held: ReturnType<typeof deferred<undefined>>[] = [];
   // The records are instrumentation, not part of the query's identity.
   const queryFn = async ({
     pageParam,
   }: QueryFunctionContext<QueryKey, number>) => {
     // The server answers with what it had when the request came.
-    const answer = pageParam === 0 ? server.value : SECOND_PAGE;
+    const answer = pageParam === 0 ? server.value + server.added : SECOND_PAGE;
     if (pageParam === 0) {
       server.reads += 1;
     }
@@ -1128,7 +1132,10 @@ const createPagedHarness = async () => {
           : { ...data, pages: [value, ...data.pages.slice(1)] },
       );
     },
+    /** What the server has now, on every page the list shows. */
+    stored: () => [server.value + server.added, SECOND_PAGE],
     announce: () => {
+      server.added = COLLEAGUE_CHANGE;
       scheduler.refresh(PAGED_KEY);
     },
     begin: async (kind: ReadKind) => {
@@ -1189,6 +1196,7 @@ const walkSave = async (
     harness.server.value = AFTER_SAVE;
     answer.resolve(undefined);
   } else {
+    harness.server.added = COLLEAGUE_CHANGE;
     answer.reject(new TypeError("refused"));
   }
   await settle();
@@ -1200,40 +1208,48 @@ const walkSave = async (
 };
 
 test("a list shows what the server has after a save, whatever read of it was under way", async () => {
-  const outcomes = [];
-  for (const course of SAVE_COURSES) {
-    const { isStored, isAnnounced, read } = course;
-    // oxlint-disable-next-line no-await-in-loop -- each course has its own client; one after the other keeps the steps in order
-    const harness = await createPagedHarness();
-    const before = harness.server.reads;
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await walkSave(harness, isStored, async (step) => {
-      if (isAnnounced && step === "pending") {
-        harness.announce();
-      }
-      if (read?.begins === step) {
-        await harness.begin(read.kind);
-      }
-      if (read?.finishes === step) {
-        await harness.finish(read.end);
-      }
-    });
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await harness.rest();
-    const own = read?.kind === "whole" ? 1 : 0;
-    outcomes.push({
-      course,
-      shown: harness.shown(),
-      reads: harness.server.reads - before - own,
-    });
-    harness.close();
-  }
+  const outcomes = await Promise.all(
+    SAVE_COURSES.map(async (course) => {
+      const { isStored, isAnnounced, read } = course;
+      const harness = await createPagedHarness();
+      const before = harness.server.reads;
+      await walkSave(harness, isStored, async (step) => {
+        if (isAnnounced && step === "pending") {
+          harness.announce();
+        }
+        if (read?.begins === step) {
+          await harness.begin(read.kind);
+        }
+        if (read?.finishes === step) {
+          await harness.finish(read.end);
+        }
+      });
+      await harness.rest();
+      const own = read?.kind === "whole" ? 1 : 0;
+      const outcome = {
+        course,
+        shown: harness.shown(),
+        stored: harness.stored(),
+        reads: harness.server.reads - before - own,
+      };
+      harness.close();
+      return outcome;
+    }),
+  );
   expect(outcomes).toEqual(
-    SAVE_COURSES.map((course) => ({
+    outcomes.map(({ course, stored }) => ({
       course,
-      shown: [course.isStored ? AFTER_SAVE : BEFORE_SAVE, SECOND_PAGE],
+      shown: stored,
+      stored,
       reads: needsAnotherRead(course) ? 1 : 0,
     })),
+  );
+  expect(new Set(outcomes.map(({ stored }) => stored.at(0)))).toEqual(
+    new Set([
+      AFTER_SAVE,
+      AFTER_SAVE + COLLEAGUE_CHANGE,
+      BEFORE_SAVE + COLLEAGUE_CHANGE,
+    ]),
   );
 });
 
@@ -1258,10 +1274,7 @@ test.each(
     const before = harness.server.reads;
     await harness.rest();
     expect(harness.server.reads).toBe(before);
-    expect(harness.shown()).toEqual([
-      isStored ? AFTER_SAVE : BEFORE_SAVE,
-      SECOND_PAGE,
-    ]);
+    expect(harness.shown()).toEqual(harness.stored());
     harness.close();
   },
 );
@@ -1272,4 +1285,89 @@ test("the callbacks of a mutation cache are replaced once", () => {
   const { config } = client.getMutationCache();
   createRealtimeRefreshScheduler(client);
   expect(client.getMutationCache().config).toBe(config);
+});
+
+test("a list that nobody looks at when its save is refused is read when it comes back", async () => {
+  const harness = await createUnansweredSave();
+  harness.leave();
+  harness.answer.reject(new TypeError("refused"));
+  await harness.saving;
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  expect(harness.requests).toHaveLength(1);
+
+  const leave = harness.open();
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  harness.requests[1]?.resolve(3);
+  await settle();
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  expect(harness.client.getQueryData<number>(QUERY_KEY)).toBe(3);
+  expect(harness.requests).toHaveLength(2);
+  leave();
+  harness.close();
+});
+
+test.each([
+  { name: "stays", session: MEMBER_SESSION, reads: 1 },
+  { name: "signs out", session: null, reads: 0 },
+])(
+  "a refused save reads its list $reads times if the person who sent it $name",
+  async ({ session, reads }) => {
+    const harness = createHarness();
+    harness.client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    harness.requests[0]?.resolve(1);
+    await settle();
+    const answer = deferred<undefined>();
+    const saving = Promise.allSettled([
+      new MutationObserver(harness.client, {
+        meta: { showsAhead: [{ queryKey: QUERY_KEY }] },
+        onMutate: () => {
+          harness.client.setQueryData(QUERY_KEY, 2);
+        },
+        mutationFn: async () => await answer.promise,
+      }).mutate(),
+    ]);
+    await settle();
+    harness.client.setQueryData(sessionOptions.queryKey, session);
+    answer.reject(new TypeError("refused"));
+    await saving;
+    await settle();
+    expect(harness.requests).toHaveLength(1 + reads);
+    expect(harness.clock.armed()).toBe(0);
+    harness.close();
+  },
+);
+
+test("a scheduler that starts late follows only the saves still under way", async () => {
+  const client = new QueryClient();
+  const save = async (answer: Promise<undefined>) => {
+    await new MutationObserver(client, {
+      meta: { showsAhead: [{ queryKey: QUERY_KEY }] },
+      onMutate: () => {
+        client.setQueryData(QUERY_KEY, 2);
+      },
+      mutationFn: async () => await answer,
+    }).mutate();
+  };
+  let reads = 0;
+  // The count is instrumentation, not part of the query's identity.
+  const queryFn = () => {
+    reads += 1;
+    return 3;
+  };
+  const close = new QueryObserver(client, {
+    queryKey: QUERY_KEY,
+    initialData: 1,
+    staleTime: Infinity,
+    queryFn,
+  }).subscribe(() => undefined);
+  await Promise.allSettled([save(Promise.reject(new TypeError("refused")))]);
+  createRealtimeRefreshScheduler(client, createClock());
+  client.getMutationCache().clear();
+  await settle();
+  expect(reads).toBe(0);
+  close();
+  client.clear();
 });
