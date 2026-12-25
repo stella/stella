@@ -102,7 +102,10 @@ import {
 import {
   finishSharepointWrite,
   holdSharepointWriteHandoff,
+  replayedWrite,
+  startedWrite,
   type WriteRunAuditEvent,
+  writeRunIdsOf,
 } from "@/api/tests/helpers/sharepoint-write-run";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -611,7 +614,36 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+/** Starts a push as one submission; its worker is not run. */
+const startPush = async (entityId: SafeId<"entity">, idempotencyKey: string) =>
+  await pushSharepointLink.handler(
+    createTestHandlerContext<Parameters<typeof pushSharepointLink.handler>[0]>({
+      ...callAsA1(entityId),
+      request: new Request("https://example.test/push", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+      }),
+      route:
+        "/v1/sharepoint/links/:workspaceId/:entityId/push" satisfies ApiRoutePath,
+    }),
+  );
+
 describe("pushing a document to its file", () => {
+  test("one submission sent twice starts one run, and the next one its own", async () => {
+    const entityId = await seedUnpushedDocument();
+    const key = Bun.randomUUIDv7();
+
+    const first = startedWrite(await startPush(entityId, key));
+    expect(await replayedWrite(await startPush(entityId, key))).toEqual(first);
+    expect(await writeRunIdsOf({ testDb }, entityId)).toEqual([first.run.id]);
+
+    const next = startedWrite(await startPush(entityId, Bun.randomUUIDv7()));
+    expect(await writeRunIdsOf({ testDb }, entityId)).toEqual([
+      first.run.id,
+      next.run.id,
+    ]);
+  });
+
   test("without a write grant it is refused before any Graph call, with the step that allows it", async () => {
     const entityId = await seedUnpushedDocument();
 

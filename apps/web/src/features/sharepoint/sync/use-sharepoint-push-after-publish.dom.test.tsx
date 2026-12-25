@@ -46,15 +46,20 @@ afterAll(async () => {
 const WORKSPACE_ID = "matter-fixture";
 const ENTITY_ID = "019a0000-0000-7000-8000-000000000003";
 const PUBLISH = "Publish";
+const FIRST_VERSION = "019a0000-0000-7000-8000-000000000011";
+const SECOND_VERSION = "019a0000-0000-7000-8000-000000000012";
 const WRITE_GRANT: Microsoft365Capability[] = ["files.read", "files.readwrite"];
 
-const Editor = () => {
+const Editor = ({ published }: { published: () => string }) => {
   const { pushPublishedVersion } = useSharepointPushAfterPublish({
     workspaceId: WORKSPACE_ID,
     entityId: ENTITY_ID,
   });
   return (
-    <button onClick={() => pushPublishedVersion(() => undefined)} type="button">
+    <button
+      onClick={() => pushPublishedVersion(published(), () => undefined)}
+      type="button"
+    >
       {PUBLISH}
     </button>
   );
@@ -85,13 +90,16 @@ type PushedWrite = { outcome: SharepointWriteRunOutcome; link: unknown };
 const mount = (
   enabledCapabilities: Microsoft365Capability[],
   reply?: () => Promise<PushedWrite | "unknown">,
+  published: () => string = () => FIRST_VERSION,
 ) => {
   const pushes: string[] = [];
+  const keys: (string | null)[] = [];
   let linkReads = 0;
   const writeRuns = sharepointWriteRunServer();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { pathname } = new URL(new Request(input, init).url);
+      const { headers, url } = new Request(input, init);
+      const { pathname } = new URL(url);
       const ended = writeRuns.read(pathname);
       if (ended !== null) {
         return ended;
@@ -121,6 +129,7 @@ const mount = (
       }
       if (pathname.endsWith("/push")) {
         pushes.push(pathname);
+        keys.push(headers.get("Idempotency-Key"));
         if (reply) {
           const write = await reply();
           return writeRuns.start(
@@ -176,12 +185,12 @@ const mount = (
             wordEditShortcut: null,
           }}
         >
-          <Editor />
+          <Editor published={published} />
         </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { pushes, linkReads: () => linkReads, queryClient };
+  return { pushes, keys, linkReads: () => linkReads, queryClient };
 };
 
 /** Publishes, then lets the push plan and any push it starts settle. */
@@ -228,6 +237,65 @@ test("publishing while a prior upload holds the link sends the newer version aft
   await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
   expect(stored).toEqual(["first", "second"]);
   expect(server.pushes).toHaveLength(2);
+});
+
+test("a version sent again after a lost answer asks for the first run", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  let version = FIRST_VERSION;
+  let lost = true;
+  try {
+    const server = mount(
+      WRITE_GRANT,
+      async () => {
+        if (lost) {
+          lost = false;
+          throw new TypeError("Failed to fetch");
+        }
+        return { outcome: "pushed", link: linkedFile };
+      },
+      () => version,
+    );
+    const press = async (sent: number) => {
+      fireEvent.click(screen.getByRole("button", { name: PUBLISH }));
+      await waitFor(() => expect(server.keys).toHaveLength(sent));
+      await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+    };
+    await press(1);
+    await press(2);
+    // The next version is another write.
+    version = SECOND_VERSION;
+    await press(3);
+
+    const [first, again, next] = server.keys;
+    expect(first).toEqual(expect.any(String));
+    expect(again).toBe(first);
+    expect(next).toEqual(expect.any(String));
+    expect(next).not.toBe(first);
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("pressing twice before the first answer asks for one run", async () => {
+  const release = Promise.withResolvers<undefined>();
+  const server = mount(WRITE_GRANT, async () => {
+    await release.promise;
+    return { outcome: "pushed", link: linkedFile };
+  });
+  const button = screen.getByRole("button", { name: PUBLISH });
+  try {
+    fireEvent.click(button);
+    await waitFor(() => expect(server.keys).toHaveLength(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(2));
+  } finally {
+    release.resolve(undefined);
+  }
+  await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+  expect(server.keys).toEqual([
+    expect.any(String),
+    server.keys.at(0) ?? "no key",
+  ]);
 });
 
 test("a queued publish does not send as a replacement member", async () => {

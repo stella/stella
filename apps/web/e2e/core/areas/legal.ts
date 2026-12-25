@@ -1,4 +1,12 @@
-import type { WorkflowArea } from "./area";
+import * as v from "valibot";
+
+import { identifier, type WorkflowArea } from "./area";
+
+/** The run a started write answers with. */
+const startedRunId = v.pipe(
+  v.object({ run: v.object({ id: identifier }) }),
+  v.transform(({ run }) => run.id),
+);
 
 const tags = {
   statuteInTime: "@core-statute-in-time",
@@ -86,6 +94,7 @@ export const legalArea = {
       pattern:
         /^POST \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)\/push$/u,
       domain: "sharepoint",
+      creates: { target: "runId", id: startedRunId },
     },
     "approve-oauth-consent": {
       pattern: /^POST \/api\/auth\/oauth2\/consent$/u,

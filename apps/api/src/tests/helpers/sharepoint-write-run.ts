@@ -77,6 +77,34 @@ export const carryOutWriteRun = async (
 
 type StartedWrite = { run: { id: SafeId<"sharepointWriteRun"> } };
 
+/** The answer of a start that ran, not of one that was refused or repeated. */
+export const startedWrite = (
+  answer: StartedWrite | HttpStatusResponse | Response,
+): StartedWrite =>
+  answer instanceof HttpStatusResponse || answer instanceof Response
+    ? panic("The write was not started", { answer })
+    : answer;
+
+/** The body of an answer repeated from the first request's receipt. */
+export const replayedWrite = async (answer: unknown): Promise<unknown> =>
+  answer instanceof Response &&
+  answer.headers.get("Idempotency-Replayed") === "true"
+    ? await answer.json()
+    : panic("The answer was not repeated", { answer });
+
+/** The runs recorded for a document, oldest first. */
+export const writeRunIdsOf = async (
+  { testDb }: Pick<WriteRunOwner, "testDb">,
+  entityId: SafeId<"entity">,
+) =>
+  (
+    await testDb
+      .select({ id: sharepointWriteRuns.id })
+      .from(sharepointWriteRuns)
+      .where(eq(sharepointWriteRuns.entityId, entityId))
+      .orderBy(asc(sharepointWriteRuns.createdAt), asc(sharepointWriteRuns.id))
+  ).map(({ id }) => id);
+
 /** What the tests read of an audit event. */
 export type WriteRunAuditEvent = {
   metadata?: { operation?: unknown } | null | undefined;

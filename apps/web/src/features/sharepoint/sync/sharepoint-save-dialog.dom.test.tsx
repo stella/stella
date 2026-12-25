@@ -109,6 +109,7 @@ const mount = ({
   accessPolicy?: SharepointAccessPolicy;
 }) => {
   const creates: { pathname: string; body: unknown }[] = [];
+  const keys: (string | null)[] = [];
   const connects: unknown[] = [];
   const openChanges: boolean[] = [];
   const writeRuns = sharepointWriteRunServer();
@@ -183,6 +184,7 @@ const mount = ({
       ) {
         const body: unknown = await request.json();
         creates.push({ pathname, body });
+        keys.push(request.headers.get("Idempotency-Key"));
         if (
           accessPolicy === SHAREPOINT_ACCESS_POLICY.warn &&
           !(isRecord(body) && body["confirmAccessWarning"] === true)
@@ -263,6 +265,7 @@ const mount = ({
   );
   return {
     creates,
+    keys,
     connects,
     openChanges,
     queryClient,
@@ -378,6 +381,46 @@ test.each([
     }
   },
 );
+
+test("a save pressed again after a lost answer asks for the first run", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  let lost = true;
+  try {
+    const server = mount({
+      answer: (runs) => {
+        if (lost) {
+          lost = false;
+          throw new TypeError("Failed to fetch");
+        }
+        return runs.start({
+          status: "completed",
+          outcome: "created",
+          link: null,
+        });
+      },
+    });
+
+    await choosePleadings();
+    const press = async () =>
+      fireEvent.click(
+        await screen.findByRole("button", { name: messages.common.save }),
+      );
+    await press();
+    await waitFor(() => expect(toasts).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+    expect(server.openChanges).toEqual([]);
+    await press();
+    await waitFor(() => expect(server.openChanges).toEqual([false]));
+
+    expect(server.keys).toEqual([
+      expect.any(String),
+      server.keys.at(0) ?? "no key",
+    ]);
+    expect(server.creates.at(1)).toEqual(server.creates.at(0));
+  } finally {
+    toasts.mockRestore();
+  }
+});
 
 test("leaving while a save goes on stops asking about it and reports nothing", async () => {
   const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");

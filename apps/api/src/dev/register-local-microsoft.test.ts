@@ -19,6 +19,8 @@ import {
 
 const STAND_IN_PRELOAD = "./src/dev/register-local-microsoft.ts";
 const FETCH_PRELOAD = "./src/tests/local-stack-fetch.ts";
+const WITH_STAND_IN = ["--preload", STAND_IN_PRELOAD] as const;
+const WITH_FETCH = ["--preload", FETCH_PRELOAD] as const;
 const STAND_IN = "http://127.0.0.1:4010";
 const REPORT = `${STAND_IN}/refused`;
 
@@ -213,16 +215,10 @@ const LOCAL_DEV = { NODE_ENV: "development", STELLA_LOCAL_DEV: "1" };
 const runWithPreload = (
   script: string,
   mode: Record<string, string>,
-  preloads: readonly string[] = [STAND_IN_PRELOAD, FETCH_PRELOAD],
+  preloads: readonly string[] = [...WITH_STAND_IN, ...WITH_FETCH],
 ) =>
   Bun.spawnSync({
-    cmd: [
-      process.execPath,
-      "--no-env-file",
-      ...preloads.flatMap((preload) => ["--preload", preload]),
-      "-e",
-      script,
-    ],
+    cmd: [process.execPath, "--no-env-file", ...preloads, "-e", script],
     cwd: path.resolve(import.meta.dir, "../.."),
     env: { ...process.env, ...mode },
   });
@@ -264,11 +260,11 @@ const FETCH_SCRIPT = `
 `;
 
 test.each([
-  ["the stand-in alone", [STAND_IN_PRELOAD], "local-stack-fetch"],
-  ["the fetch preload alone", [FETCH_PRELOAD], "loads the stand-in before"],
+  ["the stand-in alone", WITH_STAND_IN, "local-stack-fetch"],
+  ["the fetch preload alone", WITH_FETCH, "loads the stand-in before"],
   [
     "the fetch preload first",
-    [FETCH_PRELOAD, STAND_IN_PRELOAD],
+    [...WITH_FETCH, ...WITH_STAND_IN],
     "loads the stand-in before",
   ],
 ])("%s does not start", (_name, preloads, reason) => {

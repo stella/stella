@@ -123,6 +123,12 @@ launch(
   "Temporary checkout runs the legacy revision gate",
   "/scripts/check-online-migration-legacy-revisions.ts",
 );
+launch(
+  "dev/register-local-microsoft.test.ts:220",
+  "Inline probes run after the local test stack's preloads",
+  "dev/register-local-microsoft.ts",
+  "tests/local-stack-fetch.ts",
+);
 for (const line of [47, 81]) {
   launch(
     `handlers/case-law/ingestion/adapters/publisher-request-gate.artifact.test.ts:${line}`,
@@ -984,6 +990,7 @@ const LOCAL_MICROSOFT_REFERENCES = new Set([
 const LOCAL_STACK_FETCH = "local-stack-fetch";
 const LOCAL_STACK_FETCH_REFERENCES = new Set([
   ".github/actions/setup-e2e-stack/action.yml",
+  "apps/api/scripts/test-preloads.ts",
   `${api}dev/local-stack-refusals.ts`,
   `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
   `${api}dev/${LOCAL_MICROSOFT}.ts`,

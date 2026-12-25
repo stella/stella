@@ -2,6 +2,10 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  SHAREPOINT_WRITE_RUN_OUTCOME,
+  SHAREPOINT_WRITE_RUN_STATUS,
+} from "@stll/api-contract/sharepoint";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { Temporal } from "@stll/time";
 
@@ -14,6 +18,7 @@ import {
 import {
   plainDocumentText,
   readDocumentHistory,
+  readDocumentVersionIds,
   readDocumentXml,
 } from "../../helpers/docx";
 import {
@@ -31,6 +36,10 @@ import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../../helpers/wait-budg
 import { createTestWorkspace } from "../../helpers/workspace";
 import { CORE_WORKFLOW } from "../workflows";
 
+type StartedWrite = ApiOk<
+  "v1/sharepoint/links/:workspaceId/:entityId/push",
+  "post"
+>;
 type SharepointAccess = ApiOk<"v1/sharepoint/connection", "get">;
 
 const MICROSOFT_SIGN_IN = "https://login.microsoftonline.com";
@@ -257,7 +266,16 @@ test(
 
       await test.step("a version saved here is written to the file once", async () => {
         const send = await addVersionToSend(SENT_TEXT);
-        await send.click(ready);
+        const [started] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.request().method() === "POST" &&
+              new URL(response.url()).pathname.endsWith(`/${entityId}/push`),
+            ready,
+          ),
+          send.click(ready),
+        ]);
+        const { run }: StartedWrite = await started.json();
         await expect(
           page.getByText("Current version saved to SharePoint or OneDrive.", {
             exact: true,
@@ -269,6 +287,13 @@ test(
             await readDocumentXml(microsoft.currentFile().bytes),
           ),
         ).toBe(SENT_TEXT);
+        const written = await apiGet<
+          ApiOk<"v1/sharepoint/write-runs/:workspaceId/:runId", "get">
+        >(request, `/sharepoint/write-runs/${matter.id}/${run.id}`);
+        expect(written.run).toMatchObject({
+          status: SHAREPOINT_WRITE_RUN_STATUS.completed,
+          outcome: SHAREPOINT_WRITE_RUN_OUTCOME.pushed,
+        });
 
         // Read again, the file holds the current version: nothing to send.
         const linked = await openLinkedFile({ page, path: matterPath });
@@ -281,6 +306,15 @@ test(
         await expect(
           linked.getByRole("button", { name: SEND, exact: true }),
         ).toHaveCount(0);
+        const { link } = await apiGet<
+          ApiOk<"v1/sharepoint/links/:workspaceId/:entityId", "get">
+        >(request, `/sharepoint/links/${matter.id}/${entityId}`);
+        const [currentVersionId] = await readDocumentVersionIds(
+          request,
+          entityPath,
+        );
+        expect(currentVersionId).toBeDefined();
+        expect(link?.syncedVersionId).toBe(currentVersionId);
         expect(await readTexts()).toEqual([SENT_TEXT, INITIAL_TEXT]);
       });
 
