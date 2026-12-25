@@ -10,6 +10,8 @@ import { apiDateTimeSchema } from "./api-date";
 import { legalFileFormat } from "./document-format";
 import { DATA_BOX_FILE_FORMAT } from "./legal-file-formats";
 
+export { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "./data-box-codes";
+
 export const DATA_BOX_MESSAGE_MIME_TYPE = DATA_BOX_FILE_FORMAT.mimeType;
 
 export const DATA_BOX_DOCUMENT_KIND = {

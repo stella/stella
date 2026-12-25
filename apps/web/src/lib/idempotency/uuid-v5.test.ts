@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { createUuidV5 } from "@/lib/uuid-v5";
+import { createUuidV5 } from "@/lib/idempotency/uuid-v5";
 
 test("creates RFC 9562 version 5 UUIDs matching standard test vectors", () => {
   const DNS_NAMESPACE = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";

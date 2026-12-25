@@ -200,9 +200,11 @@ test("the document head names and links every act on the page", () => {
   );
   expect(head).toContain("Zákon č. 89/2012 Sb., občanský zákoník");
   expect(head).toContain("/law/cze/statutes/");
-  expect(
-    JSON.stringify(
-      createStatutesIndexHead({ country: "cze", search, statutes: [] }),
-    ),
-  ).not.toContain("itemListElement");
+  for (const statutes of [[], undefined]) {
+    expect(
+      JSON.stringify(
+        createStatutesIndexHead({ country: "cze", search, statutes }),
+      ),
+    ).not.toContain("itemListElement");
+  }
 });

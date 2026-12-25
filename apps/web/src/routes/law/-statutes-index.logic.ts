@@ -190,10 +190,13 @@ const createStatutesIndexPath = (
 type StatutesIndexHeadOptions = {
   country: string;
   search: StatutesIndexSearch;
-  statutes: readonly Pick<
-    StatuteListItem,
-    "country" | "documentType" | "eli" | "id" | "slug" | "title"
-  >[];
+  /** `undefined` where the route has no loaded page to name. */
+  statutes:
+    | readonly Pick<
+        StatuteListItem,
+        "country" | "documentType" | "eli" | "id" | "slug" | "title"
+      >[]
+    | undefined;
 };
 
 /**
@@ -218,20 +221,23 @@ export const createStatutesIndexHead = ({
       canonicalUrl: createPublicLawCanonicalUrl(path),
       description,
       kind: "statutes",
-      items: statutes.map((statute) => ({
-        name: statuteDisplayLabel(statute).text,
-        url: createPublicLawCanonicalUrl(
-          createStatutePath(
-            createStatuteRouteParams({
-              country: statute.country,
-              documentId: statute.id,
-              eli: statute.eli,
-              slug: statute.slug,
-              version: null,
-            }),
-          ),
-        ),
-      })),
+      items:
+        statutes === undefined
+          ? []
+          : statutes.map((statute) => ({
+              name: statuteDisplayLabel(statute).text,
+              url: createPublicLawCanonicalUrl(
+                createStatutePath(
+                  createStatuteRouteParams({
+                    country: statute.country,
+                    documentId: statute.id,
+                    eli: statute.eli,
+                    slug: statute.slug,
+                    version: null,
+                  }),
+                ),
+              ),
+            })),
       name: title,
     }),
     path,

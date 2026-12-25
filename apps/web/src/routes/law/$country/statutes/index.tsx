@@ -49,7 +49,7 @@ export const Route = createFileRoute("/law/$country/statutes/")({
     return createStatutesIndexHead({
       country: params.country,
       search: match.search,
-      statutes: loaderData?.statutes ?? [],
+      statutes: loaderData?.statutes,
     });
   },
   errorComponent: PublicStatutesIndexError,
