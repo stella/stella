@@ -52,6 +52,11 @@ const paramsSchema = workspaceParams({
 const config = {
   effect: "write",
   contract: "patch",
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Compares a shared edit's stored state with its version and returns version metadata.",
+  },
   description:
     "Restore a historical document version by copying it into a new current version; the prior history remains intact.",
   permissions: { entity: ["update"] },

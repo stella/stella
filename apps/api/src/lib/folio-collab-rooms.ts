@@ -53,6 +53,7 @@ import {
   withAggregateLock,
   withAggregateRowQuery,
 } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { FOLIO_COLLAB_SEED_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionScopedCount } from "@/api/lib/db/transitions";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -1056,8 +1057,8 @@ type DocumentRoomsScope = {
 const selectDocumentRooms = async (
   tx: Transaction,
   { workspaceId, entityId }: DocumentRoomsScope,
-) =>
-  await tx
+) => {
+  const query = tx
     .select({
       id: folioCollabRooms.id,
       propertyId: folioCollabRooms.propertyId,
@@ -1080,8 +1081,13 @@ const selectDocumentRooms = async (
         eq(folioCollabRooms.entityId, entityId),
       ),
     )
-    .orderBy(asc(folioCollabRooms.propertyId))
-    .limit(LIMITS.propertiesCount);
+    .orderBy(asc(folioCollabRooms.propertyId));
+  // A document has at most one room per column.
+  const read = await readBounded(query, LIMITS.propertiesCount);
+  return read.type === "overflow"
+    ? panic("A document has more shared edits than a matter has columns")
+    : read.rows;
+};
 
 type DocumentRoom = Awaited<ReturnType<typeof selectDocumentRooms>>[number];
 

@@ -37,6 +37,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/file-key";
@@ -188,6 +189,9 @@ type Room = Awaited<ReturnType<typeof openRoom>>;
 
 type Publish = Parameters<typeof publishFolioCollabVersion.handler>[0];
 
+/** What publishes recorded, in order; a test empties it before it looks. */
+const publishAudits: AuditEvent[] = [];
+
 const publish = async (
   { roomId, workspaceId }: Room,
   idempotencyKey: string,
@@ -201,7 +205,9 @@ const publish = async (
   );
   return await publishFolioCollabVersion.handler(
     createTestHandlerContext<Publish>({
-      audit: async () => undefined,
+      audit: async (_tx, events) => {
+        publishAudits.push(...[events].flat());
+      },
       body: {
         expectedGeneration: GENERATION,
         expectedSha256Hex: sha256Hex(checkpointBytes),
@@ -511,10 +517,24 @@ describe("restoring an older version of a document edited together", () => {
       .update(folioCollabRooms)
       .set({ docxCheckpointSnapshotSha256Hex: snapshotSha256Hex })
       .where(eq(folioCollabRooms.id, room.roomId));
+    const { current } = await readDocument(room);
+    publishAudits.length = 0;
     expect(await publish(room, Bun.randomUUIDv7())).toMatchObject({
       idempotent: true,
       versionNumber: 2,
     });
+    expect(publishAudits).toMatchObject([
+      {
+        action: "update",
+        resourceType: "folio_collab_room",
+        resourceId: room.roomId,
+        changes: {
+          savedSnapshotCut: {
+            new: { versionId: current, sha256Hex: snapshotSha256Hex },
+          },
+        },
+      },
+    ]);
 
     expect(await restore(room, room.versionId)).toMatchObject({
       versionNumber: 3,
