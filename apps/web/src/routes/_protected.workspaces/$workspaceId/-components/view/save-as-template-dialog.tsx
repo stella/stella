@@ -22,7 +22,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { detached } from "@/lib/detached";
-import { fieldIssueOrToast } from "@/lib/errors/user-toast";
+import { apiFieldIssueMessage } from "@/lib/errors/api";
 import type { ViewLayout } from "@/lib/types";
 import { useCreateViewTemplate } from "@/routes/_protected.workspaces/$workspaceId/-mutations/view-templates";
 
@@ -105,9 +105,7 @@ export const SaveAsTemplateDialogView = ({
         onOpenChange(false);
       },
       onError: (error) => {
-        setNameIssue(
-          fieldIssueOrToast(error, "name", t("errors.failedToSaveTemplate")),
-        );
+        setNameIssue(apiFieldIssueMessage(error, "name"));
       },
     });
   };
