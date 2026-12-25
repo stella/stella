@@ -6,6 +6,7 @@ import { DECISION_MODEL_PROVIDERS } from "@stll/ai-catalog";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  asksForKey,
   AZURE_MAX_DEPLOYMENTS,
   azureDeploymentNameIssue,
   canKeepSavedDecisionKey,
@@ -27,9 +28,11 @@ import {
   haveSameRoleModelSelections,
   isKnownModelSelection,
   isKnownModelSelectionForRole,
+  isProviderDraftReadyToCheck,
   isProviderRoleSupported,
   isStoredProviderDraft,
   missingRequiredRolePicks,
+  needsKeyRetyped,
   OPENAI_COMPATIBLE_MODEL_LIMIT,
   openAICompatibleModelIdIssue,
   projectDefaultRoleModels,
@@ -2021,6 +2024,29 @@ describe("two admins editing one provider", () => {
     ).toBe(true);
   });
 
+  test("a saved key is asked for again while the row shows another address", () => {
+    const row = { ...compatible, key: "first-key", keyId: "first-id" };
+    for (const { provider } of [
+      { provider: "azure_foundry" },
+      { provider: "openai_compatible" },
+    ] as const) {
+      const [draft] = draftsOf([{ ...row, provider }]).providers;
+      if (draft === undefined || !("endpoint" in draft)) {
+        return panic("The provider has no address");
+      }
+      const moved = { ...draft, endpoint: "https://mine.example.com/v1" };
+      expect(asksForKey(draft)).toBe(false);
+      expect(needsKeyRetyped(moved)).toBe(true);
+      expect(hasUsableProviderDrafts([moved])).toBe(false);
+      expect(isProviderDraftReadyToCheck(moved)).toBe(false);
+      expect(hasUsableProviderDrafts([{ ...moved, apiKey: "my-key" }])).toBe(
+        true,
+      );
+      expect(asksForKey({ ...moved, endpoint: draft.endpoint })).toBe(false);
+    }
+    return undefined;
+  });
+
   test("a removed key the other admin replaced meanwhile is kept", () => {
     const row = { ...compatible, key: "first-key", keyId: "first-id" };
     const base = draftsOf([row]);
@@ -2057,13 +2083,20 @@ describe("two admins editing one provider", () => {
     if (waiting === undefined) {
       return panic("The edited server is gone");
     }
+    expect(asksForKey(waiting)).toBe(true);
     expect(canKeepSavedKey(waiting)).toBe(false);
     const back = { ...waiting, endpoint: theirs.endpoint };
-    expect(canKeepSavedKey(back)).toBe(true);
-    expect(hasUsableProviderDrafts([withSavedKey(back)])).toBe(true);
-    expect(savedOver([theirs], [withSavedKey(back)])).toMatchObject([
+    expect(asksForKey(back)).toBe(false);
+    expect(hasUsableProviderDrafts([back])).toBe(true);
+    expect(savedOver([theirs], [back])).toMatchObject([
       { key: "their-key", endpoint: theirs.endpoint },
     ]);
+    const asked = { ...back, replacingKey: true, apiKey: "half-typed" };
+    expect(canKeepSavedKey(asked)).toBe(true);
+    expect(withSavedKey(asked)).toMatchObject({
+      apiKey: "",
+      replacingKey: false,
+    });
     return undefined;
   });
 
@@ -2136,9 +2169,9 @@ describe("two admins editing one provider", () => {
           !replaced &&
           base.providers.some((draft) => asksKeyRemoval(draft, mine));
         expect(saved?.key).toBe(removes ? undefined : stored.key);
-        // Their new key is never saved for another address edited here.
+        // A stored key is never saved for another address than its own.
         expect(hasUsableProviderDrafts(providers)).toBe(
-          !(replaced && saved?.endpoint !== stored.endpoint),
+          saved?.key === undefined || saved.endpoint === stored.endpoint,
         );
       }),
     );

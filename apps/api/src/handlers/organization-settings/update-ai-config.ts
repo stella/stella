@@ -75,7 +75,7 @@ import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contrac
 
 import { resolveDecisionConfig } from "./ai-config-decision";
 import { resolveAIConfigDefaults } from "./ai-config-defaults";
-import { keyToStore } from "./ai-config-key";
+import { keepsKeyForAnotherAddress, keyToStore } from "./ai-config-key";
 
 const BYOK_PROVIDER_VALUES = ORGANIZATION_AI_PROVIDERS;
 type BYOKProvider = OrganizationAIProvider;
@@ -528,6 +528,9 @@ type ProviderConfigInput = {
   models?: readonly OpenAICompatibleModel[] | undefined;
 };
 
+const apiKeyRequired = (provider: BYOKProvider): string =>
+  `API key is required for ${provider}`;
+
 type OpenAICompatibleProviderConfig = Extract<
   OrgAIProviderConfig,
   { provider: "openai_compatible" }
@@ -575,6 +578,21 @@ const resolveOpenAICompatibleConfig = ({
   );
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
+  }
+  if (
+    keepsKeyForAnotherAddress({
+      entered: providerInput.apiKey,
+      stored: existing && {
+        apiKey: existing.apiKey,
+        address: normalizeOpenAICompatibleBaseURL(
+          existing.baseURL,
+          openAICompatibleNetworkPolicy(),
+        ),
+      },
+      address: normalized.baseURL,
+    })
+  ) {
+    return { valid: false, error: apiKeyRequired(providerInput.provider) };
   }
   const models = providerInput.models ?? existing?.models;
   if (models === undefined) {
@@ -640,6 +658,19 @@ const resolveAzureFoundryConfig = ({
   const normalized = normalizeAzureFoundryBaseURL(endpoint);
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
+  }
+  if (
+    keepsKeyForAnotherAddress({
+      // Azure is never stored without a key, so null keeps the stored one.
+      entered: providerInput.apiKey ?? undefined,
+      stored: existing && {
+        apiKey: existing.apiKey,
+        address: normalizeAzureFoundryBaseURL(existing.baseURL),
+      },
+      address: normalized.baseURL,
+    })
+  ) {
+    return { valid: false, error: apiKeyRequired(providerInput.provider) };
   }
   const stored = validatedDeployments(existing);
   const deployments =
@@ -789,7 +820,7 @@ const resolveProviderConfig = ({
   if (key === null) {
     return {
       valid: false,
-      error: `API key is required for ${providerInput.provider}`,
+      error: apiKeyRequired(providerInput.provider),
     };
   }
 

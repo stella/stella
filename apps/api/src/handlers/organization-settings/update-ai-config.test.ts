@@ -1060,6 +1060,62 @@ describe("Azure AI Foundry settings", () => {
     }
   });
 
+  test("a stored key is not tried at another resource", async () => {
+    const { probe, requests } = recordProbes();
+    try {
+      const stored: OrgAIConfig = {
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiKey: "azure-stored-key",
+            baseURL: "https://example.openai.azure.com/openai",
+            deployments: [CHAT, FAST],
+          },
+        ],
+        overrideModels: azureOverrides,
+        decision: null,
+      };
+      const saveAt = async (endpoint: string, apiKey?: string | null) => {
+        const db = createSettingsDb("global", stored);
+        const result = await saveAzure(db, {
+          providers: [{ provider: "azure_foundry", endpoint, apiKey }],
+          overrideModels: azureOverrides,
+        });
+        return { db, result };
+      };
+      for (const apiKey of [undefined, null]) {
+        const { db, result } = await saveAt(
+          "https://other.openai.azure.com",
+          apiKey,
+        );
+        expect(db.written()).toBeUndefined();
+        expect(result).toMatchObject({
+          code: 400,
+          response: {
+            code: "ai_config_provider_invalid",
+            message: "API key is required for azure_foundry",
+          },
+        });
+      }
+      expect(requests).toEqual([]);
+
+      // Another spelling of the same resource is the same address.
+      expect(
+        (await saveAt("https://example.openai.azure.com/openai/v1/")).result,
+      ).toMatchObject({ providers: [{ provider: "azure_foundry" }] });
+      await saveAt("https://other.openai.azure.com", "azure-other-key");
+      expect(requests).not.toHaveLength(0);
+      for (const { url, apiKey } of requests) {
+        expect({ host: new URL(url).host, apiKey }).toEqual({
+          host: "other.openai.azure.com",
+          apiKey: "azure-other-key",
+        });
+      }
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
   test("a legacy config without deployments loads and is validated on its next save", async () => {
     const { probe, requests } = recordProbes();
     try {
@@ -1476,6 +1532,73 @@ describe("OpenAI-compatible server settings", () => {
       expect(JSON.stringify(result)).toContain(FAST_MODEL.id);
       expect(JSON.stringify(result)).not.toContain("server-key");
       expect(db.written()).toBeUndefined();
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("a stored key stays with its address: another one is refused without its own key", async () => {
+    const elsewhere = "https://elsewhere.example.com/v1";
+    const { probe, requests } = recordProbes([CHAT_MODEL.id, FAST_MODEL.id]);
+    const saveAt = async (
+      endpoint: string,
+      key: { apiKey?: string | null } = {},
+      stored = storedKeyless,
+    ) => {
+      const db = createSettingsDb("global", stored);
+      const result = await save(db, {
+        providers: [{ provider: "openai_compatible", endpoint, ...key }],
+        overrideModels: compatibleOverrides,
+      });
+      return { db, result };
+    };
+    try {
+      const refused = await saveAt(elsewhere);
+      expect(refused.result).toMatchObject({
+        code: 400,
+        response: {
+          code: "ai_config_provider_invalid",
+          message: "API key is required for openai_compatible",
+        },
+      });
+      expect(refused.db.written()).toBeUndefined();
+      expect(requests).toEqual([]);
+
+      const written = await saveAt(`${ENDPOINT}/`);
+      expect(await savedProviders(written.db)).toMatchObject([
+        { apiKey: "stored-server-key", baseURL: ENDPOINT },
+      ]);
+      expect(requests).toEqual([]);
+
+      for (const [key, authorization] of [
+        [{ apiKey: "elsewhere-key" }, "Bearer elsewhere-key"],
+        [{ apiKey: null }, null],
+      ] as const) {
+        const saved = await saveAt(elsewhere, key);
+        expect(await savedProviders(saved.db)).toMatchObject([
+          { baseURL: elsewhere },
+        ]);
+        expect(requests.splice(0)).toEqual([
+          { url: `${elsewhere}/models`, authorization },
+        ]);
+      }
+
+      const server = {
+        provider: "openai_compatible",
+        baseURL: ENDPOINT,
+        models: [CHAT_MODEL, FAST_MODEL],
+      } satisfies OrgAIConfig["providers"][number];
+      const keyless = await saveAt(
+        elsewhere,
+        {},
+        {
+          ...storedKeyless,
+          providers: [server],
+        },
+      );
+      expect(await savedProviders(keyless.db)).toEqual([
+        { ...server, baseURL: elsewhere },
+      ]);
     } finally {
       probe.mockRestore();
     }

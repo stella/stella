@@ -24,6 +24,7 @@ import {
 } from "@stll/ui/select";
 
 import {
+  asksForKey,
   canKeepSavedKey,
   createProviderCredentialDraft,
   getAvailableProviderKeys,
@@ -210,7 +211,7 @@ function AIProviderRow({
   const [removalState, setRemovalState] = useState<"idle" | "confirming">(
     "idle",
   );
-  const editable = draft.replacingKey || !draft.apiKeyMasked;
+  const editable = asksForKey(draft);
   const workspaceDraft = draft.provider === "anthropic" ? draft : null;
   const workspaceNeeded =
     workspaceDraft !== null &&

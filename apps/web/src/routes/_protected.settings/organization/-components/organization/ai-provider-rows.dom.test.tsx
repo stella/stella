@@ -325,6 +325,7 @@ describe("Azure AI Foundry row", () => {
     apiKey: "",
     apiKeyMasked: "abcd****wxyz",
     endpoint: ENDPOINT,
+    savedEndpoint: ENDPOINT,
     deployments: [GPT],
     savedDeployments: "validated",
     region: "global",
@@ -385,6 +386,22 @@ describe("Azure AI Foundry row", () => {
     expect(azureDraftOf(changes.at(-1)?.at(0))?.endpoint).toBe(
       "https://other.openai.azure.com/openai/v1",
     );
+  });
+
+  test("another address asks for its own key, and the saved one returns with its address", () => {
+    mount({ initial: [storedAzure()] });
+    const moveTo = (value: string) =>
+      fireEvent.change(screen.getByLabelText(labels.endpoint), {
+        target: { value },
+      });
+    expect(screen.queryByLabelText(labels.apiKey)).toBeNull();
+    moveTo("https://other.openai.azure.com/openai");
+    expect(
+      screen.getByLabelText(labels.apiKey).getAttribute("aria-invalid"),
+    ).toBe("true");
+    moveTo(ENDPOINT);
+    expect(screen.queryByLabelText(labels.apiKey)).toBeNull();
+    expect(screen.getByText("abcd****wxyz")).toBeDefined();
   });
 
   test("a saved key asked for anew can be kept after all", () => {
@@ -485,6 +502,7 @@ describe("OpenAI-compatible server row", () => {
     provider: "openai_compatible",
     apiKey: "",
     endpoint: ENDPOINT,
+    savedEndpoint: ENDPOINT,
     models: [QWEN],
     savedModels: "validated",
     region: "global",

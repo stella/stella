@@ -161,8 +161,8 @@ type ProviderCredentialFields = {
   region: RegionValue;
   replacingKey: boolean;
   /**
-   * `retype`: two admins changed the key and the address apart from each
-   * other, so the address shown needs its key typed before a save.
+   * `retype`: another admin moved the address under a key typed here, so the
+   * address shown needs its key typed before a save.
    */
   keyEntry?: "retype" | undefined;
 };
@@ -373,17 +373,26 @@ export const removesStoredKey = (
 
 /** Whether a row waits for the key of the address it shows. */
 export const needsKeyRetyped = (draft: ProviderCredentialDraft): boolean =>
-  draft.keyEntry === "retype" && draft.apiKey.trim().length === 0;
+  draft.apiKey.trim().length === 0 &&
+  (draft.keyEntry === "retype" ||
+    (!draft.replacingKey &&
+      draft.apiKeyMasked !== undefined &&
+      !showsSavedAddress(draft)));
+
+/** Whether a row shows a field for a key instead of its saved one. */
+export const asksForKey = (draft: ProviderCredentialDraft): boolean =>
+  draft.replacingKey ||
+  draft.apiKeyMasked === undefined ||
+  needsKeyRetyped(draft);
 
 /**
- * Whether a row that asks for a key can go back to its saved one: always when
- * the member asked to replace it, and once the row shows the address the saved
- * key is for when the address made it ask.
+ * Whether a row that asks for a key can go back to its saved one: only where
+ * it shows the address the saved key is for.
  */
 export const canKeepSavedKey = (draft: ProviderCredentialDraft): boolean =>
   draft.replacingKey &&
   draft.apiKeyMasked !== undefined &&
-  (draft.keyEntry !== "retype" || showsSavedAddress(draft));
+  showsSavedAddress(draft);
 
 /** The row on its saved key again. */
 export const withSavedKey = <Draft extends ProviderCredentialDraft>(
@@ -404,8 +413,7 @@ export const isProviderDraftReadyToCheck = (
 ): boolean =>
   draft.provider === "openai_compatible"
     ? isOpenAICompatibleDraftComplete(draft)
-    : draft.apiKey.trim().length > 0 ||
-      (draft.apiKeyMasked !== undefined && !draft.replacingKey);
+    : draft.apiKey.trim().length > 0 || !asksForKey(draft);
 
 /**
  * Whether a draft stands for a provider the organization has saved. An
@@ -1179,10 +1187,10 @@ const hasSameSavedKey = (
 
 /**
  * The row's key over the one stored now. A key belongs to the address it was
- * entered for: one typed here stands unless another admin moved the address
- * under it, and one another admin stored is never paired with another address
- * edited here. Either way the key is asked for again. Giving up a stored key
- * reaches only the key the member saw.
+ * entered for: one typed here is asked for again when another admin moved the
+ * address under it, as a stored one is wherever the row shows another address
+ * (`needsKeyRetyped`). Giving up a stored key reaches only the key the member
+ * saw.
  */
 const mergeKey = ({
   base,
@@ -1198,10 +1206,7 @@ const mergeKey = ({
   const keyTyped = edit.apiKey.trim().length > 0;
   const retype = keyTyped
     ? address !== addressOf(edit)
-    : edit.keyEntry === "retype" ||
-      (stored.apiKeyMasked !== undefined &&
-        !sameKey &&
-        address !== addressOf(stored));
+    : edit.keyEntry === "retype";
   if (retype) {
     return { apiKey: "", replacingKey: true, keyEntry: "retype" };
   }
@@ -1719,10 +1724,7 @@ export const hasUsableProviderDrafts = (
       }
       continue;
     }
-    if (
-      (providerDraft.replacingKey || !providerDraft.apiKeyMasked) &&
-      !providerDraft.apiKey.trim()
-    ) {
+    if (asksForKey(providerDraft) && !providerDraft.apiKey.trim()) {
       return false;
     }
     if (

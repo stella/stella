@@ -11,6 +11,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
+  asksForKey,
   canKeepSavedKey,
   createProviderCredentialDraft,
   isProviderValue,
@@ -91,7 +92,7 @@ export const AIProviderKeyFields = ({
       </Select>
 
       <div className="min-w-0">
-        {draft.replacingKey || !hasSavedKey ? (
+        {asksForKey(draft) || !hasSavedKey ? (
           <div className="flex min-w-0 items-center gap-2">
             <SecretInput
               aria-invalid={isRefused || needsKeyRetyped(draft)}
