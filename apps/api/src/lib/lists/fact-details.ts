@@ -60,9 +60,12 @@ export const DATED_LIST_ITEM_TYPES = [
   LIST_ITEM_TYPE.EVENT,
 ] as const;
 
-export const occurredOnSchema = v.object({
-  date: apiDateSchema,
-  precision: v.picklist(FACT_DATE_PRECISIONS),
+export const occurredOnSchema = v.strictObject({
+  date: v.pipe(apiDateSchema, v.description("ISO YYYY-MM-DD")),
+  precision: v.pipe(
+    v.picklist(FACT_DATE_PRECISIONS),
+    v.description("Known part of the date"),
+  ),
 });
 type OccurredOn = v.InferOutput<typeof occurredOnSchema>;
 

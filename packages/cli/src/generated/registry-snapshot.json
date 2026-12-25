@@ -12574,14 +12574,17 @@
           "properties": {
             "date": {
               "type": "string",
-              "format": "date"
+              "format": "date",
+              "description": "ISO YYYY-MM-DD"
             },
             "precision": {
               "enum": ["day", "month", "year"],
-              "type": "string"
+              "type": "string",
+              "description": "Known part of the date"
             }
           },
           "required": ["date", "precision"],
+          "additionalProperties": false,
           "description": "When a fact or event created in list_id happened, as precisely as it is known"
         },
         "due_date": {

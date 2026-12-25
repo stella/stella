@@ -5866,7 +5866,8 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "properties": {
             "date": {
               "type": "string",
-              "format": "date"
+              "format": "date",
+              "description": "ISO YYYY-MM-DD"
             },
             "precision": {
               "enum": [
@@ -5874,13 +5875,15 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "month",
                 "year"
               ],
-              "type": "string"
+              "type": "string",
+              "description": "Known part of the date"
             }
           },
           "required": [
             "date",
             "precision"
           ],
+          "additionalProperties": false,
           "description": "When a fact or event created in list_id happened, as precisely as it is known"
         },
         "due_date": {
@@ -14943,7 +14946,8 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "properties": {
             "date": {
               "type": "string",
-              "format": "date"
+              "format": "date",
+              "description": "ISO YYYY-MM-DD"
             },
             "precision": {
               "enum": [
@@ -14951,13 +14955,15 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "month",
                 "year"
               ],
-              "type": "string"
+              "type": "string",
+              "description": "Known part of the date"
             }
           },
           "required": [
             "date",
             "precision"
           ],
+          "additionalProperties": false,
           "description": "When a fact or event created in list_id happened, as precisely as it is known"
         },
         "due_date": {
