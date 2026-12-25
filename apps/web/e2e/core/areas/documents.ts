@@ -40,6 +40,7 @@ const tags = {
   clauseLibrary: "@core-clause-library",
   templateNew: "@core-template-new",
   templateParts: "@core-template-parts",
+  houseTemplates: "@core-house-templates",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -71,6 +72,12 @@ export const documentsArea = {
     [tags.scanToText]: { queues: ["document-processing"] },
     [tags.clauseRestore]: {
       screens: ["/knowledge/clauses", "/knowledge/templates"],
+    },
+    [tags.houseTemplates]: {
+      screens: [
+        "/knowledge/templates/catalogue",
+        "/knowledge/templates/catalogue/$packId/$templateId",
+      ],
     },
   },
   required: {
@@ -307,8 +314,49 @@ export const documentsArea = {
       "navigation",
       "template-recipes",
     ],
+    // The reply to the first copy from the catalogue is lost on purpose.
+    [tags.houseTemplates]: [
+      "create-edited-style-set",
+      "change-style-set",
+      "navigation",
+      "style-set-settings",
+      "create-styled-template",
+      "template",
+      "download",
+      "install-pack-template",
+      "navigation",
+      "templates",
+    ],
   },
   writes: {
+    "create-edited-style-set": {
+      pattern: /^PUT \/v1\/style-sets\/editor$/u,
+      domain: "style-sets",
+      creates: {
+        target: "styleSetId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/style-sets/editor", "put">,
+        ),
+      },
+    },
+    "change-style-set": {
+      pattern: /^POST \/v1\/style-sets\/(?<styleSetId>[^/]+)\/editor$/u,
+      domain: "style-sets",
+    },
+    "create-styled-template": {
+      pattern: /^PUT \/v1\/templates\/style-set$/u,
+      domain: "templates",
+      creates: {
+        target: "templateId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/templates/style-set", "put">,
+        ),
+      },
+    },
+    "install-pack-template": {
+      pattern: /^POST \/v1\/template-packs\/[^/]+\/install$/u,
+      domain: "template-packs",
+    },
     "suggest-template-field": {
       pattern: /^POST \/v1\/templates\/suggest-fields$/u,
       domain: "templates",
@@ -545,6 +593,9 @@ export const documentsArea = {
     "clause-categories": { pattern: /^GET \/v1\/clause-categories$/u },
     templates: { pattern: /^GET \/v1\/templates$/u },
     "template-recipes": { pattern: /^GET \/v1\/template-recipes$/u },
+    "style-set-settings": {
+      pattern: /^GET \/v1\/style-sets\/(?<styleSetId>[^/]+)\/editor$/u,
+    },
     "template-categories": { pattern: /^GET \/v1\/template-categories$/u },
     translation: {
       pattern:
