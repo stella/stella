@@ -146,7 +146,7 @@ test.each([
   ["a full disk", "copy_outcome_unknown", serverError("53100")],
   ["a failed disk", "copy_outcome_unknown", serverError("58030")],
   ["an internal error", "copy_outcome_unknown", serverError("XX000")],
-])(
+] as const)(
   "a commit that ends in %s is not repeated and keeps the files",
   async (_name, reason, commit) => {
     const { deletions, error, started } = await copyOver(
