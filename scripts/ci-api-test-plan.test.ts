@@ -15,6 +15,7 @@ import {
   planCiApiTests,
   serializeApiTestFilesOutput,
 } from "./ci-api-test-plan";
+import { PLAN_SELECTION_LIMITS } from "./plan-output-codec";
 
 const selected = () => ({
   mode: "selected" as const,
@@ -258,4 +259,39 @@ test("an empty API selection reaches the shards as no explicit selection", () =>
   expect(
     restrictApiTestFiles(files, serializeApiTestFilesOutput(["src/b.test.ts"])),
   ).toEqual(["src/b.test.ts"]);
+});
+
+test("a selection of any size runs its files within the output limit", () => {
+  // Names that barely compress, so a selection can reach the limit.
+  const suite = Array.from(
+    { length: 5000 },
+    (_, index) => `src/${Bun.hash(String(index)).toString(36)}.test.ts`,
+  );
+  const modes = new Set<string>();
+  assertProperty(
+    "a selection of any size runs its files within the output limit",
+    fc.property(
+      fc.integer({ min: 8, max: suite.length }),
+      fc.integer({ min: 1, max: 8 }),
+      (size, shards) => {
+        const files = suite.slice(0, size);
+        const { impact } = planCiApiTests({
+          event: "pull_request",
+          scopeUnknown: false,
+          testJobs: FULL_TEST_JOB_SHARDS,
+          select: () => ({ mode: "selected", files, shards }),
+        });
+        modes.add(impact.mode);
+        const output = serializeApiTestFilesOutput(impact.files);
+        expect(output.length).toBeLessThanOrEqual(PLAN_SELECTION_LIMITS.api);
+        expect(restrictApiTestFiles(suite, output)).toEqual(
+          impact.mode === "all" ? suite : files,
+        );
+        if (impact.mode === "all") {
+          expect(impact).toEqual(allApiTests());
+        }
+      },
+    ),
+  );
+  expect([...modes].toSorted()).toEqual(["all", "selected"]);
 });
